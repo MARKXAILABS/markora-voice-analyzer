@@ -24,3 +24,5 @@ build/
 *.aif
 *.aiff
 !fixtures/**
+.claude/worktrees/
+.planning/milestone.lock
