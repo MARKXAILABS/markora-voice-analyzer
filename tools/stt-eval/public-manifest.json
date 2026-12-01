@@ -1,0 +1,2542 @@
+{
+  "version": 1,
+  "deepgram_languages": {
+    "source": "https://developers.deepgram.com/docs/models-languages-overview.md",
+    "pinned_utc": "2026-12-01T22:26:29Z",
+    "base": [
+      "ab",
+      "ady",
+      "af",
+      "ak",
+      "sq",
+      "am",
+      "ar",
+      "hy",
+      "as",
+      "az",
+      "eu",
+      "be",
+      "bn",
+      "brx",
+      "bs",
+      "bg",
+      "ca",
+      "ckb",
+      "zh",
+      "hr",
+      "cs",
+      "da",
+      "dv",
+      "nl",
+      "mhr",
+      "en",
+      "et",
+      "fi",
+      "fr",
+      "gl",
+      "ka",
+      "de",
+      "el",
+      "gu",
+      "ha",
+      "he",
+      "hi",
+      "hu",
+      "is",
+      "id",
+      "it",
+      "ja",
+      "kbd",
+      "kab",
+      "kln",
+      "kn",
+      "ks",
+      "kk",
+      "rw",
+      "kok",
+      "ko",
+      "ky",
+      "lv",
+      "lt",
+      "lg",
+      "luo",
+      "mk",
+      "ms",
+      "ml",
+      "mr",
+      "mn",
+      "ne",
+      "kmr",
+      "no",
+      "or",
+      "ps",
+      "fa",
+      "pl",
+      "pt",
+      "pa",
+      "ro",
+      "ru",
+      "sat",
+      "sr",
+      "sd",
+      "si",
+      "sk",
+      "sl",
+      "nr",
+      "es",
+      "sw",
+      "sv",
+      "tl",
+      "dav",
+      "ta",
+      "te",
+      "th",
+      "tn",
+      "tr",
+      "uk",
+      "ur",
+      "ug",
+      "uz",
+      "ve",
+      "vi",
+      "cy",
+      "fy",
+      "yo",
+      "zu"
+    ],
+    "multi": [
+      "af",
+      "ar",
+      "be",
+      "bn",
+      "bs",
+      "bg",
+      "ca",
+      "zh-HK",
+      "zh",
+      "zh-CN",
+      "zh-Hans",
+      "hr",
+      "cs",
+      "da",
+      "nl",
+      "en",
+      "en-US",
+      "en-GB",
+      "en-AU",
+      "en-NZ",
+      "en-IN",
+      "en-CA",
+      "et",
+      "fi",
+      "nl-BE",
+      "fr",
+      "gl",
+      "de",
+      "el",
+      "gu",
+      "he",
+      "hi",
+      "hu",
+      "id",
+      "it",
+      "ja",
+      "kn",
+      "ko",
+      "lv",
+      "lt",
+      "mk",
+      "ms",
+      "mr",
+      "no",
+      "fa",
+      "pl",
+      "pt",
+      "ro",
+      "ru",
+      "sr",
+      "sk",
+      "sl",
+      "es",
+      "sv",
+      "tl",
+      "ta",
+      "te",
+      "th",
+      "tr",
+      "uk",
+      "vi",
+      "xh",
+      "zu"
+    ]
+  },
+  "items": [
+    {
+      "id": "HI-1",
+      "role": "clip",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Hindi&split=test&offset=82&length=1"
+      ],
+      "select": {
+        "config": "Hindi",
+        "rows": [
+          82
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          2
+        ],
+        "duration_seconds": [
+          300.2
+        ]
+      },
+      "class": "hinglish",
+      "speakers": 2,
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "HI-2",
+      "role": "clip",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Hindi&split=test&offset=83&length=1"
+      ],
+      "select": {
+        "config": "Hindi",
+        "rows": [
+          83
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          2
+        ],
+        "duration_seconds": [
+          300.06
+        ]
+      },
+      "class": "hi",
+      "speakers": 2,
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "HI-3",
+      "role": "clip",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Hindi&split=test&offset=62&length=1"
+      ],
+      "select": {
+        "config": "Hindi",
+        "rows": [
+          62
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          2
+        ],
+        "duration_seconds": [
+          300.51
+        ]
+      },
+      "class": "hinglish",
+      "speakers": 2,
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "HI-4",
+      "role": "clip",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Hindi&split=test&offset=75&length=1"
+      ],
+      "select": {
+        "config": "Hindi",
+        "rows": [
+          75
+        ],
+        "end_s": 278.0
+      },
+      "expect": {
+        "num_speakers": [
+          3
+        ],
+        "duration_seconds": [
+          900.36
+        ]
+      },
+      "class": "hinglish",
+      "speakers": 3,
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "EN-1",
+      "role": "clip",
+      "dataset": "edinburghcstr/ami",
+      "licence": "CC-BY-4.0",
+      "attribution": "AMI Meeting Corpus, University of Edinburgh, CC BY 4.0, https://groups.inf.ed.ac.uk/ami/ (transcripts via https://huggingface.co/datasets/edinburghcstr/ami)",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=0&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=100&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=200&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=300&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=400&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=500&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=600&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=700&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=800&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=900&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=1000&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=1100&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=1200&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=1300&length=64",
+        "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/EN2002a/audio/EN2002a.Mix-Headset.wav"
+      ],
+      "select": {
+        "meeting": "EN2002a",
+        "offset": 0,
+        "length": 1364,
+        "start_s": 60,
+        "end_s": 360
+      },
+      "expect": {},
+      "class": "en",
+      "speakers": 4,
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        },
+        "audio_reconstructed": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "EN-2",
+      "role": "clip",
+      "dataset": "edinburghcstr/ami",
+      "licence": "CC-BY-4.0",
+      "attribution": "AMI Meeting Corpus, University of Edinburgh, CC BY 4.0, https://groups.inf.ed.ac.uk/ami/ (transcripts via https://huggingface.co/datasets/edinburghcstr/ami)",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=8088&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=8188&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=8288&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=8388&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=8488&length=100",
+        "https://datasets-server.huggingface.co/rows?dataset=edinburghcstr%2Fami&config=ihm&split=test&offset=8588&length=93",
+        "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1009b/audio/IS1009b.Mix-Headset.wav"
+      ],
+      "select": {
+        "meeting": "IS1009b",
+        "offset": 8088,
+        "length": 593,
+        "start_s": 60,
+        "end_s": 360
+      },
+      "expect": {},
+      "class": "en",
+      "speakers": 4,
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        },
+        "audio_reconstructed": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "HE-5",
+      "role": "clip",
+      "dataset": "dianavdavidson/MUCS-Hinglish",
+      "licence": "CC-BY-SA-4.0",
+      "attribution": "MUCS 2021 Hindi-English test set (OpenSLR SLR104, CC BY-SA 4.0), via the HF mirror https://huggingface.co/datasets/dianavdavidson/MUCS-Hinglish",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=dianavdavidson%2FMUCS-Hinglish&config=default&split=test&offset=1461&length=100"
+      ],
+      "select": {
+        "offset": 1461,
+        "min_s": 290,
+        "floor_s": 240
+      },
+      "expect": {},
+      "class": "hinglish",
+      "speakers": 1,
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "LONG",
+      "role": "long",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Hindi&split=test&offset=73&length=1",
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Hindi&split=test&offset=74&length=1",
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Hindi&split=test&offset=77&length=1"
+      ],
+      "select": {
+        "config": "Hindi",
+        "rows": [
+          73,
+          74,
+          77
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          4,
+          4,
+          2
+        ],
+        "duration_seconds": [
+          1800.17,
+          900.11,
+          900.24
+        ]
+      },
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-af",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/af_za/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/af_za/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "af_za",
+        "members": null
+      },
+      "expect": {},
+      "lang": "af",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-am",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/am_et/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/am_et/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "am_et",
+        "members": null
+      },
+      "expect": {},
+      "lang": "am",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ar",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ar_eg/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ar_eg/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ar_eg",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ar",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-as",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/as_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/as_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "as_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "as",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-az",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/az_az/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/az_az/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "az_az",
+        "members": null
+      },
+      "expect": {},
+      "lang": "az",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-be",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/be_by/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/be_by/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "be_by",
+        "members": null
+      },
+      "expect": {},
+      "lang": "be",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-bg",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/bg_bg/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/bg_bg/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "bg_bg",
+        "members": null
+      },
+      "expect": {},
+      "lang": "bg",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-bn",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/bn_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/bn_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "bn_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "bn",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-bs",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/bs_ba/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/bs_ba/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "bs_ba",
+        "members": null
+      },
+      "expect": {},
+      "lang": "bs",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ca",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ca_es/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ca_es/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ca_es",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ca",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ckb",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ckb_iq/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ckb_iq/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ckb_iq",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ckb",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-zh",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/cmn_hans_cn/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/cmn_hans_cn/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "cmn_hans_cn",
+        "members": null
+      },
+      "expect": {},
+      "lang": "zh",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-cs",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/cs_cz/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "cs_cz",
+        "members": null
+      },
+      "expect": {},
+      "lang": "cs",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-cy",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/cy_gb/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/cy_gb/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "cy_gb",
+        "members": null
+      },
+      "expect": {},
+      "lang": "cy",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-da",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/da_dk/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/da_dk/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "da_dk",
+        "members": null
+      },
+      "expect": {},
+      "lang": "da",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-de",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/de_de/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/de_de/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "de_de",
+        "members": null
+      },
+      "expect": {},
+      "lang": "de",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-el",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/el_gr/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/el_gr/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "el_gr",
+        "members": null
+      },
+      "expect": {},
+      "lang": "el",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-en",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/en_us/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/en_us/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "en_us",
+        "members": null
+      },
+      "expect": {},
+      "lang": "en",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-es",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/es_419/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/es_419/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "es_419",
+        "members": null
+      },
+      "expect": {},
+      "lang": "es",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-et",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/et_ee/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/et_ee/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "et_ee",
+        "members": null
+      },
+      "expect": {},
+      "lang": "et",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-fa",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fa_ir/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fa_ir/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "fa_ir",
+        "members": null
+      },
+      "expect": {},
+      "lang": "fa",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-fi",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fi_fi/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fi_fi/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "fi_fi",
+        "members": null
+      },
+      "expect": {},
+      "lang": "fi",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-tl",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fil_ph/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fil_ph/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "fil_ph",
+        "members": null
+      },
+      "expect": {},
+      "lang": "tl",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-fr",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fr_fr/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/fr_fr/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "fr_fr",
+        "members": null
+      },
+      "expect": {},
+      "lang": "fr",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-gl",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/gl_es/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/gl_es/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "gl_es",
+        "members": null
+      },
+      "expect": {},
+      "lang": "gl",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-gu",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/gu_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/gu_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "gu_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "gu",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ha",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ha_ng/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ha_ng/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ha_ng",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ha",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-he",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/he_il/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/he_il/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "he_il",
+        "members": null
+      },
+      "expect": {},
+      "lang": "he",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-hi",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hi_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hi_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "hi_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "hi",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-hr",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hr_hr/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hr_hr/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "hr_hr",
+        "members": null
+      },
+      "expect": {},
+      "lang": "hr",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-hu",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hu_hu/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hu_hu/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "hu_hu",
+        "members": null
+      },
+      "expect": {},
+      "lang": "hu",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-hy",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hy_am/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/hy_am/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "hy_am",
+        "members": null
+      },
+      "expect": {},
+      "lang": "hy",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-id",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/id_id/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/id_id/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "id_id",
+        "members": null
+      },
+      "expect": {},
+      "lang": "id",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-is",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/is_is/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/is_is/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "is_is",
+        "members": null
+      },
+      "expect": {},
+      "lang": "is",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-it",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/it_it/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/it_it/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "it_it",
+        "members": null
+      },
+      "expect": {},
+      "lang": "it",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ja",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ja_jp",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ja",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ka",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ka_ge/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ka_ge/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ka_ge",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ka",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-kk",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/kk_kz/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/kk_kz/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "kk_kz",
+        "members": null
+      },
+      "expect": {},
+      "lang": "kk",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-kn",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/kn_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/kn_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "kn_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "kn",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ko",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ko_kr/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ko_kr/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ko_kr",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ko",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ky",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ky_kg/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ky_kg/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ky_kg",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ky",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-lg",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/lg_ug/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/lg_ug/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "lg_ug",
+        "members": null
+      },
+      "expect": {},
+      "lang": "lg",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-lt",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/lt_lt/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/lt_lt/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "lt_lt",
+        "members": null
+      },
+      "expect": {},
+      "lang": "lt",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-luo",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/luo_ke/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/luo_ke/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "luo_ke",
+        "members": null
+      },
+      "expect": {},
+      "lang": "luo",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-lv",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/lv_lv/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/lv_lv/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "lv_lv",
+        "members": null
+      },
+      "expect": {},
+      "lang": "lv",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-mk",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/mk_mk/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/mk_mk/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "mk_mk",
+        "members": null
+      },
+      "expect": {},
+      "lang": "mk",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ml",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ml_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ml_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ml_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ml",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-mn",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/mn_mn/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/mn_mn/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "mn_mn",
+        "members": null
+      },
+      "expect": {},
+      "lang": "mn",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-mr",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/mr_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/mr_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "mr_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "mr",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ms",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ms_my/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ms_my/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ms_my",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ms",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-no",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/nb_no/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/nb_no/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "nb_no",
+        "members": null
+      },
+      "expect": {},
+      "lang": "no",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ne",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ne_np/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ne_np/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ne_np",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ne",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-nl",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/nl_nl/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/nl_nl/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "nl_nl",
+        "members": null
+      },
+      "expect": {},
+      "lang": "nl",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-or",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/or_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/or_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "or_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "or",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-pa",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/pa_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/pa_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "pa_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "pa",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-pl",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/pl_pl/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/pl_pl/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "pl_pl",
+        "members": null
+      },
+      "expect": {},
+      "lang": "pl",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ps",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ps_af/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ps_af/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ps_af",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ps",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-pt",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/pt_br/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/pt_br/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "pt_br",
+        "members": null
+      },
+      "expect": {},
+      "lang": "pt",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ro",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ro_ro/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ro_ro/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ro_ro",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ro",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ru",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ru_ru/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ru_ru/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ru_ru",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ru",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-sd",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sd_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sd_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "sd_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "sd",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-sk",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sk_sk/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sk_sk/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "sk_sk",
+        "members": null
+      },
+      "expect": {},
+      "lang": "sk",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-sl",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sl_si/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sl_si/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "sl_si",
+        "members": null
+      },
+      "expect": {},
+      "lang": "sl",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-sr",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sr_rs/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sr_rs/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "sr_rs",
+        "members": null
+      },
+      "expect": {},
+      "lang": "sr",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-sv",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sv_se/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sv_se/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "sv_se",
+        "members": null
+      },
+      "expect": {},
+      "lang": "sv",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-sw",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sw_ke/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/sw_ke/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "sw_ke",
+        "members": null
+      },
+      "expect": {},
+      "lang": "sw",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ta",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ta_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ta_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ta_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ta",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-te",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/te_in/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/te_in/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "te_in",
+        "members": null
+      },
+      "expect": {},
+      "lang": "te",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-th",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/th_th/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/th_th/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "th_th",
+        "members": null
+      },
+      "expect": {},
+      "lang": "th",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-tr",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/tr_tr/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/tr_tr/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "tr_tr",
+        "members": null
+      },
+      "expect": {},
+      "lang": "tr",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-uk",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/uk_ua/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/uk_ua/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "uk_ua",
+        "members": null
+      },
+      "expect": {},
+      "lang": "uk",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ur",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ur_pk/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/ur_pk/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "ur_pk",
+        "members": null
+      },
+      "expect": {},
+      "lang": "ur",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-uz",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/uz_uz/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/uz_uz/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "uz_uz",
+        "members": null
+      },
+      "expect": {},
+      "lang": "uz",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-vi",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/vi_vn/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/vi_vn/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "vi_vn",
+        "members": null
+      },
+      "expect": {},
+      "lang": "vi",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-xh",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/xh_za/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/xh_za/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "xh_za",
+        "members": null
+      },
+      "expect": {},
+      "lang": "xh",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-yo",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/yo_ng/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/yo_ng/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "yo_ng",
+        "members": null
+      },
+      "expect": {},
+      "lang": "yo",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-zh-HK",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/yue_hant_hk/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/yue_hant_hk/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "yue_hant_hk",
+        "members": null
+      },
+      "expect": {},
+      "lang": "zh-HK",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-zu",
+      "role": "coverage",
+      "dataset": "google/fleurs",
+      "licence": "CC-BY-4.0",
+      "attribution": "FLEURS (c) Google, CC BY 4.0, https://huggingface.co/datasets/google/fleurs (Conneau et al., 2022, arXiv:2205.12446)",
+      "urls": [
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/zu_za/test.tsv",
+        "https://huggingface.co/datasets/google/fleurs/resolve/main/data/zu_za/audio/test.tar.gz"
+      ],
+      "select": {
+        "config": "zu_za",
+        "members": null
+      },
+      "expect": {},
+      "lang": "zu",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-brx",
+      "role": "coverage",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Bodo&split=test&offset=10&length=1"
+      ],
+      "select": {
+        "config": "Bodo",
+        "rows": [
+          10
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          3
+        ],
+        "duration_seconds": [
+          47.87
+        ]
+      },
+      "lang": "brx",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-ks",
+      "role": "coverage",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Kashmiri&split=test&offset=4&length=1"
+      ],
+      "select": {
+        "config": "Kashmiri",
+        "rows": [
+          4
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          3
+        ],
+        "duration_seconds": [
+          179.33
+        ]
+      },
+      "lang": "ks",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-kok",
+      "role": "coverage",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Konkani&split=test&offset=16&length=1"
+      ],
+      "select": {
+        "config": "Konkani",
+        "rows": [
+          16
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          2
+        ],
+        "duration_seconds": [
+          55.81
+        ]
+      },
+      "lang": "kok",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    },
+    {
+      "id": "COV-sat",
+      "role": "coverage",
+      "dataset": "sarvamai/indic-diarbench",
+      "licence": "CC-BY-4.0",
+      "attribution": "Sarvam AI, Indic DiarBench (sarvamai/indic-diarbench), CC BY 4.0, https://huggingface.co/datasets/sarvamai/indic-diarbench",
+      "urls": [
+        "https://datasets-server.huggingface.co/rows?dataset=sarvamai%2Findic-diarbench&config=Santali&split=test&offset=28&length=1"
+      ],
+      "select": {
+        "config": "Santali",
+        "rows": [
+          28
+        ]
+      },
+      "expect": {
+        "num_speakers": [
+          2
+        ],
+        "duration_seconds": [
+          112.87
+        ]
+      },
+      "lang": "sat",
+      "parts": {
+        "text": {
+          "sha256": null
+        },
+        "audio": {
+          "sha256": null
+        }
+      }
+    }
+  ]
+}
