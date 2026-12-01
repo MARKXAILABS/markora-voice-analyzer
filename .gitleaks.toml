@@ -1,0 +1,12 @@
+# gitleaks keeps every default rule. The one exception: a line that is exactly a detect-secrets
+# baseline entry, `"hashed_secret": "<40 hex>"`, which holds a SHA-1 digest of a reviewed false
+# positive, never a secret value. Any other line of .secrets.baseline (or any other file) is still
+# scanned. A path-scoped `condition = "AND"` allowlist was tried and skipped the whole file under
+# gitleaks 8.30.1, so this is deliberately content-only.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "detect-secrets baseline SHA-1 hashes of reviewed false positives"
+regexTarget = "line"
+regexes = ['''^\s*"hashed_secret": "[0-9a-f]{40}",?$''']
