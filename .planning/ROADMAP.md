@@ -117,7 +117,7 @@ Plans:
 **Goal**: Every recording becomes an editable transcript with speaker labels and word timestamps, produced automatically by the chosen provider, surviving crashes without paying twice.
 **Mode:** mvp
 **Depends on**: Phase 2 (vault, data model, segment schema); uses the Deepgram settings chosen in Phase 1
-**Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03
+**Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, STT-13, UI-01, UI-03
 **Success Criteria** (what must be TRUE):
 
   1. A new recording is transcribed automatically by Deepgram, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 word error rate for the chosen Deepgram setting.
