@@ -33,6 +33,25 @@ kotlin {
     }
 }
 
+// D-25 player check on any Ogg/Opus file (01-15 runs it on a real Plaud file):
+// scripts/gw :desktopApp:opusCheck -Pfile=<path> [-Pspeed=1.5] [-Pplay=true] [-Pseconds=30]
+tasks.register<JavaExec>("opusCheck") {
+    group = "verification"
+    description = "Decode, seek, 1.5x and throughput checks on -Pfile (prints OPUS-* lines)"
+    val main = kotlin.jvm().compilations.getByName("main")
+    classpath = files(main.output.allOutputs, main.runtimeDependencyFiles)
+    mainClass.set("com.markxailabs.markora.desktop.player.OpusCheckKt")
+    val root = rootDir
+    val file = providers.gradleProperty("file")
+    val speed = providers.gradleProperty("speed").orElse("1.5")
+    val play = providers.gradleProperty("play").orElse("false")
+    val seconds = providers.gradleProperty("seconds").orElse("30")
+    argumentProviders.add(CommandLineArgumentProvider {
+        val f = file.orNull ?: throw GradleException("opusCheck needs -Pfile=<path to an Ogg/Opus file>")
+        listOf(root.resolve(f).absolutePath, speed.get(), play.get(), seconds.get())
+    })
+}
+
 compose.desktop.application {
     mainClass = "com.markxailabs.markora.desktop.MainKt"
     nativeDistributions {
