@@ -137,10 +137,11 @@ def test_ami_time_order():
     rows = [ami_row("EN2002a", 70, 72, "FEE005", "AND UM THEN"), ami_row("EN2002a", 61, 63, "MEE006", "SO WE START"),
             ami_row("EN2002a", 50, 62, "FEE005", "TOO EARLY"), ami_row("EN2002a", 350, 361, "MEE006", "TOO LATE"),
             ami_row("EN2002a", 65, 66, "MEE006", "RIGHT"), ami_row("IS1009b", 80, 81, "X", "OTHER MEETING"),
-            ami_row("EN2002a", 90, 91, "FEE005", "UH")]
+            ami_row("EN2002a", 90, 91, "FEE005", "UH"), ami_row("EN2002a", 75, 95, "MEE006", "LONG ONE"),
+            ami_row("EN2002a", 80, 81, "FEE005", "SHORT")]
     lines, taken = fp.ami_lines(rows, "EN2002a", 60, 360)
-    assert lines == ["S1: so we start right", "S2: and then"], lines
-    assert [r["begin_time"] for r in taken] == [61, 65, 70, 90]
+    assert lines == ["S1: so we start right", "S2: and then", "S1: long one", "S2: short"], lines
+    assert [r["begin_time"] for r in taken] == [61, 65, 70, 75, 80, 90]
     ok("ami_time_order")
 
 
@@ -187,8 +188,8 @@ def test_tar_member_guard():
         assert got == [("test/3.wav", b3), ("test/4.wav", b4)], [n for n, _ in got]
         assert set(Path(d).rglob("*")) == before and not Path(d).parent.joinpath("evil.wav").exists()
         assert not Path("/abs.wav").exists()
-        junk = tar_gz([(f"test/{i}.wav", tone(5)) for i in range(100, 125)])
-        expect_fail(3, fp.tar_members, io.BytesIO(junk), {"3.wav"})
+        junk = tar_gz([(f"test/{i}.wav", tone(5)) for i in range(100, 120)] + [("test/3.wav", b3), ("test/4.wav", b4)])
+        expect_fail(3, fp.tar_members, io.BytesIO(junk), {"3.wav", "4.wav"})  # valid pair only after member 20
     ok("tar_member_guard")
 
 
@@ -314,8 +315,8 @@ def world():
     for n, b in A.items():
         R[SIGNED.format(n=n)] = b
     m = {"version": 1, "deepgram_languages": {"source": "https://developers.deepgram.com/docs/models-languages-overview.md",
-                                              "pinned_utc": "2026-12-02T00:00:00Z", "base": ["ab", "fr"], "multi": ["fr"]},
-         "items": [item("HI-1", "clip", "sarvamai/indic-diarbench", [hi], {"config": "Hindi", "rows": [82]},
+                                              "pinned_utc": "2026-12-02T00:00:00Z", "base": ["ab", "fr"], "multi": ["en"]},
+         "items": [item("HI-1", "clip", "sarvamai/indic-diarbench", [hi], {"config": "Hindi", "rows": [82], "end_s": 0.95},
                         {"num_speakers": [2], "duration_seconds": [1.0]}, **{"class": "hinglish", "speakers": 2}),
                    item("LONG", "long", "sarvamai/indic-diarbench", longs, {"config": "Hindi", "rows": [73, 74, 77]},
                         {"num_speakers": [1, 1, 1], "duration_seconds": [0.5, 0.5, 0.5]}),
@@ -386,6 +387,9 @@ def test_no_signed_url_printed():
         assert gj["basis"] == "public-set" and gj["convention"] == "codemix-v1"
         assert [c["id"] for c in gj["clips"]] == ["HI-1", "EN-1", "HE-5"] and gj["long"]["file"] == "audio/LONG.wav"
         assert gj["coverage"]["untested"] == ["ab"] and gj["coverage"]["items"][0]["metric"] == "wer"
+        assert gj["coverage"]["items"][0]["multi"] is False  # fr is not in the synthetic multi list
+        assert len(read_frames(g / "audio/HI-1.wav")) == int(0.95 * SR)  # audio cut at end_s
+        expect_fail(3, fp.http, "http://datasets-server.huggingface.co/rows?x=1")  # derived URLs must be https
         assert (g / "SOURCES.md").is_file() and oct((g / "raw").stat().st_mode & 0o777) == "0o700"
         assert (g / "refs/HI-1.txt").read_text(encoding="utf-8") == "S1: मेरा phone\nS2: हाँ जी\n"
         assert (g / "refs/HE-5.txt").read_text(encoding="utf-8") == "S1: खंड 0 part खंड 1 part\n"
@@ -432,6 +436,12 @@ def test_route_single_file():
         assert manifest_item(mp, "HI-1")["parts"]["audio"]["sha256"] == hashlib.sha256(R[SIGNED.format(n=1)]).hexdigest()
         code, out, _ = run_fetch(g, mp, raiser)
         assert code == 0 and "route=direct fetch=reused" in out and out.splitlines()[-1].endswith("downloaded_mb=0 ami_fallback=0"), out
+        m["items"][0]["expect"]["num_speakers"] = [3]
+        mp.write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        srv2, g2 = Server(R), Path(d, "golden2")
+        code, _, err = run_fetch(g2, mp, srv2)
+        assert code == 3 and "HI-1" in err and SIGNED.format(n=1) not in srv2.calls, (code, err)
+        assert not (g2 / "audio/HI-1.wav").exists()
     ok("route_single_file")
 
 
@@ -484,6 +494,13 @@ def test_route_ami_reconstruction_pinned():
         mp.write_text(json.dumps(m2, indent=2) + "\n")
         code, _, err = run_fetch(g, mp, raiser)
         assert code == 3 and "EN-1" in err, err  # both audio routes filled
+        it["parts"]["audio_reconstructed"]["sha256"] = None
+        m2["items"] = [it]
+        mp.write_text(json.dumps(m2, indent=2) + "\n")
+        srv4 = Server(R)  # mirror answers 503
+        code, _, err = run_fetch(Path(d, "golden4"), mp, srv4)
+        assert code == 1 and srv4.calls.count(AMI_MIRROR) == 3, (code, err)
+        assert not any("cached-assets" in c for c in srv4.calls)  # never reconstructs
     ok("route_ami_reconstruction_pinned")
 
 
