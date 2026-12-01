@@ -23,7 +23,8 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 - [ ] **STT-05**: User can maintain a custom vocabulary (names, jargon) that is sent to Deepgram as key terms and used by an LLM correction pass
 - [ ] **STT-06**: User can re-transcribe with another Deepgram model or language setting without losing speaker names or manual edits
 - [ ] **STT-07**: User can edit transcript text and use find-and-replace
-- [ ] **STT-11**: Recordings of 4+ hours transcribe successfully (whole-file where the provider allows, overlapped chunking otherwise)
+- [ ] **STT-11**: A single recording of up to **30 hours** (the Plaud Note Pro's Enhance-mode maximum; designed with headroom for the 50-hour Endurance mode) transcribes completely: audio is split into ~1-hour chunks with overlap so each Deepgram request finishes inside its 10-minute processing limit, and the chunks are stitched with continuous timestamps
+- [ ] **STT-12**: Speaker labels stay consistent across all chunks of a long recording ("Speaker 2" in hour 1 is the same person as "Speaker 2" in hour 30), matched through the overlap regions
 
 ### Summaries and templates (LLM)
 
@@ -36,6 +37,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 - [ ] **SUM-07**: Recordings get an auto title and suggested tags
 - [ ] **SUM-08**: User can save "recipes" (reusable prompts such as follow-up email or PRD draft) and run them on any recording
 - [ ] **SUM-09**: Summary claims link to the transcript lines they came from
+- [ ] **SUM-10**: A recording of up to 30 hours gets a complete summary built in layers (per-hour summaries merged into one overview, since the transcript is larger than Claude's context window), plus chapters the user can jump between
 
 ### Mind maps
 
@@ -151,6 +153,7 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | STT-06 | Phase 3 | Pending |
 | STT-07 | Phase 3 | Pending |
 | STT-11 | Phase 3 | Pending |
+| STT-12 | Phase 3 | Pending |
 | SUM-01 | Phase 4 | Pending |
 | SUM-02 | Phase 4 | Pending |
 | SUM-03 | Phase 4 | Pending |
@@ -160,6 +163,7 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | SUM-07 | Phase 4 | Pending |
 | SUM-08 | Phase 7 | Pending |
 | SUM-09 | Phase 4 | Pending |
+| SUM-10 | Phase 4 | Pending |
 | MAP-01 | Phase 4 | Pending |
 | MAP-02 | Phase 4 | Pending |
 | MAP-03 | Phase 7 | Pending |
@@ -189,8 +193,8 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | LEGAL-01 | Phase 1 | Pending |
 
 **Coverage:**
-- v1 requirements: 48 total
-- Mapped to phases: 48
+- v1 requirements: 50 total
+- Mapped to phases: 50
 - Unmapped: 0
 - Per phase: P1 2, P2 6, P3 8, P4 14, P5 4, P6 5, P7 7, P8 2
 

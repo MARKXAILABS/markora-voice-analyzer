@@ -49,8 +49,8 @@ Rejected: Flutter (its Bluetooth library needs a paid commercial licence), Tauri
 |---|---|---|---|
 | 1 | Proof gates and scaffold | Proves the Plaud route on your account, tests Deepgram settings (`multi` vs `hi` vs auto-detect) on your recordings, sets up the toolchain for both apps | STT-03, LEGAL-01 |
 | 2 | Vault and import | Recordings land in a checksum-verified vault on Mac + Android; nothing deleted or silently missed | 6 |
-| 3 | Transcription | Automatic transcripts with speakers, timestamps and editing; a crash never makes you pay twice | 8 |
-| 4 | Summaries, mind maps, cost control | Cited summaries, action items, ~15 templates, mind maps, $200 budget guard. **Core loop done.** | 14 |
+| 3 | Transcription | Automatic transcripts with speakers, timestamps and editing; **single recordings up to 30 hours** (chunked, same speaker labels end to end); a crash never makes you pay twice | 9 |
+| 4 | Summaries, mind maps, cost control | Cited summaries, action items, ~15 templates, mind maps, **layered summary + chapters for 30-hour recordings**, $200 budget guard. **Core loop done.** | 15 |
 | 5 | Drive backup, restore, export | Verified Drive backup, restore drill, export. **MVP boundary: 2 weeks of daily use before Phase 6.** | 4 |
 | 6 | Search and Ask | Search any moment; chat across one recording or all of them, with tap-to-play citations | 5 |
 | 7 | Memory, ideas, recipes | People/projects/commitments memory with a confirm inbox; idea discussion (Expand, Critique, Plan, Connect); interactive mind maps | 7 |
@@ -58,7 +58,37 @@ Rejected: Flutter (its Bluetooth library needs a paid commercial licence), Tauri
 
 **Later (not in v1.0):** direct Bluetooth, cross-recording speaker recognition, daily digest, a **local MCP server so Claude Desktop/Code can query your recordings**, and the **public-launch milestone**. That milestone needs a legal review of Plaud's terms and trademark first.
 
-Total: **48 v1 requirements**, all mapped to a phase (checked: 48/48, no duplicates).
+Total: **50 v1 requirements**, all mapped to a phase (checked: 50/50, no duplicates).
+
+## 5b. 30-hour recordings
+
+The Plaud Note Pro records up to **30 hours** in one go (Enhance mode) and 50 hours in Endurance mode ([plaud.ai](https://www.plaud.ai/pages/plaud-note-pro)). Holo handles a single 30-hour file like this:
+
+| Step | How | Why |
+|---|---|---|
+| Transcribe | Split into ~1-hour chunks with a small overlap, send each to Deepgram, stitch back with continuous timestamps | Deepgram cancels any request still processing after 10 minutes, and its callback option needs a public server, which Holo doesn't have |
+| Keep speakers straight | Match speakers across chunks using the overlapping audio | Otherwise "Speaker 2" in hour 1 and hour 30 could be different people |
+| Summarize | Per-hour summaries, merged into one overview with chapters | A 30-hour transcript (~600K–1.5M tokens) is bigger than Claude's context window |
+| Ask / search | Retrieval over the whole transcript, never "paste it all in" | Fast, and keeps cost low |
+
+**Estimated cost of one 30-hour recording (not yet measured):** Deepgram ~$9.40 (30 h × $0.31) + Claude ~$3–7 (Sonnet to Opus) ≈ **$13–16**. Audio size is roughly 430 MB, well under Deepgram's 2 GB cap. Phase 3 tests this with a real 30-hour recording.
+
+## 5c. Features no AI-recorder company offers
+
+Checked on 2026-12-01 against Plaud, Omi, Limitless (Meta), Bee (Amazon), TicNote, Soundcore Work, iFlytek, Viaim, Comulytic, NeoSapien and Indian bands. **Omi is the closest competitor**, closer than Plaud.
+
+| Feature | Status | Closest rival |
+|---|---|---|
+| Your own keys with **no caps or credits, plus a live cost meter** | **Unique** | Omi takes your keys but still counts against its plan and shows no spend |
+| **Interactive mind map**: tap a node to chat, edit or regrow a branch | **Unique** | Plaud, TicNote and Viaim maps are static pictures |
+| **Idea modes** (Expand, Critique, Plan, Connect; Debate in v1.x) grounded in your recordings | **Unique** | Nobody has them; the idea comes from NotebookLM (software, not a recorder) |
+| **Re-transcribe without losing work** (speaker names and edits kept) | **Unique** | Plaud wipes speaker names on re-transcribe |
+| **Hinglish shown both ways, with search across Hindi script and English letters** (v1.x) | **Unique** | Plaud does one language per recording |
+| Data only on your devices and your own Google Drive | Partly unique | Omi can self-host, but uses its own cloud by default; nobody uses your Drive |
+| Memory with person/project pages, timeline and a confirm-first inbox | Partly unique | Omi has a Brain Map, Bee has confirmable facts; nobody has all three together |
+| Single 30-hour recordings handled end to end | Matches Plaud's device limit | Plaud handles its own files; not a differentiator, just required |
+
+These are **better than Plaud but not unique**: same speaker recognised across recordings (Omi has it), commitments tracker (Omi, Bee), works with any recorder (Omi), MCP server (Plaud, Omi), recipes (Plaud Skills), Mac app (Plaud Desktop, Omi). Cited summaries are close to what Plaud already does.
 
 ## 6. Where each idea comes from (reference map)
 

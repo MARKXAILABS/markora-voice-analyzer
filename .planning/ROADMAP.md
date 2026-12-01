@@ -65,11 +65,11 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Goal**: Every recording becomes an editable transcript with speaker labels and word timestamps, produced automatically by the chosen provider, surviving crashes without paying twice.
 **Mode:** mvp
 **Depends on**: Phase 2 (vault, data model, segment schema); uses the Deepgram settings chosen in Phase 1
-**Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, UI-01, UI-03
+**Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03
 **Success Criteria** (what must be TRUE):
   1. A new recording is transcribed automatically by Deepgram, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 word error rate for the chosen Deepgram setting.
   2. Each recording shows its processing state (queued, transcribing, failed with a working retry). Killing the app mid-transcription and relaunching resumes the same provider job, with no second submission and no second charge.
-  3. A real recording of 4 hours or longer transcribes completely, and its last timestamp falls within the audio duration.
+  3. A real 30-hour recording transcribes completely in ~1-hour chunks: no chunk hits Deepgram's 10-minute timeout, timestamps run continuously to the end of the audio, the same speaker keeps the same label in hour 1 and hour 30, and the 30-hour transcript scrolls and seeks smoothly on both apps.
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
 **Plans**: TBD
@@ -79,12 +79,12 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Goal**: Each transcript automatically becomes a cited summary, action items and a mind map inside a visible, enforced Claude budget. This completes the core loop: import, transcribe, summarize, store.
 **Mode:** mvp
 **Depends on**: Phase 3 (segments with IDs and timestamps)
-**Requirements**: STT-05, SUM-01, SUM-02, SUM-03, SUM-04, SUM-05, SUM-06, SUM-07, SUM-09, MAP-01, MAP-02, SET-02, SET-03, SET-05
+**Requirements**: STT-05, SUM-01, SUM-02, SUM-03, SUM-04, SUM-05, SUM-06, SUM-07, SUM-09, SUM-10, MAP-01, MAP-02, SET-02, SET-03, SET-05
 **Success Criteria** (what must be TRUE):
   1. When transcription finishes, the recording moves through "summarising" and, with no user action, gets an auto title, suggested tags, a summary from an auto-picked template (the user can override it), and action items. Each action item shows its owner and due date when stated, plus a verbatim supporting quote, or is flagged "unsupported".
   2. User can pick from about 15 built-in templates or write a custom one, run several on one recording (each result in its own tab), attach text notes and photos as context, and tap a summary claim to jump to the transcript line it came from.
-  3. Each recording shows a generated mind map that the user can export as PNG and as a Markdown outline.
-  4. User can choose the STT provider and the Claude model per task. A custom vocabulary of names and jargon is sent to the STT provider where supported and applied by an LLM correction pass, so listed names come out spelled right.
+  3. Each recording shows a generated mind map that the user can export as PNG and as a Markdown outline. A 30-hour recording gets a layered summary (per-hour summaries merged into one overview) with chapters to jump between, and its total cost is shown before and after processing.
+  4. User can choose the Deepgram language mode and the Claude model per task. A custom vocabulary of names and jargon is sent to Deepgram as key terms and applied by an LLM correction pass, so listed names come out spelled right.
   5. A cost meter shows STT and LLM spend per recording and per month, by provider, within 5% of the provider consoles for the same period, with prompt-cache hits recorded. When the monthly LLM budget (default US$200) is reached, new jobs wait in a visible "budget reached" state instead of failing.
 **Plans**: TBD
 **UI hint**: yes

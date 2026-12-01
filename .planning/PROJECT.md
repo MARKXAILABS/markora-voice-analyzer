@@ -62,6 +62,8 @@ must work reliably.
 - Claude cannot take audio as input, so a separate speech-to-text step is mandatory.
 - Open-source prior art exists for each piece (Riffado, plaude-archiver, OpenPlod, plaud-toolkit); research verifies them and checks their licences before we reuse anything.
 - Plaud's official SDK may bind each device to one app, which could conflict with keeping the Plaud app installed. Research must settle this.
+- Closest competitor is **Omi** (Based Hardware), not Plaud: it already offers BYOK, cross-recording speakers, a memory graph, MCP and a Mac app. Holo's verified unique features (2026-12-01): no-cap BYOK with a live cost meter, interactive mind maps, idea modes, re-transcribe without losing edits, Hinglish dual rendering with cross-script search. See REPORT.md §5c.
+- Single recordings up to 30 hours (Plaud Note Pro Enhance-mode max; 50 h Endurance) must work end to end (STT-11, STT-12, SUM-10).
 - Reference products to study: Plaud app, Otter, Granola, Fireflies, Limitless, Bee, Notion AI meeting notes, Google NotebookLM, Gemini.
 
 ## Constraints
