@@ -31,4 +31,14 @@ dependencies {
     implementation(libs.androidx.activity.compose)
 
     testImplementation(libs.junit)
+
+    // D-23 SDK spike, device-only (orchestrator ruling 2): never on the app's runtime classpath.
+    // ktor-client-okhttp puts OkHttp 5 on the same classpath as anthropic-java (wants 4.12).
+    androidTestImplementation(libs.anthropic.java)
+    androidTestImplementation(libs.ktor.client.okhttp)
+    androidTestImplementation(libs.kotlinx.serialization.json)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
 }
