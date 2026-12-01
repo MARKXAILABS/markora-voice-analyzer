@@ -69,7 +69,7 @@ None yet.
 
 - [Init]: Five PROJECT.md charter calls (name, personal-first, BYOK, languages, platforms) were council-decided in autonomous mode and await operator OK.
 - [Phase 1]: Whether a third-party OAuth client may use the official Plaud developer API is undocumented; the fallback and manual import keep the plan alive either way.
-- [Phase 1]: Turn off Plaud firmware auto-update until the BLE protocol probe is recorded.
+- [Phase 1]: Note the Plaud firmware version before updating; firmware updates are allowed (cloud route does not depend on firmware; optional BLE route may break, accepted).
 - [Phase 1]: Toolchain missing on this Mac (no JDK, no Android SDK packages); Phase 1 installs temurin@21, platforms;android-36, build-tools;36.0.0.
 - [Phase 2]: UNVERIFIED: the Drive inbox folder may not see user-uploaded files under `drive.file`; check before planning (Picker fallback).
 

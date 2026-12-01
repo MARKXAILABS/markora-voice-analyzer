@@ -2,7 +2,7 @@
 
 ## Project
 
-**MarkX Recall**
+**Smriti**
 
 A MarkX AI Labs companion app for the **Plaud Note Pro** voice recorder, on **Android and macOS**.
 It gets recordings off the device, transcribes them with the user's own speech-to-text key, and turns
@@ -21,7 +21,7 @@ must work reliably.
 - **Cost**: run on the operator's own keys; Claude usage stays inside the US$200/month credit.
 - **Privacy**: audio and transcripts stay on the user's devices and the user's own Drive; nothing goes to MarkX servers.
 - **Legal**: any reverse-engineered Plaud protocol is used only with the user's own device and account, and code reuse follows each repo's licence.
-- **Languages**: English, Hindi and Hinglish must transcribe well.
+- **Languages**: every language Deepgram supports; English, Hindi and Hinglish are the operator's main ones.
 
 <!-- GSD:project-end -->
 

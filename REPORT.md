@@ -1,10 +1,12 @@
-# MarkX Recall — project kickoff report
+# Smriti (स्मृति) — project kickoff report
 
-**Date:** 2026-12-01 · **Project folder:** `~/Projects/markx-recall` · **GSD status:** initialized, 8 phases, Phase 1 ready to plan
+*Renamed from "MarkX Recall" on 2026-12-01. Smriti means "memory"; it is made by MarkX AI Labs. A trademark check comes before any public launch.*
+
+**Date:** 2026-12-01 · **Project folder:** `~/Projects/smriti` · **GSD status:** initialized, 8 phases, Phase 1 ready to plan
 
 ## 1. What we are building
 
-**MarkX Recall** is a MarkX AI Labs companion app for the Plaud Note Pro, for **Android and macOS** from one codebase.
+**Smriti** is a MarkX AI Labs companion app for the Plaud Note Pro, for **Android and macOS** from one codebase.
 It does everything the Plaud app does with no minute cap and no subscription, using your own API keys. It then goes past
 Plaud with cited "ask my recordings" chat, a confirmed personal memory, idea discussion and interactive mind maps.
 
@@ -16,7 +18,7 @@ Core promise: **every recording becomes an accurate, searchable transcript and s
 |---|---|---|---|
 | 1 | Plaud's plans differ **only in transcription minutes**. Templates, Ask, mind maps and export are all on the free Starter plan. | Our target is "free Plaud features, unlimited minutes" | plaud.ai/pages/plaud-ai-plan-pricing |
 | 2 | Plaud now ships an **official MCP server + CLI with OAuth** (`@plaud-ai/mcp`, `@plaud-ai/cli`). `get_file` returns an audio download link valid for 24 h. | A sanctioned way to pull recordings, safer than reverse-engineered APIs. It becomes our **primary route**. | docs.plaud.ai/plaud-mcp-cli/mcp.md |
-| 3 | **Wispr Flow can't transcribe files.** It is live dictation only, max 6 min, no speaker labels. | Dropped. Speech-to-text comes from ElevenLabs Scribe, Sarvam (Hinglish) or AssemblyAI, decided by a test on your own recordings. | api-docs.wisprflow.ai |
+| 3 | **Wispr Flow can't transcribe files.** It is live dictation only, max 6 min, no speaker labels. | Dropped. Speech-to-text is **Deepgram only** (your decision): Nova-3 handles 55 languages mixed in one recording, Hindi + English included. | api-docs.wisprflow.ai · developers.deepgram.com |
 | 4 | Plaud's official partner SDK **binds the device to one app**, and unbinding deletes unsynced audio. | We never use it in v1. The Plaud app stays installed for syncing. | docs.plaud.ai/plaud-embedded |
 | 5 | Plaud added memory/agent features in Nov 2026, but they are thin, credit-metered and recognise only *your* voice. | We win on a **cited, user-confirmed memory graph**, no credits, and data that stays on your devices and your Drive. | plaud.ai blog / support pages |
 
@@ -33,7 +35,7 @@ Core promise: **every recording becomes an accurate, searchable transcript and s
 |---|---|---|
 | App | **Kotlin Multiplatform + Compose Multiplatform** (Android + macOS) | One UI and one core; no full Xcode needed; Claude Code can test it headless |
 | Database / search | Room 3 + bundled SQLite with FTS5 (works on Devanagari + Latin) | Offline search on both platforms |
-| Speech-to-text | ElevenLabs Scribe v3 (~$0.20/h), Sarvam Saaras v4 (Hinglish), AssemblyAI. Winner chosen by test. | Speaker labels, long files, Hinglish |
+| Speech-to-text | **Deepgram Nova-3** only. Default `language=multi` (55 languages, switching mid-sentence, Hindi + English included); you can pin any single language Deepgram supports per recording; Nova-2 covers the rest. ~$0.31/h multilingual, speaker labels free, files up to 2 GB, $200 free credit. | Your choice; widest language coverage from one key |
 | LLM | **Claude** (Opus 5.5 / Sonnet 5.5 / Haiku 5.5) via the official Java SDK, with prompt caching. Others pluggable. | ~$13–20/month at 60 recorded hours, well inside your $200 credit (estimate; Phase 1 measures it) |
 | Embeddings | Voyage-4 (multilingual, 200M free tokens) | Ask and memory retrieval |
 | Storage | Local vault + Google Drive backup (`drive.file` scope only) | Your data on your devices and your Drive; no MarkX server |
@@ -45,7 +47,7 @@ Rejected: Flutter (its Bluetooth library needs a paid commercial licence), Tauri
 
 | Phase | Name | Delivers | Requirements |
 |---|---|---|---|
-| 1 | Proof gates and scaffold | Proves the Plaud route on your account, runs the Hinglish STT test on your recordings, sets up the toolchain for both apps | STT-03, LEGAL-01 |
+| 1 | Proof gates and scaffold | Proves the Plaud route on your account, tests Deepgram settings (`multi` vs `hi` vs auto-detect) on your recordings, sets up the toolchain for both apps | STT-03, LEGAL-01 |
 | 2 | Vault and import | Recordings land in a checksum-verified vault on Mac + Android; nothing deleted or silently missed | 6 |
 | 3 | Transcription | Automatic transcripts with speakers, timestamps and editing; a crash never makes you pay twice | 8 |
 | 4 | Summaries, mind maps, cost control | Cited summaries, action items, ~15 templates, mind maps, $200 budget guard. **Core loop done.** | 14 |
@@ -81,20 +83,21 @@ Full URLs and check dates are in `.planning/research/SUMMARY.md` and the four re
 
 ## 7. What you need to do before Phase 1 starts
 
-1. **Turn off firmware auto-update** in the Plaud app until we know your device's protocol version.
+1. **Keep updating Plaud firmware as normal.** Just note your current firmware version first if the Plaud app shows it. Our main route (Plaud cloud) doesn't depend on firmware.
 2. **Keep the Plaud app installed** and syncing to the cloud as usual.
-3. Pick **5 real recordings** (English, Hindi, Hinglish, at least 2 speakers) for the speech-to-text test.
-4. Have keys ready when Phase 1 asks: ElevenLabs, Sarvam, AssemblyAI (Deepgram gives $200 free credit), and your Claude Console org linked to the Ultra credit.
+3. Pick **5 real recordings** (English, Hindi, Hinglish, at least 2 speakers) for the Deepgram settings test.
+4. Have keys ready when Phase 1 asks: **Deepgram** (sign-up gives $200 free credit) and your Claude Console org linked to the Ultra credit.
 5. Tell us whether your Plaud account uses **email, Google or Apple sign-in**. It changes which login route works.
 
 ## 8. Calls made without you (please confirm or change)
 
-Working name "MarkX Recall" · personal use first, no MarkX server · bring your own keys · English + Hindi + Hinglish · macOS + Android only in v1 · GSD settings: YOLO mode, standard granularity, quality model profile, research + plan-check + verifier on.
+Name "Smriti" (your request for a new name) · Deepgram only (your decision) · firmware updates allowed (your question) · personal use first, no MarkX server · bring your own keys · macOS + Android only in v1 · GSD settings: YOLO mode, standard granularity, quality model profile, research + plan-check + verifier on.
 
 ## 9. Open risks
 
 - Plaud does not say whether third-party apps may use its OAuth API. The unofficial fallback and manual import keep the plan alive either way.
-- Hinglish transcription accuracy is unproven for every vendor (vendor-reported error rates range 27–70%). Your own test decides.
+- Deepgram publishes no Hinglish accuracy figure, and its own blog reports 27–70% error depending on model. Your recordings decide the best Deepgram setting. If Hinglish is poor, the code keeps a seam where a second provider can be added later.
+- Plaud firmware updates might switch the device to a newer Bluetooth protocol ("protocol 30") that no open-source tool reads yet. That only affects the optional Bluetooth route, which is deferred anyway.
 - Plaud's terms forbid using its trademark without consent, so a public launch needs a lawyer. Personal use is low risk.
 
 ---

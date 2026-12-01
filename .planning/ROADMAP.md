@@ -1,8 +1,8 @@
-# Roadmap: MarkX Recall
+# Roadmap: Smriti
 
 ## Overview
 
-MarkX Recall goes from "nothing proven" to the operator's daily Plaud companion on Mac and Android. Phase 1 settles the three riskiest unknowns on evidence: how audio leaves the Plaud, which speech-to-text provider handles the operator's Hinglish, and whether one codebase builds both apps. Phases 2 to 5 build the core value loop: import, transcribe, summarize, back up. Phase 5 is the MVP boundary. The operator then uses the app daily for two weeks before the beyond-Plaud work starts: search and cited Ask, memory and idea discussion, then platform hardening and two-device sync.
+Smriti goes from "nothing proven" to the operator's daily Plaud companion on Mac and Android. Phase 1 settles the three riskiest unknowns on evidence: how audio leaves the Plaud, which speech-to-text provider handles the operator's Hinglish, and whether one codebase builds both apps. Phases 2 to 5 build the core value loop: import, transcribe, summarize, back up. Phase 5 is the MVP boundary. The operator then uses the app daily for two weeks before the beyond-Plaud work starts: search and cited Ask, memory and idea discussion, then platform hardening and two-device sync.
 
 ## Milestones
 
@@ -40,8 +40,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Depends on**: Nothing (first phase)
 **Requirements**: STT-03, LEGAL-01
 **Success Criteria** (what must be TRUE):
-  1. The ingest route is decided on evidence. Either a third-party OAuth client lists the operator's Plaud recordings and downloads one original audio file through the official Plaud developer API, or that route is shown blocked (error captured) and the v4 web-API fallback does the same without signing the phone's Plaud app out. The chosen route, account region and sign-in type are recorded. The device's BLE protocol version and firmware are noted, with firmware auto-update turned off.
-  2. An STT bake-off on a hand-corrected golden set of the operator's own recordings (English, Hindi, Hinglish, 2+ speakers) scores word error rate, speaker accuracy, script consistency and cost for ElevenLabs, Sarvam, AssemblyAI and Deepgram at minimum. It names the default provider and the output-script policy, measures the token count of a 1-hour Hinglish transcript, and the scoring is a re-runnable command.
+  1. The ingest route is decided on evidence. Either a third-party OAuth client lists the operator's Plaud recordings and downloads one original audio file through the official Plaud developer API, or that route is shown blocked (error captured) and the v4 web-API fallback does the same without signing the phone's Plaud app out. The chosen route, account region and sign-in type are recorded. The device's firmware version (and BLE protocol, if readable) is noted; firmware updates are not blocked.
+  2. A Deepgram settings test on a hand-corrected golden set of the operator's own recordings (English, Hindi, Hinglish, 2+ speakers) scores word error rate, speaker accuracy, script consistency and cost for Nova-3 `language=multi`, `language=hi` and `detect_language`. It names the default language mode and the output-script policy, measures the token count of a 1-hour Hinglish transcript, and the scoring is a re-runnable command.
   3. A clean checkout builds both app targets from one shared Gradle project (Android on a real device, macOS desktop app), and the first launch on each shows the recording-consent notice.
   4. Each platform spike reports go or no-go with evidence: the Anthropic Java SDK streams, returns structured output and hits the prompt cache on a real Android device; FTS5 trigram search finds Devanagari and Latin text on both targets; macOS plays Plaud Opus audio with seek and 1.5x speed (or the Concentus fallback is chosen); an exported MP3 imports through the Android share sheet and Mac drag-and-drop.
   5. `THIRD_PARTY.md` records the origin and licence of every reused piece of code, and an automated check fails the build if AGPL code appears.
@@ -64,10 +64,10 @@ Decimal phases appear between their surrounding integers in numeric order.
 ### Phase 3: Transcription
 **Goal**: Every recording becomes an editable transcript with speaker labels and word timestamps, produced automatically by the chosen provider, surviving crashes without paying twice.
 **Mode:** mvp
-**Depends on**: Phase 2 (vault, data model, segment schema); uses the Phase 1 bake-off winner
+**Depends on**: Phase 2 (vault, data model, segment schema); uses the Deepgram settings chosen in Phase 1
 **Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, UI-01, UI-03
 **Success Criteria** (what must be TRUE):
-  1. A new recording is transcribed automatically by the chosen provider, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 bake-off word error rate for that provider.
+  1. A new recording is transcribed automatically by Deepgram, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 word error rate for the chosen Deepgram setting.
   2. Each recording shows its processing state (queued, transcribing, failed with a working retry). Killing the app mid-transcription and relaunching resumes the same provider job, with no second submission and no second charge.
   3. A real recording of 4 hours or longer transcribes completely, and its last timestamp falls within the audio duration.
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
@@ -148,7 +148,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 Outside this milestone and not scheduled. Each one needs its own roadmap entry when it is opened. The WIP cap still applies.
 
-- **Direct BLE import (SUMMARY's Phase 9, optional):** SYNC-06, a Kable port of the MIT-licensed plaude-archiver, Mac first and read-only. Opens only if Phase 1 records protocol 20 and firmware auto-update is off. Kill criterion: list and download 3 recordings, byte-verified, within 3 days, or drop it.
+- **Direct BLE import (SUMMARY's Phase 9, optional):** SYNC-06, a Kable port of the MIT-licensed plaude-archiver, Mac first and read-only. Opens only if the device still reports protocol 20 when it is opened (firmware updates may change this; that risk is accepted). Kill criterion: list and download 3 recordings, byte-verified, within 3 days, or drop it.
 - **v1.x backlog (after a few weeks of daily use):** STT-08, STT-09, STT-10, SYNC-03, MEM-04, MEM-06, ASK-04, IDEA-02, MAP-04, SRCH-02, UI-04, INT-01 (local MCP server on macOS), EXP-03, DEV-01. See REQUIREMENTS.md v2.
 - **Public launch (separate milestone):** PL-01 to PL-05. The legal review (Plaud ToS, trademark, BLE decryption) blocks any public build. Also: onboarding and consent, Google OAuth brand verification, store distribution, pricing and backend decision, other clients.
 

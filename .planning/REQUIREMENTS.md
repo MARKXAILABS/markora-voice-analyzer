@@ -1,4 +1,4 @@
-# Requirements: MarkX Recall
+# Requirements: Smriti
 
 **Defined:** 2026-12-01 (auto mode; council-decided, operator review pending)
 **Core Value:** Every Plaud recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.
@@ -16,11 +16,11 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 
 ### Transcription (BYOK speech-to-text)
 
-- [ ] **STT-01**: Each new recording is transcribed automatically by the user's chosen provider (ElevenLabs Scribe, Sarvam, AssemblyAI, Deepgram at minimum), through a crash-safe job queue that never pays twice for the same audio
+- [ ] **STT-01**: Each new recording is transcribed automatically by **Deepgram** (Nova-3, pre-recorded API, diarization included), through a crash-safe job queue that never pays twice for the same audio
 - [ ] **STT-02**: Transcripts carry speaker labels and word-level timestamps
-- [ ] **STT-03**: English, Hindi and Hinglish transcribe accurately; the default provider is chosen by measured word error rate on a golden set of the operator's own recordings
+- [ ] **STT-03**: Speech in any language Deepgram supports is transcribed: the default is Nova-3 multilingual code-switching (`language=multi`, 55 languages, Hindi + English mixed), and the user can pin one language per recording or globally (any Nova-3 monolingual language, Nova-2 fallback). The default setting for Hinglish (`multi` vs `hi`) is chosen by measured word error rate on a golden set of the operator's own recordings
 - [ ] **STT-04**: User can rename a speaker and the name updates everywhere in that recording
-- [ ] **STT-05**: User can maintain a custom vocabulary (names, jargon) that is sent to the provider where supported and used by an LLM correction pass
+- [ ] **STT-05**: User can maintain a custom vocabulary (names, jargon) that is sent to Deepgram as key terms and used by an LLM correction pass
 - [ ] **STT-06**: User can re-transcribe with another provider without losing speaker names or manual edits
 - [ ] **STT-07**: User can edit transcript text and use find-and-replace
 - [ ] **STT-11**: Recordings of 4+ hours transcribe successfully (whole-file where the provider allows, overlapped chunking otherwise)
@@ -71,7 +71,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 ### Settings, keys and cost
 
 - [ ] **SET-01**: User can enter and test a key per provider; keys are stored in Android Keystore / macOS Keychain
-- [ ] **SET-02**: User can choose the STT provider and the LLM per task (summary, chat, map, memory)
+- [ ] **SET-02**: User can choose the Deepgram language mode and the LLM per task (summary, chat, map, memory)
 - [ ] **SET-03**: A cost meter shows estimated spend per recording and per month, by provider
 - [ ] **SET-05**: User can set a monthly LLM budget (default US$200 for Claude); when it is reached, jobs queue instead of failing
 
@@ -119,6 +119,7 @@ Deferred: tracked but not in the current roadmap.
 
 | Feature | Reason |
 |---------|--------|
+| Speech-to-text providers other than Deepgram in v1 | Operator decision 2026-12-01: Deepgram only (one key, one bill, 55-language code-switching). Others can be added later behind the same seam |
 | Wispr Flow as a transcription engine | Live dictation only; no file-transcription API (STACK.md) |
 | Plaud partner SDK device binding | Binds the device to one app, locking out the Plaud app; unbinding deletes unsynced recordings (ARCHITECTURE.md, PITFALLS.md) |
 | Copying Riffado code | AGPL-3.0; would force the app open source (ARCHITECTURE.md) |

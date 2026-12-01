@@ -1,11 +1,11 @@
-# MarkX Recall
+# Smriti
 
 > **Operator review needed (council-decided in autonomous mode, 2026-12-01).** The setup ran without
 > a live interview. These charter calls were made from the idea brief and need the operator's OK:
-> 1. Working name **MarkX Recall** (rename freely).
+> 1. Name **Smriti** (स्मृति, "memory"), by MarkX AI Labs. Replaces "Smriti" at the operator's request; trademark check before public launch.
 > 2. **Personal use first** (one user, the operator); multi-user, accounts and billing wait for the public-launch milestone.
 > 3. **Bring your own keys (BYOK):** the app calls the operator's own provider keys directly. MarkX runs no server in v1.
-> 4. Recordings are assumed to be **English, Hindi and Hinglish (mixed)**, so speech-to-text must handle code-switching.
+> 4. Speech-to-text is **Deepgram only** (operator decision), covering every language Deepgram supports, including mixed Hindi-English.
 > 5. **macOS + Android** only. iOS, web and Windows are out of v1.
 
 ## What This Is
@@ -39,7 +39,7 @@ must work reliably.
 ### Active
 
 - [ ] Get recordings off the Plaud Note Pro into the app (route chosen by research: Plaud cloud sync, direct BLE, Plaud SDK, or exported files)
-- [ ] Transcribe with speaker labels using a pluggable provider (Deepgram, AssemblyAI, ElevenLabs Scribe, OpenAI/Groq Whisper, local Whisper)
+- [ ] Transcribe with speaker labels using **Deepgram** (Nova-3), in any language Deepgram supports, including mixed Hindi-English
 - [ ] Summaries, action items and custom templates via a pluggable LLM (Claude first; OpenAI, Gemini and others optional)
 - [ ] Mind map generated from each recording
 - [ ] "Ask" chat across one recording or the whole library, with citations back to the transcript moment
@@ -70,14 +70,16 @@ must work reliably.
 - **Cost**: run on the operator's own keys; Claude usage stays inside the US$200/month credit.
 - **Privacy**: audio and transcripts stay on the user's devices and the user's own Drive; nothing goes to MarkX servers.
 - **Legal**: any reverse-engineered Plaud protocol is used only with the user's own device and account, and code reuse follows each repo's licence.
-- **Languages**: English, Hindi and Hinglish must transcribe well.
+- **Languages**: every language Deepgram supports; English, Hindi and Hinglish are the operator's main ones.
 
 ## Key Decisions
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
 | Personal-first, BYOK, no backend in v1 | Fastest route to value; avoids hosting and compliance costs | — Pending |
-| Pluggable STT and LLM providers | Choose provider per cost and quality; no lock-in | — Pending |
+| Deepgram is the only speech-to-text provider (operator, 2026-12-01) | Widest language coverage (55-language code-switching, Hindi included), diarization free on pre-recorded, ~US$0.31/h multilingual, US$200 free credit | — Pending |
+| Pluggable LLM providers (Claude first) | Use the US$200/month Claude credit; no lock-in | — Pending |
+| Firmware updates allowed (operator, 2026-12-01) | Main route is Plaud cloud, which does not depend on firmware; optional Bluetooth route may break, accepted | — Pending |
 | Android + macOS share one core | One codebase for logic; stack chosen by research | — Pending |
 | Device-access route | Decided by research (cloud vs BLE vs SDK) | — Pending |
 
