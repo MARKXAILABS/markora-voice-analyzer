@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.ksp)
 }
 
 // C-02: env overrides gradle.properties; the regex keeps quotes, backslashes, '$' and '/' out of
@@ -34,6 +35,9 @@ kotlin {
         namespace = "com.markxailabs.markora.shared"
         compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 26
+        // androidDeviceTest sees commonTest (source-set tree "test"), so TrigramChecks runs on the Fold.
+        withDeviceTestBuilder { sourceSetTreeName = "test" }
+            .configure { instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     }
     jvm()
 
@@ -45,11 +49,34 @@ kotlin {
                 implementation(libs.compose.foundation)
                 implementation(libs.material3)
                 implementation(libs.compose.ui)
+                implementation(libs.room3.runtime)
+                implementation(libs.sqlite.bundled)
             }
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        jvmTest.dependencies {
             implementation(libs.compose.ui.test)
         }
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.test.runner)
+            implementation(libs.androidx.test.ext.junit)
+        }
     }
+}
+
+// CMP 1.13.0 creates this copy task for the KMP-library device-test variant but never wires its
+// outputDirectory (that component has no `assets` source), so validation fails. :shared has no
+// composeResources/, so the task has nothing to copy: disable it (a skipped task is not validated).
+tasks.matching { it.name == "copyAndroidDeviceTestComposeResourcesToAndroidAssets" }.configureEach {
+    enabled = false
+}
+
+// Room 3 code generation per target: KSP 2.3.12+ rejects the catch-all ksp(...) in KMP (D-16).
+// No Room Gradle plugin: the spike DB is in-memory with exportSchema = false (D-24).
+dependencies {
+    add("kspJvm", libs.room3.compiler)
+    add("kspAndroid", libs.room3.compiler)
 }
