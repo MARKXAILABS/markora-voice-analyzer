@@ -240,7 +240,7 @@ Retry policy: exponential backoff (30 s -> 6 h), max 6 attempts for transient er
 **What:** Each device is a full replica with its own SQLite. Drive is both the **backup** and the **sync medium**:
 
 ```
-Smriti/                                   (created by the app -> drive.file scope suffices)
+Holo/                                   (created by the app -> drive.file scope suffices)
   recordings/2026-12-01 1430 Weekly sync [01J...]/
      audio.ogg                                  immutable, content-hash named in meta
      transcript.v1.json, transcript.v2.json     immutable versions (re-transcribe = new version)

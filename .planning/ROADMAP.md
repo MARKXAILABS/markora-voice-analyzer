@@ -1,8 +1,8 @@
-# Roadmap: Smriti
+# Roadmap: Holo
 
 ## Overview
 
-Smriti goes from "nothing proven" to the operator's daily Plaud companion on Mac and Android. Phase 1 settles the three riskiest unknowns on evidence: how audio leaves the Plaud, which speech-to-text provider handles the operator's Hinglish, and whether one codebase builds both apps. Phases 2 to 5 build the core value loop: import, transcribe, summarize, back up. Phase 5 is the MVP boundary. The operator then uses the app daily for two weeks before the beyond-Plaud work starts: search and cited Ask, memory and idea discussion, then platform hardening and two-device sync.
+Holo goes from "nothing proven" to the operator's daily Plaud companion on Mac and Android. Phase 1 settles the three riskiest unknowns on evidence: how audio leaves the Plaud, which speech-to-text provider handles the operator's Hinglish, and whether one codebase builds both apps. Phases 2 to 5 build the core value loop: import, transcribe, summarize, back up. Phase 5 is the MVP boundary. The operator then uses the app daily for two weeks before the beyond-Plaud work starts: search and cited Ask, memory and idea discussion, then platform hardening and two-device sync.
 
 ## Milestones
 

@@ -2,7 +2,7 @@
 
 ## Project
 
-**Smriti**
+**Holo**
 
 A MarkX AI Labs companion app for the **Plaud Note Pro** voice recorder, on **Android and macOS**.
 It gets recordings off the device, transcribes them with the user's own speech-to-text key, and turns

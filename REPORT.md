@@ -1,12 +1,12 @@
-# Smriti (स्मृति) — project kickoff report
+# Holo — project kickoff report
 
-*Renamed from "MarkX Recall" on 2026-12-01. Smriti means "memory"; it is made by MarkX AI Labs. A trademark check comes before any public launch.*
+*Named by the operator on 2026-12-01 (earlier working names "MarkX Recall" and "Smriti"). Inspired by Tony Stark's holographic workshop; made by MarkX AI Labs. Name clash to resolve before public launch: iOS app "HOLO: Productivity Reimagined" (NumoAI) and Microsoft HoloLens.*
 
-**Date:** 2026-12-01 · **Project folder:** `~/Projects/smriti` · **GSD status:** initialized, 8 phases, Phase 1 ready to plan
+**Date:** 2026-12-01 · **Project folder:** `~/Projects/holo` · **GSD status:** initialized, 8 phases, Phase 1 ready to plan
 
 ## 1. What we are building
 
-**Smriti** is a MarkX AI Labs companion app for the Plaud Note Pro, for **Android and macOS** from one codebase.
+**Holo** is a MarkX AI Labs companion app for the Plaud Note Pro, for **Android and macOS** from one codebase.
 It does everything the Plaud app does with no minute cap and no subscription, using your own API keys. It then goes past
 Plaud with cited "ask my recordings" chat, a confirmed personal memory, idea discussion and interactive mind maps.
 
@@ -91,7 +91,7 @@ Full URLs and check dates are in `.planning/research/SUMMARY.md` and the four re
 
 ## 8. Calls made without you (please confirm or change)
 
-Name "Smriti" (your request for a new name) · Deepgram only (your decision) · firmware updates allowed (your question) · personal use first, no MarkX server · bring your own keys · macOS + Android only in v1 · GSD settings: YOLO mode, standard granularity, quality model profile, research + plan-check + verifier on.
+Name "Holo" (your request for a new name) · Deepgram only (your decision) · firmware updates allowed (your question) · personal use first, no MarkX server · bring your own keys · macOS + Android only in v1 · GSD settings: YOLO mode, standard granularity, quality model profile, research + plan-check + verifier on.
 
 ## 9. Open risks
 

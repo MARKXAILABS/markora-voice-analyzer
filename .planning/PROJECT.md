@@ -1,8 +1,8 @@
-# Smriti
+# Holo
 
 > **Operator review needed (council-decided in autonomous mode, 2026-12-01).** The setup ran without
 > a live interview. These charter calls were made from the idea brief and need the operator's OK:
-> 1. Name **Smriti** (स्मृति, "memory"), by MarkX AI Labs. Replaces "Smriti" at the operator's request; trademark check before public launch.
+> 1. Name **Holo** (inspired by Tony Stark's holographic workshop), by MarkX AI Labs. Chosen by the operator 2026-12-01 (earlier working names "MarkX Recall", "Smriti"). Name clash: iOS app "HOLO: Productivity Reimagined" (NumoAI) and Microsoft HoloLens exist; check trademarks before public launch (fallback "Holo Notes" / "HoloMind").
 > 2. **Personal use first** (one user, the operator); multi-user, accounts and billing wait for the public-launch milestone.
 > 3. **Bring your own keys (BYOK):** the app calls the operator's own provider keys directly. MarkX runs no server in v1.
 > 4. Speech-to-text is **Deepgram only** (operator decision), covering every language Deepgram supports, including mixed Hindi-English.

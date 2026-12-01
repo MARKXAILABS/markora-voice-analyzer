@@ -239,7 +239,7 @@ Current prices (Anthropic skill reference, cached 2026-11-03): Opus 5.5 is $4 in
 **What goes wrong:** The personal build uses a Testing-mode OAuth client, so backup silently stops every 7 days. Or the team requests full `drive` scope "to be safe" and faces a restricted-scope review (with security-assessment cost) at public launch.
 
 **How to avoid:**
-- Use **`drive.file` only**: the app creates its own `Smriti/` folder tree and only touches files it created. That stays non-sensitive for the public launch too.
+- Use **`drive.file` only**: the app creates its own `Holo/` folder tree and only touches files it created. That stays non-sensitive for the public launch too.
 - For personal use, either publish the OAuth app to "In production" (unverified, which shows a warning screen but avoids the 7-day expiry for a non-sensitive scope; confirm in the console) or handle `invalid_grant` with a clear "Reconnect Drive" prompt. Never fail backups silently.
 - Account for quota: 8 h of Opus audio is roughly 100–250 MB (**estimate**; measure real Plaud files). Check `about.storageQuota` before upload and warn at 90%.
 
