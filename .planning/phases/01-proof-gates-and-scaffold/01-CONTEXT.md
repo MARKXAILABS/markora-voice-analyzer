@@ -121,8 +121,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - code, via a generated `AppConfig.APP_NAME` constant (~10 lines).
 
   A check task fails the build if the literal working name appears in source outside `gradle.properties`.
-- **D-18:** ⚖ Frozen ID: `com.markxailabs.companion`, used for applicationId, bundle ID, Kotlin root package, data dir and Keychain service prefix. It is never derived from APP_NAME.
-  - **Divergence:** the build lens chose `com.markxailabs.holo`. The neutral ID wins: "Holo" is a working name the operator has already tried to change twice, and the applicationId can never change after install without losing data. The planner verifies that `markxailabs.com` is the operator's domain, which matches the operator's email domain.
+- **D-18:** Frozen ID: `com.markxailabs.markora` (OPERATOR DECISION 2026-12-02, verbatim: "go with com.markxailabs.markora in future when need to scale we will do all thise properly again for now let's use that markora"), used for applicationId, bundle ID, Kotlin root package (`com.markxailabs.markora`), data dir, Keychain service prefix, Gradle `rootProject.name` and log tag (`markora`). Never derived from APP_NAME. The architects' neutral `com.markxailabs.companion` is superseded; the operator accepts redoing the ID when scaling.
 - **D-19:** Consent notice: one shared Compose screen in `:shared` with a single "I understand" button, shown on first launch and again when the notice version changes. Acknowledgement is a `consent-v1` marker file in app data. It logs `CONSENT_SHOWN v1` and has a headless Compose UI test in `jvmTest`. Claude drafts the wording, the operator approves it, and APP_NAME is interpolated into it.
 - **D-20:** Toolchain:
   - `brew install openjdk@21` (no sudo).
@@ -131,14 +130,14 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - Proof is a clean-checkout build (`git clone` into a temp dir, then `./gradlew :desktopApp:jvmTest :androidApp:assembleDebug`).
   - Fallback: the `temurin@21` cask, which needs the operator's password.
 - **D-21:** Device: minSdk 26, targetSdk 37, compileSdk 37.1. Fold8 connected by USB with USB debugging on. Evidence: `adb shell getprop ro.product.model` / `ro.build.version.release`, install output, the logcat `CONSENT_SHOWN` marker, and a screencap of the inner screen (the screenshot stays out of git and is described in evidence). Debug APKs built on this Mac only.
-- **D-22:** ⚖ CI: private repo `MARKXAILABS/holo`, created at execution time (the operator approves at the plan gate; see Operator Inputs), with one GitHub-hosted `ubuntu-latest` job:
+- **D-22:** CI: **public** repo `MARKXAILABS/markxora-voice-analyzer` (OPERATOR DECISION 2026-12-02: "make public repo and use name markxora voice anlyser"; name availability checked with `gh repo view`, not found = free). Created at execution time (01-14), only after a privacy scrub of the whole tree and history: no operator home paths (`/Users/<name>`), e-mail addresses, phone numbers, device serials, tokens, recording titles, audio or transcripts. One GitHub-hosted `ubuntu-latest` job:
   - gitleaks;
   - `./gradlew check`, which runs `:desktopApp:jvmTest`, `:shared:jvmTest`, Licensee, the AGPL scan and the APP_NAME literal check;
   - the stt-eval self-test.
 
   Actions are pinned by SHA, with `permissions: contents: read`, no secrets, and no paid-API calls in CI. No macOS runner. Device and Mac proofs are evidence files, not CI jobs.
 
-  Billed-minutes note: a private repo on GitHub Free includes 2,000 Linux minutes per month (the planner re-verifies). The global "CI is the verdict" rule applies: the WIP cap needs "merged and green in CI".
+  Billing note: standard GitHub-hosted runners are free for public repositories (the planner re-verifies). Public also means every committed file is world-readable forever: the scrub gate is blocking. The global "CI is the verdict" rule applies: the WIP cap needs "merged and green in CI".
 
 ### D. Spikes (SC-4)
 - **D-23:** Anthropic Java SDK on Android: an instrumented test (`androidDeviceTest` / `connectedAndroidTest`) in `:androidApp`, on the Fold8, with **Ktor's OkHttp engine on the same classpath** (anthropic-java uses OkHttp 4.12 and Ktor 3.6.2 uses OkHttp 5; the spike only counts with the resolved OkHttp 5).
@@ -232,7 +231,7 @@ Exact file layout inside modules, Gradle convention style (version catalog yes, 
 ### Established Patterns
 - None yet. This phase sets them: KMP module layout, version catalog, Keychain-only secrets, `evidence/` per gate.
 ### Integration Points
-- Phase 2 consumes: the `PlaudSource` route verdict (G1), the import and player code (D-26/D-25), the consent screen, the FTS test pattern, and the frozen ID `com.markxailabs.companion`.
+- Phase 2 consumes: the `PlaudSource` route verdict (G1), the import and player code (D-26/D-25), the consent screen, the FTS test pattern, and the frozen ID `com.markxailabs.markora`.
 </code_context>
 
 <deferred>
@@ -246,7 +245,7 @@ Exact file layout inside modules, Gradle convention style (version catalog yes, 
 
 ## Operator Inputs
 Needed for Wave 1–2 and gathered in one message:
-1. **Approve creating the private GitHub repo `MARKXAILABS/holo`** and pushing to it (GitHub-hosted Linux CI, within the free minutes).
+1. ~~Approve the repo~~ DONE 2026-12-02: operator chose a **public** repo named `markxora-voice-analyzer`.
 2. **Plaud:** sign-in type (email, Google or Apple); run `tools/plaud-probe/probe.py` in your own Terminal and sign in yourself; read the firmware version from the Plaud app's About screen; make one test recording with 2 highlight presses.
 3. **Golden set:** 6 clips of 4–6 min (2 English, 4 Hindi/Hinglish, mostly 2+ speakers) plus one Hinglish recording of 60 min or more, into `~/HoloGolden/`; then correct the drafts (about 2–3 h).
 4. **Keys into the Keychain** (you type them): `holo-deepgram`, `holo-anthropic`. Set a $5 workspace limit in the Anthropic Console.
@@ -258,4 +257,7 @@ Exit gate — CLEAN — 2026-12-02 — corpus 69c40ee — checker: iteration 1 I
 Toolchain note: rt_step0 ran on Homebrew bash 5.3.20 (`/opt/homebrew/bin/bash`, installed during planning; macOS bash 3.2 fails the toolkit selftest). No plan gate uses bash-4-only syntax.
 Token census (T7, session 04377a5e at this gate): total 21.2M — main 5.3M (148 calls), 18 agents 15.9M; Phase 1 discuss fleet 4.3M, researcher 2.7M, planner 4.8M, checker 0.4M (2 iterations).
 plans_sha256 = 52ad36f15c982b26a6b72fa89966d9a7c245af2803464422799074a944b0e9f0
+EXIT_GATE_CLEAN = true
+Exit gate — CLEAN — 2026-12-02 (re-gate after operator decisions: app ID `com.markxailabs.markora` replacing `companion` in 126 plan/contract references; D-22 public repo `markxora-voice-analyzer`) — corpus pre-commit tree on f9c4880 — checker not re-run (mechanical identifier rename, no task logic changed) — lint OK (hard 0, 221,817 B, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0) · step0 PASS 0 / expected-RED FAIL 32 / SKIPPED 0 · consumers 0 precise, 0 uncovered (same `--tests` args)
+plans_sha256 = 7314eb3a2a722fdb5e410d7132fd4c45bd91131e9ecbbc308af3e963053adb29
 EXIT_GATE_CLEAN = true

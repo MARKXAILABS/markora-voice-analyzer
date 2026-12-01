@@ -34,23 +34,23 @@ Directory: `.planning/phases/01-proof-gates-and-scaffold/evidence/`.
 
 | Use | Value |
 |---|---|
-| Android `applicationId`, `:androidApp` namespace, macOS `bundleID`, Kotlin root package | `com.markxailabs.companion` |
-| `:shared` namespace | `com.markxailabs.companion.shared` |
-| Desktop main class | `com.markxailabs.companion.desktop.MainKt` |
-| Gradle `rootProject.name` | `companion` |
-| Desktop data dir | `~/Library/Application Support/com.markxailabs.companion/` |
+| Android `applicationId`, `:androidApp` namespace, macOS `bundleID`, Kotlin root package | `com.markxailabs.markora` |
+| `:shared` namespace | `com.markxailabs.markora.shared` |
+| Desktop main class | `com.markxailabs.markora.desktop.MainKt` |
+| Gradle `rootProject.name` | `markora` |
+| Desktop data dir | `~/Library/Application Support/com.markxailabs.markora/` |
 | Android data dir | `context.filesDir` |
-| Log tag (Android) / stdout prefix (desktop) | `companion` |
+| Log tag (Android) / stdout prefix (desktop) | `markora` |
 
-- `APP_NAME=Holo` lives in `gradle.properties`; the `APP_NAME` environment variable overrides it. Each consuming build script reads `providers.environmentVariable("APP_NAME").orElse(providers.gradleProperty("APP_NAME"))` and calls `require(appName.matches(Regex("[\\p{L}\\p{N} ._-]{1,40}")))`. Consumers: generated `com.markxailabs.companion.AppConfig.APP_NAME` (`:shared` task `genAppConfig`), Android `manifestPlaceholders["appName"]`, desktop `nativeDistributions.packageName` and window title.
+- `APP_NAME=Holo` lives in `gradle.properties`; the `APP_NAME` environment variable overrides it. Each consuming build script reads `providers.environmentVariable("APP_NAME").orElse(providers.gradleProperty("APP_NAME"))` and calls `require(appName.matches(Regex("[\\p{L}\\p{N} ._-]{1,40}")))`. Consumers: generated `com.markxailabs.markora.AppConfig.APP_NAME` (`:shared` task `genAppConfig`), Android `manifestPlaceholders["appName"]`, desktop `nativeDistributions.packageName` and window title.
 - APP_NAME never feeds an identifier, path, data dir, Keychain service, database name or Drive folder. `scripts/app-name-scan.sh` fails `check` if the current APP_NAME value appears (case-sensitive) in `shared/`, `androidApp/`, `desktopApp/` or `*.kts` outside `gradle.properties`.
 
 <a id="c-03-app-entry"></a>
 ## C-03 App entry, consent and import contract (D-19, D-26)
 
-- `@Composable fun App(consentAccepted: Boolean, onAccept: () -> Unit, status: String = "")` in package `com.markxailabs.companion` (`:shared` commonMain). When `consentAccepted` is false it renders `ConsentScreen(onAccept)` only; otherwise a main screen showing `AppConfig.APP_NAME` and `status`.
+- `@Composable fun App(consentAccepted: Boolean, onAccept: () -> Unit, status: String = "")` in package `com.markxailabs.markora` (`:shared` commonMain). When `consentAccepted` is false it renders `ConsentScreen(onAccept)` only; otherwise a main screen showing `AppConfig.APP_NAME` and `status`.
 - `const val CONSENT_VERSION = 1`; marker file `consent-v$CONSENT_VERSION` in the platform data dir (C-02). Hosts check `exists()` before first composition and call `createNewFile()` only inside `onAccept`. A wording change bumps the version.
-- When the notice is shown, the host logs exactly `CONSENT_SHOWN v1` (desktop: stdout line `companion CONSENT_SHOWN v1`; Android: `Log.i("companion", "CONSENT_SHOWN v1")`).
+- When the notice is shown, the host logs exactly `CONSENT_SHOWN v1` (desktop: stdout line `markora CONSENT_SHOWN v1`; Android: `Log.i("markora", "CONSENT_SHOWN v1")`).
 - Draft wording v1 (operator approves at 01-13 Task 2; `{APP_NAME}` = `AppConfig.APP_NAME`): "**Recording consent.** {APP_NAME} transcribes and summarises recordings that may include other people. Recording laws differ by place, and some require everyone's consent. You are responsible for getting consent where you record. Audio and transcripts stay on your devices and your own Google Drive. They are sent only to the speech-to-text and AI providers you choose, using your own keys." One button: "I understand".
 - Import (both platforms): stream-copy the source into `<data dir>/import/<sha256>.<lowercased ext>` while hashing with `MessageDigest("SHA-256")`; never use the incoming display name as a path. Log exactly `IMPORT_OK mime=<mime or unknown> bytes=<n> sha256=<64 lowercase hex>` (no file name: Plaud export names are recording titles). Show name, bytes and SHA-256 through `App(status = ...)`.
 
@@ -59,8 +59,8 @@ Directory: `.planning/phases/01-proof-gates-and-scaffold/evidence/`.
 
 - `scripts/gw` is the only Gradle entry on the Mac: it sets `JAVA_HOME` to `/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home` when unset, fails with `MISSING: JDK 21` if `$JAVA_HOME/bin/java` is absent, then `exec`s `./gradlew "$@"`. CI calls `./gradlew` directly after `setup-java`.
 - `gradle/gradle-daemon-jvm.properties` = `toolchainVersion=21`. `local.properties` (gitignored) holds `sdk.dir=/opt/homebrew/share/android-commandlinetools`, written by `scripts/bootstrap-macos.sh`.
-- `ADB=/opt/homebrew/share/android-commandlinetools/platform-tools/adb`. A fresh first launch on the Fold: `$ADB uninstall com.markxailabs.companion` (failure allowed) → `scripts/gw :androidApp:installDebug` → `$ADB logcat -c` → `$ADB shell am start -n com.markxailabs.companion/.MainActivity` → `$ADB logcat -d -s companion:I`.
-- SDK spike runner `scripts/run-sdk-spike.sh`: installs the debug and androidTest APKs, discovers the runner with `$ADB shell pm list instrumentation`, then runs `am instrument -w -e class com.markxailabs.companion.spike.AnthropicSdkSpikeTest -e anthropicKey "<value read inside the script from the Keychain>" <runner>`. It never uses `set -x`, never echoes the key, prints the instrumentation result lines plus `KEY-PREFIX-IN-LOGCAT: <count>` (count of the key's first 12 characters in `logcat -d`; must be 0).
+- `ADB=/opt/homebrew/share/android-commandlinetools/platform-tools/adb`. A fresh first launch on the Fold: `$ADB uninstall com.markxailabs.markora` (failure allowed) → `scripts/gw :androidApp:installDebug` → `$ADB logcat -c` → `$ADB shell am start -n com.markxailabs.markora/.MainActivity` → `$ADB logcat -d -s markora:I`.
+- SDK spike runner `scripts/run-sdk-spike.sh`: installs the debug and androidTest APKs, discovers the runner with `$ADB shell pm list instrumentation`, then runs `am instrument -w -e class com.markxailabs.markora.spike.AnthropicSdkSpikeTest -e anthropicKey "<value read inside the script from the Keychain>" <runner>`. It never uses `set -x`, never echoes the key, prints the instrumentation result lines plus `KEY-PREFIX-IN-LOGCAT: <count>` (count of the key's first 12 characters in `logcat -d`; must be 0).
 
 <a id="c-05-probe-cli"></a>
 ## C-05 Plaud probe CLI (`tools/plaud-probe/probe.py`, D-01..D-05)

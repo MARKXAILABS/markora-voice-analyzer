@@ -13,7 +13,7 @@ On both the Mac and the Fold8, the operator installs the app from one shared Gra
 |---|---|---|
 | Framework | Kotlin 2.4.21 Multiplatform + Compose Multiplatform 1.13.0; modules `:shared` (Android-KMP library plugin, `android{}` + `jvm()`), `:androidApp` (`com.android.application`), `:desktopApp` (KMP `jvm()` + Compose Desktop) | One UI and core for both JVM targets, headless-testable on this Mac (D-15, correction C1) |
 | Build | Gradle wrapper 9.6.0 (checksum-pinned), AGP 9.5.3, daemon JVM 21, version catalog, `scripts/gw` as the only Mac entry; root `base` plugin so scans join `check` | Reproducible clean-clone builds; JDK 27 never runs the build (D-16, D-20, C-04) |
-| Identity | Frozen ID `com.markxailabs.companion` for applicationId, bundle ID, root package, data dirs, Keychain prefix; display name only from `APP_NAME` (env overrides `gradle.properties`) | The ID can never change after first install; the name already changed three times (D-17, D-18, C-02) |
+| Identity | Frozen ID `com.markxailabs.markora` for applicationId, bundle ID, root package, data dirs, Keychain prefix; display name only from `APP_NAME` (env overrides `gradle.properties`) | The ID can never change after first install; the name already changed three times (D-17, D-18, C-02) |
 | Data layer | Room 3.0.3 on `BundledSQLiteDriver` (sqlite 2.7.1), FTS5 `trigram` tokenizer; KSP per target | Same SQLite build with FTS5 on Android and macOS; trigram handles Devanagari, Latin and mixed text (D-24) |
 | Auth / secrets | No app login. Provider keys in the macOS Keychain (Android Keystore later); Plaud via its own DCR public client with PKCE (official route) | User's own keys and account; nothing on MarkX servers (D-01, D-31) |
 | Audio (desktop) | Concentus Opus decoder + own Ogg reader + Sonic time-stretch + `javax.sound` | ComposeMediaPlayer has no Opus and an empty `setRate` (D-25) |
@@ -21,7 +21,7 @@ On both the Mac and the Fold8, the operator installs the app from one shared Gra
 | LLM | Anthropic Java SDK 3.16.0 (androidTest-only in Phase 1), Ktor 3.6.2 OkHttp engine, OkHttp 5 resolved | Official SDK on both JVMs; proven on device first (D-23) |
 | Licence gate | Licensee 1.14.1 default-deny on both apps + copyleft header scan in `check`; `THIRD_PARTY.md` | No copyleft code ships (D-29, D-30) |
 | Deployment target | Debug APK via adb on the operator's Fold8; desktop app via `scripts/gw :desktopApp:run` (DMG packaging configured, unsigned); CI on GitHub-hosted ubuntu-latest, private repo | Personal use first; CI is the verdict (D-21, D-22) |
-| Directory layout | `shared/src/{commonMain,commonTest,jvmTest,androidDeviceTest}/kotlin/com/markxailabs/companion/…`; spikes live where the product will use them (no `spikes/` folder); tools in `tools/`, scripts in `scripts/` | D-27 |
+| Directory layout | `shared/src/{commonMain,commonTest,jvmTest,androidDeviceTest}/kotlin/com/markxailabs/markora/…`; spikes live where the product will use them (no `spikes/` folder); tools in `tools/`, scripts in `scripts/` | D-27 |
 
 ## Stack Touched in Phase 1
 
