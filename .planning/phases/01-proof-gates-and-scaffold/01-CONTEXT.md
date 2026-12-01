@@ -273,3 +273,6 @@ EXIT_GATE_CLEAN = true
 Exit gate — CLEAN — 2026-12-02 — after wave 2 merge; C-10 HI-4 `end_s` corrected 282.7 → 278.0 (01-03 execution finding: 282.7 lies inside a speech segment) — no checker run (one-value contract correction to match the executed, tested manifest; no task or gate text changed) — lint PASS (hard 0, 166,316 of 1,048,576 B live) · step0 PASS 0 / FAIL 25, all `MISSING` / SKIPPED-EXECUTED 9 (01-01..01-05) · consumers PASS (0 precise, 0 uncovered)
 plans_sha256 = 6900cc85133f54792f6dba154cdda63204685887fcfe1eeec578042558b719d3
 EXIT_GATE_CLEAN = true
+Exit gate — CLEAN — 2026-12-02 — 01-09 Task 1 gate corrected: fact name `metadata.registration_endpoint` → `metadata.authorization_server.registration_endpoint` (the name probe.py emits and test_probe.py:398 pins; C-05 does not fix it). Gate proven green on the real G1 (exit 0) and red with the line deleted (exit 1) — lint PASS · step0 PASS 0 / FAIL 23: 21 `MISSING` + 2 expected-red in unexecuted 01-12 (`v4_route_fake missing`, `no final v4 verdict`: guards now pass because probe.py and G1 exist; failures name absent work, not a broken gate) / SKIPPED-EXECUTED 11 · consumers PASS
+plans_sha256 = b0adc2305458ce25d9f5f072a0b470ff91786de785959d60af680341e6a4fe0b
+EXIT_GATE_CLEAN = true
