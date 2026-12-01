@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "markora"
-include(":shared", ":desktopApp")
+include(":shared", ":desktopApp", ":androidApp")
