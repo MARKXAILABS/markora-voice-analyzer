@@ -1,0 +1,55 @@
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.compose.compiler)
+}
+
+// C-02: env overrides gradle.properties; the regex keeps quotes, backslashes, '$' and '/' out of
+// the generated string literal and out of any path (T-04-02).
+val appName: String = providers.environmentVariable("APP_NAME")
+    .orElse(providers.gradleProperty("APP_NAME")).get()
+require(appName.matches(Regex("[\\p{L}\\p{N} ._-]{1,40}"))) {
+    "APP_NAME must be 1-40 letters, digits, spaces, '.', '_' or '-' (regex [\\p{L}\\p{N} ._-]{1,40}); got '$appName'"
+}
+
+val genAppConfig = tasks.register("genAppConfig") {
+    val name = appName // local copy: the action must not capture the script (configuration cache)
+    val out = layout.buildDirectory.dir("generated/appConfig/commonMain/kotlin")
+    inputs.property("appName", name)
+    outputs.dir(out)
+    outputs.cacheIf { true }
+    doLast {
+        val file = out.get().file("com/markxailabs/markora/AppConfig.kt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(
+            "package com.markxailabs.markora\n\n" +
+                "object AppConfig {\n    const val APP_NAME = \"$name\"\n}\n",
+        )
+    }
+}
+
+kotlin {
+    android {
+        namespace = "com.markxailabs.markora.shared"
+        compileSdk { version = release(37) { minorApiLevel = 1 } }
+        minSdk = 26
+    }
+    jvm()
+
+    sourceSets {
+        commonMain {
+            kotlin.srcDir(genAppConfig)
+            dependencies {
+                implementation(libs.compose.runtime)
+                implementation(libs.compose.foundation)
+                implementation(libs.material3)
+                implementation(libs.compose.ui)
+            }
+        }
+        jvmTest.dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.compose.ui.test)
+        }
+    }
+}
