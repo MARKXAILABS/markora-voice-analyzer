@@ -44,7 +44,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Success Criteria** (what must be TRUE):
 
   1. The ingest route is decided on evidence. Either a third-party OAuth client lists the operator's Plaud recordings and downloads one original audio file through the official Plaud developer API, or that route is shown blocked (error captured) and the v4 web-API fallback does the same without signing the phone's Plaud app out. The chosen route, account region and sign-in type are recorded. The device's firmware version (and BLE protocol, if readable) is noted; firmware updates are not blocked.
-  2. A Deepgram settings test on a hand-corrected golden set of the operator's own recordings (English, Hindi, Hinglish, 2+ speakers) scores word error rate, speaker accuracy, script consistency and cost for Nova-3 `language=multi`, `language=hi` and `detect_language`. It names the default language mode and the output-script policy, measures the token count of a 1-hour Hinglish transcript, and the scoring is a re-runnable command.
+  2. A Deepgram settings test on a golden set of public recordings with gold transcripts (English, Hindi, Hinglish, 2+ speakers; the operator has no recordings yet, so the verdict is marked `basis=public-set` and re-scored on real Plaud recordings in Phase 3), plus a per-language coverage pass over every Deepgram language with a free gold source, scores word error rate, speaker accuracy, script consistency and cost for Nova-3 `language=multi`, `language=hi` and `detect_language`. It names the default language mode and the output-script policy, measures the token count of a 1-hour Hinglish transcript, and the scoring is a re-runnable command.
   3. A clean checkout builds both app targets from one shared Gradle project (Android on a real device, macOS desktop app), and the first launch on each shows the recording-consent notice.
   4. Each platform spike reports go or no-go with evidence: the Anthropic Java SDK streams, returns structured output and hits the prompt cache on a real Android device; FTS5 trigram search finds Devanagari and Latin text on both targets; macOS plays Plaud Opus audio with seek and 1.5x speed (or the Concentus fallback is chosen); an exported MP3 imports through the Android share sheet and Mac drag-and-drop.
   5. `THIRD_PARTY.md` records the origin and licence of every reused piece of code, and an automated check fails the build if AGPL code appears.
@@ -59,15 +59,15 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion)*
 
 - [ ] 01-02-PLAN.md — Plaud probe, official MCP route, tested against a fake server (W2)
-- [ ] 01-03-PLAN.md — STT harness eval.py (transcribe/score/tokens) with verified, hash-pinned packages (W2)
+- [ ] 01-03-PLAN.md — STT harness eval.py (transcribe/score/tokens, coverage pass) with verified, hash-pinned packages; stdlib fetch_public.py for the public golden set (W2)
 - [ ] 01-04-PLAN.md — Walking skeleton: toolchain, Gradle, shared consent screen, desktop app, APP_NAME (W2)
-- [ ] 01-05-PLAN.md — Operator preflight script and the one-message operator inputs (W2)
+- [ ] 01-05-PLAN.md — Operator preflight script and the one-message operator inputs: keys, Plaud, Fold (W2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
 - [ ] 01-06-PLAN.md — Android app: consent, share import, Anthropic SDK spike build (W3)
 - [ ] 01-09-PLAN.md — Gate 1 run: signed-in probe by the operator, redacted G1 evidence (W3)
-- [ ] 01-10-PLAN.md — Gate 2 run: references, candidate matrix, tokens, SC-2 score (W3)
+- [ ] 01-10-PLAN.md — Gate 2 run: public golden-set fetch and refs freeze, candidate matrix, coverage pass, tokens, SC-2 score (W3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
@@ -120,7 +120,7 @@ Plans:
 **Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, STT-13, UI-01, UI-03
 **Success Criteria** (what must be TRUE):
 
-  1. A new recording is transcribed automatically by Deepgram, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 word error rate for the chosen Deepgram setting.
+  1. A new recording is transcribed automatically by Deepgram, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 word error rate for the chosen Deepgram setting, and the Phase 1 decision is re-scored on at least 2 of the operator's real Plaud recordings (D-07 validity limit); if the default language mode changes, the new verdict is recorded.
   2. Each recording shows its processing state (queued, transcribing, failed with a working retry). Killing the app mid-transcription and relaunching resumes the same provider job, with no second submission and no second charge.
   3. A real 30-hour recording transcribes completely in ~1-hour chunks: no chunk hits Deepgram's 10-minute timeout, timestamps run continuously to the end of the audio, the same speaker keeps the same label in hour 1 and hour 30, and the 30-hour transcript scrolls and seeks smoothly on both apps.
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.

@@ -41,7 +41,8 @@
 | language_hint | INTEGRATE | |
 | language-hi-monolingual | INTEGRATE | |
 | detect_language | INTEGRATE | |
-| nova-2-drafts | INTEGRATE | |
+| nova-2-drafts | OPT-OUT | not needed — replaced by dataset gold transcripts (D-08) |
+| language-per-code-coverage-pass | INTEGRATE | |
 | keyterm | INTEGRATE | |
 | diarize_model | INTEGRATE | |
 | utterances | INTEGRATE | |
@@ -53,6 +54,19 @@
 | redact | OPT-OUT | not needed — transcripts stay on the user's devices |
 | project-balances | OPT-OUT | not needed — the harness ledger estimates spend and the cap is enforced locally (D-33) |
 | text-to-speech | OPT-OUT | explicitly out of scope — no speech output feature |
+
+## API Coverage — public speech datasets (`tools/stt-eval/fetch_public.py`, anonymous GETs; plans 01-03, 01-10)
+
+| capability | decision | reason |
+|---|---|---|
+| hf-datasets-server-rows (DiarBench, MUCS mirror, AMI transcripts) | INTEGRATE | |
+| hf-resolve-files (FLEURS test.tsv, streamed test.tar.gz head) | INTEGRATE | |
+| ami-mirror-mix-headset | INTEGRATE | |
+| ami-utterance-reconstruction (fallback when the mirror fails) | INTEGRATE | |
+| openslr-104-full-archive | OPT-OUT | not needed — the HF mirror serves per-segment rows; the 443 MB archive is avoided |
+| common-voice | OPT-OUT | explicitly out of scope — needs an account and terms (Mozilla Data Collective) |
+| diarbench-in-the-wild-rows | OPT-OUT | explicitly out of scope — YouTube-derived; the underlying videos' licence is unclear (D-07) |
+| hf-auth-token | OPT-OUT | not needed — every source used is ungated and anonymous |
 
 ## API Coverage — Anthropic Messages API (plans 01-03, 01-06, 01-13)
 
