@@ -21,7 +21,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 - [ ] **STT-03**: Speech in any language Deepgram supports is transcribed: the default is Nova-3 multilingual code-switching (`language=multi`, 55 languages, Hindi + English mixed), and the user can pin one language per recording or globally (any Nova-3 monolingual language, Nova-2 fallback). The default setting for Hinglish (`multi` vs `hi`) is chosen by measured word error rate on a golden set of the operator's own recordings
 - [ ] **STT-04**: User can rename a speaker and the name updates everywhere in that recording
 - [ ] **STT-05**: User can maintain a custom vocabulary (names, jargon) that is sent to Deepgram as key terms and used by an LLM correction pass
-- [ ] **STT-06**: User can re-transcribe with another provider without losing speaker names or manual edits
+- [ ] **STT-06**: User can re-transcribe with another Deepgram model or language setting without losing speaker names or manual edits
 - [ ] **STT-07**: User can edit transcript text and use find-and-replace
 - [ ] **STT-11**: Recordings of 4+ hours transcribe successfully (whole-file where the provider allows, overlapped chunking otherwise)
 
