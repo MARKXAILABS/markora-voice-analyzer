@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from fractions import Fraction
 from pathlib import Path
@@ -317,7 +318,386 @@ def test_score_synthetic_offline():
     ok("score_synthetic_offline")
 
 
+# ---------------------------------------------------------------- Task 2
+
+KEY = "fake-test-key-fake-test-key"  # synthetic, never a real credential
+
+
+class FakeOpener:
+    """Stands in for urlopen; answer(req) returns (status, body bytes)."""
+
+    def __init__(self, answer=None, before=None):
+        self.calls, self.answer, self.before = [], answer or (lambda req: (200, b"{}")), before
+
+    def __call__(self, req, timeout=None):
+        if self.before:
+            self.before(req)
+        self.calls.append(req)
+        status, body = self.answer(req)
+        if status != 200:
+            raise urllib.error.HTTPError(req.full_url, status, "err", {}, io.BytesIO(body))
+        return io.BytesIO(body)
+
+
+def dg_answer(req):
+    return 200, json.dumps(response([("hello", 0), ("world", 1)])).encode()
+
+
+@contextlib.contextmanager
+def harness(opener, duration=F(300), cap=None):
+    """Install the fake opener, a fake key reader and a fixed ffprobe duration."""
+    saved = ev.OPENER, ev.read_key, ev.duration_s, ev.os.environ.get("HOLO_STT_CAP_USD")
+    ev.OPENER, ev.read_key, ev.duration_s = opener, (lambda svc: KEY), (lambda path: duration)
+    if cap is not None:
+        ev.os.environ["HOLO_STT_CAP_USD"] = cap
+    try:
+        yield
+    finally:
+        ev.OPENER, ev.read_key, ev.duration_s = saved[:3]
+        ev.os.environ.pop("HOLO_STT_CAP_USD", None)
+        if saved[3] is not None:
+            ev.os.environ["HOLO_STT_CAP_USD"] = saved[3]
+
+
+COVERAGE = {"languages_pinned_utc": "2026-12-02T00:00:00Z", "untested": ["ab", "ady", "ak"],
+            "items": [{"id": "COV-fr", "lang": "fr", "multi": True, "metric": "wer"},
+                      {"id": "COV-ja", "lang": "ja", "multi": True, "metric": "cer"},
+                      {"id": "COV-brx", "lang": "brx", "multi": False, "metric": "wer"}]}
+COV_REF = {"COV-fr": "S1: Le chat dort, sur le tapis.\n", "COV-ja": "S1: 猫は 寝ている\n", "COV-brx": "S1: बर' आं\n"}
+
+
+def make_full(root, coverage=True, long=True):
+    """Golden dir with clips (C1-C4 caches), a long file and coverage items (no L/M caches)."""
+    extra = {}
+    if long:
+        extra["long"] = {"id": "LONG", "file": "audio/LONG.wav", "source": {}}
+    if coverage:
+        extra["coverage"] = {**COVERAGE, "items": [{**i, "file": f"coverage/{i['id']}.wav", "source": {}}
+                                                   for i in COVERAGE["items"]]}
+    root = Path(root)
+    if coverage:  # coverage refs exist before make_golden writes refs.lock
+        (root / "coverage").mkdir(parents=True, exist_ok=True)
+        for i in COVERAGE["items"]:
+            (root / f"coverage/{i['id']}.wav").write_bytes(b"RIFF-cov-" + i["id"].encode())
+            (root / f"coverage/{i['id']}.txt").write_text(COV_REF[i["id"]], encoding="utf-8")
+    make_golden(root, extra=extra)
+    if long:
+        (root / "audio/LONG.wav").write_bytes(b"RIFF-synthetic-long")
+    return root
+
+
+def golden_of(root):
+    return json.loads((Path(root) / "golden.json").read_text(encoding="utf-8"))
+
+
+def test_query_fixed_options():
+    assert ev.FIXED_OPTIONS == ("model=nova-3&smart_format=true&punctuate=true&diarize_model=v2"
+                                "&utterances=true&mip_opt_out=true")
+    assert ev.query("C1") == ("diarize_model=v2&language=multi&mip_opt_out=true&model=nova-3"
+                              "&punctuate=true&smart_format=true&utterances=true")
+    from urllib.parse import parse_qsl
+    qs = [ev.query(c) for c in ("C1", "C2", "C3", "C4")] + [ev.query("C5", keyterms=["a b"] * 5),
+                                                             ev.query("L", lang="fr"), ev.query("M")]
+    for q in qs:
+        p = parse_qsl(q)
+        assert ("mip_opt_out", "true") in p and all(k != "diarize" for k, _ in p) and p == sorted(p), q
+    assert [v for k, v in parse_qsl(ev.query("C2")) if k == "language_hint"] == ["en", "hi"]
+    assert sum(k == "keyterm" for k, _ in parse_qsl(qs[4])) == 5
+    with tempfile.TemporaryDirectory() as d:
+        make_golden(d)
+        Path(d, "keyterms.txt").write_text("Markora\nDeepgram\n\nPlaud\nHinglish\n", encoding="utf-8")
+        op = FakeOpener(dg_answer)
+        with harness(op):
+            code, _, err = run(["transcribe", "--golden", d, "--configs", "C5"])
+        assert code == 2 and "keyterms.txt has 4" in err and not op.calls, (code, err)
+        Path(d, "keyterms.txt").write_text("Markora\nDeepgram\nPlaud\nHinglish\nNova\n", encoding="utf-8")
+        with harness(op):
+            code, _, err = run(["transcribe", "--golden", d, "--configs", "C5"])
+        assert code == 0 and len(op.calls) == 3, (code, err)
+        assert all(parse_qsl(c.full_url.split("?", 1)[1]).count(("keyterm", "Nova")) == 1 for c in op.calls)
+    ok("query_fixed_options")
+
+
+def test_coverage_configs():
+    with tempfile.TemporaryDirectory() as d:
+        make_full(d)
+        g = golden_of(d)
+        ids = lambda js: sorted(j[0] for j in js)
+        assert ids(ev.jobs(Path(d), g, ["C1", "C3"], False)) == ["EN1", "EN1", "HG1", "HG1", "HG2", "HG2"]
+        assert ids(ev.jobs(Path(d), g, ["C1", "C2"], True)) == ["LONG", "LONG"]
+        lj = ev.jobs(Path(d), g, ["L"], False)
+        assert ids(lj) == ["COV-brx", "COV-fr", "COV-ja"]
+        assert {j[0]: j[3] for j in lj}["COV-ja"] == ev.query("L", lang="ja")
+        assert ids(ev.jobs(Path(d), g, ["M"], False)) == ["COV-fr", "COV-ja"]
+        assert ids(ev.jobs(Path(d), g, ["L", "M"], True)) == ["COV-brx", "COV-fr", "COV-fr", "COV-ja", "COV-ja"]
+    ok("coverage_configs")
+
+
+def test_refs_freeze():
+    with tempfile.TemporaryDirectory() as d:
+        make_full(d)
+        Path(d, "coverage/COV-ja.txt").unlink()
+        op = FakeOpener(dg_answer)
+        with harness(op):
+            code, _, err = run(["transcribe", "--golden", d, "--configs", "C1"])
+        assert code == 3 and "coverage/COV-ja.txt" in err and not op.calls, (code, err)
+    with tempfile.TemporaryDirectory() as d:
+        make_full(d)
+        lock = Path(d, "refs.lock")
+        want = lock.read_text()
+        lock.unlink()
+        seen = []
+        op = FakeOpener(dg_answer, before=lambda req: seen.append(lock.is_file() and lock.read_text() == want))
+        with harness(op):
+            code, _, _ = run(["transcribe", "--golden", d, "--configs", "C1"])
+        assert code == 0 and seen and all(seen), seen
+        assert lock.read_text() == want and all("  " in ln for ln in want.splitlines())
+        assert [ln.split("  ")[1] for ln in want.splitlines()] == sorted(ln.split("  ")[1] for ln in want.splitlines())
+        before = lock.stat().st_mtime_ns
+        with harness(FakeOpener(dg_answer)):
+            assert run(["transcribe", "--golden", d, "--configs", "C2"])[0] == 0
+        assert lock.stat().st_mtime_ns == before and lock.read_text() == want
+        Path(d, "refs/HG1.txt").write_text(REF_HG1 + "S1: changed\n", encoding="utf-8")
+        op = FakeOpener(dg_answer)
+        with harness(op):
+            code, _, err = run(["transcribe", "--golden", d, "--configs", "C3"])
+        assert code == 3 and not op.calls and lock.read_text() == want, (code, err)
+    ok("refs_freeze")
+
+
+def ledger_with(d, usd):
+    p = Path(d, "cache/ledger.jsonl")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"utc": "x", "item": "old", "config": "C1", "duration_s": "60", "list_usd": usd}) + "\n")
+
+
+def test_cap_boundary():
+    rate = F("0.0052")
+    for projected, want_code, want_calls in ((F("0.20"), 4, 0), (F("0.10"), 0, 1)):
+        with tempfile.TemporaryDirectory() as d:
+            make_golden(d, clips=[{"id": "EN1", "class": "en", "speakers": 2},
+                                  {"id": "HG1", "class": "hinglish", "speakers": 2},
+                                  {"id": "HG2", "class": "hinglish", "speakers": 2}], configs=())
+            ledger_with(d, "4.90")
+            op = FakeOpener(dg_answer)
+            with harness(op, duration=projected * 60 / rate, cap="5.00"):
+                code, _, err = run(["transcribe", "--golden", d, "--configs", "C1"])
+            assert len(op.calls) == want_calls and code == want_code, (projected, code, err)
+            if want_code == 4:
+                assert "HOLO_STT_CAP_USD" in err
+    ok("cap_boundary")
+
+
+def test_cache_hit_no_request():
+    with tempfile.TemporaryDirectory() as d:
+        make_golden(d, configs=())
+        op = FakeOpener(dg_answer)
+        with harness(op):
+            assert run(["transcribe", "--golden", d, "--configs", "C1"])[0] == 0
+        assert len(op.calls) == 3
+        led = Path(d, "cache/ledger.jsonl").read_text().splitlines()
+        assert len(led) == 3 and json.loads(led[0])["config"] == "C1"
+        assert F(json.loads(led[0])["list_usd"]) == F(300, 60) * F("0.0052")
+        op2 = FakeOpener(dg_answer)
+        with harness(op2):
+            assert run(["transcribe", "--golden", d, "--configs", "C1"])[0] == 0
+        assert not op2.calls and len(Path(d, "cache/ledger.jsonl").read_text().splitlines()) == 3
+        req = op.calls[0]
+        assert req.get_method() == "POST" and req.full_url.startswith("https://api.deepgram.com/v1/listen?")
+        assert req.get_header("Content-type") == "audio/wav" and req.data.startswith(b"RIFF")
+        metas = list(Path(d, "cache").glob("*/C1-*.meta.json"))
+        assert len(metas) == 3 and not list(Path(d, "cache").rglob("*.tmp"))
+        m = json.loads(metas[0].read_text())
+        assert m["status"] == 200 and m["config"] == "C1" and m["query"] == ev.query("C1") and "wall_s" in m
+    ok("cache_hit_no_request")
+
+
+def test_non200_writes_nothing():
+    with tempfile.TemporaryDirectory() as d:
+        make_golden(d, configs=())
+        op = FakeOpener(lambda req: (500, b'{"err":"boom","echo":"Token ' + KEY.encode() + b'"}'))
+        with harness(op):
+            code, out, err = run(["transcribe", "--golden", d, "--configs", "C1"])
+        assert code == 1 and len(op.calls) == 1 and "500" in out + err, (code, out, err)
+        assert KEY not in out + err
+        assert not list(Path(d).rglob("C1-*")) and not Path(d, "cache/ledger.jsonl").exists()
+    ok("non200_writes_nothing")
+
+
+def test_coverage_4xx_recorded():
+    with tempfile.TemporaryDirectory() as d:
+        make_full(d)
+        def ans(req):
+            return (400, b'{"err":"INVALID_QUERY_PARAMETER ' + KEY.encode() + b'"}') if "language=brx" in req.full_url \
+                else dg_answer(req)
+        op = FakeOpener(ans)
+        with harness(op):
+            code, _, err = run(["transcribe", "--golden", d, "--configs", "L"])
+        assert code == 0 and len(op.calls) == 3, (code, err)
+        errs = list(Path(d, "cache").glob("*/L-*.error.json"))
+        assert len(errs) == 1
+        e = json.loads(errs[0].read_text())
+        assert e["status"] == 400 and KEY not in errs[0].read_text()
+        assert len([f for f in Path(d, "cache").glob("*/L-*") if re.fullmatch(r"L-[0-9a-f]{12}\.json", f.name)]) == 2
+        op = FakeOpener(lambda req: (400, b"bad"))
+        with harness(op):
+            code, _, _ = run(["transcribe", "--golden", d, "--configs", "C1"])
+        assert code == 1 and len(op.calls) == 1 and not list(Path(d, "cache").glob("*/C1-*"))
+    ok("coverage_4xx_recorded")
+
+
+def write_cov_cache(d, item, cfg, resp=None, status=None):
+    g = golden_of(d)
+    it = next(i for i in g["coverage"]["items"] if i["id"] == item)
+    sha = hashlib.sha256(Path(d, it["file"]).read_bytes()).hexdigest()
+    q = ev.query(cfg, lang=it["lang"])
+    p = ev.cache_file(Path(d), sha, cfg, q, ".error.json" if status else ".json")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"status": status, "body": "x"} if status else resp, ensure_ascii=False), encoding="utf-8")
+
+
+def text_resp(text):
+    r = response([(w, 0) for w in text.split()])
+    r["results"]["channels"][0]["alternatives"][0]["transcript"] = text
+    return r
+
+
+def write_long_and_tokens(d, configs=("C1", "C2"), duration=1800.0):
+    sha = hashlib.sha256(Path(d, "audio/LONG.wav").read_bytes()).hexdigest()
+    for c in configs:
+        p = ev.cache_file(Path(d), sha, c, ev.query(c))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(response([("hello", 0), ("world", 1)], duration=duration)))
+        ev.cache_file(Path(d), sha, c, ev.query(c), ".meta.json").write_text(json.dumps({"wall_s": "42.0"}))
+        for m in ev.MODELS:
+            for lay in ("S1", "S2"):
+                Path(p.parent, f"tokens-{m}-{lay}-{c}.json").write_text(json.dumps({"input_tokens": 1100}))
+                Path(p.parent, f"tokens-{m}-{lay}-baseline.json").write_text(json.dumps({"input_tokens": 100}))
+
+
+def test_coverage_informational():
+    with tempfile.TemporaryDirectory() as d:
+        make_full(d)
+        write_long_and_tokens(d)
+        _, before, _ = run(["score", "--golden", d])
+        write_cov_cache(d, "COV-fr", "L", text_resp("le chat dort sur un tapis"))
+        write_cov_cache(d, "COV-ja", "L", text_resp("猫は寝て いる"))
+        write_cov_cache(d, "COV-brx", "L", status=400)
+        write_cov_cache(d, "COV-fr", "M", text_resp("le chat dort sur le tapis"))
+        code, mid, err = run(["score", "--golden", d])
+        assert code == 0, err
+        lines = mid.splitlines()
+        assert "COVERAGE fr L WER 16.67 n=6" in lines, lines
+        assert "COVERAGE ja L CER 0.00 n=6" in lines, lines
+        assert "COVERAGE fr M WER 0.00 n=6" in lines
+        assert any(ln.startswith("COVERAGE brx L ERROR 400") for ln in lines)
+        assert "COVERAGE (informational, never part of the decision, D-34)" in lines
+        assert "COVERAGE-UNTESTED (3): ab ady ak — no free gold source" in lines
+        assert lines[-1] == "COMPLETE: no"  # M missing for the multi item ja
+        cov = [ln for ln in lines if re.match(r"^COVERAGE \S+ [LM] ", ln)]
+        assert cov == sorted(cov, key=lambda ln: ln.split()[1:3]), cov
+        write_cov_cache(d, "COV-ja", "M", text_resp("猫は 寝ている"))
+        _, after, _ = run(["score", "--golden", d])
+        assert after.splitlines()[-1] == "COMPLETE: yes"
+        pick = lambda o: [ln for ln in o.splitlines() if ln.split(":")[0] in
+                          ("DEFAULT-MODE", "SCRIPT-POLICY", "ENGLISH-GUARD", "SPEAKER-GUARD", "DECISION-STRENGTH")]
+        assert pick(before) == pick(mid) == pick(after) and len(pick(after)) == 5
+        assert "猫" not in after and "chat" not in after
+    ok("coverage_informational")
+
+
+def test_three_subcommands():
+    p = ev.parser()
+    sub = next(a for a in p._actions if isinstance(a, ev.argparse._SubParsersAction))
+    assert sorted(sub.choices) == ["score", "tokens", "transcribe"]
+    ok("three_subcommands")
+
+
+def test_tokens_layouts():
+    r = response([("namaste", 0), ("ji", 0), ("hello", 1)])
+    r["results"]["utterances"][1]["start"] = 3725.4
+    assert ev.s1_text(r) == "[00:00:00] S0: namaste ji\n[01:02:05] S1: hello"
+    b1 = ev.token_body("claude-haiku-5-5", "S1", r)
+    assert b1["model"] == "claude-haiku-5-5" and b1["messages"][0]["role"] == "user"
+    c1 = b1["messages"][0]["content"]
+    assert c1[0] == {"type": "text", "text": ev.s1_text(r)} and c1[1] == {"type": "text", "text": "Summarize."}
+    b2 = ev.token_body("claude-opus-5-5", "S2", r)
+    doc = b2["messages"][0]["content"][0]
+    assert doc["type"] == "document" and doc["citations"] == {"enabled": True}
+    assert doc["source"]["type"] == "content" and len(doc["source"]["content"]) == 2
+    assert doc["source"]["content"][0] == {"type": "text", "text": "[u0 00:00:00-00:00:01 S0] namaste ji"}
+    for lay in ("S1", "S2"):
+        base = json.dumps(ev.token_body("claude-opus-5-5", lay, None))
+        assert "namaste" not in base and len(base) < len(json.dumps(ev.token_body("claude-opus-5-5", lay, r)))
+    with tempfile.TemporaryDirectory() as d:
+        make_full(d, coverage=False)
+        op = FakeOpener()
+        with harness(op):
+            code, _, err = run(["tokens", "--golden", d, "--configs", "C1,C2"])
+        assert code == 2 and "MISSING" in err and not op.calls, (code, err)
+        write_long_and_tokens(d, duration=1800.0)
+        sha = hashlib.sha256(Path(d, "audio/LONG.wav").read_bytes()).hexdigest()
+        for f in Path(d, "cache", sha).glob("tokens-*"):
+            f.unlink()
+        def ans(req):
+            body = json.loads(req.data)
+            return 200, json.dumps({"input_tokens": 100 if "namaste" not in req.data.decode() and "hello" not in
+                                    req.data.decode() else 1100}).encode()
+        op = FakeOpener(ans)
+        with harness(op):
+            code, _, err = run(["tokens", "--golden", d, "--configs", "C1,C2"])
+        assert code == 0, err
+        assert len(op.calls) == 3 * 2 * 3  # 3 models x 2 layouts x (2 configs + baseline)
+        req = op.calls[0]
+        assert req.full_url == "https://api.anthropic.com/v1/messages/count_tokens"
+        assert req.get_header("Anthropic-version") == "2026-10-21" and req.get_header("X-api-key") == KEY
+        assert len(list(Path(d, "cache", sha).glob("tokens-*.json"))) == 18
+        op2 = FakeOpener()
+        with harness(op2):
+            assert run(["tokens", "--golden", d, "--configs", "C1,C2"])[0] == 0 and not op2.calls
+        _, out, _ = run(["score", "--golden", d])
+        assert "TOKENS-PER-HOUR claude-opus-5-5 S1 C1: 2000" in out.splitlines(), out
+        assert "PROCESSING-TIME C1: 42.0 s wall for 1800.0 s audio" in out.splitlines()
+    ok("tokens_layouts")
+
+
+def test_key_reader_only():
+    calls = []
+    real = ev.subprocess.run
+    ev.subprocess.run = lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, KEY + "\n", "")
+    try:
+        assert ev.read_key("holo-deepgram") == KEY
+    finally:
+        ev.subprocess.run = real
+    import getpass
+    assert calls == [["security", "find-generic-password", "-s", "holo-deepgram", "-a", getpass.getuser(), "-w"]]
+    src = EVAL.read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    fn = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    sec = [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "security"]
+    assert len(sec) == 1 and sec[0] in list(ast.walk(fn["read_key"])), "security only inside read_key"
+    env_keys = re.findall(r"environ(?:\.get)?\(?\[?[\"']([A-Z_]+)", src)
+    assert set(env_keys) <= {"HOLO_GOLDEN_DIR", "HOLO_STT_CAP_USD"}, env_keys
+    with tempfile.TemporaryDirectory() as d:
+        make_golden(d, configs=())
+        op = FakeOpener(lambda req: (200, json.dumps(response([("hi", 0)])).encode()))
+        with harness(op):
+            code, out, err = run(["transcribe", "--golden", d, "--configs", "C1"])
+        assert code == 0 and op.calls[0].get_header("Authorization") == "Token " + KEY
+        assert KEY not in out + err and KEY not in op.calls[0].full_url
+        for f in Path(d).rglob("*"):
+            if f.is_file():
+                assert KEY.encode() not in f.read_bytes(), f
+    ok("key_reader_only")
+
+
 if __name__ == "__main__":
+    failed = []
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
-            fn()
+            try:
+                fn()
+            except Exception as e:  # report every failing test, then exit non-zero
+                failed.append(name)
+                print(f"FAIL {name[5:]}: {type(e).__name__}: {e}"[:400])
+    sys.exit(1 if failed else 0)
