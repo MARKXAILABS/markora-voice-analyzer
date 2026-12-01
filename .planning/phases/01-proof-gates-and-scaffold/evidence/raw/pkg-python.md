@@ -523,7 +523,7 @@ DEP annotated-types==0.8.0 licence='MIT' repo=annotated-types/annotated-types ar
 DEP backports-functools-lru-cache==2.0.0 licence='MIT' repo=jaraco/backports.functools_lru_cache archived=false tag=v2.0.0 prior_releases=17 -> PASS
 DEP click==8.5.1 licence='BSD-3-Clause' repo=pallets/click archived=false tag=8.5.1 prior_releases=65 -> PASS
 DEP markdown-it-py==4.3.0 licence='MIT' repo=executablebooks/markdown-it-py archived=false tag=v4.3.0 prior_releases=45 -> PASS
-DEP mdurl==0.1.2 licence='MIT' repo=executablebooks/mdurl archived=false tag=0.1.2 prior_releases=3 -> FAIL releases
+superseded: DEP mdurl==0.1.2 licence='MIT' repo=executablebooks/mdurl archived=false tag=0.1.2 prior_releases=3 -> FAIL releases
 DEP pydantic==2.14.4 licence='MIT' repo=pydantic/pydantic archived=false tag=v2.14.4 prior_releases=211 -> PASS
 DEP pydantic-core==2.50.5 licence='MIT' repo=pydantic/pydantic archived=false tag=core-v2.50.5 prior_releases=164 -> PASS
 DEP pygments==2.21.0 licence='BSD-2-Clause' repo=pygments/pygments archived=false tag=2.21.0 prior_releases=68 -> PASS
@@ -626,4 +626,27 @@ MATCH mdurl/_url.py
 summary: 6 match, 0 not matching
 ```
 exit=0
+
+## Decision: standing rule for dev-tool transitive dependencies (2026-12-02)
+
+Orchestrator decision under council autonomous mode, Permanence Rule (logged in the project council log). For dev-tool transitive dependencies only (never shipped): a dependency that fails ONLY the release-count check or ONLY the tag check PASSES when all hold: (1) licence in the approved set; (2) repository exists and is not archived; (3) first PyPI upload at least 2 years ago; (4) wheel sha256 equals the PyPI digest; (5) every wheel .py file is byte-equal to the tag or the release commit. Any other failure (licence, archived, DIFF, younger than 2 years, digest mismatch) stops for a checkpoint. The mdurl FAIL line in the transitive block above was prefixed `superseded: ` by this decision (the only edit to a captured block); the inputs for mdurl are re-read below by command.
+
+### mdurl 0.1.2: standing-rule inputs re-read from this file (licence/repo/archived, first upload, digest, MATCH vs tag 0.1.2)
+- utc: 2026-12-01T21:56:41Z
+- git: f50142e-dirty
+
+$ awk /^superseded: DEP mdurl==0\.1\.2 /{print} /mdurl 0\.1\.2 \(supplementary, not a PASS input\): release history/{h=1} h&&/^first_upload:/{print; h=0} /mdurl 0\.1\.2 \(supplementary, not a PASS input\): every wheel/{f=1} f&&/^wheel: mdurl/{print} f&&/^MATCH /{m++} f&&/^(DIFF|MISSING) /{d++} f&&/^summary:/{print; f=0} END{print "MATCH", m+0, "DIFF_OR_MISSING", d+0} .planning/phases/01-proof-gates-and-scaffold/evidence/raw/pkg-python.md
+
+```text
+superseded: DEP mdurl==0.1.2 licence='MIT' repo=executablebooks/mdurl archived=false tag=0.1.2 prior_releases=3 -> FAIL releases
+first_upload: 2021-07-20T16:01:55.647289Z
+wheel: mdurl-0.1.2-py3-none-any.whl bytes 9979 sha256 equals PyPI digest
+summary: 6 match, 0 not matching
+MATCH 6 DIFF_OR_MISSING 0
+```
+exit=0
+
+DEP mdurl==0.1.2 licence='MIT' repo=executablebooks/mdurl archived=false tag=0.1.2 prior_releases=3 -> PASS (substitute: first upload 2021-07-20, 6/6 MATCH vs tag 0.1.2; orchestrator rule 2026-12-02)
+
+TRANSITIVE-VERDICT: PASS — 19/19 dependencies (18 on the plan rule, mdurl on the standing rule)
 

@@ -1,0 +1,3 @@
+# STT harness deps (D-09). Never add indic-transliteration extras: they pull an AGPL package.
+jiwer==4.0.0
+indic-transliteration==2.3.83
