@@ -88,6 +88,13 @@ class OpusPlayer(path: Path) : Closeable {
         return null
     }
 
+    /** RED stub (01-08 Task 2): reports the target without moving the cursor. */
+    fun seekTo(seconds: Double): Double = seconds
+
+    /** RED stub (01-08 Task 2): plain decode, speed ignored. */
+    fun stream(speed: Float, inputSeconds: Double = Double.POSITIVE_INFINITY): Sequence<ShortArray> =
+        generateSequence { read() }
+
     /** Decodes the whole stream from the start and counts output samples per channel. */
     fun decodeAll(): DecodeStats {
         position(base)
