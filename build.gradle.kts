@@ -15,4 +15,10 @@ val appNameScan = tasks.register<Exec>("appNameScan") {
     workingDir = layout.projectDirectory.asFile
     commandLine("bash", "scripts/app-name-scan.sh")
 }
-tasks.named("check") { dependsOn(appNameScan) }
+
+// D-30: copyleft licence header / SPDX scan (exit 0 clean / 1 hit / 2 error).
+val licenceHeaderScan = tasks.register<Exec>("licenceHeaderScan") {
+    workingDir = layout.projectDirectory.asFile
+    commandLine("bash", "scripts/licence-header-scan.sh")
+}
+tasks.named("check") { dependsOn(appNameScan, licenceHeaderScan) }
