@@ -1,0 +1,148 @@
+# Requirements: MarkX Recall
+
+**Defined:** 2026-12-01 (auto mode; council-decided, operator review pending)
+**Core Value:** Every Plaud recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.
+
+Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft IDs), `ARCHITECTURE.md`, `PITFALLS.md`, `STACK.md`, `SUMMARY.md`.
+
+## v1 Requirements
+
+### Ingest (getting audio off the Plaud Note Pro)
+
+- [ ] **SYNC-01**: User connects their Plaud account once (official Plaud OAuth developer API first; unofficial web API only as a fallback behind the same interface), and new recordings appear in the app without manual file handling
+- [ ] **SYNC-02**: Audio is never deleted from the device or Plaud cloud by the app; a recording counts as "safe" only after the local copy's SHA-256 checksum is verified
+- [ ] **SYNC-04**: User can import any audio file (m4a/mp3/wav/ogg/opus) via the Android share sheet, Mac drag-and-drop, or a Google Drive inbox folder
+- [ ] **SYNC-05**: A sync that returns zero recordings when the account has recordings raises a visible alert instead of reporting success
+
+### Transcription (BYOK speech-to-text)
+
+- [ ] **STT-01**: Each new recording is transcribed automatically by the user's chosen provider (ElevenLabs Scribe, Sarvam, AssemblyAI, Deepgram at minimum), through a crash-safe job queue that never pays twice for the same audio
+- [ ] **STT-02**: Transcripts carry speaker labels and word-level timestamps
+- [ ] **STT-03**: English, Hindi and Hinglish transcribe accurately; the default provider is chosen by measured word error rate on a golden set of the operator's own recordings
+- [ ] **STT-04**: User can rename a speaker and the name updates everywhere in that recording
+- [ ] **STT-05**: User can maintain a custom vocabulary (names, jargon) that is sent to the provider where supported and used by an LLM correction pass
+- [ ] **STT-06**: User can re-transcribe with another provider without losing speaker names or manual edits
+- [ ] **STT-07**: User can edit transcript text and use find-and-replace
+- [ ] **STT-11**: Recordings of 4+ hours transcribe successfully (whole-file where the provider allows, overlapped chunking otherwise)
+
+### Summaries and templates (LLM)
+
+- [ ] **SUM-01**: A summary is generated automatically after transcription with a default template
+- [ ] **SUM-02**: User can pick from ~15 built-in templates (meeting, lecture, interview, 1:1, sales call, brainstorm, journal, phone call, …) and write custom ones
+- [ ] **SUM-03**: User can run several templates on one recording; each result is its own tab
+- [ ] **SUM-04**: Action items are extracted with owner and due date when stated, each backed by a verbatim quote
+- [ ] **SUM-05**: Auto mode picks a template from the content; the user can override
+- [ ] **SUM-06**: User can attach text notes and photos to a recording as summary context
+- [ ] **SUM-07**: Recordings get an auto title and suggested tags
+- [ ] **SUM-08**: User can save "recipes" (reusable prompts such as follow-up email or PRD draft) and run them on any recording
+- [ ] **SUM-09**: Summary claims link to the transcript lines they came from
+
+### Mind maps
+
+- [ ] **MAP-01**: A mind map is generated for each recording
+- [ ] **MAP-02**: User can export the mind map as PNG and as a Markdown outline
+- [ ] **MAP-03**: Mind map is interactive: expand/collapse, edit nodes, and tap a node to open Ask or Idea chat about it
+
+### Ask and search
+
+- [ ] **ASK-01**: User can chat with one recording; answers cite timestamps and tapping a citation plays that moment
+- [ ] **ASK-02**: User can chat across the whole library or a folder, with citations
+- [ ] **ASK-03**: User can save a chat answer as a tab on the recording
+- [ ] **SRCH-01**: Full-text search across transcripts, summaries and titles (Devanagari and Latin script) jumps to the matching moment
+
+### Memory
+
+- [ ] **MEM-01**: People, organisations, projects, topics, decisions, commitments and ideas are extracted from each recording and merged across the library
+- [ ] **MEM-02**: Newly extracted facts land in a memory inbox for one-tap confirm, edit or reject; nothing becomes "known" silently
+- [ ] **MEM-03**: Each person, project and topic has a page with a profile, mention timeline, open commitments and linked recordings
+- [ ] **MEM-05**: A commitments tracker lists every promise across recordings with status and a link to its source moment
+
+### Idea discussion
+
+- [ ] **IDEA-01**: User can open an idea discussion from a recording, passage or mind-map node, in Expand, Critique, Plan or Connect mode; replies cite the user's recordings and conclusions can be saved back to the recording
+
+### Storage and sync
+
+- [ ] **STOR-01**: Audio, transcript, summary and mind map back up to the user's Google Drive (one folder per recording, `drive.file` scope only), with checksum verification
+- [ ] **STOR-02**: Reading, playback and search work fully offline; only STT and LLM calls need a network
+- [ ] **STOR-04**: The Mac and Android apps show the same library, synced through the user's Drive, with a defined conflict rule
+- [ ] **STOR-05**: A lost Drive authorisation shows a "Reconnect Drive" prompt; backups never fail silently
+
+### Settings, keys and cost
+
+- [ ] **SET-01**: User can enter and test a key per provider; keys are stored in Android Keystore / macOS Keychain
+- [ ] **SET-02**: User can choose the STT provider and the LLM per task (summary, chat, map, memory)
+- [ ] **SET-03**: A cost meter shows estimated spend per recording and per month, by provider
+- [ ] **SET-05**: User can set a monthly LLM budget (default US$200 for Claude); when it is reached, jobs queue instead of failing
+
+### Interface and platforms
+
+- [ ] **UI-01**: Audio player synced to the transcript (tap a word to seek, current line highlighted, speed control, skip silence)
+- [ ] **UI-02**: Library with folders, a timeline/calendar view, sort and filter
+- [ ] **UI-03**: Each recording shows its processing state (queued, transcribing, summarising, failed with retry)
+- [ ] **UI-05**: The same features run in a native-feeling Android app and macOS app built from one shared codebase
+- [ ] **EXP-01**: User can export transcript (TXT/SRT/MD), summary (MD) and audio
+- [ ] **EXP-02**: User can share a summary or transcript to any app through the system share sheet
+- [ ] **LEGAL-01**: The app shows a recording-consent notice, and a `THIRD_PARTY.md` file records the origin and licence of every reused piece of code (no AGPL code)
+
+## v2 Requirements
+
+Deferred: tracked but not in the current roadmap.
+
+### v1.x (after a few weeks of daily use)
+
+- **STT-08**: Speaker identity across recordings (enrolled voices auto-named, user confirms)
+- **STT-09**: Clean view (fillers removed, names fixed) alongside the verbatim transcript
+- **STT-10**: Hinglish dual rendering (spoken script plus English/romanised)
+- **SYNC-03**: Highlight-button markers on the timeline (depends on the ingest route exposing them)
+- **SYNC-06**: Direct Bluetooth import on Mac (port of MIT-licensed plaude-archiver), only if the device reports protocol 20
+- **MEM-04**: Related panel on each recording
+- **MEM-06**: Daily/weekly digest
+- **ASK-04**: Memory-aware queries ("what did X say about Y since October")
+- **IDEA-02**: Idea board with status; Debate mode
+- **MAP-04**: Library-level mind maps per project/person/topic
+- **SRCH-02**: Semantic search and topic tracker
+- **UI-04**: Audio clips with transcript excerpt
+- **INT-01**: Local MCP server on macOS exposing the library to Claude Desktop/Code
+- **EXP-03**: DOCX/PDF export
+- **DEV-01**: Device panel (battery, storage), if the ingest route exposes it
+
+### Public launch (separate milestone)
+
+- **PL-01**: Legal review of Plaud ToS, trademark use and BLE decryption before any public build
+- **PL-02**: Onboarding wizard, consent screens, privacy policy
+- **PL-03**: Google OAuth brand verification; Play Store and Mac notarisation/distribution
+- **PL-04**: Pricing model (one-time purchase or managed-key tier) and any backend it needs
+- **PL-05**: iOS / Windows / web clients; Mac system-audio meeting capture; other Plaud models
+
+## Out of Scope
+
+| Feature | Reason |
+|---------|--------|
+| Wispr Flow as a transcription engine | Live dictation only; no file-transcription API (STACK.md) |
+| Plaud partner SDK device binding | Binds the device to one app, locking out the Plaud app; unbinding deletes unsynced recordings (ARCHITECTURE.md, PITFALLS.md) |
+| Copying Riffado code | AGPL-3.0; would force the app open source (ARCHITECTURE.md) |
+| 10,000-template marketplace | Curation cost, needs backend; ~15 built-ins + custom + recipes instead |
+| Meeting bot for Zoom/Meet | The user has a hardware recorder; needs servers |
+| Always-on lifelogging | Privacy/legal risk and STT cost |
+| Agent Work mode with Slack/Linear connectors | Large surface; MCP (v1.x) covers agent work |
+| Podcast-style audio overviews, flashcards, quizzes | Low value for personal meeting notes |
+| Conversation analytics (talk ratio, sentiment) | Sales-coaching feature, little personal value |
+| Live transcription during recording | The device records offline and transfers later |
+| Firmware modification | Warranty and bricking risk |
+| On-device LLM as default | Quality and battery cost; Claude credit available |
+
+## Traceability
+
+Filled in by the roadmapper.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+
+**Coverage:**
+- v1 requirements: 48 total
+- Mapped to phases: 0 (pending roadmap)
+
+---
+*Requirements defined: 2026-12-01*
+*Last updated: 2026-12-01 after initial definition*
