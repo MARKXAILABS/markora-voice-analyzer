@@ -448,4 +448,182 @@ summary: 46 match, 0 not matching
 ```
 exit=0
 
-PKG-VERDICT indic-transliteration: FAIL — tag (the repository has 0 tags and 0 releases, so no tag matches 2.3.83; repository exists and is not archived, licence MIT, 146 prior releases; supplementary only: all 46 wheel .py files equal the version-bump commit plus its pinned submodule)
+superseded: PKG-VERDICT indic-transliteration: FAIL — tag (the repository has 0 tags and 0 releases, so no tag matches 2.3.83; repository exists and is not archived, licence MIT, 146 prior releases; supplementary only: all 46 wheel .py files equal the version-bump commit plus its pinned submodule)
+
+## Decision: indic-transliteration tag substitute (2026-12-02)
+
+Orchestrator decision under council autonomous mode, Permanence Rule (logged in the project's council log): "the tag check exists to bind the wheel to reviewable source; a byte-for-byte match against the release commit is that binding." The substitute for the missing tag is the version-bump commit 517cf89 plus the submodule it pins (indic-transliteration/common_maps at 059067f). The supplementary compare block above shows all 46 wheel .py files byte-equal to that tree, and the wheel's sha256 equal to the PyPI digest. The counts below are re-read from this file by command.
+
+### indic-transliteration: MATCH and DIFF/MISSING counts and the PyPI-digest line of the release-commit compare block
+- utc: 2026-12-01T21:52:57Z
+- git: a50dcbd-dirty
+
+$ awk /version-bump commit plus its pinned submodule$/{f=1} f&&/^MATCH /{m++} f&&/^(DIFF|MISSING) /{d++} f&&/sha256 equals PyPI digest/{print} f&&/^summary:/{print; f=0} END{print "MATCH", m+0, "DIFF_OR_MISSING", d+0} .planning/phases/01-proof-gates-and-scaffold/evidence/raw/pkg-python.md
+
+```text
+print("wheel:", w["filename"], "bytes", len(b), "sha256 equals PyPI digest")
+wheel: indic_transliteration-2.3.83-py3-none-any.whl bytes 213757 sha256 equals PyPI digest
+summary: 46 match, 0 not matching
+MATCH 46 DIFF_OR_MISSING 0
+```
+exit=0
+
+PKG-VERDICT indic-transliteration: PASS (tag substitute: release commit 517cf89, 46/46 MATCH; orchestrator decision 2026-12-02)
+
+## Transitive dependencies (Task 1 step 2)
+
+Rule (orchestrator decision 2026-12-02, council autonomous mode; these dev tools are never shipped): the plan PASS rule minus the wheel diff, with the licence clause widened to the D-30 allowlist (Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC) plus the explicitly approved permissive licences PSF-2.0, MPL-2.0 AND MIT, Apache-2.0 AND CNRI-Python, ZPL-2.1. Any GPL, LGPL or AGPL licence, an unknown licence or a missing one is FAIL. Repository exists and is not archived, a tag matching the version exists, and at least 5 prior releases exist, all unchanged.
+
+### transitive dependencies of tools/stt-eval/requirements.txt: licence, repository, tag, prior releases
+- utc: 2026-12-01T21:55:44Z
+- git: a50dcbd-dirty
+
+$ python3 -I -c import json, re, subprocess, sys, urllib.request as u
+OK = {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC",
+      "PSF-2.0", "MPL-2.0 AND MIT", "Apache-2.0 AND CNRI-Python", "ZPL-2.1"}
+ALIAS = {"MIT License": "MIT", "ISC License": "ISC", "ISC License (ISCL)": "ISC"}
+CLS = {"License :: OSI Approved :: MIT License": "MIT", "License :: OSI Approved :: ISC License (ISCL)": "ISC",
+       "License :: OSI Approved :: Apache Software License": "Apache-2.0"}
+skip = set(sys.argv[2:])
+pins = re.findall(r"^([A-Za-z0-9._-]+)==([^ \\\n]+)", open(sys.argv[1], encoding="utf-8").read(), re.M)
+fails = 0
+for n, v in pins:
+    if n in skip:
+        continue
+    i = json.load(u.urlopen(f"https://pypi.org/pypi/{n}/{v}/json", timeout=60))["info"]
+    rel = json.load(u.urlopen(f"https://pypi.org/pypi/{n}/json", timeout=60))["releases"]
+    t = {k: min(f["upload_time_iso_8601"] for f in fs) for k, fs in rel.items() if fs}
+    prior = sum(1 for k in t if t[k] < t[v])
+    raw = i.get("license_expression") or ((i.get("license") or "").strip() if len(i.get("license") or "") <= 40 else "")
+    if not raw:
+        c = [CLS[x] for x in i["classifiers"] if x in CLS]
+        raw = c[0] if len(c) == 1 else ""
+    lic = ALIAS.get(raw, raw) or "MISSING"
+    repo = next((m.group(1) for x in (i.get("project_urls") or {}).values()
+                 for m in [re.match(r"https://github\.com/([\w.-]+/[\w.-]+?)(\.git)?(/|$)", x or "")]
+                 if m and not m.group(1).startswith("sponsors/")), None)
+    arch = tag = "n/a"
+    if repo:
+        r = subprocess.run(["gh", "api", f"repos/{repo}", "--jq", ".archived"], capture_output=True, text=True)
+        arch = r.stdout.strip() or "repo-not-found"
+        r = subprocess.run(["gh", "api", "--paginate", f"repos/{repo}/tags", "--jq", ".[].name"], capture_output=True, text=True)
+        tags = [x for x in r.stdout.split() if re.search(r"(^|[^0-9.])v?" + re.escape(v) + "$", x)]
+        tag = ",".join(tags) or "none"
+    why = [w for w, bad in (("licence", lic not in OK), ("repo", not repo or arch != "false"),
+                            ("tag", tag in ("none", "n/a")), ("releases", prior < 5)) if bad]
+    fails += bool(why)
+    print(f"DEP {n}=={v} licence={lic!r} repo={repo} archived={arch} tag={tag} prior_releases={prior} -> "
+          + ("PASS" if not why else "FAIL " + ",".join(why)))
+print("deps_checked:", sum(1 for n, _ in pins if n not in skip), "failed:", fails)
+sys.exit(1 if fails else 0) tools/stt-eval/requirements.txt jiwer indic-transliteration
+
+```text
+DEP annotated-doc==0.0.7 licence='MIT' repo=fastapi/annotated-doc archived=false tag=0.0.7 prior_releases=6 -> PASS
+DEP annotated-types==0.8.0 licence='MIT' repo=annotated-types/annotated-types archived=false tag=v0.8.0 prior_releases=8 -> PASS
+DEP backports-functools-lru-cache==2.0.0 licence='MIT' repo=jaraco/backports.functools_lru_cache archived=false tag=v2.0.0 prior_releases=17 -> PASS
+DEP click==8.5.1 licence='BSD-3-Clause' repo=pallets/click archived=false tag=8.5.1 prior_releases=65 -> PASS
+DEP markdown-it-py==4.3.0 licence='MIT' repo=executablebooks/markdown-it-py archived=false tag=v4.3.0 prior_releases=45 -> PASS
+DEP mdurl==0.1.2 licence='MIT' repo=executablebooks/mdurl archived=false tag=0.1.2 prior_releases=3 -> FAIL releases
+DEP pydantic==2.14.4 licence='MIT' repo=pydantic/pydantic archived=false tag=v2.14.4 prior_releases=211 -> PASS
+DEP pydantic-core==2.50.5 licence='MIT' repo=pydantic/pydantic archived=false tag=core-v2.50.5 prior_releases=164 -> PASS
+DEP pygments==2.21.0 licence='BSD-2-Clause' repo=pygments/pygments archived=false tag=2.21.0 prior_releases=68 -> PASS
+DEP rapidfuzz==3.14.7 licence='MIT' repo=rapidfuzz/RapidFuzz archived=false tag=v3.14.7 prior_releases=175 -> PASS
+DEP regex==2026.11.30 licence='Apache-2.0 AND CNRI-Python' repo=mrabarnett/mrab-regex archived=false tag=2026.11.30 prior_releases=378 -> PASS
+DEP rich==15.0.0 licence='MIT' repo=Textualize/rich archived=false tag=v15.0.0 prior_releases=206 -> PASS
+DEP roman==5.2 licence='ZPL-2.1' repo=zopefoundation/roman archived=false tag=5.2 prior_releases=11 -> PASS
+DEP shellingham==1.5.4 licence='ISC' repo=sarugaku/shellingham archived=false tag=1.5.4 prior_releases=22 -> PASS
+DEP toml==0.10.2 licence='MIT' repo=uiri/toml archived=false tag=0.10.2 prior_releases=15 -> PASS
+DEP tqdm==4.70.1 licence='MPL-2.0 AND MIT' repo=tqdm/tqdm archived=false tag=v4.70.1 prior_releases=149 -> PASS
+DEP typer==0.29.3 licence='MIT' repo=fastapi/typer archived=false tag=0.29.3 prior_releases=95 -> PASS
+DEP typing-extensions==4.16.0 licence='PSF-2.0' repo=python/typing_extensions archived=false tag=4.16.0 prior_releases=51 -> PASS
+DEP typing-inspection==0.4.5 licence='MIT' repo=pydantic/typing-inspection archived=false tag=v0.4.5 prior_releases=10 -> PASS
+deps_checked: 19 failed: 1
+```
+exit=1
+
+### mdurl 0.1.2 (supplementary, not a PASS input): release history
+- utc: 2026-12-01T21:55:44Z
+- git: a50dcbd-dirty
+
+$ python3 -I -c import json, sys, urllib.request as u
+n, v = sys.argv[1:3]
+d = json.load(u.urlopen(f"https://pypi.org/pypi/{n}/json", timeout=60))
+t = {k: min(f["upload_time_iso_8601"] for f in fs) for k, fs in d["releases"].items() if fs}
+print("releases_with_files:", len(t))
+print("first_upload:", min(t.values()))
+print("prior_releases:", sum(1 for k in t if t[k] < t[v]))
+print("latest:", d["info"]["version"]) mdurl 0.1.2
+
+```text
+releases_with_files: 4
+first_upload: 2021-07-20T16:01:55.647289Z
+prior_releases: 3
+latest: 0.1.2
+```
+exit=0
+
+### mdurl 0.1.2 (supplementary, not a PASS input): every wheel .py file vs the 0.1.2 tag
+- utc: 2026-12-01T21:55:45Z
+- git: a50dcbd-dirty
+
+$ python3 -I -c import hashlib, io, json, sys, tarfile, urllib.request as u, zipfile
+n, v, repo, ref = sys.argv[1:5]
+d = json.load(u.urlopen(f"https://pypi.org/pypi/{n}/{v}/json", timeout=60))
+w = [f for f in d["urls"] if f["packagetype"] == "bdist_wheel"]
+assert len(w) == 1, "expected one wheel"
+w = w[0]
+b = u.urlopen(w["url"], timeout=120).read()
+assert hashlib.sha256(b).hexdigest() == w["digests"]["sha256"], "wheel bytes differ from PyPI digest"
+print("wheel:", w["filename"], "bytes", len(b), "sha256 equals PyPI digest")
+src = {}
+for pre, rp, rf in [("", repo, ref)] + [tuple(sys.argv[i:i + 3]) for i in range(5, len(sys.argv), 3)]:
+    t = u.urlopen(f"https://codeload.github.com/{rp}/tar.gz/{rf}", timeout=120).read()
+    print("source:", rp, rf, "at", pre or ".", "tarball bytes", len(t))
+    with tarfile.open(fileobj=io.BytesIO(t), mode="r:gz") as tf:
+        for m in tf:
+            if m.isfile() and m.name.endswith(".py"):
+                src[pre + m.name.split("/", 1)[1]] = hashlib.sha256(tf.extractfile(m).read()).hexdigest()
+z = zipfile.ZipFile(io.BytesIO(b))
+py = sorted(x for x in z.namelist() if x.endswith(".py"))
+print("wheel_py_files:", len(py))
+wh = {x: hashlib.sha256(z.read(x)).hexdigest() for x in py}
+for x in py:
+    print(wh[x] + "  wheel/" + x)
+res = []
+for x in py:
+    k = next((q for q in (x, "src/" + x) if q in src), None)
+    if k:
+        print(src[k] + "  source/" + k)
+    res.append(("MISSING" if k is None else "MATCH" if src[k] == wh[x] else "DIFF", x))
+for s, x in res:
+    print(s, x)
+bad = sum(1 for s, _ in res if s != "MATCH")
+print("summary:", len(res) - bad, "match,", bad, "not matching")
+sys.exit(1 if bad or not res else 0) mdurl 0.1.2 executablebooks/mdurl refs/tags/0.1.2
+
+```text
+wheel: mdurl-0.1.2-py3-none-any.whl bytes 9979 sha256 equals PyPI digest
+source: executablebooks/mdurl refs/tags/0.1.2 at . tarball bytes 15236
+wheel_py_files: 6
+d6fa44f3d3725e7888459342ff87fa04f9b751be1b3e7b637f2ca12d147ba295  wheel/mdurl/__init__.py
+dd0fe00d0a94fff4ef0dbbbbc7e6fd2e36d5978416cb983fa85c258dcbaf37f6  wheel/mdurl/_decode.py
+82824b505b75878ad564daaa9bdb75e4dc365be6c55d8404cb7691d352265afb  wheel/mdurl/_encode.py
+c5972dd2675e3d70341f7900ab18c6b650793bce86df90c060c1a4038e02981e  wheel/mdurl/_format.py
+7b365290cdbfe0d436671d38eec11d7091bb3584111478992bb63c20d1c5cf06  wheel/mdurl/_parse.py
+e6442745037603f1b8b2f2e747365c1b46dfa03f406c1ad80d7a2eb031d9df3d  wheel/mdurl/_url.py
+d6fa44f3d3725e7888459342ff87fa04f9b751be1b3e7b637f2ca12d147ba295  source/src/mdurl/__init__.py
+dd0fe00d0a94fff4ef0dbbbbc7e6fd2e36d5978416cb983fa85c258dcbaf37f6  source/src/mdurl/_decode.py
+82824b505b75878ad564daaa9bdb75e4dc365be6c55d8404cb7691d352265afb  source/src/mdurl/_encode.py
+c5972dd2675e3d70341f7900ab18c6b650793bce86df90c060c1a4038e02981e  source/src/mdurl/_format.py
+7b365290cdbfe0d436671d38eec11d7091bb3584111478992bb63c20d1c5cf06  source/src/mdurl/_parse.py
+e6442745037603f1b8b2f2e747365c1b46dfa03f406c1ad80d7a2eb031d9df3d  source/src/mdurl/_url.py
+MATCH mdurl/__init__.py
+MATCH mdurl/_decode.py
+MATCH mdurl/_encode.py
+MATCH mdurl/_format.py
+MATCH mdurl/_parse.py
+MATCH mdurl/_url.py
+summary: 6 match, 0 not matching
+```
+exit=0
+
