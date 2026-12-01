@@ -415,6 +415,8 @@ def test_query_fixed_options():
             code, _, err = run(["transcribe", "--golden", d, "--configs", "C5"])
         assert code == 0 and len(op.calls) == 3, (code, err)
         assert all(parse_qsl(c.full_url.split("?", 1)[1]).count(("keyterm", "Nova")) == 1 for c in op.calls)
+        led = [json.loads(ln) for ln in Path(d, "cache/ledger.jsonl").read_text().splitlines()]
+        assert all(F(e["list_usd"]) == F(300, 60) * (F("0.0052") + F("0.0013")) for e in led), led
     ok("query_fixed_options")
 
 
@@ -448,9 +450,9 @@ def test_refs_freeze():
         lock.unlink()
         seen = []
         op = FakeOpener(dg_answer, before=lambda req: seen.append(lock.is_file() and lock.read_text() == want))
-        with harness(op):
-            code, _, _ = run(["transcribe", "--golden", d, "--configs", "C1"])
-        assert code == 0 and seen and all(seen), seen
+        with harness(op):  # L: coverage items have no cache yet, so requests are really sent
+            code, _, _ = run(["transcribe", "--golden", d, "--configs", "L"])
+        assert code == 0 and len(seen) == 3 and all(seen), seen
         assert lock.read_text() == want and all("  " in ln for ln in want.splitlines())
         assert [ln.split("  ")[1] for ln in want.splitlines()] == sorted(ln.split("  ")[1] for ln in want.splitlines())
         before = lock.stat().st_mtime_ns
@@ -473,7 +475,9 @@ def ledger_with(d, usd):
 
 def test_cap_boundary():
     rate = F("0.0052")
-    for projected, want_code, want_calls in ((F("0.20"), 4, 0), (F("0.10"), 0, 1)):
+    # 4.90 + 0.20 > 5.00: refused before any request. 4.90 + 0.10 = 5.00: the first clip is sent;
+    # the second clip then projects 5.00 + 0.10 > 5.00 and is refused.
+    for projected, want_code, want_calls in ((F("0.20"), 4, 0), (F("0.10"), 4, 1)):
         with tempfile.TemporaryDirectory() as d:
             make_golden(d, clips=[{"id": "EN1", "class": "en", "speakers": 2},
                                   {"id": "HG1", "class": "hinglish", "speakers": 2},
@@ -539,6 +543,8 @@ def test_coverage_4xx_recorded():
         e = json.loads(errs[0].read_text())
         assert e["status"] == 400 and KEY not in errs[0].read_text()
         assert len([f for f in Path(d, "cache").glob("*/L-*") if re.fullmatch(r"L-[0-9a-f]{12}\.json", f.name)]) == 2
+        for f in Path(d, "cache").glob("*/C1-*"):  # make_full pre-caches C1; remove so C1 is really sent
+            f.unlink()
         op = FakeOpener(lambda req: (400, b"bad"))
         with harness(op):
             code, _, _ = run(["transcribe", "--golden", d, "--configs", "C1"])

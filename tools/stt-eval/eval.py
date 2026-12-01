@@ -9,9 +9,14 @@ import hashlib
 import itertools
 import json
 import os
+import getpass
 import re
+import subprocess
 import sys
+import time
 import unicodedata
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
@@ -24,6 +29,12 @@ DECISION_CONFIGS = ("C1", "C2", "C3", "C4")
 FILLERS = {"um", "umm", "uh", "uhh", "hmm", "hm", "mm", "हम्म"}
 PP = Fraction(1, 100)  # one percentage point
 MAX_LABELS = 8
+LISTEN_URL = "https://api.deepgram.com/v1/listen"
+COUNT_URL = "https://api.anthropic.com/v1/messages/count_tokens"
+ANTHROPIC_VERSION = "2026-10-21"
+RATE = Fraction("0.0052")  # USD per audio minute, Nova-3 multilingual list price (upper bound)
+KEYTERM_RATE = Fraction("0.0013")
+OPENER = None  # tests inject a fake; None means urllib.request.urlopen, looked up at call time
 
 
 class Fail(Exception):
@@ -474,14 +485,244 @@ def score(golden):
     return out
 
 
+def cov_norm(text):
+    """Coverage normalisation (C-06; never skel()): S<n> prefixes dropped, NFC, casefold, P* removed."""
+    text = unicodedata.normalize("NFC", re.sub(r"(?m)^S\d+: ", "", text)).casefold()
+    return " ".join("".join(ch for ch in text if not unicodedata.category(ch).startswith("P")).split())
+
+
 def coverage_lines(golden, g):
-    """Task 2 fills this in; without coverage in golden.json there is nothing to print."""
-    return [], "coverage" not in g
+    """Informational per-language block (D-34). The decision code never reads it."""
+    cov = g.get("coverage")
+    if not cov:
+        return [], True
+    rows, complete = [], True
+    for it in cov["items"]:
+        sha = sha256_file(golden / it["file"]) if (golden / it["file"]).is_file() else None
+        ref = cov_norm((golden / f"coverage/{it['id']}.txt").read_text(encoding="utf-8"))
+        for cfg in ("L", "M") if it.get("multi") else ("L",):
+            q = query(cfg, lang=it["lang"])
+            head = f"COVERAGE {it['lang']} {cfg}"
+            hit = sha and cache_file(golden, sha, cfg, q)
+            bad = sha and cache_file(golden, sha, cfg, q, ".error.json")
+            if hit and hit.is_file():
+                resp = json.loads(hit.read_text(encoding="utf-8"))
+                hyp = cov_norm(resp["results"]["channels"][0]["alternatives"][0].get("transcript", ""))
+                if it["metric"] == "cer":
+                    e, n = char_counts(ref.replace(" ", ""), hyp.replace(" ", ""))
+                else:
+                    e, n, _ = counts(ref.split(), hyp.split())
+                line = f"{head} {it['metric'].upper()} {pct(Fraction(e, n))} n={n}"
+            elif bad and bad.is_file():
+                line = f"{head} ERROR {json.loads(bad.read_text(encoding='utf-8'))['status']}"
+            else:
+                complete = False
+                line = f"{head} MEASUREMENT UNAVAILABLE — no cached result (run transcribe --configs {cfg})"
+            rows.append((it["lang"], cfg, line))
+    untested = cov.get("untested", [])
+    return (["COVERAGE (informational, never part of the decision, D-34)"] + [r[2] for r in sorted(rows)]
+            + [f"COVERAGE-UNTESTED ({len(untested)}): {' '.join(untested)} — no free gold source"]), complete
+
+
+# ---------------------------------------------------------------- network (transcribe, tokens only)
+
+def read_key(svc):
+    """The only key source: the macOS Keychain, read inside the process (C-08). Never printed."""
+    r = subprocess.run(["security", "find-generic-password", "-s", svc, "-a", getpass.getuser(), "-w"],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise Fail(2, f"MISSING: Keychain item {svc} (operator: security add-generic-password -s {svc} -a \"$USER\" -w)")
+    return r.stdout.strip()
+
+
+def duration_s(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        raise Fail(2, f"ffprobe could not read the duration of {path.name}")
+    return Fraction(r.stdout.strip())
+
+
+def http(req, timeout):
+    """(status, body bytes). HTTP errors come back as a status; network failures exit 1."""
+    opener = OPENER or urllib.request.urlopen
+    try:
+        with opener(req, timeout=timeout) as r:
+            return getattr(r, "status", 200), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise Fail(1, f"NETWORK: {type(e).__name__}")
+
+
+def scrub(body, key):
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
+    if key:
+        text = text.replace(key, "<key>")
+    return re.sub(r"(Token|Bearer) \S+", r"\1 <redacted>", text)[:2000]
+
+
+def write_atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+CTYPE = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".ogg": "audio/ogg",
+         ".opus": "audio/ogg", ".m4a": "audio/mp4"}
+
+
+def jobs(golden, g, configs, long):
+    """(item id, audio path relative to DIR, config, canonical query). C1-C5 run on clips (or the
+    long file with --long); L runs on every coverage item and M on items with multi: true."""
+    kt, out = read_keyterms(golden), []
+    for cfg in configs:
+        if cfg in ("L", "M"):
+            for it in g.get("coverage", {}).get("items", []):
+                if cfg == "L" or it.get("multi"):
+                    out.append((it["id"], it["file"], cfg, query(cfg, lang=it["lang"])))
+        elif long:
+            if not g.get("long"):
+                raise Fail(2, "MISSING: golden.json has no long item")
+            out.append((g["long"]["id"], g["long"]["file"], cfg, query(cfg, keyterms=kt)))
+        else:
+            out += [(c["id"], c["file"], cfg, query(cfg, keyterms=kt)) for c in g["clips"]]
+    return out
+
+
+def freeze_refs(golden, g):
+    """Every reference must exist; refs.lock is written when absent and verified otherwise (D-08)."""
+    paths = ref_paths(g)
+    missing = [p for p in paths if not (golden / p).is_file()]
+    if missing:
+        raise Fail(3, "REFS-NOT-FROZEN: missing " + ", ".join(missing) + "; nothing sent")
+    if (golden / "refs.lock").is_file():
+        verify_lock(golden, paths, 3)
+        print(f"REFS-LOCK verified {len(paths)}")
+    else:
+        write_atomic(golden / "refs.lock", lock_text(golden, paths).encode())
+        print(f"REFS-LOCK written {len(paths)}")
+
+
+def transcribe(golden, configs, long, refresh):
+    g = load_golden(golden)
+    bad = [c for c in configs if c not in CLIP_CONFIGS + ("L", "M")]
+    if bad:
+        raise Fail(2, f"unknown config(s): {', '.join(bad)}")
+    kt = read_keyterms(golden)
+    if "C5" in configs and len(kt) < 5:
+        raise Fail(2, f"keyterms.txt has {len(kt)} non-empty lines; C5 needs at least 5")
+    todo = jobs(golden, g, configs, long)
+    missing = sorted({p for _, p, _, _ in todo if not (golden / p).is_file()})
+    if missing:
+        raise Fail(2, "\n".join(f"MISSING: {p}" for p in missing))
+    freeze_refs(golden, g)
+    cap = Fraction(os.environ.get("HOLO_STT_CAP_USD") or "5.00")
+    key = None
+    for item, path, cfg, q in todo:
+        audio = golden / path
+        sha = sha256_file(audio)
+        out, meta_p, err_p = (cache_file(golden, sha, cfg, q, s) for s in (".json", ".meta.json", ".error.json"))
+        if (out.is_file() or err_p.is_file()) and refresh != cfg:
+            print(f"CACHED {item} {cfg}")
+            continue
+        secs = duration_s(audio)
+        projected = secs / 60 * (RATE + (KEYTERM_RATE if cfg == "C5" else 0))
+        total = sum((Fraction(e["list_usd"]) for e in read_ledger(golden)), Fraction(0))
+        if total + projected > cap:
+            raise Fail(4, f"CAP: ledger {num(total, 4)} + projected {num(projected, 4)} USD > HOLO_STT_CAP_USD "
+                          f"{num(cap, 2)}; {item} {cfg} not sent")
+        key = key or read_key("holo-deepgram")
+        req = urllib.request.Request(f"{LISTEN_URL}?{q}", data=audio.read_bytes(), method="POST", headers={
+            "Authorization": f"Token {key}", "Content-Type": CTYPE.get(audio.suffix.lower(), "application/octet-stream")})
+        t0 = time.monotonic()
+        status, body = http(req, 900)
+        wall = time.monotonic() - t0
+        if status == 200:
+            md = json.loads(body).get("metadata", {})
+            write_atomic(out, body)
+            write_atomic(meta_p, json.dumps({
+                "config": cfg, "query": q, "utc": datetime.now(timezone.utc).isoformat(), "status": status,
+                "wall_s": f"{wall:.1f}", "audio_duration_s": str(md.get("duration")),
+                "diarize_info": md.get("diarize_info"), "model_info": md.get("model_info"),
+                "request_id": md.get("request_id"), "projected_list_usd": str(projected)}, indent=1).encode())
+            with open(golden / "cache" / "ledger.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"utc": datetime.now(timezone.utc).isoformat(), "item": item, "config": cfg,
+                                    "duration_s": str(secs), "list_usd": str(projected)}) + "\n")
+            print(f"OK {item} {cfg} audio_s={num(secs, 1)} wall_s={wall:.1f} list_usd={num(projected, 4)}")
+        elif cfg in ("L", "M") and status in (400, 422):
+            write_atomic(err_p, json.dumps({"status": status, "body": scrub(body, key)}).encode())
+            print(f"REFUSED {item} {cfg} HTTP {status} (recorded as a coverage result)")
+        else:
+            print(f"HTTP {status} {item} {cfg}: {scrub(body, key)}")
+            raise Fail(1, f"HTTP {status} on {item} {cfg}; nothing written")
+
+
+# ---------------------------------------------------------------- tokens (D-13)
+
+def hms(t):
+    t = int(t)
+    return f"{t // 3600:02d}:{t % 3600 // 60:02d}:{t % 60:02d}"
+
+
+def s1_text(resp):
+    return "\n".join(f"[{hms(u['start'])}] S{u['speaker']}: {u['transcript']}" for u in resp["results"]["utterances"])
+
+
+# ponytail: the empty-transcript baseline is a one-utterance placeholder, since an empty text block is rejected.
+BASELINE = {"results": {"utterances": [{"start": 0, "end": 0, "speaker": 0, "transcript": "."}]}}
+
+
+def token_body(model, layout, resp):
+    """count_tokens body: S1 one text block of lines, S2 a citations document; resp None = baseline."""
+    resp = resp or BASELINE
+    if layout == "S1":
+        block = {"type": "text", "text": s1_text(resp)}
+    else:
+        block = {"type": "document", "citations": {"enabled": True}, "source": {"type": "content", "content": [
+            {"type": "text", "text": f"[u{i} {hms(u['start'])}-{hms(u['end'])} S{u['speaker']}] {u['transcript']}"}
+            for i, u in enumerate(resp["results"]["utterances"])]}}
+    return {"model": model, "messages": [{"role": "user", "content": [block, {"type": "text", "text": "Summarize."}]}]}
+
+
+def tokens(golden, configs):
+    g = load_golden(golden)
+    lg = g.get("long")
+    if not lg or not (golden / lg["file"]).is_file():
+        raise Fail(2, "MISSING: long file (golden.json long)")
+    sha = sha256_file(golden / lg["file"])
+    kt, resp, missing = read_keyterms(golden), {}, []
+    for c in configs:
+        p = cache_file(golden, sha, c, query(c, keyterms=kt))
+        if p.is_file():
+            resp[c] = json.loads(p.read_text(encoding="utf-8"))
+        else:
+            missing.append(rel(golden, p))
+    if missing:
+        raise Fail(2, "\n".join(f"MISSING: {m} (run transcribe --long first)" for m in missing))
+    key = None
+    for m in MODELS:
+        for lay in ("S1", "S2"):
+            for c in list(configs) + ["baseline"]:
+                p = golden / "cache" / sha / f"tokens-{m}-{lay}-{c}.json"
+                if p.is_file():
+                    continue
+                key = key or read_key("holo-anthropic")
+                req = urllib.request.Request(COUNT_URL, method="POST", data=json.dumps(
+                    token_body(m, lay, resp.get(c)), ensure_ascii=False).encode(), headers={
+                    "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"})
+                status, body = http(req, 120)
+                if status != 200:
+                    print(f"HTTP {status} tokens {m} {lay} {c}: {scrub(body, key)}")
+                    raise Fail(1, f"HTTP {status} on count_tokens; nothing written")
+                write_atomic(p, body)
+                print(f"TOKENS {m} {lay} {c}: {json.loads(body)['input_tokens']}")
 
 
 # ---------------------------------------------------------------- CLI
 
-def main(argv=None):
+def parser():
     ap = argparse.ArgumentParser(prog="eval.py", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     default_dir = os.environ.get("HOLO_GOLDEN_DIR") or str(Path.home() / "HoloGolden")
@@ -493,13 +734,19 @@ def main(argv=None):
         if name == "transcribe":
             sp.add_argument("--long", action="store_true")
             sp.add_argument("--refresh")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
     golden = Path(a.golden).expanduser()
     try:
         if a.cmd == "score":
             print("\n".join(score(golden)))
+        elif a.cmd == "transcribe":
+            transcribe(golden, a.configs.split(","), a.long, a.refresh)
         else:
-            raise Fail(2, f"{a.cmd}: not implemented yet")
+            tokens(golden, a.configs.split(","))
     except Fail as e:
         print(str(e), file=sys.stderr)
         return e.code
