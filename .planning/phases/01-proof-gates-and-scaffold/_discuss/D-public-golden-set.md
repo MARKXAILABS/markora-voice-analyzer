@@ -112,7 +112,7 @@ Consequence for D-08: Nova-2 `hi`/`en` drafts are still possible, but with publi
 ## 5. ~60-minute Hindi/Hinglish file for D-13 token counting
 
 Both options come from Indic DiarBench (CC BY 4.0, which allows copying and adapting with attribution).
-- **Recommended:** concatenate near-field rows **73 (`hindi_nf_003`, 1,800 s, 4 spk, 10.7% English glosses)**, **74 (`hindi_nf_004`, 900 s, 4 spk, 14.0%)** and **77 (`hindi_nf_006`, 900 s, 3 spk, 13.4%)**. That gives exactly 3,600 s, ≈115.2 MB of PCM16 (32,000 B/s). It does not overlap the decision set.
+- **Recommended:** concatenate near-field rows **73 (`hindi_nf_003`, 1,800 s, 4 spk, 10.7% English glosses)**, **74 (`hindi_nf_004`, 900 s, 4 spk, 14.0%)** and **77 (`hindi_nf_007` (corrected in 01-03: 2 spk), 900 s, 3 spk, 13.4%)**. That gives exactly 3,600 s, ≈115.2 MB of PCM16 (32,000 B/s). It does not overlap the decision set.
 - **Alternative:** one continuous recording, row **50 (`hindi_ff_001`, 3,600 s, 9 spk, far-field, 6.9% English)**, 115,197,308 B (verified by Content-Range).
 - Bonus: these come with gold references, so D-13 can also report WER on 60 minutes for free.
 
@@ -131,7 +131,7 @@ Store under `~/HoloGolden/` (never in git). Add `SOURCES.md` with licence, URL, 
 | HI-1 | DiarBench Hindi `hindi_nf_012` | row 82, full | 2 | Hinglish, 10.2% EN | 300 s |
 | HI-2 | DiarBench `hindi_nf_013` | row 83, full | 2 | **Hindi-dominant**, 2.7% EN | 300 s |
 | HI-3 | DiarBench `hindi_ff_013` | row 62, full | 2 | far-field, 7.7% EN | 301 s |
-| HI-4 | DiarBench `hindi_nf_005` | row 75, cut at the 282.7 s gap (1.6 s silence) | **3** in the first 300 s | 15.0% EN | ~283 s |
+| HI-4 | DiarBench `hindi_nf_005` | row 75, cut at 278.0 s (corrected in 01-03: 282.7 is inside segment 278.682–284.076; 278.0 sits in the 277.324–278.682 gap) | **3** in the first 300 s | 15.0% EN | ~283 s |
 | EN-1 | AMI EN2002a | 60–360 s | **4** | spontaneous meeting | 300 s |
 | EN-2 | AMI IS1009b | 60–360 s | **4** | meeting | 300 s |
 | (opt) HE-5 | MUCS test, one tutorial | ~5 min of consecutive segments | 1 | dense technical code-switching | 300 s |

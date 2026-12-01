@@ -49,7 +49,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Each platform spike reports go or no-go with evidence: the Anthropic Java SDK streams, returns structured output and hits the prompt cache on a real Android device; FTS5 trigram search finds Devanagari and Latin text on both targets; macOS plays Plaud Opus audio with seek and 1.5x speed (or the Concentus fallback is chosen); an exported MP3 imports through the Android share sheet and Mac drag-and-drop.
   5. `THIRD_PARTY.md` records the origin and licence of every reused piece of code, and an automated check fails the build if AGPL code appears.
 
-**Plans**: 1/16 plans executed
+**Plans**: 5/16 plans executed
 
 Plans:
 **Wave 1**
@@ -58,10 +58,10 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 01-02-PLAN.md — Plaud probe, official MCP route, tested against a fake server (W2)
-- [ ] 01-03-PLAN.md — STT harness eval.py (transcribe/score/tokens, coverage pass) with verified, hash-pinned packages; stdlib fetch_public.py for the public golden set (W2)
-- [ ] 01-04-PLAN.md — Walking skeleton: toolchain, Gradle, shared consent screen, desktop app, APP_NAME (W2)
-- [ ] 01-05-PLAN.md — Operator preflight script and the one-message operator inputs: keys, Plaud, Fold (W2)
+- [x] 01-02-PLAN.md — Plaud probe, official MCP route, tested against a fake server (W2)
+- [x] 01-03-PLAN.md — STT harness eval.py (transcribe/score/tokens, coverage pass) with verified, hash-pinned packages; stdlib fetch_public.py for the public golden set (W2)
+- [x] 01-04-PLAN.md — Walking skeleton: toolchain, Gradle, shared consent screen, desktop app, APP_NAME (W2)
+- [x] 01-05-PLAN.md — Operator preflight script and the one-message operator inputs: keys, Plaud, Fold (W2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -236,7 +236,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Proof Gates and Scaffold | 1/16 | In Progress|  |
+| 1. Proof Gates and Scaffold | 5/16 | In Progress|  |
 | 2. Vault and Import | 0/TBD | Not started | - |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
