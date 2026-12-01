@@ -242,6 +242,8 @@ Exact file layout inside modules, Gradle convention style (version catalog yes, 
 
 <deferred>
 ## Deferred Ideas
+- **Phase 6 search test gap (01-07 finding):** the Phase 1 FTS strings are whole words, so the default unicode61 tokenizer also passes every check except the 2-letter limit (f). Phase 6 must add sub-word / partial-word queries that only trigram satisfies, or the trigram choice is untested.
+- **CMP 1.13.0 device-test workaround (01-07):** `copyAndroidDeviceTestComposeResourcesToAndroidAssets` is disabled in `:shared`; replace it if `:shared` ever ships Compose resources needed by device tests.
 - BLE protocol read (and any device probe): the later optional BLE phase.
 - Latin-folded search index (D-12 contract): Phase 6.
 - R8/minify on the Anthropic SDK: the first release build.
