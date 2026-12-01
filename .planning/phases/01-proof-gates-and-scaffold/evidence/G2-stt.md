@@ -1,4 +1,4 @@
-VERDICT: PENDING — golden set not yet built
+VERDICT: PENDING — golden set built and refs frozen; candidate matrix blocked on operator keys holo-deepgram, holo-anthropic (MISSING)
 
 # G2 — STT gate (SC-2, STT-03) evidence
 
