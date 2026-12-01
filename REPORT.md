@@ -1,0 +1,101 @@
+# MarkX Recall — project kickoff report
+
+**Date:** 2026-12-01 · **Project folder:** `~/Projects/markx-recall` · **GSD status:** initialized, 8 phases, Phase 1 ready to plan
+
+## 1. What we are building
+
+**MarkX Recall** is a MarkX AI Labs companion app for the Plaud Note Pro, for **Android and macOS** from one codebase.
+It does everything the Plaud app does with no minute cap and no subscription, using your own API keys. It then goes past
+Plaud with cited "ask my recordings" chat, a confirmed personal memory, idea discussion and interactive mind maps.
+
+Core promise: **every recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.**
+
+## 2. Five things the research changed
+
+| # | Finding | What it means for us | Source |
+|---|---|---|---|
+| 1 | Plaud's plans differ **only in transcription minutes**. Templates, Ask, mind maps and export are all on the free Starter plan. | Our target is "free Plaud features, unlimited minutes" | plaud.ai/pages/plaud-ai-plan-pricing |
+| 2 | Plaud now ships an **official MCP server + CLI with OAuth** (`@plaud-ai/mcp`, `@plaud-ai/cli`). `get_file` returns an audio download link valid for 24 h. | A sanctioned way to pull recordings, safer than reverse-engineered APIs. It becomes our **primary route**. | docs.plaud.ai/plaud-mcp-cli/mcp.md |
+| 3 | **Wispr Flow can't transcribe files.** It is live dictation only, max 6 min, no speaker labels. | Dropped. Speech-to-text comes from ElevenLabs Scribe, Sarvam (Hinglish) or AssemblyAI, decided by a test on your own recordings. | api-docs.wisprflow.ai |
+| 4 | Plaud's official partner SDK **binds the device to one app**, and unbinding deletes unsynced audio. | We never use it in v1. The Plaud app stays installed for syncing. | docs.plaud.ai/plaud-embedded |
+| 5 | Plaud added memory/agent features in Nov 2026, but they are thin, credit-metered and recognise only *your* voice. | We win on a **cited, user-confirmed memory graph**, no credits, and data that stays on your devices and your Drive. | plaud.ai blog / support pages |
+
+## 3. How audio gets off the device (decided)
+
+1. **Official Plaud OAuth API** (the same API the MCP/CLI uses). Phase 1 must prove our app can use it.
+2. **Unofficial Plaud web API** (the approach in Riffado and plaud-toolkit), kept behind the same interface as a fallback.
+3. **Manual import**, always available: Android share sheet, Mac drag-and-drop, Drive inbox folder.
+4. **Direct Bluetooth** (porting MIT-licensed plaude-archiver) comes later and Mac-first, only if your device firmware reports "protocol 20".
+
+## 4. Tech stack (recommended)
+
+| Layer | Choice | Why |
+|---|---|---|
+| App | **Kotlin Multiplatform + Compose Multiplatform** (Android + macOS) | One UI and one core; no full Xcode needed; Claude Code can test it headless |
+| Database / search | Room 3 + bundled SQLite with FTS5 (works on Devanagari + Latin) | Offline search on both platforms |
+| Speech-to-text | ElevenLabs Scribe v3 (~$0.20/h), Sarvam Saaras v4 (Hinglish), AssemblyAI. Winner chosen by test. | Speaker labels, long files, Hinglish |
+| LLM | **Claude** (Opus 5.5 / Sonnet 5.5 / Haiku 5.5) via the official Java SDK, with prompt caching. Others pluggable. | ~$13–20/month at 60 recorded hours, well inside your $200 credit (estimate; Phase 1 measures it) |
+| Embeddings | Voyage-4 (multilingual, 200M free tokens) | Ask and memory retrieval |
+| Storage | Local vault + Google Drive backup (`drive.file` scope only) | Your data on your devices and your Drive; no MarkX server |
+| Keys | Android Keystore / macOS Keychain | Bring-your-own-key security |
+
+Rejected: Flutter (its Bluetooth library needs a paid commercial licence), Tauri, React Native macOS, and OpenAI's speaker-label transcription model (deprecated).
+
+## 5. Roadmap — milestone v1.0 "Personal Tool"
+
+| Phase | Name | Delivers | Requirements |
+|---|---|---|---|
+| 1 | Proof gates and scaffold | Proves the Plaud route on your account, runs the Hinglish STT test on your recordings, sets up the toolchain for both apps | STT-03, LEGAL-01 |
+| 2 | Vault and import | Recordings land in a checksum-verified vault on Mac + Android; nothing deleted or silently missed | 6 |
+| 3 | Transcription | Automatic transcripts with speakers, timestamps and editing; a crash never makes you pay twice | 8 |
+| 4 | Summaries, mind maps, cost control | Cited summaries, action items, ~15 templates, mind maps, $200 budget guard. **Core loop done.** | 14 |
+| 5 | Drive backup, restore, export | Verified Drive backup, restore drill, export. **MVP boundary: 2 weeks of daily use before Phase 6.** | 4 |
+| 6 | Search and Ask | Search any moment; chat across one recording or all of them, with tap-to-play citations | 5 |
+| 7 | Memory, ideas, recipes | People/projects/commitments memory with a confirm inbox; idea discussion (Expand, Critique, Plan, Connect); interactive mind maps | 7 |
+| 8 | Hardening + two-device sync | Native polish, Android background limits handled, same library on Mac and phone | 2 |
+
+**Later (not in v1.0):** direct Bluetooth, cross-recording speaker recognition, daily digest, a **local MCP server so Claude Desktop/Code can query your recordings**, and the **public-launch milestone**. That milestone needs a legal review of Plaud's terms and trademark first.
+
+Total: **48 v1 requirements**, all mapped to a phase (checked: 48/48, no duplicates).
+
+## 6. Where each idea comes from (reference map)
+
+| Feature / decision | Inspired by |
+|---|---|
+| Official ingest route | Plaud MCP + CLI docs — docs.plaud.ai/plaud-mcp-cli |
+| Fallback cloud API (facts only, no code: AGPL) | Riffado — github.com/riffado/riffado |
+| Legacy API notes, login side effects | plaud-toolkit — github.com/sergivalverde/plaud-toolkit |
+| Bluetooth protocol (later phase) | plaude-archiver (MIT) — github.com/roopen219/plaude-archiver |
+| Crash-safe jobs, chunking | OpenPlod (MIT) — github.com/RemiPelloux/OpenPlod |
+| Templates, Ask, mind maps, multi-tab summaries | Plaud app / Plaud Intelligence |
+| Clickable mind-map nodes, Critique/Debate idea modes | Google NotebookLM |
+| Recipes (saved prompts), scoped chat with jump-to-source | Granola |
+| Summary lines linked to transcript | Notion AI Meeting Notes |
+| Memory inbox (confirm facts before they count) | Bee (Amazon) |
+| Cross-recording voices | Limitless (now Meta) |
+| Related-notes panel | Mem |
+| Topic tracker, audio clips | Fireflies / Fathom |
+| Typed extraction from voice | Tana |
+
+Full URLs and check dates are in `.planning/research/SUMMARY.md` and the four research files.
+
+## 7. What you need to do before Phase 1 starts
+
+1. **Turn off firmware auto-update** in the Plaud app until we know your device's protocol version.
+2. **Keep the Plaud app installed** and syncing to the cloud as usual.
+3. Pick **5 real recordings** (English, Hindi, Hinglish, at least 2 speakers) for the speech-to-text test.
+4. Have keys ready when Phase 1 asks: ElevenLabs, Sarvam, AssemblyAI (Deepgram gives $200 free credit), and your Claude Console org linked to the Ultra credit.
+5. Tell us whether your Plaud account uses **email, Google or Apple sign-in**. It changes which login route works.
+
+## 8. Calls made without you (please confirm or change)
+
+Working name "MarkX Recall" · personal use first, no MarkX server · bring your own keys · English + Hindi + Hinglish · macOS + Android only in v1 · GSD settings: YOLO mode, standard granularity, quality model profile, research + plan-check + verifier on.
+
+## 9. Open risks
+
+- Plaud does not say whether third-party apps may use its OAuth API. The unofficial fallback and manual import keep the plan alive either way.
+- Hinglish transcription accuracy is unproven for every vendor (vendor-reported error rates range 27–70%). Your own test decides.
+- Plaud's terms forbid using its trademark without consent, so a public launch needs a lawyer. Personal use is low risk.
+
+---
+*Artifacts: `.planning/PROJECT.md`, `REQUIREMENTS.md`, `ROADMAP.md`, `STATE.md`, `research/` (STACK, FEATURES, ARCHITECTURE, PITFALLS, SUMMARY), `IDEA.md`, `CLAUDE.md`.*
