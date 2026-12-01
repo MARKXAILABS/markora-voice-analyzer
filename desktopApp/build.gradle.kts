@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.licensee)
 }
 
 // C-02: same read and check as :shared. Used only for the distribution packageName; the window
@@ -26,6 +27,10 @@ kotlin {
             implementation(libs.material3)
             implementation(libs.compose.ui)
             implementation(libs.kotlinx.coroutines.swing)
+            // red-proof canary for 01-11; never set in CI
+            if (providers.gradleProperty("licenceCanary").orNull == "true") {
+                implementation("com.itextpdf:kernel:9.8.1")
+            }
         }
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
@@ -59,4 +64,13 @@ compose.desktop.application {
         packageName = appName
         macOS { bundleID = "com.markxailabs.markora" }
     }
+}
+
+// D-30 default-deny licence gate: only these SPDX ids; anything else needs a reasoned single allowance.
+licensee {
+    allow("Apache-2.0")
+    allow("MIT")
+    allow("BSD-2-Clause")
+    allow("BSD-3-Clause")
+    allow("ISC")
 }
