@@ -281,13 +281,14 @@ def duration_boundaries():
 
 
 FAKE_RUN = {}
+ATTEST_ANSWERS = ["Google " + EMAIL, "Starter", "41", "yes", "2.1.0", "yes", "yes"]
 
 
 @test
 def fake_route_works():
     fake = Fake(AUDIO)
     try:
-        p, text, d = run_probe(fake, "works")
+        p, text, d = run_probe(fake, "works", stdin="\n".join(ATTEST_ANSWERS) + "\n")
     finally:
         fake.close()
     FAKE_RUN.update(text=text, fake=fake)
@@ -347,6 +348,141 @@ def fake_blocked_403():
     assert text and "ROUTE-VERDICT official: BLOCKED" in text and "HTTP 403" in text and "registration_forbidden" in text
     assert "FACT cond.client_id_issued: false" in text
     assert_no_secrets(fake, text, p.stdout, p.stderr)
+
+
+# ---- Task 2: D-05 fact table, modes, attestations, redaction --------------------------------------
+def register_bodies(fake):
+    return [json.loads(raw) for m, path, raw, _ in fake.log if m == "POST" and path == "/register"]
+
+
+@test
+def d05_fact_rows():
+    text = FAKE_RUN.get("text") or ""
+    facts = dict(re.findall(r"^FACT ([^:]+): (.*)$", text, re.M))
+    for key in ("account.region_host", "account.version", "account.email", "account.user_h8", "recordings.api_count", "paging",
+                "ratelimit_headers", "timestamps.tz", "audio.mb_per_hour", "presigned.lifetime_s", "presigned.host",
+                "redownload.identical", "highlights", "incremental", "get_recording_status", "firmware",
+                "custom_scheme_redirect", "refresh_rotates"):
+        assert key in facts, f"D-05 fact {key} missing"
+    assert facts["account.region_host"] == "api-euc1.plaud.ai" and facts["account.version"] == "v4"
+    assert facts["account.email"] == "a***@example.com"
+    assert facts["account.user_h8"] == hashlib.sha256(b"user-7f3a9c").hexdigest()[:8]
+    assert facts["recordings.api_count"] == "3", facts["recordings.api_count"]
+    assert "next_cursor" in facts["paging"]
+    assert "RateLimit-Remaining=97" in facts["ratelimit_headers"] and "X-Request-Id" not in facts["ratelimit_headers"]
+    assert "+05:30" in facts["timestamps.tz"] and "epoch" in facts["timestamps.tz"]
+    assert facts["audio.mb_per_hour"].startswith(f"{len(AUDIO) * 2 / 10 * 3600 / 1e6:.2f}"), facts["audio.mb_per_hour"]
+    assert 3590 <= int(facts["presigned.lifetime_s"]) <= 3600, facts["presigned.lifetime_s"]
+    assert facts["presigned.host"] == "127.0.0.1"
+    assert facts["redownload.identical"].startswith("yes")
+    assert "highlights=2" in facts["highlights"], facts["highlights"]
+    assert facts["incremental"].startswith("get_changes exposed") and facts["get_recording_status"] == "not exposed"
+    assert facts["firmware"].startswith("not read (BLE deferred")
+    attested = dict(re.findall(r"^ATTESTED ([^:]+): (.*)$", text, re.M))
+    assert list(attested) == ["sign_in_type", "plan", "app_recording_count", "highlight_test_recording_present",
+                              "firmware_version", "phone_signed_in_before", "phone_signed_in_after"], list(attested)
+    assert attested["sign_in_type"].startswith("Google") and attested["firmware_version"] == "2.1.0"
+
+
+@test
+def metadata_only():
+    fake = Fake(AUDIO)
+    try:
+        p, text, _ = run_probe(fake, "metadata", extra=["--metadata-only"])
+    finally:
+        fake.close()
+    assert p.returncode == 0, f"exit {p.returncode}: {p.stderr.strip()[-300:]}"
+    assert [(m, path) for m, path, *_ in fake.log] == [("GET", "/.well-known/oauth-authorization-server"),
+                                                       ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/health")], fake.log
+    assert text and "FACT metadata.authorization_server.registration_endpoint: " in text
+    assert "FACT metadata.protected_resource.resource: " in text and "FACT metadata.health: HTTP 200" in text
+    assert "ROUTE-VERDICT" not in text
+
+
+@test
+def custom_scheme():
+    assert "FACT custom_scheme_redirect: rejected 400" in (FAKE_RUN.get("text") or ""), "default fake rejects the custom scheme"
+    fake = Fake(AUDIO, accept_custom_scheme=True)
+    try:
+        p, text, _ = run_probe(fake, "custom-scheme")
+    finally:
+        fake.close()
+    assert p.returncode == 0, f"exit {p.returncode}: {p.stderr.strip()[-300:]}"
+    assert "FACT custom_scheme_redirect: accepted 201" in text
+    uris = [b["redirect_uris"] for b in register_bodies(fake)]
+    assert uris == [[f"http://127.0.0.1:{probe.LOOPBACK_PORT}/callback"], ["com.markxailabs.markora:/oauth/callback"]], uris
+    authz = [q for m, path, q, _ in fake.log if path == "/authorize"]
+    loop_ids = [cid for cid, uri in fake.clients.items() if uri.startswith("http://127.0.0.1:")]
+    assert len(authz) == 1 and authz[0]["client_id"] == loop_ids[0], "authorize used the custom-scheme client"
+
+
+@test
+def refresh_rotation():
+    assert "FACT refresh_rotates: yes" in (FAKE_RUN.get("text") or "")
+    fake = Fake(AUDIO, no_rotate=True)
+    try:
+        p, text, _ = run_probe(fake, "no-rotate")
+    finally:
+        fake.close()
+    assert p.returncode == 0, f"exit {p.returncode}: {p.stderr.strip()[-300:]}"
+    assert "FACT refresh_rotates: no" in text and "FACT cond.refresh_rotation: true" in text
+    grants = [urllib.parse.parse_qs(raw.decode())["grant_type"][0] for m, path, raw, _ in fake.log if path == "/token"]
+    assert grants == ["authorization_code", "refresh_token"], grants
+    assert not fake.replayed
+
+
+@test
+def planted_leak_exit3():
+    fake = Fake(AUDIO, plant_in_file_type=True)
+    try:
+        p, text, _ = run_probe(fake, "planted")
+    finally:
+        fake.close()
+    assert p.returncode == 3, f"exit {p.returncode}: {p.stderr.strip()[-300:]}"
+    assert text is None, "evidence file written despite a leak"
+    assert "REDACTION-SELF-CHECK FAILED" in p.stderr
+    assert_no_secrets(fake, p.stdout, p.stderr)
+
+
+@test
+def attest_session():
+    d = TMP / "attest"
+    d.mkdir(exist_ok=True)
+    ev = d / "G1.md"
+    ev.write_text("VERDICT: PENDING — test\n")
+    run = lambda answer: subprocess.run([sys.executable, "-I", str(PROBE), "--attest-session", "--evidence", str(ev)],
+                                        input=answer, capture_output=True, text=True, timeout=30)
+    p = run("yes\n")
+    assert p.returncode == 0, f"exit {p.returncode}: {p.stderr.strip()}"
+    lines = ev.read_text().splitlines()
+    assert lines[0] == "VERDICT: PENDING — test" and len(lines) == 2, lines
+    assert re.fullmatch(r"ATTESTED phone_signed_in: yes @ \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", lines[1]), lines[1]
+    before = ev.read_text()
+    p = run("maybe\n")
+    assert p.returncode == 2 and ev.read_text() == before, "a non yes/no answer must write nothing"
+
+
+@test
+def limiter():
+    now, slept = [0.0], []
+
+    def sleep(s):
+        slept.append(s)
+        now[0] += s
+    lim = probe.Limiter(1.0, clock=lambda: now[0], sleep=sleep)
+    lim.wait()
+    lim.wait()
+    assert slept == [1.0], slept
+    now[0] += 5
+    lim.wait()
+    assert slept == [1.0], "no sleep once the interval has passed"
+    for _ in range(27):
+        lim.wait()
+    try:
+        lim.wait()
+        raise AssertionError("31st call did not raise")
+    except probe.Local:
+        pass
 
 
 def main():
