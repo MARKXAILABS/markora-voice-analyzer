@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # loading probe.py must not leave __pycache__ in the repo
 PROBE = Path(__file__).with_name("probe.py")
 spec = importlib.util.spec_from_file_location("probe", PROBE)
 probe = importlib.util.module_from_spec(spec)

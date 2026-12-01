@@ -2,6 +2,7 @@
 """SC-1 Plaud probe (stdlib only). CLI, facts and redaction rules: 01-CONTRACTS.md C-05 and C-01."""
 import argparse
 import base64
+import email.utils
 import hashlib
 import http.client
 import json
@@ -36,6 +37,19 @@ JSON_CAP = 10 * 2**20
 COND_KEYS = ("client_id_issued", "scope_file_audio", "list_nonempty", "audio_downloaded",
              "sha256_recorded", "ffprobe_decodes", "duration_match", "refresh_rotation")
 EXIT = {"WORKS": 0, "BLOCKED": 10, "INCONCLUSIVE": 11}
+CUSTOM_SCHEME_REDIRECT = "com.markxailabs.markora:/oauth/callback"
+MAX_PAGES = 3
+FIRMWARE = "not read (BLE deferred; operator reads the Plaud app About screen)"
+ATTEST = (
+    ("sign_in_type", "Sign-in type of the Plaud account (Google, Apple or e-mail; no address)"),
+    ("plan", "Plaud plan (e.g. Starter, Pro, Unlimited)"),
+    ("app_recording_count", "How many recordings does the Plaud phone app list?"),
+    ("highlight_test_recording_present", "Is the test recording with two highlight presses in the app? (yes/no)"),
+    ("firmware_version", "Firmware version from the Plaud app's About screen"),
+    ("phone_signed_in_before", "Was the phone app signed in before this run? (yes/no)"),
+    ("phone_signed_in_after", "Is the phone app still signed in now? (yes/no)"),
+)
+HIGHLIGHT_KEY = re.compile(r"highlight|mark(?!down)|bookmark", re.I)
 
 # C-01 refusal patterns (same list as tools/evidence.sh) and a whole-token variant for scrubbing.
 REFUSAL = re.compile(r"Bearer |eyJ[A-Za-z0-9_-]{8,}\.|X-Amz-|Signature=|sk-ant-|Token [A-Za-z0-9]{20,}")
@@ -192,16 +206,81 @@ def is_loopback(url):
     return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
 
 
+def mask_email(addr):
+    local, _, domain = addr.partition("@")
+    return f"{local[:1]}***@{domain}"
+
+
+def flatten(obj, prefix=""):
+    """Scalar leaves of nested dicts as {dotted.key: value}."""
+    out = {}
+    for k, v in (obj.items() if isinstance(obj, dict) else ()):
+        if isinstance(v, dict):
+            out.update(flatten(v, f"{prefix}{k}."))
+        elif not isinstance(v, list):
+            out[f"{prefix}{k}"] = v
+    return out
+
+
+def mark_counts(obj, path=""):
+    """Key paths that look like highlights or marks, with counts (names and counts only, never values)."""
+    out = {}
+
+    def add(d):
+        for k, v in d.items():
+            out[k] = out.get(k, 0) + v
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            p = f"{path}.{k}" if path else str(k)
+            if HIGHLIGHT_KEY.search(str(k)):
+                n = len(v) if isinstance(v, list) else int(v) if isinstance(v, (int, bool)) else 1 if v else 0
+                add({p: n})
+            else:
+                add(mark_counts(v, p))
+    elif isinstance(obj, list):
+        for v in obj:
+            add(mark_counts(v, path))
+    return out
+
+
+def tz_kinds(rec):
+    """How each timestamp field encodes time: an offset suffix, epoch number, or no offset."""
+    out = []
+    for k, v in sorted(rec.items()):
+        if not re.search(r"(_at|_at_ms|_time|time)$", k):
+            continue
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(f"{k}=epoch-number")
+        elif isinstance(v, str):
+            m = re.search(r"(Z|[+-]\d\d:?\d\d)$", v)
+            out.append(f"{k}={m.group(1) if m else 'no-offset'}")
+    return out
+
+
+def lifetime_s(expires, date_header):
+    """download_expires_at minus the server's Date header, in whole seconds, or None."""
+    try:
+        now = email.utils.parsedate_to_datetime(date_header)
+        if isinstance(expires, (int, float)) and not isinstance(expires, bool):
+            exp = datetime.fromtimestamp(expires / 1000 if expires > 1e11 else expires, timezone.utc)
+        else:
+            exp = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+        return round((exp - now).total_seconds()) if exp.tzinfo else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 class Probe:
     def __init__(self, base, out_dir, no_browser, app_name):
-        self.base, self.out_dir, self.no_browser, self.app_name = base.rstrip("/"), Path(out_dir), no_browser, app_name
+        self.base, self.no_browser, self.app_name = base.rstrip("/"), no_browser, app_name
+        self.out_dir = Path(out_dir) if out_dir else None
         self.resource = self.mcp_url = self.base + "/mcp"
         self.limiter = Limiter(0.0 if is_loopback(base) else 1.0)
         self.redactor = Redactor()
         self.facts, self.cond = [], dict.fromkeys(COND_KEYS, False)
         self.step, self.last_status, self.last_date = "start", None, None
         self.access = self.refresh_token = self.client_id = self.session = self.proto = None
-        self.rpc_id, self.ratelimit, self.downloaded = 0, {}, 0
+        self.rpc_id, self.ratelimit, self.downloaded, self.list_marks = 0, {}, 0, []
 
     def fact(self, key, value):
         self.facts.append(f"FACT {key}: " + " ".join(str(value).split()))
@@ -263,7 +342,7 @@ class Probe:
         return self.get_json(self.base + "/.well-known/oauth-authorization-server")
 
     def register(self, reg_endpoint, redirect_uri):
-        self.step = f"register {redirect_uri.split(':', 1)[0]}"
+        self.step = "register " + ("loopback" if redirect_uri.startswith("http") else "custom-scheme")
         doc = self.post(reg_endpoint, {
             "client_name": self.app_name, "redirect_uris": [redirect_uri],
             "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
@@ -431,6 +510,7 @@ class Probe:
         self.client_id = self.register(meta["registration_endpoint"], redirect_uri)
         self.cond["client_id_issued"] = True
         self.fact("client_id_issued", f"yes (length {len(self.client_id)})")
+        self.custom_scheme(meta["registration_endpoint"])
 
         code, verifier = self.authorize(meta["authorization_endpoint"], self.client_id, redirect_uri)
         tok = self.exchange_code(meta["token_endpoint"], code, verifier, redirect_uri)
@@ -453,32 +533,126 @@ class Probe:
         tools = sorted(t["name"] for t in self.mcp_call("tools/list", {}).get("tools", []))
         self.fact("mcp.tools", ",".join(tools))
 
-        page = self.tool("list_recordings", {"limit": LIST_LIMIT})
-        self.redactor.hold_tree(page, "recording_field")
-        recs = [r for r in page.get("recordings") or [] if isinstance(r, dict)]
+        self.fact("incremental", "get_changes exposed (not called)" if "get_changes" in tools else "not exposed")
+        self.fact("get_recording_status", "exposed" if "get_recording_status" in tools else "not exposed")
+        self.account(tools)
+
+        recs = self.list_all()
         if not recs:
             raise Outcome("BLOCKED", "list_recordings: 0 recordings")
         self.cond["list_nonempty"] = True
+        self.fact("timestamps.tz", ", ".join(tz_kinds(recs[0])) or "no timestamp fields in list_recordings")
 
-        got = []
+        got, marks = [], []
         for n, item in enumerate(recs[:MAX_RECORDINGS], 1):
             rec = self.tool("get_recording", {"file_id": item["file_id"], "include_downloads": True})
+            date = self.last_date
             self.redactor.hold_tree(rec, "recording_field")
+            marks += [f"recording[{n}]:{k}={v}" for k, v in mark_counts(rec).items()]
+            self.fact(f"recording[{n}].content_types", ",".join(sorted({str(c.get("content_type")) for c in rec.get("contents") or []
+                                                                         if isinstance(c, dict)})) or "none")
             audio = self.pick_audio(rec)
             if not audio:
                 self.fact(f"recording[{n}].audio", "no downloadable AUDIO or AUDIO_TRANSCODED content")
                 continue
-            got.append(self.fetch(n, item, rec, audio))
+            try:
+                got.append(self.fetch(n, item, rec, audio) | {"date": date})
+            except Local as e:
+                if not got:
+                    raise
+                self.fact(f"recording[{n}].audio", f"MEASUREMENT UNAVAILABLE — {e}")
         if not got:
             raise Outcome("BLOCKED", "get_recording: no downloadable audio in the first recordings")
         self.cond["audio_downloaded"] = self.cond["sha256_recorded"] = self.cond["ffprobe_decodes"] = True
         self.cond["duration_match"] = all(g["match"] for g in got)
         if scope is None:
             self.cond["scope_file_audio"] = True
+        self.fact("highlights", "; ".join(self.list_marks + marks) or "none found in list_recordings or get_recording")
+        self.audio_facts(got)
 
-        self.refresh(meta["token_endpoint"])
+        old, new = self.refresh(meta["token_endpoint"])
         self.cond["refresh_rotation"] = True
+        self.fact("refresh_rotates", "yes" if new and sha256_hex(new) != sha256_hex(old)
+                  else "no (same refresh token returned)" if new else "no (no refresh token returned)")
         return got
+
+    def custom_scheme(self, reg_endpoint):
+        """D-05: one extra DCR with the Android custom-scheme redirect; never used to authorize."""
+        try:
+            self.register(reg_endpoint, CUSTOM_SCHEME_REDIRECT)
+            self.fact("custom_scheme_redirect", f"accepted {self.last_status}")
+        except Outcome as o:
+            deterministic = o.status and o.status < 500 and o.status != 429
+            self.fact("custom_scheme_redirect", f"rejected {o.status} — {o.reason}" if deterministic
+                      else f"MEASUREMENT UNAVAILABLE — {o.reason}")
+
+    def account(self, tools):
+        keys = ("region_host", "version", "email", "user_h8")
+        if "get_current_user" not in tools:
+            for k in keys:
+                self.fact(f"account.{k}", "not exposed")
+            return
+        try:
+            user = self.tool("get_current_user", {})
+        except Outcome as o:
+            for k in keys:
+                self.fact(f"account.{k}", f"MEASUREMENT UNAVAILABLE — {o.reason}")
+            return
+        self.redactor.hold_tree(user, "account_field")
+        leaves = flatten(user)
+        pick = lambda rx: next((k for k in leaves if re.search(rx, k.rsplit(".", 1)[-1], re.I)), None)
+        rk, vk, ik = pick(r"region|host|domain|server"), pick(r"version"), pick(r"^(user_?id|uid|id)$")
+        ek = next((k for k, v in leaves.items() if isinstance(v, str) and "@" in v and re.search("mail", k, re.I)), None)
+        region = str(leaves[rk]) if rk else "not exposed"
+        self.fact("account.region_host", urllib.parse.urlsplit(region).hostname if "://" in region else region)
+        self.fact("account.version", leaves[vk] if vk else "not exposed")
+        self.fact("account.email", mask_email(leaves[ek]) if ek else "not exposed")
+        self.fact("account.user_h8", sha256_hex(str(leaves[ik]))[:8] if ik else "not exposed")
+        self.fact("account.fields", ",".join(sorted(leaves)))
+
+    def list_all(self):
+        """list_recordings with limit <= 20, following the cursor only while more exist, never past 3 pages."""
+        recs, cursor, pages, note, first = [], None, 0, "", {}
+        while pages < MAX_PAGES:
+            args = {"limit": LIST_LIMIT} | ({"cursor": cursor} if cursor else {})
+            try:
+                page = self.tool("list_recordings", args)
+            except Outcome as o:
+                if not pages:
+                    raise
+                note = f" (page {pages + 1} failed: {o.reason})"
+                break
+            pages += 1
+            first = first or page
+            self.redactor.hold_tree(page, "recording_field")
+            recs += [r for r in page.get("recordings") or [] if isinstance(r, dict)]
+            cursor = page.get("next_cursor")
+            if not cursor:
+                break
+        self.list_marks = [f"list:{k}={v}" for k, v in mark_counts(recs).items()]
+        exact = not cursor and not note
+        self.fact("recordings.api_count", str(len(recs)) if exact else f">={len(recs)}" + (note or f" (stopped after {MAX_PAGES} pages)"))
+        fields = sorted(map(str, first))
+        cursor_fields = [f for f in fields if re.search(r"cursor|offset|page|next|has_more|total", f, re.I)]
+        self.fact("paging", f"cursor_field={','.join(cursor_fields) or 'none'}; fields={','.join(fields)}; pages_read={pages}")
+        return recs
+
+    def audio_facts(self, got):
+        total_b, total_s = sum(g["bytes"] for g in got), sum(g["api_s"] or 0 for g in got)
+        self.fact("audio.mb_per_hour", f"{total_b / total_s * 3600 / 1e6:.2f} ({len(got)} recordings, MB = 10^6 bytes)"
+                  if len(got) >= 2 and total_s > 0 else "MEASUREMENT UNAVAILABLE — needs 2 recordings")
+        first = got[0]
+        url, expires = first["audio"]["download_url"], first["audio"].get("download_expires_at")
+        life = lifetime_s(expires, first["date"])
+        self.fact("presigned.lifetime_s", life if life is not None else
+                  f"MEASUREMENT UNAVAILABLE — download_expires_at {'missing' if expires is None else 'unparsed'} or no Date header")
+        self.fact("presigned.host", urllib.parse.urlsplit(url).hostname)
+        try:
+            tmp, digest, _ = self.download(url)
+            tmp.unlink()
+            self.fact("redownload.identical", "yes (same sha256)" if digest == first["sha"] else "no (sha256 differs)")
+        except (Outcome, Local) as e:
+            self.fact("redownload.identical", f"MEASUREMENT UNAVAILABLE — {getattr(e, 'reason', e)}")
 
     def fetch(self, n, item, rec, audio):
         meta = rec.get("metadata") or {}
@@ -518,10 +692,14 @@ def header(mode, argv):
             f"- argv: {shlex.join(argv)}", f"- git: {git}", ""]
 
 
-def preflight(args, app_name):
-    u = urllib.parse.urlsplit(args.base_url)
-    if not (u.scheme == "https" or (u.scheme == "http" and is_loopback(args.base_url))):
+def check_base(base_url):
+    u = urllib.parse.urlsplit(base_url)
+    if not (u.scheme == "https" or (u.scheme == "http" and is_loopback(base_url))):
         raise Local("--base-url must be https (http only for a loopback test server)")
+
+
+def preflight(args, app_name):
+    check_base(args.base_url)
     if not re.fullmatch(r"[\w ._-]{1,40}", app_name):
         raise Local("APP_NAME must be 1-40 letters, digits, space, dot, underscore or dash")
     if not shutil.which("ffprobe"):
@@ -534,6 +712,18 @@ def preflight(args, app_name):
     if not os.access(out, os.W_OK):
         raise Local(f"writable --out-dir ({args.out_dir})")
     return out
+
+
+def ask(question):
+    try:
+        return input(f"{question}: ").strip()
+    except EOFError:
+        return ""
+
+
+def attested(redactor):
+    """D-05 rows only the operator can state; typed text is scrubbed, empty = not answered."""
+    return [f"ATTESTED {key}: " + ((redactor.scrub(a)[:80]) if (a := ask(q)) else "not answered") for key, q in ATTEST]
 
 
 def run_official(args, argv):
@@ -555,13 +745,48 @@ def run_official(args, argv):
             return 3
         print(err, file=sys.stderr)
         return 2
+    p.fact("ratelimit_headers", "; ".join(f"{k}={v}" for k, v in sorted(p.ratelimit.items())) or "none seen")
+    p.fact("firmware", FIRMWARE)
     verdict_line = f"ROUTE-VERDICT official: {verdict} — {reason}"
+    print(verdict_line)
     lines = header("official", argv) + [verdict_line]
-    lines += [f"FACT cond.{k}: {str(v).lower()}" for k, v in p.cond.items()] + p.facts
+    lines += [f"FACT cond.{k}: {str(v).lower()}" for k, v in p.cond.items()] + p.facts + attested(p.redactor)
     if not write_evidence(args.evidence, lines, p.redactor):
         return 3
-    print(verdict_line)
     return EXIT[verdict]
+
+
+def run_metadata(args, argv):
+    """Three unauthenticated GETs; FACT metadata.* lines. Exit 0 when all three answered."""
+    check_base(args.base_url)
+    p, worst = Probe(args.base_url, None, True, "metadata"), 0
+    for key, path in (("authorization_server", "/.well-known/oauth-authorization-server"),
+                      ("protected_resource", "/.well-known/oauth-protected-resource"), ("health", "/health")):
+        p.step = f"metadata {key}"
+        try:
+            resp = p.http("GET", p.base + path)
+            status, body = resp.status, p.read(resp)
+            if key == "health":
+                p.fact("metadata.health", f"HTTP {status} {p.redactor.scrub(body.decode('utf-8', 'replace'))[:200]}")
+                continue
+            for k, v in json.loads(body).items():
+                p.fact(f"metadata.{key}.{k}", v if isinstance(v, str) else json.dumps(v, separators=(",", ":"), ensure_ascii=False))
+        except Outcome as o:
+            p.fact(f"metadata.{key}", f"MEASUREMENT UNAVAILABLE — {o.reason}")
+            worst = max(worst, EXIT[o.verdict])
+        except (ValueError, AttributeError):
+            p.fact(f"metadata.{key}", "MEASUREMENT UNAVAILABLE — response is not a JSON object")
+            worst = max(worst, EXIT["BLOCKED"])
+    return worst if write_evidence(args.evidence, header("metadata-only", argv) + p.facts, p.redactor) else 3
+
+
+def run_attest_session(args):
+    answer = ask("Is the Plaud phone app still signed in, with the new test recording synced? (yes/no)").lower()
+    a = {"y": "yes", "n": "no"}.get(answer, answer)
+    if a not in ("yes", "no"):
+        print("MISSING: answer yes or no", file=sys.stderr)
+        return 2
+    return 0 if write_evidence(args.evidence, [f"ATTESTED phone_signed_in: {a} @ {utc()}"], Redactor()) else 3
 
 
 def main(argv=None):
@@ -571,8 +796,15 @@ def main(argv=None):
     ap.add_argument("--base-url", default=DEFAULT_BASE)
     ap.add_argument("--out-dir", default=str(Path.home() / "Holo-private" / "phase1" / "ingest"))
     ap.add_argument("--no-browser", action="store_true", help="test only: GET the authorize URL instead of opening a browser")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--metadata-only", action="store_true", help="three unauthenticated GETs only")
+    mode.add_argument("--attest-session", action="store_true", help="append one ATTESTED phone_signed_in line")
     args = ap.parse_args(argv)
     try:
+        if args.attest_session:
+            return run_attest_session(args)
+        if args.metadata_only:
+            return run_metadata(args, argv)
         return run_official(args, argv)
     except Local as e:
         print(f"MISSING: {e}", file=sys.stderr)
