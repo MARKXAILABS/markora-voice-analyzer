@@ -112,3 +112,8 @@ None. No network endpoint, auth path or schema was added. `.gitleaks.toml` narro
 
 - FOUND: .gitignore, .gitleaks.toml, .pre-commit-config.yaml, .secrets.baseline, tools/evidence.sh (mode 755), evidence/README.md
 - FOUND: commit 5ea442a on worktree-agent-a3079a6221595e44d
+
+## Addendum 2026-12-02 (orchestrator, after plan-checker re-check)
+- **detect-secrets hash contexts.** The plan-checker found that committing pinned hashes (dataset manifest `"sha256"`, `--hash=sha256:` in requirements.txt, `uses: …@<40hex>`, `rev: <40hex>`, `<64hex>  <file>.tar.gz` checksum lines) would trip `HexHighEntropyString` (limit 3.0). The fix lives once in `.pre-commit-config.yaml` as five `--exclude-lines` rules for those exact contexts, instead of a baseline step in every plan. Hex detection stays on, because a Deepgram key has the same 40-hex shape.
+- **Proof** (`pre-commit run detect-secrets --files …`): a JSON `"sha256"` manifest line exits 0. A quoted bare 40-hex value (`dg = "<sha1>"`) still exits 1. Direct `detect-secrets-hook` runs on all 5 shapes exit 0, and a 40-hex value and a 64-hex value in other contexts are still reported.
+- **Home path.** `/Users/<name>` was replaced with `~` in this file for the public-repo scrub (D-22). `tools/evidence.sh` now does the same rewrite on every recorded block (fix b942de3).

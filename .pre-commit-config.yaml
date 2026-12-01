@@ -9,7 +9,16 @@ repos:
     rev: 01886c8a910c64595c47f186ca1ffc0b77fa5458  # frozen: v1.5.0
     hooks:
       - id: detect-secrets
-        args: ["--baseline", ".secrets.baseline"]
+        # Pinned hashes (not secrets) in their exact contexts only; a bare 40-hex value (a Deepgram
+        # key's shape) anywhere else is still caught. Proven red/green in 01-01 SUMMARY addendum.
+        args:
+          - "--baseline"
+          - ".secrets.baseline"
+          - '--exclude-lines=^\s*"sha256": "[0-9a-f]{64}",?\s*$'
+          - '--exclude-lines=--hash=sha256:[0-9a-f]{64}(\s|\\|$)'
+          - '--exclude-lines=^\s*-?\s*uses:\s+[\w.-]+/[\w./-]+@[0-9a-f]{40}\b'
+          - '--exclude-lines=^\s*rev:\s+[0-9a-f]{40}\s*(#.*)?$'
+          - '--exclude-lines=\b[0-9a-f]{64}  [\w.+-]+\.(tar\.gz|tgz|zip)\b'
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
