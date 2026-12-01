@@ -518,11 +518,11 @@ Greenfield phase: omitted (no rename or migration).
 | A10 | `runComposeUiTest` runs headless on ubuntu CI without Xvfb | Validation | Medium: if it fails, add `xvfb-run` to the CI step (recorded) |
 | A11 | `StructuredContentBlock.text()` returns `Optional<StructuredTextBlock<T>>` | Pattern 6 | Low: compile error points to it |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **`diarize_model`: `v2` (comparability) or `latest` (docs-recommended)?** Both resolve to v2 today. Recommendation: `v2` in the harness, `latest` decided in Phase 3. The planner records this choice in the plan, since D-11 delegates it.
-2. **Should Licensee see the SDK deps in Phase 1?** They are `androidTestImplementation`, so no. Recommendation: accept the gap. Anthropic SDK, OkHttp, Jackson, victools and `standardwebhooks` (MIT, POM) are all permissive; Phase 4 moves them to `implementation` and Licensee covers them.
-3. **Concentus provenance (C6).** If the operator rejects the third-party Maven publish, vendor upstream `lostromb/concentus` Java at a pinned commit (BSD-3) into `desktopApp/src/jvmMain/java`.
+1. **RESOLVED** (01-03: harness sends `diarize_model=v2`; orchestrator ruling 1). **`diarize_model`: `v2` (comparability) or `latest` (docs-recommended)?** Both resolve to v2 today. Recommendation: `v2` in the harness, `latest` decided in Phase 3. The planner records this choice in the plan, since D-11 delegates it.
+2. **RESOLVED** (01-11: Licensee covers the app classpaths only; SDK gap accepted until Phase 4, recorded in THIRD_PARTY.md and G5). **Should Licensee see the SDK deps in Phase 1?** They are `androidTestImplementation`, so no. Recommendation: accept the gap. Anthropic SDK, OkHttp, Jackson, victools and `standardwebhooks` (MIT, POM) are all permissive; Phase 4 moves them to `implementation` and Licensee covers them.
+3. **RESOLVED** (01-08 Task 1: Claude-run provenance check decides Maven vs vendored upstream BSD-3 at a pinned commit; orchestrator ruling 3). **Concentus provenance (C6).** If the operator rejects the third-party Maven publish, vendor upstream `lostromb/concentus` Java at a pinned commit (BSD-3) into `desktopApp/src/jvmMain/java`.
 
 ## Sources
 

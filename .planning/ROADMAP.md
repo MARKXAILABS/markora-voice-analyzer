@@ -45,7 +45,25 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. A clean checkout builds both app targets from one shared Gradle project (Android on a real device, macOS desktop app), and the first launch on each shows the recording-consent notice.
   4. Each platform spike reports go or no-go with evidence: the Anthropic Java SDK streams, returns structured output and hits the prompt cache on a real Android device; FTS5 trigram search finds Devanagari and Latin text on both targets; macOS plays Plaud Opus audio with seek and 1.5x speed (or the Concentus fallback is chosen); an exported MP3 imports through the Android share sheet and Mac drag-and-drop.
   5. `THIRD_PARTY.md` records the origin and licence of every reused piece of code, and an automated check fails the build if AGPL code appears.
-**Plans**: TBD
+**Plans**: 16 plans
+
+Plans:
+- [ ] 01-01-PLAN.md — Repo hygiene (pre-commit, .gitignore), evidence wrapper, frozen-ID decision (W1)
+- [ ] 01-02-PLAN.md — Plaud probe, official MCP route, tested against a fake server (W2)
+- [ ] 01-03-PLAN.md — STT harness eval.py (transcribe/score/tokens) with verified, hash-pinned packages (W2)
+- [ ] 01-04-PLAN.md — Walking skeleton: toolchain, Gradle, shared consent screen, desktop app, APP_NAME (W2)
+- [ ] 01-05-PLAN.md — Operator preflight script and the one-message operator inputs (W2)
+- [ ] 01-06-PLAN.md — Android app: consent, share import, Anthropic SDK spike build (W3)
+- [ ] 01-07-PLAN.md — FTS5 trigram spike on JVM, device test packaged (W3)
+- [ ] 01-08-PLAN.md — Desktop Opus player (Concentus + Sonic) and drag-drop import (W3)
+- [ ] 01-09-PLAN.md — Gate 1 run: signed-in probe by the operator, redacted G1 evidence (W3)
+- [ ] 01-10-PLAN.md — Gate 2 run: references, candidate matrix, tokens, SC-2 score (W3)
+- [ ] 01-11-PLAN.md — Licence gate: Licensee, copyleft header scan, THIRD_PARTY.md, G5 red proofs (W4)
+- [ ] 01-12-PLAN.md — v4 fallback route, only if the official route is blocked (W4)
+- [ ] 01-13-PLAN.md — Clean-clone build, first launch on Mac and Fold8, SDK and FTS device spikes (W5)
+- [ ] 01-14-PLAN.md — CI workflow, private repo and PR after operator approval (W5)
+- [ ] 01-15-PLAN.md — Real-file player check and import GO on both platforms (W6)
+- [ ] 01-16-PLAN.md — Evidence roll-up, validation map, merge on green CI (W7)
 
 ### Phase 2: Vault and Import
 **Goal**: Every Plaud recording and every manually imported audio file lands in a checksum-verified local vault on both Mac and Android, plays back, and can never be deleted or silently missed.
@@ -167,7 +185,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Proof Gates and Scaffold | 0/TBD | Not started | - |
+| 1. Proof Gates and Scaffold | 0/16 | Not started | - |
 | 2. Vault and Import | 0/TBD | Not started | - |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
