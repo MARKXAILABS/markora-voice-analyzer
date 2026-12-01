@@ -35,6 +35,9 @@ kotlin {
         namespace = "com.markxailabs.markora.shared"
         compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 26
+        // androidDeviceTest sees commonTest (source-set tree "test"), so TrigramChecks runs on the Fold.
+        withDeviceTestBuilder { sourceSetTreeName = "test" }
+            .configure { instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     }
     jvm()
 
@@ -57,7 +60,18 @@ kotlin {
         jvmTest.dependencies {
             implementation(libs.compose.ui.test)
         }
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.test.runner)
+            implementation(libs.androidx.test.ext.junit)
+        }
     }
+}
+
+// CMP 1.13.0 creates this copy task for the KMP-library device-test variant but never wires its
+// outputDirectory (that component has no `assets` source), so validation fails. :shared has no
+// composeResources/, so the task has nothing to copy: disable it (a skipped task is not validated).
+tasks.matching { it.name == "copyAndroidDeviceTestComposeResourcesToAndroidAssets" }.configureEach {
+    enabled = false
 }
 
 // Room 3 code generation per target: KSP 2.3.12+ rejects the catch-all ksp(...) in KMP (D-16).
