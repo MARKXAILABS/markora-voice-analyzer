@@ -134,15 +134,65 @@ Deferred: tracked but not in the current roadmap.
 
 ## Traceability
 
-Filled in by the roadmapper.
+Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly one phase.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
+| SYNC-01 | Phase 2 | Pending |
+| SYNC-02 | Phase 2 | Pending |
+| SYNC-04 | Phase 2 | Pending |
+| SYNC-05 | Phase 2 | Pending |
+| STT-01 | Phase 3 | Pending |
+| STT-02 | Phase 3 | Pending |
+| STT-03 | Phase 1 | Pending |
+| STT-04 | Phase 3 | Pending |
+| STT-05 | Phase 4 | Pending |
+| STT-06 | Phase 3 | Pending |
+| STT-07 | Phase 3 | Pending |
+| STT-11 | Phase 3 | Pending |
+| SUM-01 | Phase 4 | Pending |
+| SUM-02 | Phase 4 | Pending |
+| SUM-03 | Phase 4 | Pending |
+| SUM-04 | Phase 4 | Pending |
+| SUM-05 | Phase 4 | Pending |
+| SUM-06 | Phase 4 | Pending |
+| SUM-07 | Phase 4 | Pending |
+| SUM-08 | Phase 7 | Pending |
+| SUM-09 | Phase 4 | Pending |
+| MAP-01 | Phase 4 | Pending |
+| MAP-02 | Phase 4 | Pending |
+| MAP-03 | Phase 7 | Pending |
+| ASK-01 | Phase 6 | Pending |
+| ASK-02 | Phase 6 | Pending |
+| ASK-03 | Phase 6 | Pending |
+| SRCH-01 | Phase 6 | Pending |
+| MEM-01 | Phase 7 | Pending |
+| MEM-02 | Phase 7 | Pending |
+| MEM-03 | Phase 7 | Pending |
+| MEM-05 | Phase 7 | Pending |
+| IDEA-01 | Phase 7 | Pending |
+| STOR-01 | Phase 5 | Pending |
+| STOR-02 | Phase 6 | Pending |
+| STOR-04 | Phase 8 | Pending |
+| STOR-05 | Phase 5 | Pending |
+| SET-01 | Phase 2 | Pending |
+| SET-02 | Phase 4 | Pending |
+| SET-03 | Phase 4 | Pending |
+| SET-05 | Phase 4 | Pending |
+| UI-01 | Phase 3 | Pending |
+| UI-02 | Phase 2 | Pending |
+| UI-03 | Phase 3 | Pending |
+| UI-05 | Phase 8 | Pending |
+| EXP-01 | Phase 5 | Pending |
+| EXP-02 | Phase 5 | Pending |
+| LEGAL-01 | Phase 1 | Pending |
 
 **Coverage:**
 - v1 requirements: 48 total
-- Mapped to phases: 0 (pending roadmap)
+- Mapped to phases: 48
+- Unmapped: 0
+- Per phase: P1 2, P2 6, P3 8, P4 14, P5 4, P6 5, P7 7, P8 2
 
 ---
 *Requirements defined: 2026-12-01*
-*Last updated: 2026-12-01 after initial definition*
+*Last updated: 2026-12-01 after roadmap creation (traceability filled)*
