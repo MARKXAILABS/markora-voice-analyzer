@@ -68,7 +68,8 @@ must work reliably.
 
 ## Constraints
 
-- **Platforms**: Android + macOS — operator's devices.
+- **Platforms**: Android + macOS — v1 targets exactly the operator's two devices: a **Samsung Galaxy Z Fold8 Ultra** (Android, foldable: inner and cover screens) and a **MacBook Pro M5 Pro** (Apple Silicon).
+- **Branding**: the product name is not hard-coded. It is one config value (`APP_NAME`, read at build time into both apps), so a rename is a one-line change. Working name: Holo.
 - **Cost**: run on the operator's own keys; Claude usage stays inside the US$200/month credit.
 - **Privacy**: audio and transcripts stay on the user's devices and the user's own Drive; nothing goes to MarkX servers.
 - **Legal**: any reverse-engineered Plaud protocol is used only with the user's own device and account, and code reuse follows each repo's licence.
@@ -80,6 +81,8 @@ must work reliably.
 |----------|-----------|---------|
 | Personal-first, BYOK, no backend in v1 | Fastest route to value; avoids hosting and compliance costs | — Pending |
 | Deepgram is the only speech-to-text provider (operator, 2026-12-01) | Widest language coverage (55-language code-switching, Hindi included), diarization free on pre-recorded, ~US$0.31/h multilingual, US$200 free credit | — Pending |
+| App name in one config value (operator, 2026-12-01) | Name still undecided (Markora has a live AI company + taken domains; Markvox clean); rename must stay cheap | — Pending |
+| No server: long recordings are split on-device and sent straight to Deepgram (operator, 2026-12-01) | Deepgram callbacks need a public URL; chunked direct requests finish inside its 10-minute limit | — Pending |
 | Pluggable LLM providers (Claude first) | Use the US$200/month Claude credit; no lock-in | — Pending |
 | Firmware updates allowed (operator, 2026-12-01) | Main route is Plaud cloud, which does not depend on firmware; optional Bluetooth route may break, accepted | — Pending |
 | Android + macOS share one core | One codebase for logic; stack chosen by research | — Pending |
