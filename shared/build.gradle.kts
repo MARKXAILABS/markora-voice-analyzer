@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.ksp)
 }
 
 // C-02: env overrides gradle.properties; the regex keeps quotes, backslashes, '$' and '/' out of
@@ -45,11 +46,23 @@ kotlin {
                 implementation(libs.compose.foundation)
                 implementation(libs.material3)
                 implementation(libs.compose.ui)
+                implementation(libs.room3.runtime)
+                implementation(libs.sqlite.bundled)
             }
         }
-        jvmTest.dependencies {
+        commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+        }
+        jvmTest.dependencies {
             implementation(libs.compose.ui.test)
         }
     }
+}
+
+// Room 3 code generation per target: KSP 2.3.12+ rejects the catch-all ksp(...) in KMP (D-16).
+// No Room Gradle plugin: the spike DB is in-memory with exportSchema = false (D-24).
+dependencies {
+    add("kspJvm", libs.room3.compiler)
+    add("kspAndroid", libs.room3.compiler)
 }
