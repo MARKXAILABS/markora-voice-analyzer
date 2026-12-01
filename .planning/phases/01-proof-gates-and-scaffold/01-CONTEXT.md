@@ -40,12 +40,12 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
 - **GitHub:** `MARKXAILABS` is a User account. The 17 self-hosted runners belong to `markx-ai-voice-platform` only. `uv` is at `/opt/homebrew/bin/uv`.
 
 ### A. Ingest gate (SC-1)
-- **D-01 ⚖ Official route via our own registered MCP client.** Holo registers its own public client at `https://mcp.plaud.ai/register`: `token_endpoint_auth_method=none`, PKCE S256, loopback `http://127.0.0.1:<port>/callback`, `client_name` = APP_NAME. It requests read scopes, including `file-audio` explicitly (the server's defaults omit it). It then acts as an MCP client against `POST https://mcp.plaud.ai/mcp`.
+- **D-01:** ⚖ Official route via our own registered MCP client. Holo registers its own public client at `https://mcp.plaud.ai/register`: `token_endpoint_auth_method=none`, PKCE S256, loopback `http://127.0.0.1:<port>/callback`, `client_name` = APP_NAME. It requests read scopes, including `file-audio` explicitly (the server's defaults omit it). It then acts as an MCP client against `POST https://mcp.plaud.ai/mcp`.
   - The probe is a Python **stdlib-only** script, `tools/plaud-probe/probe.py`, so it runs before the JDK exists.
   - Rejected: reusing `@plaud-ai/cli`'s built-in client id (impersonates Plaud's client); driving the official CLI (proves nothing about a third-party client, and the package declares no licence); Plaud's partner/Embedded SDK (locked out).
   - **Divergence:** the spine said Plaud documents no self-serve client route. The security lens found open dynamic client registration, and the orchestrator confirmed the discovery document at source, so the security reading wins.
   - Mac and Android will each need their own grant later: refresh tokens rotate with replay detection.
-- **D-02 Verdict = WORKS / BLOCKED / INCONCLUSIVE.** WORKS needs all of these, each printed by the probe:
+- **D-02:** Verdict = WORKS / BLOCKED / INCONCLUSIVE. WORKS needs all of these, each printed by the probe:
   - a client id is issued;
   - the granted scope includes `file-audio`;
   - the list shows at least 1 recording;
@@ -56,9 +56,9 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - one refresh-token rotation succeeds.
 
   BLOCKED is the first deterministic refusal, with the error captured. INCONCLUSIVE (5xx, 429 or timeout) gets at most 3 tries over 24 h, then counts as BLOCKED. Transcoded audio still counts as WORKS, with the format recorded.
-- **D-03 Fallback, only if BLOCKED: v4 web API using the operator's own web.plaud.ai session token.** The operator pastes the token into a no-echo prompt in their own Terminal, and it is never stored. No OTP or password login through the API (it fails on Plaud 4.0 and Google/Apple accounts). The phone app is checked still signed in before, right after and the next day; a new phone recording appearing in the list proves it. Never open Riffado source (AGPL).
-- **D-04 Credentials.** The operator types every login, OTP, token and key. Plaud probes run in the operator's own Terminal, so tokens never enter Claude's context. Tokens are held in memory only. The probe redacts its output (no tokens, no recording titles) before writing evidence. Downloaded audio goes to `~/Holo-private/phase1/`, outside the repo.
-- **D-05 The gate-1 fact table** (each row comes with the command that produced it):
+- **D-03:** Fallback, only if BLOCKED: v4 web API using the operator's own web.plaud.ai session token. The operator pastes the token into a no-echo prompt in their own Terminal, and it is never stored. No OTP or password login through the API (it fails on Plaud 4.0 and Google/Apple accounts). The phone app is checked still signed in before, right after and the next day; a new phone recording appearing in the list proves it. Never open Riffado source (AGPL).
+- **D-04:** Credentials. The operator types every login, OTP, token and key. Plaud probes run in the operator's own Terminal, so tokens never enter Claude's context. Tokens are held in memory only. The probe redacts its output (no tokens, no recording titles) before writing evidence. Downloaded audio goes to `~/Holo-private/phase1/`, outside the repo.
+- **D-05:** The gate-1 fact table (each row comes with the command that produced it):
   - account version and region host;
   - sign-in type and plan (operator-stated);
   - API vs app recording count;
@@ -72,35 +72,35 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - time zone of timestamps;
   - whether the server accepts a custom-scheme (Android) redirect (one extra registration call);
   - phone session still signed in.
-- **D-06 ⚖ Firmware is read from the Plaud app's About screen only; no BLE probe in Phase 1.** BLE protocol is recorded as "not read (BLE deferred)". Firmware auto-update stays ON (operator decision).
+- **D-06:** ⚖ Firmware is read from the Plaud app's About screen only; no BLE probe in Phase 1. BLE protocol is recorded as "not read (BLE deferred)". Firmware auto-update stays ON (operator decision).
   - **Divergence:** the security lens proposed a passive bleak advertisement scan. Rejected: BLE has no consumer before the optional later phase, SC-1 asks only "if readable", and it adds a dependency (ponytail rung 1).
 
 ### B. STT gate (SC-2)
-- **D-07 Golden set:** 6 clips of 4–6 min each (about 30 min total).
+- **D-07:** Golden set: 6 clips of 4–6 min each (about 30 min total).
   - 2 English (a guard set).
   - 4 Hindi/Hinglish (the decision set), with at least 1 Hindi-dominant clip.
   - At least 4 of the 6 clips have 2+ speakers, and 1 has 3+.
   - Plus one uncorrected Hinglish recording of 60 min or more, for the token count and processing time only.
   - Stored in `~/HoloGolden/`, never in git. Minimum fallback: 3 clips (1 EN, 2 HI/Hinglish), marked as a weaker decision.
-- **D-08 ⚖ References.** Claude creates draft text from **Nova-2** (`language=hi` for Hindi/Hinglish clips, `en` for English). Nova-2 is not a candidate, so the drafts don't favour any candidate setting. The operator corrects while listening and never sees candidate output until references are frozen (sha256 recorded). Claude never edits references.
+- **D-08:** ⚖ References. Claude creates draft text from **Nova-2** (`language=hi` for Hindi/Hinglish clips, `en` for English). Nova-2 is not a candidate, so the drafts don't favour any candidate setting. The operator corrects while listening and never sees candidate output until references are frozen (sha256 recorded). Claude never edits references.
   - Convention "codemix-v1": Hindi in Devanagari; English words and names in Latin; numbers as digits; fillers dropped; one `S1:`/`S2:` line per speaker turn.
   - **Divergence:** the STT lens alternated `multi` and `hi` drafts and flagged anchoring after the fact. The spine's neutral-draft approach prevents anchoring instead of only detecting it, at the price of more correction work.
-- **D-09 Metrics:** strict WER, script-neutral WER and script-neutral CER, pooled across clips. Script-neutral WER decides.
+- **D-09:** Metrics: strict WER, script-neutral WER and script-neutral CER, pooled across clips. Script-neutral WER decides.
   - Script-neutral means both sides are transliterated to a folded Latin form with `indic-transliteration` 2.3.83 (MIT, **installed without extras**: the extras pull in an AGPL package). ऑ-type vowels are pre-mapped. WER uses `jiwer` 4.0.0 (Apache-2.0).
   - Known gap: English words written in Devanagari are under-credited; this is recorded in the evidence.
-- **D-10 Speaker accuracy:** the share of words attributed to the right speaker after the best speaker-label matching, plus the speaker-count error. No DER and no timestamps needed in the references.
-- **D-11 Request matrix.** Fixed options: `model=nova-3&smart_format=true&punctuate=true&diarize_model=<current recommended>&utterances=true&mip_opt_out=true` (never also `diarize=true`; the planner verifies the exact `diarize_model` value against the docs).
+- **D-10:** Speaker accuracy: the share of words attributed to the right speaker after the best speaker-label matching, plus the speaker-count error. No DER and no timestamps needed in the references.
+- **D-11:** Request matrix. Fixed options: `model=nova-3&smart_format=true&punctuate=true&diarize_model=<current recommended>&utterances=true&mip_opt_out=true` (never also `diarize=true`; the planner verifies the exact `diarize_model` value against the docs).
   - Settings tested: C1 `language=multi`; C2 `multi` + `language_hint=hi&language_hint=en`; C3 `language=hi`; C4 `detect_language=true`; optional C5 = C1 + keyterms, only if the operator supplies 5 or more terms.
   - Decision rule: C1 or C2 is the default (lower decision-set WER wins). C3 or C4 replaces it only if it wins by more than 2 points pooled, on most clips, with CER agreeing. `hi` is never the global default. The English guard must not regress by more than 2 points. Ties go to higher speaker accuracy, then the simpler query.
   - The Nova-2 drafts may be scored for information only.
-- **D-12 Output-script policy:** store Deepgram output verbatim. Over correctly recognised words, measure (a) the share of Hindi words in Devanagari and (b) the share of English words in Latin.
+- **D-12:** Output-script policy: store Deepgram output verbatim. Over correctly recognised words, measure (a) the share of Hindi words in Devanagari and (b) the share of English words in Latin.
   - Both ≥ 90%: mixed script, shown as returned.
   - Otherwise: name the dominant-script policy, or escalate to the operator if unclear.
   - Search will also index a Latin-folded form, so either script finds a word; that is Phase 6 work, recorded here as a contract.
-- **D-13 Tokens:** free `count_tokens` calls for `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5` on the 60-min file transcribed with the top 2 settings.
+- **D-13:** Tokens: free `count_tokens` calls for `claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5` on the 60-min file transcribed with the top 2 settings.
   - Two layouts: L1 one line per utterance `[hh:mm:ss] S1: text` (summary shape), L2 a citations document (Ask shape).
   - Subtract an empty-transcript baseline and report tokens per audio hour.
-- **D-14 ⚖ Harness:** one Python file `tools/stt-eval/eval.py` (Python 3.13 via `uv`, `requirements.txt` pinned, HTTP via stdlib) with three subcommands:
+- **D-14:** ⚖ Harness: one Python file `tools/stt-eval/eval.py` (Python 3.13 via `uv`, `requirements.txt` pinned, HTTP via stdlib) with three subcommands:
   - `transcribe`: the only one that spends money. It caches by `sha256(audio)+canonical(params)` into `~/HoloGolden/cache/` and refuses to run past the D-33 cap.
   - `score`: offline. It is the SC-2 command: `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/HoloGolden`.
   - `tokens`: does D-13.
@@ -108,30 +108,30 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   A self-check test of the scoring rules on synthetic text runs in CI. **Divergence:** the build lens proposed `tools/stt-score/score.py`; the name follows the spine and STT lenses.
 
 ### C. Scaffold gate (SC-3)
-- **D-15 Modules:** `:shared` (Android-KMP library plugin `com.android.kotlin.multiplatform.library`, targets `android {}` + `jvm()`), `:androidApp` (`com.android.application`), `:desktopApp` (Compose Desktop). No `jvmCommon`, DI or core submodules until a phase needs them.
-- **D-16 Pins:**
+- **D-15:** Modules: `:shared` (Android-KMP library plugin `com.android.kotlin.multiplatform.library`, targets `android {}` + `jvm()`), `:androidApp` (`com.android.application`), `:desktopApp` (Compose Desktop). No `jvmCommon`, DI or core submodules until a phase needs them.
+- **D-16:** Pins:
   - Kotlin 2.4.21, AGP 9.5.3, Gradle wrapper 9.6.0 with its distribution checksum.
   - CMP 1.13.0 (needs compileSdk 37.1), KSP 2.3.14 (2.3.13 is defective), Room 3.0.3 (not 3.1.0-alpha), sqlite-bundled 2.7.1, Ktor 3.6.2, anthropic-java 3.16.0, kotlinx.serialization 1.13.0.
   - Gradle daemon JVM pinned to 21, so JDK 27 never runs the build.
   - Fallback is one bump at a time (CMP 1.12.2, then KSP 2.3.12), only on a reproduced failure saved as evidence.
   - A passing Room `jvmTest` proves the KSP pairing.
-- **D-17 APP_NAME:** `APP_NAME=Holo` in `gradle.properties`, overridable by the `APP_NAME` environment variable (the operator said "name in env"). It is regex-validated at build time and reaches:
+- **D-17:** APP_NAME: `APP_NAME=Holo` in `gradle.properties`, overridable by the `APP_NAME` environment variable (the operator said "name in env"). It is regex-validated at build time and reaches:
   - the Android label, via a manifest placeholder;
   - desktop `nativeDistributions.packageName` and the window title;
   - code, via a generated `AppConfig.APP_NAME` constant (~10 lines).
 
   A check task fails the build if the literal working name appears in source outside `gradle.properties`.
-- **D-18 ⚖ Frozen ID:** `com.markxailabs.companion`, used for applicationId, bundle ID, Kotlin root package, data dir and Keychain service prefix. It is never derived from APP_NAME.
+- **D-18:** ⚖ Frozen ID: `com.markxailabs.companion`, used for applicationId, bundle ID, Kotlin root package, data dir and Keychain service prefix. It is never derived from APP_NAME.
   - **Divergence:** the build lens chose `com.markxailabs.holo`. The neutral ID wins: "Holo" is a working name the operator has already tried to change twice, and the applicationId can never change after install without losing data. The planner verifies that `markxailabs.com` is the operator's domain, which matches the operator's email domain.
-- **D-19 Consent notice:** one shared Compose screen in `:shared` with a single "I understand" button, shown on first launch and again when the notice version changes. Acknowledgement is a `consent-v1` marker file in app data. It logs `CONSENT_SHOWN v1` and has a headless Compose UI test in `jvmTest`. Claude drafts the wording, the operator approves it, and APP_NAME is interpolated into it.
-- **D-20 Toolchain:**
+- **D-19:** Consent notice: one shared Compose screen in `:shared` with a single "I understand" button, shown on first launch and again when the notice version changes. Acknowledgement is a `consent-v1` marker file in app data. It logs `CONSENT_SHOWN v1` and has a headless Compose UI test in `jvmTest`. Claude drafts the wording, the operator approves it, and APP_NAME is interpolated into it.
+- **D-20:** Toolchain:
   - `brew install openjdk@21` (no sudo).
   - Reuse the existing SDK (`ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`, `adb` from its platform-tools).
   - `scripts/bootstrap-macos.sh`: idempotent; prints the versions it finds; writes `local.properties` (`sdk.dir`, gitignored).
   - Proof is a clean-checkout build (`git clone` into a temp dir, then `./gradlew :desktopApp:jvmTest :androidApp:assembleDebug`).
   - Fallback: the `temurin@21` cask, which needs the operator's password.
-- **D-21 Device:** minSdk 26, targetSdk 37, compileSdk 37.1. Fold8 connected by USB with USB debugging on. Evidence: `adb shell getprop ro.product.model` / `ro.build.version.release`, install output, the logcat `CONSENT_SHOWN` marker, and a screencap of the inner screen (the screenshot stays out of git and is described in evidence). Debug APKs built on this Mac only.
-- **D-22 ⚖ CI:** private repo `MARKXAILABS/holo`, created at execution time (the operator approves at the plan gate; see Operator Inputs), with one GitHub-hosted `ubuntu-latest` job:
+- **D-21:** Device: minSdk 26, targetSdk 37, compileSdk 37.1. Fold8 connected by USB with USB debugging on. Evidence: `adb shell getprop ro.product.model` / `ro.build.version.release`, install output, the logcat `CONSENT_SHOWN` marker, and a screencap of the inner screen (the screenshot stays out of git and is described in evidence). Debug APKs built on this Mac only.
+- **D-22:** ⚖ CI: private repo `MARKXAILABS/holo`, created at execution time (the operator approves at the plan gate; see Operator Inputs), with one GitHub-hosted `ubuntu-latest` job:
   - gitleaks;
   - `./gradlew check`, which runs `:desktopApp:jvmTest`, `:shared:jvmTest`, Licensee, the AGPL scan and the APP_NAME literal check;
   - the stt-eval self-test.
@@ -141,51 +141,51 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   Billed-minutes note: a private repo on GitHub Free includes 2,000 Linux minutes per month (the planner re-verifies). The global "CI is the verdict" rule applies: the WIP cap needs "merged and green in CI".
 
 ### D. Spikes (SC-4)
-- **D-23 Anthropic Java SDK on Android:** an instrumented test (`androidDeviceTest` / `connectedAndroidTest`) in `:androidApp`, on the Fold8, with **Ktor's OkHttp engine on the same classpath** (anthropic-java uses OkHttp 4.12 and Ktor 3.6.2 uses OkHttp 5; the spike only counts with the resolved OkHttp 5).
+- **D-23:** Anthropic Java SDK on Android: an instrumented test (`androidDeviceTest` / `connectedAndroidTest`) in `:androidApp`, on the Fold8, with **Ktor's OkHttp engine on the same classpath** (anthropic-java uses OkHttp 4.12 and Ktor 3.6.2 uses OkHttp 5; the spike only counts with the resolved OkHttp 5).
   - Checks on `claude-haiku-5-5`: (1) streaming arrives in more than one piece; (2) structured output parses into a Kotlin `@Serializable` class; (3) the second call with a ≥ 2K-token cached prefix reports `cache_read_input_tokens > 0`. Plus one `claude-opus-5-5` smoke call.
   - The key is read from the Keychain by the run script and passed as an instrumentation argument at run time, never in an APK, `build/` or git.
   - R8/minify is recorded as a finding, not a gate (no release build in Phase 1).
   - No-go fallback: a thin Ktor-based Messages client on both platforms.
   - **Divergence:** the STT lens wanted a `spike` build type with R8 on. Rejected: a build type outlives the phase, and R8 belongs with the first release build.
-- **D-24 FTS5:** Room 3 `@Fts5(tokenizer = TOKENIZER_TRIGRAM)` entity on `BundledSQLiteDriver`, with one shared test body run in `:shared` `jvmTest` (CI) and on the device.
+- **D-24:** FTS5: Room 3 `@Fts5(tokenizer = TOKENIZER_TRIGRAM)` entity on `BundledSQLiteDriver`, with one shared test body run in `:shared` `jvmTest` (CI) and on the device.
   - Synthetic corpus: Latin, Devanagari and mixed-script text.
   - GO means every ≥ 3-codepoint match passes on both targets.
   - Known limits, pinned as tests: queries under 3 codepoints (e.g. है) need a `LIKE` fallback; a romanised query doesn't match Devanagari (that is D-12's Latin-folded index).
   - The tests stay as regression tests.
-- **D-25 macOS player:** ComposeMediaPlayer is **no-go from source** (empty `setRate`, no Opus). Selected: Concentus 1.0.2 (BSD) + a small Ogg page reader + `Sonic.java` (Apache-2.0) for pitch-preserving speed + `javax.sound` `SourceDataLine`.
+- **D-25:** macOS player: ComposeMediaPlayer is **no-go from source** (empty `setRate`, no Opus). Selected: Concentus 1.0.2 (BSD) + a small Ogg page reader + `Sonic.java` (Apache-2.0) for pitch-preserving speed + `javax.sound` `SourceDataLine`.
   - Headless GO checks: decode to the end; seek within ±60 ms in under 300 ms; 1.5x keeps a 440 Hz tone at 440 Hz (FFT); no underruns. Synthetic Opus fixture first.
   - The final verdict needs one real Plaud file from gate 1 (or a Plaud-app export).
   - The planner verifies the Concentus Maven coordinates and licence at source.
-- **D-26 Import:** Android share target (`ACTION_SEND`, `audio/*`) and Compose Desktop `dragAndDropTarget` (experimental API) copy the file into app storage and show its SHA-256. GO is a match with the source's `shasum -a 256` on both platforms, plus the MIME type the Plaud app actually sends. Pre-flight uses a synthetic MP3; the GO run needs a Plaud-exported MP3.
-- **D-27 Spike fate:** no `spikes/` folder. Each spike lives where the product will use it. Import, player and consent grow into Phase 2; FTS tests stay as regression tests; the SDK test stays until a later phase replaces it. `tools/plaud-probe/` is deleted once Phase 2's `PlaudSource` lands. `tools/stt-eval/` stays: it re-runs when Deepgram ships a new model. Anything not kept is deleted at phase close, with the commit noted in evidence.
-- **D-28 Evidence:** `.planning/phases/01-proof-gates-and-scaffold/evidence/`, with one file per gate, `G1-ingest.md` … `G5-legal.md`, each starting with `VERDICT: GO|NO-GO|FALLBACK`, plus a `README.md` mapping SC to file to verdict.
+- **D-26:** Import: Android share target (`ACTION_SEND`, `audio/*`) and Compose Desktop `dragAndDropTarget` (experimental API) copy the file into app storage and show its SHA-256. GO is a match with the source's `shasum -a 256` on both platforms, plus the MIME type the Plaud app actually sends. Pre-flight uses a synthetic MP3; the GO run needs a Plaud-exported MP3.
+- **D-27:** Spike fate: no `spikes/` folder. Each spike lives where the product will use it. Import, player and consent grow into Phase 2; FTS tests stay as regression tests; the SDK test stays until a later phase replaces it. `tools/plaud-probe/` is deleted once Phase 2's `PlaudSource` lands. `tools/stt-eval/` stays: it re-runs when Deepgram ships a new model. Anything not kept is deleted at phase close, with the commit noted in evidence.
+- **D-28:** Evidence: `.planning/phases/01-proof-gates-and-scaffold/evidence/`, with one file per gate, `G1-ingest.md` … `G5-legal.md`, each starting with `VERDICT: GO|NO-GO|FALLBACK`, plus a `README.md` mapping SC to file to verdict.
   - Every claim carries the exact command, its verbatim redacted output, the exit code and the git SHA, captured by `tools/evidence.sh` (~15 lines), so no output is hand-typed.
   - No private content (audio, transcript text beyond synthetic fixtures, tokens, recording titles).
 
 ### E. Legal (SC-5)
-- **D-29 `THIRD_PARTY.md`** has three sections:
+- **D-29:** `THIRD_PARTY.md` has three sections:
   1. Ported or copied code: origin URL, commit, SPDX licence, files (Concentus, Sonic, any OpenPlod port later).
   2. Consulted, not copied: Riffado (AGPL), `@plaud-ai/cli` / `@plaud-ai/mcp` (no licence declared), plaud-toolkit (no licence file in the repo, contrary to research).
   3. Dependencies: a pointer to the generated Licensee reports.
-- **D-30 AGPL gate:**
+- **D-30:** AGPL gate:
   - Licensee 1.14.1 (`app.cash.licensee`) on `:androidApp` and `:desktopApp`, which covers everything `:shared` ships and avoids Licensee issue #591 with the KMP library plugin. Default-deny allowlist: Apache-2.0, MIT, BSD-2/3-Clause, ISC, plus explicit ones the planner justifies.
   - A `git grep` scan for AGPL/GPL licence headers runs inside `check`.
   - The red proof is a one-off evidence run that adds an AGPL canary dependency and shows `./gradlew check` failing; it is captured in G5, not kept in CI.
   - Fallback plugin: jk1 dependency-license-report 3.1.6.
   - **Divergence:** the spine chose jk1 first. Licensee wins because it is default-deny and fails natively.
-- **D-31 Secrets:**
+- **D-31:** Secrets:
   - Keys live only in the macOS Keychain (`security add-generic-password -s holo-deepgram -a "$USER" -w`, and `holo-anthropic`), typed by the operator at the prompt and read at run time. No `.env` files, no env-file keys.
   - `.gitignore` blocks `local.properties`, `*.keystore` and all audio except small synthetic fixtures under `fixtures/`.
   - Pre-commit, in the first commit: gitleaks 8.30.1, detect-secrets 1.5.0 with a baseline, a hook that refuses audio files, and a large-file check. CI re-runs gitleaks.
   - Phase-1 keys are dedicated, and the operator revokes them at phase close (or keeps them; operator's call).
 
 ### F. Process
-- **D-32 Waves:**
+- **D-32:** Waves:
   - **W0** (Claude alone, now): repo hygiene (`.gitignore`, pre-commit), toolchain bootstrap, Gradle scaffold with APP_NAME and consent, Licensee + AGPL scan, `tools/evidence.sh`, the `tools/plaud-probe` script, and the `tools/stt-eval` harness with its self-test. Create the remote and CI after the operator approves.
   - **W1** (needs operator, starts day 0 in parallel): the operator runs the gate-1 probe; records 5 recordings and puts the golden clips in `~/HoloGolden`; stores keys in the Keychain; connects the Fold over USB.
   - **W2** (needs operator inputs): Nova-2 drafts, then operator correction (the long pole, about 2–3 h), then `transcribe` C1–C5, `score` and `tokens`; device spikes (SDK, FTS, import); macOS player GO with a real Plaud file.
   - **W3:** gate evidence files, `THIRD_PARTY.md` final, PR, green CI, merge.
-- **D-33 Spend caps:**
+- **D-33:** Spend caps:
   - Deepgram: hard cap $5 in the harness ledger (projection about $1.7: 30 min × 5 settings + Nova-2 drafts + 60 min × 2 settings at $0.0052/min, about $1.5, plus contingency), drawn from the $200 free credit.
   - Claude: about $0.35 projected (count_tokens is free; the spike is about $0.02); cap $5 via an Anthropic Console workspace limit the operator sets.
   - CI: Linux only.
@@ -254,4 +254,8 @@ Needed for Wave 1–2 and gathered in one message:
 6. **Optional:** 5 or more names or jargon terms for the keyterm test; approve the consent wording when drafted.
 
 ## Exit Gate Log
-(filled by /gsd-plan-phase)
+Exit gate — CLEAN — 2026-12-02 — corpus 69c40ee — checker: iteration 1 ISSUES (1 blocker, 3 warnings, 2 info), orchestrator revision; iteration 2 ISSUES (1 warning: 01-10 golden-dir wording), fixed by orchestrator and verified by grep (0 literal `~/HoloGolden` left, `bash -n` OK on 01-10 gates) — lint OK (hard 0, 221,670 of 1,048,576 B, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0) · step0 PASS 0 / expected-RED FAIL 32 (all pre-execution `MISSING:` guards) / SKIPPED 0 · consumers 0 precise, 0 uncovered (run with `--tests '.:**/*Test.kt' --tests '.:**/test_*.py'`: the default test roots do not exist in this Kotlin/Python repo)
+Toolchain note: rt_step0 ran on Homebrew bash 5.3.20 (`/opt/homebrew/bin/bash`, installed during planning; macOS bash 3.2 fails the toolkit selftest). No plan gate uses bash-4-only syntax.
+Token census (T7, session 04377a5e at this gate): total 21.2M — main 5.3M (148 calls), 18 agents 15.9M; Phase 1 discuss fleet 4.3M, researcher 2.7M, planner 4.8M, checker 0.4M (2 iterations).
+plans_sha256 = 52ad36f15c982b26a6b72fa89966d9a7c245af2803464422799074a944b0e9f0
+EXIT_GATE_CLEAN = true

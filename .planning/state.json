@@ -1,0 +1,53 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": "v1.0 — Personal Tool",
+  "phases": [
+    {
+      "number": "1",
+      "name": "Proof Gates and Scaffold",
+      "status": "pending"
+    },
+    {
+      "number": "2",
+      "name": "Vault and Import",
+      "status": "pending"
+    },
+    {
+      "number": "3",
+      "name": "Transcription",
+      "status": "pending"
+    },
+    {
+      "number": "4",
+      "name": "Summaries, Mind Maps and Cost Control",
+      "status": "pending"
+    },
+    {
+      "number": "5",
+      "name": "Drive Backup, Restore and Export",
+      "status": "pending"
+    },
+    {
+      "number": "6",
+      "name": "Search and Ask",
+      "status": "pending"
+    },
+    {
+      "number": "7",
+      "name": "Memory, Ideas and Recipes",
+      "status": "pending"
+    },
+    {
+      "number": "8",
+      "name": "Platform Hardening and Two-Device Sync",
+      "status": "pending"
+    }
+  ],
+  "next": {
+    "command": "/gsd:progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 1 of 8 · executing"
+  },
+  "updated_at": "2026-12-01T19:42:57.365Z"
+}

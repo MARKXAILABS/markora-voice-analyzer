@@ -18,6 +18,7 @@ Holo goes from "nothing proven" to the operator's daily Plaud companion on Mac a
 ## Phases
 
 **Phase Numbering:**
+
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
@@ -35,130 +36,180 @@ Decimal phases appear between their surrounding integers in numeric order.
 ## Phase Details
 
 ### Phase 1: Proof Gates and Scaffold
+
 **Goal**: The riskiest assumptions are settled by command-backed evidence before product code is built: how audio gets off the Plaud, which STT provider handles the operator's English, Hindi and Hinglish, and whether one codebase builds both apps.
 **Mode:** mvp
 **Depends on**: Nothing (first phase)
 **Requirements**: STT-03, LEGAL-01
 **Success Criteria** (what must be TRUE):
+
   1. The ingest route is decided on evidence. Either a third-party OAuth client lists the operator's Plaud recordings and downloads one original audio file through the official Plaud developer API, or that route is shown blocked (error captured) and the v4 web-API fallback does the same without signing the phone's Plaud app out. The chosen route, account region and sign-in type are recorded. The device's firmware version (and BLE protocol, if readable) is noted; firmware updates are not blocked.
   2. A Deepgram settings test on a hand-corrected golden set of the operator's own recordings (English, Hindi, Hinglish, 2+ speakers) scores word error rate, speaker accuracy, script consistency and cost for Nova-3 `language=multi`, `language=hi` and `detect_language`. It names the default language mode and the output-script policy, measures the token count of a 1-hour Hinglish transcript, and the scoring is a re-runnable command.
   3. A clean checkout builds both app targets from one shared Gradle project (Android on a real device, macOS desktop app), and the first launch on each shows the recording-consent notice.
   4. Each platform spike reports go or no-go with evidence: the Anthropic Java SDK streams, returns structured output and hits the prompt cache on a real Android device; FTS5 trigram search finds Devanagari and Latin text on both targets; macOS plays Plaud Opus audio with seek and 1.5x speed (or the Concentus fallback is chosen); an exported MP3 imports through the Android share sheet and Mac drag-and-drop.
   5. `THIRD_PARTY.md` records the origin and licence of every reused piece of code, and an automated check fails the build if AGPL code appears.
+
 **Plans**: 16 plans
 
 Plans:
+**Wave 1**
+
 - [ ] 01-01-PLAN.md — Repo hygiene (pre-commit, .gitignore), evidence wrapper, frozen-ID decision (W1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
 - [ ] 01-02-PLAN.md — Plaud probe, official MCP route, tested against a fake server (W2)
 - [ ] 01-03-PLAN.md — STT harness eval.py (transcribe/score/tokens) with verified, hash-pinned packages (W2)
 - [ ] 01-04-PLAN.md — Walking skeleton: toolchain, Gradle, shared consent screen, desktop app, APP_NAME (W2)
 - [ ] 01-05-PLAN.md — Operator preflight script and the one-message operator inputs (W2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
 - [ ] 01-06-PLAN.md — Android app: consent, share import, Anthropic SDK spike build (W3)
-- [ ] 01-07-PLAN.md — FTS5 trigram spike on JVM, device test packaged (W3)
-- [ ] 01-08-PLAN.md — Desktop Opus player (Concentus + Sonic) and drag-drop import (W3)
 - [ ] 01-09-PLAN.md — Gate 1 run: signed-in probe by the operator, redacted G1 evidence (W3)
 - [ ] 01-10-PLAN.md — Gate 2 run: references, candidate matrix, tokens, SC-2 score (W3)
-- [ ] 01-11-PLAN.md — Licence gate: Licensee, copyleft header scan, THIRD_PARTY.md, G5 red proofs (W4)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 01-07-PLAN.md — FTS5 trigram spike on JVM, device test packaged (W3)
 - [ ] 01-12-PLAN.md — v4 fallback route, only if the official route is blocked (W4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 01-08-PLAN.md — Desktop Opus player (Concentus + Sonic) and drag-drop import (W3)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 01-11-PLAN.md — Licence gate: Licensee, copyleft header scan, THIRD_PARTY.md, G5 red proofs (W4)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
 - [ ] 01-13-PLAN.md — Clean-clone build, first launch on Mac and Fold8, SDK and FTS device spikes (W5)
 - [ ] 01-14-PLAN.md — CI workflow, private repo and PR after operator approval (W5)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
 - [ ] 01-15-PLAN.md — Real-file player check and import GO on both platforms (W6)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+
 - [ ] 01-16-PLAN.md — Evidence roll-up, validation map, merge on green CI (W7)
 
 ### Phase 2: Vault and Import
+
 **Goal**: Every Plaud recording and every manually imported audio file lands in a checksum-verified local vault on both Mac and Android, plays back, and can never be deleted or silently missed.
 **Mode:** mvp
 **Depends on**: Phase 1 (ingest route and toolchain; vault, manual import and library work can start while Phase 1 gate 1 is still open)
 **Requirements**: SYNC-01, SYNC-02, SYNC-04, SYNC-05, SET-01, UI-02
 **Success Criteria** (what must be TRUE):
+
   1. After connecting the Plaud account once, new recordings appear in the library on Mac and Android with no manual file handling, and the app's recording count matches the Plaud app. A sync that returns zero recordings for an account that has recordings raises a visible alert instead of reporting success.
   2. User can import an m4a, mp3, wav, ogg or opus file through the Android share sheet, Mac drag-and-drop or the Google Drive inbox folder, and the recording plays back.
   3. A recording shows as "safe" only after its local SHA-256 checksum is verified. An interrupted download is never marked safe, and an automated check proves the codebase has no path that deletes audio from the device or Plaud cloud.
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 3: Transcription
+
 **Goal**: Every recording becomes an editable transcript with speaker labels and word timestamps, produced automatically by the chosen provider, surviving crashes without paying twice.
 **Mode:** mvp
 **Depends on**: Phase 2 (vault, data model, segment schema); uses the Deepgram settings chosen in Phase 1
 **Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03
 **Success Criteria** (what must be TRUE):
+
   1. A new recording is transcribed automatically by Deepgram, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 word error rate for the chosen Deepgram setting.
   2. Each recording shows its processing state (queued, transcribing, failed with a working retry). Killing the app mid-transcription and relaunching resumes the same provider job, with no second submission and no second charge.
   3. A real 30-hour recording transcribes completely in ~1-hour chunks: no chunk hits Deepgram's 10-minute timeout, timestamps run continuously to the end of the audio, the same speaker keeps the same label in hour 1 and hour 30, and the 30-hour transcript scrolls and seeks smoothly on both apps.
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 4: Summaries, Mind Maps and Cost Control
+
 **Goal**: Each transcript automatically becomes a cited summary, action items and a mind map inside a visible, enforced Claude budget. This completes the core loop: import, transcribe, summarize, store.
 **Mode:** mvp
 **Depends on**: Phase 3 (segments with IDs and timestamps)
 **Requirements**: STT-05, SUM-01, SUM-02, SUM-03, SUM-04, SUM-05, SUM-06, SUM-07, SUM-09, SUM-10, MAP-01, MAP-02, SET-02, SET-03, SET-05
 **Success Criteria** (what must be TRUE):
+
   1. When transcription finishes, the recording moves through "summarising" and, with no user action, gets an auto title, suggested tags, a summary from an auto-picked template (the user can override it), and action items. Each action item shows its owner and due date when stated, plus a verbatim supporting quote, or is flagged "unsupported".
   2. User can pick from about 15 built-in templates or write a custom one, run several on one recording (each result in its own tab), attach text notes and photos as context, and tap a summary claim to jump to the transcript line it came from.
   3. Each recording shows a generated mind map that the user can export as PNG and as a Markdown outline. A 30-hour recording gets a layered summary (per-hour summaries merged into one overview) with chapters to jump between, and its total cost is shown before and after processing.
   4. User can choose the Deepgram language mode and the Claude model per task. A custom vocabulary of names and jargon is sent to Deepgram as key terms and applied by an LLM correction pass, so listed names come out spelled right.
   5. A cost meter shows STT and LLM spend per recording and per month, by provider, within 5% of the provider consoles for the same period, with prompt-cache hits recorded. When the monthly LLM budget (default US$200) is reached, new jobs wait in a visible "budget reached" state instead of failing.
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 5: Drive Backup, Restore and Export
+
 **Goal**: No recording can be lost. Everything is backed up to the operator's own Google Drive with verified checksums, a full restore is proven, and data can leave the app in open formats. This is the MVP boundary: the operator runs the app daily for two weeks before beyond-Plaud work starts.
 **Mode:** mvp
 **Depends on**: Phase 4 (all artifacts to back up exist); reuses the Phase 2 Drive sign-in
 **Requirements**: STOR-01, STOR-05, EXP-01, EXP-02
 **Success Criteria** (what must be TRUE):
+
   1. Each recording's audio, transcript, summary and mind map back up to one Drive folder per recording using only the `drive.file` scope. A recording shows "backed up" only after the Drive md5 matches the local checksum, and backups still work 8+ days after Drive was authorised (no Testing-mode 7-day token expiry).
   2. When Drive authorisation is lost or revoked, the user sees a "Reconnect Drive" prompt and pending backups wait. No backup fails silently.
   3. Wipe-and-restore drill: after the app's local data is wiped on a device, restoring from Drive brings back every recording, with audio SHA-256 hashes identical to the originals and transcripts, summaries and mind maps intact.
   4. On Mac and Android, the user can export a transcript (TXT, SRT, MD), a summary (MD) and the audio from the export menu, and share a summary or transcript to any app through the system share sheet.
   5. The operator uses the app as their daily Plaud workflow for 2 weeks (logged in STATE.md), opening the Plaud app only to sync, before Phase 6 opens.
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 6: Search and Ask
+
 **Goal**: The operator can find any moment and ask questions across one recording or the whole library, with every answer cited back to a playable transcript moment, and everything except AI calls works offline.
 **Mode:** mvp
 **Depends on**: Phase 5 (MVP complete and its 2-week daily-use gate passed)
 **Requirements**: SRCH-01, ASK-01, ASK-02, ASK-03, STOR-02
 **Success Criteria** (what must be TRUE):
+
   1. Full-text search across transcripts, summaries and titles finds Devanagari and Latin-script terms, including Hinglish, and tapping a result jumps to and plays the matching moment.
   2. User can chat with one recording, using the chat model chosen in settings. Answers cite timestamps, and tapping a citation plays that moment.
   3. User can chat across the whole library or one folder with citations. On a test question set, at least 95% of citations point to a segment that supports the claim.
   4. User can save a chat answer as a tab on its recording.
   5. With the network off, the user can read, play and search the whole library; only STT and AI actions show a needs-network state.
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 7: Memory, Ideas and Recipes
+
 **Goal**: Recurring people, projects, topics and commitments become a personal memory the operator has confirmed, and the operator can think through any recording's ideas with the AI.
 **Mode:** mvp
 **Depends on**: Phase 6 (retrieval powers memory merge, Connect mode and node-to-Ask)
 **Requirements**: MEM-01, MEM-02, MEM-03, MEM-05, IDEA-01, MAP-03, SUM-08
 **Success Criteria** (what must be TRUE):
+
   1. After each recording is processed, the people, organisations, projects, topics, decisions, commitments and ideas it mentions land in a memory inbox, merged with existing entries. The user confirms, edits or rejects each in one tap, and nothing becomes "known" without confirmation.
   2. Each person, project and topic has its own page showing a profile, mention timeline, open commitments and linked recordings.
   3. A commitments tracker lists every promise across recordings with its status and a link that plays the source moment.
   4. From a recording, a passage or a mind-map node, the user can open an idea discussion in Expand, Critique, Plan or Connect mode. Replies cite the user's recordings, and a conclusion can be saved back to the recording. The mind map expands and collapses, its nodes can be edited, and tapping a node opens Ask or Idea chat about it.
   5. User can save a recipe (for example, a follow-up email or PRD draft) and run it on any recording.
+
 **Plans**: TBD
 **UI hint**: yes
 
 ### Phase 8: Platform Hardening and Two-Device Sync
+
 **Goal**: The Mac and Android apps feel native, keep working in real-world conditions, and show the same library through the operator's Drive.
 **Mode:** mvp
 **Depends on**: Phase 7 (every v1 feature exists to harden); Phase 5 (Drive layer)
 **Requirements**: STOR-04, UI-05
 **Success Criteria** (what must be TRUE):
+
   1. A change made on the Mac (new recording, title, speaker rename, summary) appears on Android after a Drive sync, and the reverse. A simultaneous edit on both devices resolves by the documented conflict rule, and no audio is lost.
   2. Every v1 feature passes a parity checklist on both apps, built from the one shared codebase.
   3. On a real Android test device, a long upload or STT poll survives backgrounding, a foreground-service timeout (`onTimeout()`) and an aggressive OEM battery manager, and resumes without data loss.
   4. A signed macOS build keeps its Keychain access and file permissions across updates. Each app follows its platform's conventions (Mac menu bar and keyboard shortcuts; Android back gesture and share targets).
+
 **Plans**: TBD
 **UI hint**: yes
 
