@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# D-22 publication gate: scripts/privacy-scan.sh (no arguments, run inside the repo).
+# Scans the tracked working tree, the tree of every commit in `git rev-list --all`, and every commit's
+# message and author/committer identity for: the operator home path, e-mail addresses outside the
+# allow-list, Indian and international phone numbers, and value-bearing C-01 token shapes.
+# Prints only `HIT <class> <rev12|worktree>:<path|message|identity>:<line>` and a final
+# `PRIVACY-SCAN hits=<n> revs=<n>`; never the matched text.
+# Exit: 0 clean, 1 any hit, 2 usage / not a git repo / git error.
+# ponytail: re-greps every commit's full tree (fine at this repo's size); switch to scanning
+# `git log -p --all` diffs if it gets slow. Paths containing `:` are not supported.
+set -uo pipefail
+
+die() { echo "privacy-scan: $*" >&2; exit 2; }
+
+[ "$#" -eq 0 ] || die "usage: scripts/privacy-scan.sh (no arguments)"
+git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository"
+cd "$(git rev-parse --show-toplevel)" || die "cannot enter the repo root"
+
+CLASSES="home email phone-in phone-intl token"
+
+# Sets P to the -e arguments of one class (POSIX ERE).
+patterns() {
+  case $1 in
+    home) P=(-e '/Users/[A-Za-z0-9._-]+') ;;
+    email) P=(-e '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}') ;;
+    phone-in) P=(-e '(^|[^0-9A-Za-z+/=_.-])(\+91[ -]?)?[6-9][0-9]{4}[ -]?[0-9]{5}([^0-9A-Za-z/_-]|$)') ;;
+    phone-intl) P=(-e '(^|[^0-9A-Za-z])\+[1-9][0-9]{0,3}([ -]?[0-9]){7,12}([^0-9]|$)') ;;
+    token) P=(-e 'Bearer [A-Za-z0-9._~+/=-]{20,}'
+              -e 'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
+              -e 'X-Amz-(Signature|Credential)=[A-Za-z0-9%/_-]{16,}'
+              -e 'Signature=[A-Za-z0-9%/+_-]{16,}'
+              -e 'sk-ant-[A-Za-z0-9_-]{20,}'
+              -e 'Token [A-Za-z0-9]{20,}') ;;
+  esac
+}
+
+hits=$(mktemp) || die "mktemp failed"
+trap 'rm -f "$hits"' EXIT
+
+# stdin: `path:line:match` (or `line:match` when where= is set). Drops allow-listed matches and
+# appends `HIT ...` lines (no match text) to $hits.
+report() { # <class> <rev label> [where]
+  awk -v c="$1" -v rev="$2" -v where="${3:-}" '
+    function allowed(m) {
+      if (c == "home") return m == "/Users/Shared"
+      if (c == "email") return m ~ /@users\.noreply\.github\.com$/ || m == "noreply@github.com" ||
+                               m == "noreply@anthropic.com" || m ~ /@example\.(com|org|net)$/
+      return 0
+    }
+    {
+      if (where != "") { path = where; rest = $0 }
+      else { i = index($0, ":"); path = substr($0, 1, i - 1); rest = substr($0, i + 1) }
+      j = index(rest, ":"); ln = substr(rest, 1, j - 1); m = substr(rest, j + 1)
+      if (!allowed(m)) print "HIT " c " " rev ":" path ":" ln
+    }' >>"$hits"
+}
+
+scan_tree() { # [rev]
+  local label=worktree rev=${1:-} c out rc
+  [ -n "$rev" ] && label=${rev:0:12}
+  for c in $CLASSES; do
+    patterns "$c"
+    out=$(git grep -I -n -o -E "${P[@]}" ${rev:+"$rev"} --); rc=$?
+    [ "$rc" -le 1 ] || die "git grep failed (class $c, $label)"
+    [ -n "$out" ] || continue
+    [ -n "$rev" ] && out=$(printf '%s\n' "$out" | cut -c "$((${#rev} + 2))-")
+    printf '%s\n' "$out" | report "$c" "$label"
+  done
+}
+
+scan_text() { # <rev> <where> <text>
+  local c out rc
+  for c in $CLASSES; do
+    patterns "$c"
+    out=$(printf '%s\n' "$3" | grep -n -o -E "${P[@]}"); rc=$?
+    [ "$rc" -le 1 ] || die "grep failed (class $c)"
+    [ -n "$out" ] && printf '%s\n' "$out" | report "$c" "${1:0:12}" "$2"
+  done
+}
+
+revs=$(git rev-list --all) || die "git rev-list failed"
+scan_tree
+n=0
+for rev in $revs; do
+  n=$((n + 1))
+  scan_tree "$rev"
+  msg=$(git log -1 --format=%B "$rev") || die "git log failed ($rev)"
+  ident=$(git log -1 --format='%an <%ae>%n%cn <%ce>' "$rev") || die "git log failed ($rev)"
+  scan_text "$rev" message "$msg"
+  scan_text "$rev" identity "$ident"
+done
+
+cat "$hits"
+h=$(awk 'END { print NR }' "$hits")
+echo "PRIVACY-SCAN hits=$h revs=$n"
+[ "$h" -eq 0 ]
