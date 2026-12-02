@@ -316,3 +316,183 @@ SPIKE S1 anthropic-sdk-android: NO-GO — structured output (outputConfig(Class)
 - Finding, not the Phase 4 path: SDK 3.16.0 also has a raw-schema API (`OutputConfig.Builder.format(JsonOutputFormat)`, `JsonOutputFormat.Schema.Builder.putAdditionalProperty`, seen in `javap`). It is untested on the device. No sixth test was added or run, and the failing test was left unchanged.
 - R8/minify: not exercised in Phase 1 (no release build) — finding for the first release build (D-23)
 
+### Anthropic SDK on the Fold (run 2, stdin key delivery)
+- utc: 2026-12-02T07:25:25Z
+- git: a7f7655
+
+$ scripts/run-sdk-spike.sh
+
+```text
+MISSING: exactly one adb device (found 0)
+```
+exit=1
+
+### Anthropic SDK on the Fold (run 2, stdin key delivery)
+- utc: 2026-12-02T07:32:01Z
+- git: a7f7655-dirty
+
+$ scripts/run-sdk-spike.sh
+
+```text
+Reusing configuration cache.
+> Task :androidApp:preBuild UP-TO-DATE
+> Task :shared:generateComposeResClass SKIPPED
+> Task :shared:androidPreBuild UP-TO-DATE
+> Task :androidApp:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :androidApp:generateDebugAssets UP-TO-DATE
+> Task :shared:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :androidApp:preDebugAndroidTestBuild SKIPPED
+> Task :shared:preAndroidMainBuild UP-TO-DATE
+> Task :androidApp:preDebugBuild UP-TO-DATE
+> Task :shared:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :shared:kmpPartiallyResolvedDependenciesChecker
+> Task :shared:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :shared:genAppConfig UP-TO-DATE
+> Task :shared:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :shared:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :androidApp:generateDebugAndroidTestResources UP-TO-DATE
+> Task :androidApp:javaPreCompileDebugAndroidTest UP-TO-DATE
+> Task :androidApp:processDebugAndroidTestNavigationResources UP-TO-DATE
+> Task :androidApp:generateDebugAndroidTestGlobalSynthetics UP-TO-DATE
+> Task :androidApp:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :androidApp:generateDebugResources UP-TO-DATE
+> Task :androidApp:javaPreCompileDebug UP-TO-DATE
+> Task :shared:generateAndroidMainEmptyResourceFiles UP-TO-DATE
+> Task :shared:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :shared:writeAndroidMainAarMetadata UP-TO-DATE
+> Task :androidApp:desugarDebugFileDependencies UP-TO-DATE
+> Task :shared:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :androidApp:generateDebugGlobalSynthetics UP-TO-DATE
+> Task :androidApp:extractDeepLinksDebug UP-TO-DATE
+> Task :androidApp:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :shared:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :androidApp:mapDebugSourceSetPaths UP-TO-DATE
+> Task :androidApp:writeDebugAppMetadata UP-TO-DATE
+> Task :shared:generateResourceAccessorsForCommonMain SKIPPED
+> Task :shared:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :androidApp:mergeDebugJniLibFolders UP-TO-DATE
+> Task :androidApp:writeDebugSigningConfigVersions UP-TO-DATE
+> Task :shared:processAndroidMainManifest UP-TO-DATE
+> Task :androidApp:validateSigningDebug UP-TO-DATE
+> Task :shared:mergeAndroidMainJniLibFolders UP-TO-DATE
+> Task :androidApp:packageDebugResources UP-TO-DATE
+> Task :androidApp:mapDebugAndroidTestSourceSetPaths UP-TO-DATE
+> Task :androidApp:desugarDebugAndroidTestFileDependencies UP-TO-DATE
+> Task :shared:mergeAndroidMainNativeLibs NO-SOURCE
+> Task :androidApp:packageDebugAndroidTestResources UP-TO-DATE
+> Task :androidApp:compileDebugAndroidTestNavigationResources UP-TO-DATE
+> Task :shared:copyAndroidMainJniLibsProjectOnly UP-TO-DATE
+> Task :androidApp:parseDebugAndroidTestLocalResources UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestJniLibFolders UP-TO-DATE
+> Task :androidApp:checkDebugDuplicateClasses UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestResources UP-TO-DATE
+> Task :androidApp:mergeDebugAssets UP-TO-DATE
+> Task :androidApp:generateDebugAndroidTestRFile UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestAssets UP-TO-DATE
+> Task :androidApp:validateSigningDebugAndroidTest UP-TO-DATE
+> Task :androidApp:writeDebugAndroidTestSigningConfigVersions UP-TO-DATE
+> Task :androidApp:checkDebugAndroidTestDuplicateClasses UP-TO-DATE
+> Task :androidApp:compressDebugAndroidTestAssets UP-TO-DATE
+> Task :androidApp:compressDebugAssets UP-TO-DATE
+> Task :androidApp:processDebugNavigationResources UP-TO-DATE
+> Task :androidApp:compileDebugNavigationResources UP-TO-DATE
+> Task :androidApp:parseDebugLocalResources UP-TO-DATE
+> Task :androidApp:checkDebugAarMetadata UP-TO-DATE
+> Task :androidApp:checkDebugAndroidTestAarMetadata UP-TO-DATE
+> Task :androidApp:generateDebugRFile UP-TO-DATE
+> Task :shared:kspAndroidMain UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestManifest UP-TO-DATE
+> Task :androidApp:processDebugAndroidTestManifest UP-TO-DATE
+> Task :androidApp:mergeDebugNativeLibs UP-TO-DATE
+> Task :androidApp:processDebugMainManifest UP-TO-DATE
+> Task :androidApp:stripDebugDebugSymbols UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :androidApp:processDebugManifest UP-TO-DATE
+> Task :androidApp:mergeExtDexDebugAndroidTest UP-TO-DATE
+> Task :androidApp:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :androidApp:processDebugManifestForPackage UP-TO-DATE
+> Task :androidApp:mergeDebugResources UP-TO-DATE
+> Task :shared:compileAndroidMain UP-TO-DATE
+> Task :shared:bundleAndroidMainClassesToCompileJar UP-TO-DATE
+> Task :shared:compressAndroidMainJavaRes UP-TO-DATE
+> Task :shared:bundleLibRuntimeToDirAndroidMain UP-TO-DATE
+> Task :androidApp:mergeLibDexDebugAndroidTest UP-TO-DATE
+> Task :androidApp:processDebugAndroidTestResources UP-TO-DATE
+> Task :androidApp:mergeLibDexDebug UP-TO-DATE
+> Task :androidApp:processDebugResources UP-TO-DATE
+> Task :androidApp:compileDebugKotlin UP-TO-DATE
+> Task :androidApp:compileDebugJavaWithJavac NO-SOURCE
+> Task :androidApp:compressDebugJavaRes UP-TO-DATE
+> Task :androidApp:bundleDebugClassesToCompileJar UP-TO-DATE
+> Task :androidApp:mergeDebugJavaResource UP-TO-DATE
+> Task :androidApp:dexBuilderDebug UP-TO-DATE
+> Task :androidApp:mergeProjectDexDebug UP-TO-DATE
+> Task :androidApp:compileDebugAndroidTestKotlin UP-TO-DATE
+> Task :androidApp:compileDebugAndroidTestJavaWithJavac NO-SOURCE
+> Task :androidApp:compressDebugAndroidTestJavaRes UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestJavaResource UP-TO-DATE
+> Task :androidApp:dexBuilderDebugAndroidTest UP-TO-DATE
+> Task :androidApp:mergeProjectDexDebugAndroidTest UP-TO-DATE
+> Task :androidApp:packageDebugAndroidTest UP-TO-DATE
+> Task :androidApp:assembleDebugAndroidTest UP-TO-DATE
+> Task :androidApp:createDebugAndroidTestApkListingFileRedirect UP-TO-DATE
+> Task :androidApp:mergeExtDexDebug UP-TO-DATE
+> Task :androidApp:packageDebug UP-TO-DATE
+> Task :androidApp:assembleDebug UP-TO-DATE
+> Task :androidApp:createDebugApkListingFileRedirect UP-TO-DATE
+
+BUILD SUCCESSFUL in 453ms
+79 actionable tasks: 1 executed, 78 up-to-date
+Configuration cache entry reused.
+Performing Streamed Install
+Success
+Performing Streamed Install
+Success
+RUNNER: com.markxailabs.markora.test/androidx.test.runner.AndroidJUnitRunner
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=opusSmoke
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=opusSmoke
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=okhttpIs5
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=okhttpIs5
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=structuredOutputParses
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=structuredOutputParses
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=cacheReadOnSecondCall
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=cacheReadOnSecondCall
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=streamingArrivesInPieces
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=streamingArrivesInPieces
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+FAILURES!!!
+Tests run: 5,  Failures: 1
+INSTRUMENTATION_CODE: -1
+12-02 13:01:59.380 10127 10156 I markora : SPIKE opusSmoke PASS in=22 out=28 cache_write=0 cache_read=0
+12-02 13:01:59.382 10127 10156 I markora : SPIKE okhttpIs5 PASS okhttp=5.5.1
+12-02 13:01:59.408 10127 10156 I markora : SPIKE structuredOutputParses FAIL NoSuchMethodError
+12-02 13:02:00.850 10127 10156 I markora : SPIKE cacheReadOnSecondCall PASS first[in=15 out=4 cache_write=11603 cache_read=0] second[in=15 out=4 cache_write=0 cache_read=11603]
+12-02 13:02:01.718 10127 10156 I markora : SPIKE streamingArrivesInPieces PASS deltas=8 in=23 out=61 cache_write=0 cache_read=0
+KEY-PREFIX-IN-LOGCAT: 0
+SPIKE-RESULT: FAIL (instrumentation reported a failure)
+```
+exit=1
+
+Run 2 (rotated key, stdin delivery): the first run-2 block above exited 1 at `MISSING: exactly one adb device (found 0)`, before any Keychain read, because the Fold was unplugged. The second run-2 block reproduced run 1. `structuredOutputParses` failed with NoSuchMethodError, and streaming (8 deltas), cache read (11,603 tokens), the Opus smoke call and OkHttp 5.5.1 passed, so S1 stays NO-GO as written above. `KEY-PREFIX-IN-LOGCAT: 0`. Independent checks after the run: `files/spike-key` is absent on the device, and a redacting count found 0 prefix hits and 0 full-key hits in logcat.
+

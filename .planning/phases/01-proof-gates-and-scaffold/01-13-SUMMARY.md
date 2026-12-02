@@ -3,7 +3,7 @@ phase: 01-proof-gates-and-scaffold
 plan: 13
 subsystem: build, consent, device spikes
 tags: [SC-3, SC-4, LEGAL-01, D-19, D-20, D-21, D-23, D-24]
-status: partial
+status: complete
 requires: [01-05, 01-06, 01-07, 01-11]
 provides:
   - "evidence/G3-build.md VERDICT: GO (clean clone builds both targets; consent notice on first launch on Mac and Fold8)"
@@ -25,14 +25,14 @@ decisions:
   - "Council (A1-corrected + B3): the key reaches the device over stdin into the app's private files/spike-key, deleted on read; S1 NO-GO, so Phase 4 uses the thin Ktor Messages client with hand-written JSON schemas parsed by kotlinx.serialization"
 plan_head_before: 931a8a17483f2a1761e5c0cc6bcc340d1645747f
 actuals:
-  tasks: 2
-  commits: 5
+  tasks: 3
+  commits: 7
 completed: 2026-12-02
 ---
 
 # Phase 1 Plan 13: Clean-clone build, first-launch consent on Mac and Fold8, device FTS and SDK spikes Summary
 
-**Status: PARTIAL.** Tasks 1 and 2 are done, and Task 3 is done apart from one step. The post-fix S1 leak-check rerun (`scripts/run-sdk-spike.sh`) waits for the operator to rotate the Anthropic key, because the old key leaked to the Fold's logcat in run 1 and is being revoked. Until that run lands, the Task 3 verify fails on `KEY-PREFIX-IN-LOGCAT` (the last such line in G4 is run 1's `1`).
+**Status: COMPLETE.** All 3 tasks are done. S1 run 2 used the rotated key with stdin delivery and reproduced run 1: 4/5 pass, `structuredOutputParses` fails with NoSuchMethodError, and the last `KEY-PREFIX-IN-LOGCAT` is 0. The Task 3 verify (hardened gate, extracted verbatim from the plan) exited 0.
 
 ## Results
 
@@ -70,12 +70,16 @@ completed: 2026-12-02
 - The SDK's raw-schema API (`OutputConfig.Builder.format(JsonOutputFormat)`) is untested on the device and is not the Phase 4 path.
 - R8/minify was not exercised in Phase 1; this is a finding for the first release build.
 
-## Pending to finish 01-13
+## S1 run 2 (rotated key)
 
-1. The operator rotates the key in the Keychain item `markora-anthropic`.
-2. `tools/evidence.sh <G4> "Anthropic SDK on the Fold (run 2, stdin key delivery)" -- scripts/run-sdk-spike.sh`. Expected: structuredOutputParses fails again (S1 stays NO-GO), and the last `KEY-PREFIX-IN-LOGCAT:` line reads 0.
-3. Re-run the Task 3 verify, then set `status: complete` here.
+- The first attempt exited 1 at `MISSING: exactly one adb device (found 0)`, before any Keychain read, because the Fold was unplugged. It is kept in G4.
+- The second attempt, with the Fold reconnected:
+  - opusSmoke PASS; okhttpIs5 PASS (5.5.1); cacheReadOnSecondCall PASS (cache_read 11,603); streamingArrivesInPieces PASS (8 deltas).
+  - structuredOutputParses FAIL (NoSuchMethodError), as expected.
+  - `KEY-PREFIX-IN-LOGCAT: 0`.
+- Independent checks after the run: `files/spike-key` is absent on the device, and the redacting count found 0 prefix hits and 0 full-key hits.
+- Spend for run 2: under $0.01, estimated from the logged token counts.
 
-## Self-Check
+## Self-Check: PASSED
 
-Commits fabf1b1, 2225c84, 10c8b3a, 47d4096 and 52feaf3 exist on `worktree-agent-a64e2d7891d7ba6eb`. G3 and G4 exist, with 0 `/Users/` paths, 0 device-serial hits and 0 `sk-ant-`/`Bearer ` hits. Screenshots and logs are only in `~/Markora-private/phase1/evidence/` (mode 700).
+Commits fabf1b1, 2225c84, 10c8b3a, 47d4096, 52feaf3 and a7f7655 (plus this completion commit) exist on `worktree-agent-a64e2d7891d7ba6eb`. G3 and G4 exist, with 0 `/Users/` paths, 0 device-serial hits and 0 `sk-ant-`/`Bearer ` hits. Screenshots and logs are only in `~/Markora-private/phase1/evidence/` (mode 700).
