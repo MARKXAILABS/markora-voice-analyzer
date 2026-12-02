@@ -177,3 +177,14 @@ build-error: 0 (30 days)
 ```
 exit=0
 
+### privacy scan after scrub
+- utc: 2026-12-02T07:35:29Z
+- git: dc1ab67-dirty
+
+$ scripts/privacy-scan.sh
+
+```text
+PRIVACY-SCAN hits=0 revs=115
+```
+exit=0
+
