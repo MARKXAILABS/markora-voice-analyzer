@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # D-23 Anthropic SDK device spike runner (C-04, C11). Run in the operator's Terminal with the Fold
-# connected. The key is read from the Keychain into a local variable, passed only to
-# `am instrument -e anthropicKey`, never printed, never in Gradle argv, the APK or git.
-# Shell tracing is never enabled in this script.
+# connected. The key is read from the Keychain into a local variable and written over stdin into
+# the app's private files/spike-key (the test deletes it on read; an EXIT trap deletes it too).
+# Never in any argv: the device's adbd logs every shell command line, which leaked the key in
+# 01-13 run 1 when it went through `am instrument -e`. Never printed, never in a Mac file, the APK
+# or git. Shell tracing is never enabled in this script.
 # Exit 0 only when every spike test passed and the key prefix count in logcat is 0.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,9 +26,9 @@ main() {
     printf 'MISSING: Keychain item markora-anthropic (run: security add-generic-password -s markora-anthropic -a "$USER" -w)\n'
     exit 1
   }
-  # adb shell re-parses the command line on the device: allow only the key alphabet.
+  # Sanity check: only the key alphabet (a wrong Keychain item fails here, before any device step).
   [[ "$api_key" =~ ^[A-Za-z0-9_-]{20,}$ ]] || { printf 'FAIL: Keychain value has an unexpected format\n'; exit 1; }
-  local prefix=${api_key:0:12}
+  local prefix=${api_key:0:12} suffix=${api_key: -12}
 
   scripts/gw :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
   "$ADB" install -r "$APK"
@@ -38,18 +40,25 @@ main() {
   [ -n "$runner" ] || { printf 'FAIL: no instrumentation targets %s\n' "$APP_ID"; exit 1; }
   printf 'RUNNER: %s\n' "$runner"
 
-  "$ADB" logcat -c
-  local out rc=0
-  out=$("$ADB" shell am instrument -w -r -e class "$TEST_CLASS" -e anthropicKey "$api_key" "$runner" | tr -d '\r') || rc=$?
+  # Delete the key file on any exit; set before the write.
+  trap '"$ADB" shell "run-as $APP_ID rm -f files/spike-key"' EXIT
+  "$ADB" logcat -b all -c
+  # stdin only: the remote command line holds no secret, so adbd's log line holds none either.
+  printf '%s' "$api_key" | "$ADB" shell -T "run-as $APP_ID sh -c 'umask 077; mkdir -p files; cat > files/spike-key'"
   unset api_key
+  local out rc=0
+  out=$("$ADB" shell am instrument -w -r -e class "$TEST_CLASS" "$runner" | tr -d '\r') || rc=$?
 
+  # Same buffers as the clear above, nothing cleared in between. Counts only: never print the substrings.
   local logcat leaked
-  logcat=$("$ADB" logcat -d)
-  leaked=$(grep -cF -- "$prefix" <<<"$logcat" || true)
+  logcat=$("$ADB" logcat -b all -d)
+  leaked=$(( $(grep -cF -- "$prefix" <<<"$logcat" || true) + $(grep -cF -- "$suffix" <<<"$logcat" || true) ))
 
-  if grep -qF -- "$prefix" <<<"$out"; then
-    printf 'INSTRUMENTATION-OUTPUT: withheld (it contains the key prefix)\n'
-    leaked=$((leaked + 1))
+  local out_hits
+  out_hits=$(( $(grep -cF -- "$prefix" <<<"$out" || true) + $(grep -cF -- "$suffix" <<<"$out" || true) ))
+  if [ "$out_hits" -gt 0 ]; then
+    printf 'INSTRUMENTATION-OUTPUT: withheld (it contains key text)\n'
+    leaked=$((leaked + out_hits))
   else
     grep -E '^INSTRUMENTATION_(STATUS: (class|test)=|STATUS_CODE|RESULT|CODE|FAILED)|^(OK \(|FAILURES!!!|Tests run:)' <<<"$out" || true
   fi

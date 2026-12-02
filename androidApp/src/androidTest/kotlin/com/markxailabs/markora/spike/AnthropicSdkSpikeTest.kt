@@ -25,8 +25,9 @@ data class SpikeOut(val title: String, val items: List<String>)
 
 /**
  * D-23 device spike: anthropic-java 3.16.0 on Android with OkHttp 5 resolved (Ktor on the same
- * classpath). Run only through scripts/run-sdk-spike.sh, which passes the key as the
- * `anthropicKey` instrumentation argument (C-04, C11). Logs token counts only, never the key.
+ * classpath). Run only through scripts/run-sdk-spike.sh, which writes the key over stdin into the
+ * app's private files/spike-key; it is read once and deleted at once (C-04, C11). Never an
+ * instrumentation argument: adbd logs command lines. Logs token counts only, never the key.
  */
 @RunWith(AndroidJUnit4::class)
 class AnthropicSdkSpikeTest {
@@ -128,9 +129,14 @@ class AnthropicSdkSpikeTest {
         }
 
         private val clientLazy = lazy {
-            val key = InstrumentationRegistry.getArguments().getString("anthropicKey")
-            require(!key.isNullOrBlank()) {
-                "anthropicKey instrumentation argument missing: run scripts/run-sdk-spike.sh"
+            val file = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "spike-key")
+            val key = try {
+                if (file.exists()) file.readText().trim() else ""
+            } finally {
+                file.delete() // read once, delete at once
+            }
+            require(key.isNotBlank()) {
+                "spike key file missing or blank (files/spike-key in the app's private dir): run scripts/run-sdk-spike.sh"
             }
             AnthropicOkHttpClient.builder().apiKey(key).build()
         }
