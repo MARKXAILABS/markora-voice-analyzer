@@ -1,8 +1,8 @@
-# Holo
+# Markora
 
 > **Operator review needed (council-decided in autonomous mode, 2026-12-01).** The setup ran without
 > a live interview. These charter calls were made from the idea brief and need the operator's OK:
-> 1. Name **Holo** (inspired by Tony Stark's holographic workshop), by MarkX AI Labs. Chosen by the operator 2026-12-01 (earlier working names "MarkX Recall", "Smriti"). Name clash: iOS app "HOLO: Productivity Reimagined" (NumoAI) and Microsoft HoloLens exist; check trademarks before public launch (fallback "Holo Notes" / "HoloMind").
+> 1. Name **Markora** (operator, 2026-12-02), by MarkX AI Labs. Earlier working names: "MarkX Recall", "Smriti", then "Holo" (2026-12-01, after Tony Stark's holographic workshop). The Holo name clashes (iOS app "HOLO: Productivity Reimagined" by NumoAI, Microsoft HoloLens) no longer apply; check Markora trademarks before public launch.
 > 2. **Personal use first** (one user, the operator); multi-user, accounts and billing wait for the public-launch milestone.
 > 3. **Bring your own keys (BYOK):** the app calls the operator's own provider keys directly. MarkX runs no server in v1.
 > 4. Speech-to-text is **Deepgram only** (operator decision), covering every language Deepgram supports, including mixed Hindi-English.
@@ -62,14 +62,14 @@ must work reliably.
 - Claude cannot take audio as input, so a separate speech-to-text step is mandatory.
 - Open-source prior art exists for each piece (Riffado, plaude-archiver, OpenPlod, plaud-toolkit); research verifies them and checks their licences before we reuse anything.
 - Plaud's official SDK may bind each device to one app, which could conflict with keeping the Plaud app installed. Research must settle this.
-- Closest competitor is **Omi** (Based Hardware), not Plaud: it already offers BYOK, cross-recording speakers, a memory graph, MCP and a Mac app. Holo's verified unique features (2026-12-01): no-cap BYOK with a live cost meter, interactive mind maps, idea modes, re-transcribe without losing edits, Hinglish dual rendering with cross-script search. See REPORT.md §5c.
+- Closest competitor is **Omi** (Based Hardware), not Plaud: it already offers BYOK, cross-recording speakers, a memory graph, MCP and a Mac app. Markora's verified unique features (2026-12-01): no-cap BYOK with a live cost meter, interactive mind maps, idea modes, re-transcribe without losing edits, Hinglish dual rendering with cross-script search. See REPORT.md §5c.
 - Single recordings up to 30 hours (Plaud Note Pro Enhance-mode max; 50 h Endurance) must work end to end (STT-11, STT-12, SUM-10).
 - Reference products to study: Plaud app, Otter, Granola, Fireflies, Limitless, Bee, Notion AI meeting notes, Google NotebookLM, Gemini.
 
 ## Constraints
 
 - **Platforms**: Android + macOS — v1 targets exactly the operator's two devices: a **Samsung Galaxy Z Fold8 Ultra** (Android, foldable: inner and cover screens) and a **MacBook Pro M5 Pro** (Apple Silicon).
-- **Branding**: the product name is not hard-coded. It is one config value (`APP_NAME`, read at build time into both apps), so a rename is a one-line change. Working name: Holo.
+- **Branding**: the product name is not hard-coded. It is one config value (`APP_NAME`, read at build time into both apps), so a rename is a one-line change. Working name: Markora.
 - **Cost**: run on the operator's own keys; Claude usage stays inside the US$200/month credit.
 - **Privacy**: audio and transcripts stay on the user's devices and the user's own Drive; nothing goes to MarkX servers.
 - **Legal**: any reverse-engineered Plaud protocol is used only with the user's own device and account, and code reuse follows each repo's licence.

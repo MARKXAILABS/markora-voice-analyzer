@@ -40,7 +40,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
 - **GitHub:** `MARKXAILABS` is a User account. The 17 self-hosted runners belong to `markx-ai-voice-platform` only. `uv` is at `/opt/homebrew/bin/uv`.
 
 ### A. Ingest gate (SC-1)
-- **D-01:** ⚖ Official route via our own registered MCP client. Holo registers its own public client at `https://mcp.plaud.ai/register`: `token_endpoint_auth_method=none`, PKCE S256, loopback `http://127.0.0.1:<port>/callback`, `client_name` = APP_NAME. It requests read scopes, including `file-audio` explicitly (the server's defaults omit it). It then acts as an MCP client against `POST https://mcp.plaud.ai/mcp`.
+- **D-01:** ⚖ Official route via our own registered MCP client. Markora registers its own public client at `https://mcp.plaud.ai/register`: `token_endpoint_auth_method=none`, PKCE S256, loopback `http://127.0.0.1:<port>/callback`, `client_name` = APP_NAME. It requests read scopes, including `file-audio` explicitly (the server's defaults omit it). It then acts as an MCP client against `POST https://mcp.plaud.ai/mcp`.
   - The probe is a Python **stdlib-only** script, `tools/plaud-probe/probe.py`, so it runs before the JDK exists.
   - Rejected: reusing `@plaud-ai/cli`'s built-in client id (impersonates Plaud's client); driving the official CLI (proves nothing about a third-party client, and the package declares no licence); Plaud's partner/Embedded SDK (locked out).
   - **Divergence:** the spine said Plaud documents no self-serve client route. The security lens found open dynamic client registration, and the orchestrator confirmed the discovery document at source, so the security reading wins.
@@ -57,7 +57,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
 
   BLOCKED is the first deterministic refusal, with the error captured. INCONCLUSIVE (5xx, 429 or timeout) gets at most 3 tries over 24 h, then counts as BLOCKED. Transcoded audio still counts as WORKS, with the format recorded.
 - **D-03:** Fallback, only if BLOCKED: v4 web API using the operator's own web.plaud.ai session token. The operator pastes the token into a no-echo prompt in their own Terminal, and it is never stored. No OTP or password login through the API (it fails on Plaud 4.0 and Google/Apple accounts). The phone app is checked still signed in before, right after and the next day; a new phone recording appearing in the list proves it. Never open Riffado source (AGPL).
-- **D-04:** Credentials. The operator types every login, OTP, token and key. Plaud probes run in the operator's own Terminal, so tokens never enter Claude's context. Tokens are held in memory only. The probe redacts its output (no tokens, no recording titles) before writing evidence. Downloaded audio goes to `~/Holo-private/phase1/`, outside the repo.
+- **D-04:** Credentials. The operator types every login, OTP, token and key. Plaud probes run in the operator's own Terminal, so tokens never enter Claude's context. Tokens are held in memory only. The probe redacts its output (no tokens, no recording titles) before writing evidence. Downloaded audio goes to `~/Markora-private/phase1/`, outside the repo.
 - **D-05:** The gate-1 fact table (each row comes with the command that produced it):
   - account version and region host;
   - sign-in type and plan (operator-stated);
@@ -80,7 +80,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - Decision set (5 HI/Hinglish): Indic DiarBench Hindi (`sarvamai/indic-diarbench`, CC BY 4.0) HI-1 row 82 `hindi_nf_012` (300 s, 2 spk), HI-2 row 83 `hindi_nf_013` (300 s, **Hindi-dominant**), HI-3 row 62 `hindi_ff_013` (301 s, far-field), HI-4 row 75 `hindi_nf_005` cut at 278.0 s (in the 277.3–278.7 s silence; 282.7 falls inside a speech segment — corrected at execution, 01-03) (**3 spk**); HE-5 one MUCS 2021 Hindi-English test tutorial (OpenSLR 104, CC BY-SA 4.0), ~300 s of consecutive segments (dense Latin-English code-switching).
   - English guard (2): AMI EN2002a and IS1009b, 60–360 s window (CC BY 4.0, **4 spk** each). If the AMI audio host still fails (it returned 503 on 2026-12-02) after 3 tries, rebuild each window by mixing the per-speaker utterance audio from `edinburghcstr/ami` at their timestamps (ffmpeg) and record that in G2.
   - Long file (D-13 tokens/timing only): DiarBench rows 73 + 74 + 77 joined (3,600 s).
-  - Stored under `${HOLO_GOLDEN_DIR:-$HOME/HoloGolden}`, never in git, with `SOURCES.md` (licence, URL, row, sha256, attribution per clip). DiarBench "in the wild" rows (YouTube-derived) are excluded.
+  - Stored under `${MARKORA_GOLDEN_DIR:-$HOME/MarkoraGolden}`, never in git, with `SOURCES.md` (licence, URL, row, sha256, attribution per clip). DiarBench "in the wild" rows (YouTube-derived) are excluded.
   - **Validity limit (surface loudly in G2):** none of this is Plaud audio; WER is likely optimistic and the English share (3–15%) is lower than the operator's speech. The G2 verdict line carries `basis=public-set`, and the decision is re-scored on ≥ 2 real Plaud recordings as soon as the operator has them (the harness takes any golden dir; Phase 3 starts with that check).
 - **D-08:** ⚖ References (REVISED 2026-12-02) = the datasets' **gold transcripts**, mapped to convention codemix-v1 by a deterministic, committed converter. No Nova-2 drafts and no operator correction (nothing to correct: the operator has no recordings). Claude never hand-edits a reference.
   - Convention "codemix-v1": Hindi in Devanagari; English words and names in Latin; numbers as digits; fillers and `[...]` tags dropped; one `S1:`/`S2:` line per speaker turn (speakers numbered by first appearance).
@@ -102,8 +102,8 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - Two layouts: L1 one line per utterance `[hh:mm:ss] S1: text` (summary shape), L2 a citations document (Ask shape).
   - Subtract an empty-transcript baseline and report tokens per audio hour.
 - **D-14:** ⚖ Harness: one Python file `tools/stt-eval/eval.py` (Python 3.13 via `uv`, `requirements.txt` pinned, HTTP via stdlib) with three subcommands:
-  - `transcribe`: the only one that spends money. It caches by `sha256(audio)+canonical(params)` into `~/HoloGolden/cache/` and refuses to run past the D-33 cap.
-  - `score`: offline. It is the SC-2 command: `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/HoloGolden`.
+  - `transcribe`: the only one that spends money. It caches by `sha256(audio)+canonical(params)` into `~/MarkoraGolden/cache/` and refuses to run past the D-33 cap.
+  - `score`: offline. It is the SC-2 command: `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/MarkoraGolden`.
   - `tokens`: does D-13.
 
   A self-check test of the scoring rules on synthetic text runs in CI. **Divergence:** the build lens proposed `tools/stt-score/score.py`; the name follows the spine and STT lenses.
@@ -121,7 +121,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - Gradle daemon JVM pinned to 21, so JDK 27 never runs the build.
   - Fallback is one bump at a time (CMP 1.12.2, then KSP 2.3.12), only on a reproduced failure saved as evidence.
   - A passing Room `jvmTest` proves the KSP pairing.
-- **D-17:** APP_NAME: `APP_NAME=Holo` in `gradle.properties`, overridable by the `APP_NAME` environment variable (the operator said "name in env"). It is regex-validated at build time and reaches:
+- **D-17:** APP_NAME: `APP_NAME=Markora` in `gradle.properties`, overridable by the `APP_NAME` environment variable (the operator said "name in env"). It is regex-validated at build time and reaches:
   - the Android label, via a manifest placeholder;
   - desktop `nativeDistributions.packageName` and the window title;
   - code, via a generated `AppConfig.APP_NAME` constant (~10 lines).
@@ -136,7 +136,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - Proof is a clean-checkout build (`git clone` into a temp dir, then `./gradlew :desktopApp:jvmTest :androidApp:assembleDebug`).
   - Fallback: the `temurin@21` cask, which needs the operator's password.
 - **D-21:** Device: minSdk 26, targetSdk 37, compileSdk 37.1. Fold8 connected by USB with USB debugging on. Evidence: `adb shell getprop ro.product.model` / `ro.build.version.release`, install output, the logcat `CONSENT_SHOWN` marker, and a screencap of the inner screen (the screenshot stays out of git and is described in evidence). Debug APKs built on this Mac only.
-- **D-22:** CI: **public** repo `MARKXAILABS/markxora-voice-analyzer` (OPERATOR DECISION 2026-12-02: "make public repo and use name markxora voice anlyser"; name availability checked with `gh repo view`, not found = free). Created at execution time (01-14), only after a privacy scrub of the whole tree and history: no operator home paths (`/Users/<name>`), e-mail addresses, phone numbers, device serials, tokens, recording titles, audio or transcripts. One GitHub-hosted `ubuntu-latest` job:
+- **D-22:** CI: **public** repo `MARKXAILABS/markora-voice-analyzer` (OPERATOR DECISION 2026-12-02: "make public repo and use name markxora voice anlyser"; spelling corrected to markora per D-36; name availability checked with `gh repo view`, not found = free). Created at execution time (01-14), only after a privacy scrub of the whole tree and history: no operator home paths (`/Users/<name>`), e-mail addresses, phone numbers, device serials, tokens, recording titles, audio or transcripts. One GitHub-hosted `ubuntu-latest` job:
   - gitleaks;
   - `./gradlew check`, which runs `:desktopApp:jvmTest`, `:shared:jvmTest`, Licensee, the AGPL scan and the APP_NAME literal check;
   - the stt-eval self-test.
@@ -179,7 +179,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - Fallback plugin: jk1 dependency-license-report 3.1.6.
   - **Divergence:** the spine chose jk1 first. Licensee wins because it is default-deny and fails natively.
 - **D-31:** Secrets:
-  - Keys live only in the macOS Keychain (`security add-generic-password -s holo-deepgram -a "$USER" -w`, and `holo-anthropic`), typed by the operator at the prompt and read at run time. No `.env` files, no env-file keys.
+  - Keys live only in the macOS Keychain (`security add-generic-password -s markora-deepgram -a "$USER" -w`, and `markora-anthropic`), typed by the operator at the prompt and read at run time. No `.env` files, no env-file keys.
   - `.gitignore` blocks `local.properties`, `*.keystore` and all audio except small synthetic fixtures under `fixtures/`.
   - Pre-commit, in the first commit: gitleaks 8.30.1, detect-secrets 1.5.0 with a baseline, a hook that refuses audio files, and a large-file check. CI re-runs gitleaks.
   - Phase-1 keys are dedicated, and the operator revokes them at phase close (or keeps them; operator's call).
@@ -194,6 +194,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
   - Deepgram: hard cap $5 in the harness ledger (projection about $1.60 at $0.0052/min: 35 min × 4 settings + coverage pass 48.4 min + 60 min × 2 settings = 308 min; `_discuss/D-public-golden-set.md` §6), drawn from the $200 free credit.
   - Claude: about $0.35 projected (count_tokens is free; the spike is about $0.02); cap $5 via an Anthropic Console workspace limit the operator sets.
   - CI: Linux only.
+- **D-36:** Product name is **Markora** (OPERATOR DECISION 2026-12-02, verbatim: "first name is markora not holo fix this first then i will give you all"). Holo was the working name from 2026-12-01 to 2026-12-02. Map (quick task 261202-ewp, case-sensitive, in order): `HOLO_GOLDEN_DIR` → `MARKORA_GOLDEN_DIR`; `HOLO_STT_CAP_USD` → `MARKORA_STT_CAP_USD`; `HoloGolden` → `MarkoraGolden` (the golden dir was moved with `mv` to `~/MarkoraGolden` and `shasum -a 256 -c refs.lock` re-verified, D-08 refs unchanged); `Holo-private` → `Markora-private`; Keychain `holo-deepgram` → `markora-deepgram` and `holo-anthropic` → `markora-anthropic` (neither old item existed, so nothing to migrate); `HoloSpike` → `MarkoraSpike`; `markxora-voice-analyzer` → `markora-voice-analyzer`; the word `Holo` → `Markora` (`APP_NAME=Markora`, D-17, C-02); Anthropic workspace `holo-phase1` → `markora-phase1`; dev Keychain service `holo-dev` → `markora-dev`; Plaud DCR `client_name` default → `Markora`. Repo: `MARKXAILABS/markxora-voice-analyzer` → `MARKXAILABS/markora-voice-analyzer`, because the operator asked for "correct spelling" (D-22, C-08); `gh repo view MARKXAILABS/markora-voice-analyzer` on 2026-12-02 returned "Could not resolve to a Repository", so the name is free. Stays as written: the frozen ID `com.markxailabs.markora` (D-18, already Markora); the project folder `~/Projects/holo` (internal; moving it breaks session, worktree and memory paths); the history files (every `*-SUMMARY.md`, `_discuss/*.md`, captured output in `evidence/*.md`, earlier Exit Gate Log entries, the executed 01-01 rejected-option record), which keep the old names as written. `holographic` and `HoloLens` are other words.
 
 ### Claude's Discretion
 Exact file layout inside modules, Gradle convention style (version catalog yes, build-logic only if needed), test naming, the probe's internal structure, the Ogg reader implementation, consent-notice draft wording (operator approves), evidence prose.
@@ -253,10 +254,10 @@ Exact file layout inside modules, Gradle convention style (version catalog yes, 
 
 ## Operator Inputs
 Needed for Wave 1–2 and gathered in one message:
-1. ~~Approve the repo~~ DONE 2026-12-02: operator chose a **public** repo named `markxora-voice-analyzer`.
+1. ~~Approve the repo~~ DONE 2026-12-02: operator chose a **public** repo named `markora-voice-analyzer`.
 2. **Plaud:** sign-in type (email, Google or Apple); run `tools/plaud-probe/probe.py` in your own Terminal and sign in yourself; read the firmware version from the Plaud app's About screen; make one test recording with 2 highlight presses.
 3. ~~Golden set~~ NOT NEEDED (2026-12-02): Claude downloads public clips with gold transcripts (D-07, D-34, D-35); no correction work. When you have real Plaud recordings, 2–3 of them re-check the STT decision.
-4. **Keys into the Keychain** (you type them): `holo-deepgram`, `holo-anthropic`. Set a $5 workspace limit in the Anthropic Console.
+4. **Keys into the Keychain** (you type them): `markora-deepgram`, `markora-anthropic`. Set a $5 workspace limit in the Anthropic Console.
 5. **Fold8 Ultra:** USB debugging on, connected by USB, and accept the RSA prompt.
 6. **Optional:** 5 or more names or jargon terms for the keyterm test; approve the consent wording when drafted.
 
@@ -277,4 +278,7 @@ plans_sha256 = 6900cc85133f54792f6dba154cdda63204685887fcfe1eeec578042558b719d3
 EXIT_GATE_CLEAN = true
 Exit gate — CLEAN — 2026-12-02 — 01-09 Task 1 gate corrected: fact name `metadata.registration_endpoint` → `metadata.authorization_server.registration_endpoint` (the name probe.py emits and test_probe.py:398 pins; C-05 does not fix it). Gate proven green on the real G1 (exit 0) and red with the line deleted (exit 1) — lint PASS · step0 PASS 0 / FAIL 23: 21 `MISSING` + 2 expected-red in unexecuted 01-12 (`v4_route_fake missing`, `no final v4 verdict`: guards now pass because probe.py and G1 exist; failures name absent work, not a broken gate) / SKIPPED-EXECUTED 11 · consumers PASS
 plans_sha256 = b0adc2305458ce25d9f5f072a0b470ff91786de785959d60af680341e6a4fe0b
+EXIT_GATE_CLEAN = true
+Exit gate — CLEAN — 2026-12-02 — re-gate after the Markora rename (D-36, quick task 261202-ewp) — name tokens changed only, in 9 plans (01-02, 01-03, 01-04, 01-05, 01-09, 01-10, 01-13, 01-14, 01-15) and 01-CONTRACTS.md; no task logic or gate structure changed — checker not re-run (a mechanical rename, the same rule as the app-ID re-gate) — lint PASS (hard 0, 76,088 of 1,048,576 B live, 260,338 B all plans, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0) · step0 PASS 0 / FAIL 11: 9 `MISSING: … (pre-execution)` + 2 expected-red in unexecuted 01-12 (`v4_route_fake missing`, `no final v4 verdict`) / NO-VERDICT 0 / SKIPPED 0 / NOT-RUN 0 / SKIPPED-EXECUTED 23, identical to the pre-rename baseline (classified from step0.json run tails) · consumers PASS (0 precise, 0 uncovered; same `--tests` args) · the executed 01-05 Task 1 gate re-run green against the renamed `scripts/operator-preflight.sh` (sets `MARKORA_GOLDEN_DIR` to a temp dir)
+plans_sha256 = b45f5586e1236fa60612d46d525e86e034e9ff0965b3a5cf8f3f5b1c903973ee
 EXIT_GATE_CLEAN = true

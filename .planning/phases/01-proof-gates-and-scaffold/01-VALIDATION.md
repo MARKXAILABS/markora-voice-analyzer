@@ -45,8 +45,8 @@ Filled by the planner per task (each task's `<verify><automated>` command). Gate
 | SC-1 live | — | DCR → `file-audio` → list ≥1 → download → sha256 → ffprobe → duration → refresh | live probe | `python3 -I tools/plaud-probe/probe.py` | Operator Terminal |
 | SC-2 self-check | STT-03 | scoring rules on synthetic text, `score` offline, coverage block | unit | `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/test_eval.py` | CI |
 | SC-2 reference converters | STT-03 | codemix-v1 rules per source, tar member guard, TOFU with one sha256 route per source shape, refs.lock writer, manifest public-only in the one-hash-per-line layout | unit | `python3 -I tools/stt-eval/test_fetch.py` | CI |
-| SC-2 golden set + references | STT-03 | public set rebuilt offline from `raw/`, refs frozen before any paid call | live fetch + lock check | `python3 -I tools/stt-eval/fetch_public.py --golden ~/HoloGolden` then `(cd ~/HoloGolden && shasum -a 256 -c refs.lock)` | Mac (G2) |
-| SC-2 score | STT-03 | pooled WER/CER/speaker/script + decision rule | offline re-run | `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/HoloGolden` | Mac |
+| SC-2 golden set + references | STT-03 | public set rebuilt offline from `raw/`, refs frozen before any paid call | live fetch + lock check | `python3 -I tools/stt-eval/fetch_public.py --golden ~/MarkoraGolden` then `(cd ~/MarkoraGolden && shasum -a 256 -c refs.lock)` | Mac (G2) |
+| SC-2 score | STT-03 | pooled WER/CER/speaker/script + decision rule | offline re-run | `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/MarkoraGolden` | Mac |
 | SC-3 build | — | clean clone builds both targets | build | clean-clone script (see RESEARCH) | Mac + CI |
 | SC-3 consent | LEGAL-01 | notice shown / accepted / hidden | Compose UI | `./gradlew :shared:jvmTest --tests '*Consent*'` | CI |
 | SC-3 APP_NAME | — | env override propagates; literal scan | build | `APP_NAME=Foo ./gradlew :androidApp:processDebugMainManifest` + grep; `./gradlew check` | CI + Mac |
@@ -70,7 +70,7 @@ Filled by the planner per task (each task's `<verify><automated>` command). Gate
 - [ ] `tools/stt-eval/test_eval.py`, `tools/stt-eval/test_fetch.py`, `tools/plaud-probe/test_probe.py`
 - [ ] `scripts/licence-header-scan.sh`, `scripts/app-name-scan.sh`, root `base` + `check` wiring
 - [ ] `scripts/privacy-scan.sh`, `scripts/test_privacy_scan.py`, pre-push hook
-- [ ] `.github/workflows/ci.yml` (public repo `MARKXAILABS/markxora-voice-analyzer`, approved in D-22)
+- [ ] `.github/workflows/ci.yml` (public repo `MARKXAILABS/markora-voice-analyzer`, approved in D-22)
 
 ---
 

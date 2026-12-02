@@ -346,17 +346,17 @@ def dg_answer(req):
 @contextlib.contextmanager
 def harness(opener, duration=F(300), cap=None):
     """Install the fake opener, a fake key reader and a fixed ffprobe duration."""
-    saved = ev.OPENER, ev.read_key, ev.duration_s, ev.os.environ.get("HOLO_STT_CAP_USD")
+    saved = ev.OPENER, ev.read_key, ev.duration_s, ev.os.environ.get("MARKORA_STT_CAP_USD")
     ev.OPENER, ev.read_key, ev.duration_s = opener, (lambda svc: KEY), (lambda path: duration)
     if cap is not None:
-        ev.os.environ["HOLO_STT_CAP_USD"] = cap
+        ev.os.environ["MARKORA_STT_CAP_USD"] = cap
     try:
         yield
     finally:
         ev.OPENER, ev.read_key, ev.duration_s = saved[:3]
-        ev.os.environ.pop("HOLO_STT_CAP_USD", None)
+        ev.os.environ.pop("MARKORA_STT_CAP_USD", None)
         if saved[3] is not None:
-            ev.os.environ["HOLO_STT_CAP_USD"] = saved[3]
+            ev.os.environ["MARKORA_STT_CAP_USD"] = saved[3]
 
 
 COVERAGE = {"languages_pinned_utc": "2026-12-02T00:00:00Z", "untested": ["ab", "ady", "ak"],
@@ -488,7 +488,7 @@ def test_cap_boundary():
                 code, _, err = run(["transcribe", "--golden", d, "--configs", "C1"])
             assert len(op.calls) == want_calls and code == want_code, (projected, code, err)
             if want_code == 4:
-                assert "HOLO_STT_CAP_USD" in err
+                assert "MARKORA_STT_CAP_USD" in err
     ok("cap_boundary")
 
 
@@ -672,18 +672,18 @@ def test_key_reader_only():
     real = ev.subprocess.run
     ev.subprocess.run = lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, KEY + "\n", "")
     try:
-        assert ev.read_key("holo-deepgram") == KEY
+        assert ev.read_key("markora-deepgram") == KEY
     finally:
         ev.subprocess.run = real
     import getpass
-    assert calls == [["security", "find-generic-password", "-s", "holo-deepgram", "-a", getpass.getuser(), "-w"]]
+    assert calls == [["security", "find-generic-password", "-s", "markora-deepgram", "-a", getpass.getuser(), "-w"]]
     src = EVAL.read_text(encoding="utf-8")
     tree = ast.parse(src)
     fn = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
     sec = [n for n in ast.walk(tree) if isinstance(n, ast.Constant) and n.value == "security"]
     assert len(sec) == 1 and sec[0] in list(ast.walk(fn["read_key"])), "security only inside read_key"
     env_keys = re.findall(r"environ(?:\.get)?\(?\[?[\"']([A-Z_]+)", src)
-    assert set(env_keys) <= {"HOLO_GOLDEN_DIR", "HOLO_STT_CAP_USD"}, env_keys
+    assert set(env_keys) <= {"MARKORA_GOLDEN_DIR", "MARKORA_STT_CAP_USD"}, env_keys
     with tempfile.TemporaryDirectory() as d:
         make_golden(d, configs=())
         op = FakeOpener(lambda req: (200, json.dumps(response([("hi", 0)])).encode()))

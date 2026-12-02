@@ -6,7 +6,7 @@ set -uo pipefail
 
 ALL="deepgram-key,anthropic-key,golden,long,fold"
 ADB=/opt/homebrew/share/android-commandlinetools/platform-tools/adb # C-04
-GOLDEN_DIR=${HOLO_GOLDEN_DIR:-$HOME/HoloGolden}
+GOLDEN_DIR=${MARKORA_GOLDEN_DIR:-$HOME/MarkoraGolden}
 ACCOUNT=${USER:-$(id -un)}
 
 usage() { echo "usage: scripts/operator-preflight.sh [--only $ALL]" >&2; exit 2; }
@@ -134,8 +134,8 @@ for input in "${inputs[@]}"; do
 done
 for input in "${inputs[@]}"; do
   case $input in
-    deepgram-key) check_key "$input" holo-deepgram || rc=1 ;;
-    anthropic-key) check_key "$input" holo-anthropic || rc=1 ;;
+    deepgram-key) check_key "$input" markora-deepgram || rc=1 ;;
+    anthropic-key) check_key "$input" markora-anthropic || rc=1 ;;
     golden|long) python3 -I -c "$PY" "$input" "$GOLDEN_DIR" || rc=1 ;;
     fold) check_fold || rc=1 ;;
   esac

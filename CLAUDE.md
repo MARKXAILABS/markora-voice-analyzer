@@ -2,7 +2,7 @@
 
 ## Project
 
-**Holo**
+**Markora**
 
 A MarkX AI Labs companion app for the **Plaud Note Pro** voice recorder, on **Android and macOS**.
 It gets recordings off the device, transcribes them with the user's own speech-to-text key, and turns
@@ -18,7 +18,7 @@ must work reliably.
 ### Constraints
 
 - **Platforms**: Android + macOS — v1 targets exactly the operator's two devices: a **Samsung Galaxy Z Fold8 Ultra** (Android, foldable: inner and cover screens) and a **MacBook Pro M5 Pro** (Apple Silicon).
-- **Branding**: the product name is not hard-coded. It is one config value (`APP_NAME`, read at build time into both apps), so a rename is a one-line change. Working name: Holo.
+- **Branding**: the product name is not hard-coded. It is one config value (`APP_NAME`, read at build time into both apps), so a rename is a one-line change. Working name: Markora.
 - **Cost**: run on the operator's own keys; Claude usage stays inside the US$200/month credit.
 - **Privacy**: audio and transcripts stay on the user's devices and the user's own Drive; nothing goes to MarkX servers.
 - **Legal**: any reverse-engineered Plaud protocol is used only with the user's own device and account, and code reuse follows each repo's licence.

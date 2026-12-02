@@ -618,7 +618,7 @@ def transcribe(golden, configs, long, refresh):
     if missing:
         raise Fail(2, "\n".join(f"MISSING: {p}" for p in missing))
     freeze_refs(golden, g)
-    cap = Fraction(os.environ.get("HOLO_STT_CAP_USD") or "5.00")
+    cap = Fraction(os.environ.get("MARKORA_STT_CAP_USD") or "5.00")
     key = None
     for item, path, cfg, q in todo:
         audio = golden / path
@@ -631,9 +631,9 @@ def transcribe(golden, configs, long, refresh):
         projected = secs / 60 * (RATE + (KEYTERM_RATE if cfg == "C5" else 0))
         total = sum((Fraction(e["list_usd"]) for e in read_ledger(golden)), Fraction(0))
         if total + projected > cap:
-            raise Fail(4, f"CAP: ledger {num(total, 4)} + projected {num(projected, 4)} USD > HOLO_STT_CAP_USD "
+            raise Fail(4, f"CAP: ledger {num(total, 4)} + projected {num(projected, 4)} USD > MARKORA_STT_CAP_USD "
                           f"{num(cap, 2)}; {item} {cfg} not sent")
-        key = key or read_key("holo-deepgram")
+        key = key or read_key("markora-deepgram")
         req = urllib.request.Request(f"{LISTEN_URL}?{q}", data=audio.read_bytes(), method="POST", headers={
             "Authorization": f"Token {key}", "Content-Type": CTYPE.get(audio.suffix.lower(), "application/octet-stream")})
         t0 = time.monotonic()
@@ -708,7 +708,7 @@ def tokens(golden, configs):
                 p = golden / "cache" / sha / f"tokens-{m}-{lay}-{c}.json"
                 if p.is_file():
                     continue
-                key = key or read_key("holo-anthropic")
+                key = key or read_key("markora-anthropic")
                 req = urllib.request.Request(COUNT_URL, method="POST", data=json.dumps(
                     token_body(m, lay, resp.get(c)), ensure_ascii=False).encode(), headers={
                     "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"})
@@ -725,7 +725,7 @@ def tokens(golden, configs):
 def parser():
     ap = argparse.ArgumentParser(prog="eval.py", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    default_dir = os.environ.get("HOLO_GOLDEN_DIR") or str(Path.home() / "HoloGolden")
+    default_dir = os.environ.get("MARKORA_GOLDEN_DIR") or str(Path.home() / "MarkoraGolden")
     for name in ("transcribe", "score", "tokens"):
         sp = sub.add_parser(name)
         sp.add_argument("--golden", default=default_dir)

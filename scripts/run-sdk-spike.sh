@@ -20,8 +20,8 @@ main() {
   [ "$devices" = 1 ] || { printf 'MISSING: exactly one adb device (found %s)\n' "$devices"; exit 1; }
 
   local api_key
-  api_key=$(security find-generic-password -s holo-anthropic -a "$USER" -w 2>/dev/null) || {
-    printf 'MISSING: Keychain item holo-anthropic (run: security add-generic-password -s holo-anthropic -a "$USER" -w)\n'
+  api_key=$(security find-generic-password -s markora-anthropic -a "$USER" -w 2>/dev/null) || {
+    printf 'MISSING: Keychain item markora-anthropic (run: security add-generic-password -s markora-anthropic -a "$USER" -w)\n'
     exit 1
   }
   # adb shell re-parses the command line on the device: allow only the key alphabet.
