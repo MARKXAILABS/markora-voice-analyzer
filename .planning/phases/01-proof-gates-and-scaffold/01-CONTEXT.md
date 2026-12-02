@@ -148,7 +148,7 @@ Requirements: STT-03, LEGAL-01. No product features beyond what a gate needs.
 ### D. Spikes (SC-4)
 - **D-23:** Anthropic Java SDK on Android: an instrumented test (`androidDeviceTest` / `connectedAndroidTest`) in `:androidApp`, on the Fold8, with **Ktor's OkHttp engine on the same classpath** (anthropic-java uses OkHttp 4.12 and Ktor 3.6.2 uses OkHttp 5; the spike only counts with the resolved OkHttp 5).
   - Checks on `claude-haiku-5-5`: (1) streaming arrives in more than one piece; (2) structured output parses into a Kotlin `@Serializable` class; (3) the second call with a ≥ 2K-token cached prefix reports `cache_read_input_tokens > 0`. Plus one `claude-opus-5-5` smoke call.
-  - The key is read from the Keychain by the run script and passed as an instrumentation argument at run time, never in an APK, `build/` or git.
+  - The key is read from the Keychain by the run script and written over stdin into the app's private `files/spike-key`, which the test deletes on read, never in an APK, `build/`, git or any command line. (Amended 01-13: it was first passed as an instrumentation argument, but the device's adbd logs shell command lines, so run 1 put the full key in logcat; see C-04.)
   - R8/minify is recorded as a finding, not a gate (no release build in Phase 1).
   - No-go fallback: a thin Ktor-based Messages client on both platforms.
   - **Divergence:** the STT lens wanted a `spike` build type with R8 on. Rejected: a build type outlives the phase, and R8 belongs with the first release build.
