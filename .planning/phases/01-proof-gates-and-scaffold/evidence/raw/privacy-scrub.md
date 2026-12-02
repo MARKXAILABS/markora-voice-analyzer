@@ -130,3 +130,50 @@ PRIVACY-SCAN hits=121 revs=113
 ```
 exit=1
 
+### backup bundle verifies
+- utc: 2026-12-02T07:34:46Z
+- git: 78f4a9a
+
+$ git bundle verify ~/Markora-private/pre-scrub-78f4a9a.bundle
+
+```text
+~/Markora-private/pre-scrub-78f4a9a.bundle is okay
+The bundle contains these 2 refs:
+78f4a9a334aedb6c716a8a06aa4360e750e1eca3 refs/heads/main
+78f4a9a334aedb6c716a8a06aa4360e750e1eca3 HEAD
+The bundle records a complete history.
+The bundle uses this hash algorithm: sha1
+```
+exit=0
+
+### backup bundle sha256
+- utc: 2026-12-02T07:34:46Z
+- git: 78f4a9a-dirty
+
+$ shasum -a 256 ~/Markora-private/pre-scrub-78f4a9a.bundle
+
+```text
+7eb7a67434baf01d0f27eba1cf391579dd984fed029fadd1a83f0cd56e14e71e  ~/Markora-private/pre-scrub-78f4a9a.bundle
+```
+exit=0
+
+### git-filter-repo formula info (Homebrew core)
+- utc: 2026-12-02T07:34:56Z
+- git: 78f4a9a-dirty
+
+$ brew info git-filter-repo
+
+```text
+==> git-filter-repo: stable 2.47.0 (bottled)
+Quickly rewrite git repository history
+https://github.com/newren/git-filter-repo
+Not installed
+From: https://github.com/Homebrew/homebrew-core/blob/HEAD/Formula/g/git-filter-repo.rb
+License: MIT
+==> Analytics
+install: 7,714 (30 days), 19,768 (90 days), 90,652 (365 days)
+install-on-request: 7,711 (30 days), 19,767 (90 days), 90,641 (365 days)
+build-error: 0 (30 days)
+```
+exit=0
+
