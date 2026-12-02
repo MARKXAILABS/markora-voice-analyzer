@@ -32,3 +32,13 @@ repos:
         language: fail
         files: \.(opus|ogg|mp3|m4a|wav|flac|aac|aif|aiff)$
         exclude: ^fixtures/
+      - id: privacy-scan
+        name: privacy-scan
+        entry: scripts/privacy-scan.sh
+        language: script
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+# D-22: a push to the public repo is publication, so the privacy scan also gates every push.
+default_install_hook_types: [pre-commit, pre-push]
