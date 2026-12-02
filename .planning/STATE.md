@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 Phase: 1 (Proof Gates and Scaffold) — EXECUTING
 Plan: 1 of 16
 Status: Executing Phase 1
-Last activity: 2026-12-02 — Phase 1 execution started
+Last activity: 2026-12-02 - Completed quick task 261202-ewp: Rename product Holo to Markora (D-36); phase 1 at 11/16 plans
 
 Progress: [░░░░░░░░░░] 0%
 
@@ -80,6 +80,12 @@ None yet.
 - [Phase 1]: Note the Plaud firmware version before updating; firmware updates are allowed (cloud route does not depend on firmware; optional BLE route may break, accepted).
 - [Phase 1]: Toolchain missing on this Mac (no JDK, no Android SDK packages); Phase 1 installs temurin@21, platforms;android-36, build-tools;36.0.0.
 - [Phase 2]: UNVERIFIED: the Drive inbox folder may not see user-uploaded files under `drive.file`; check before planning (Picker fallback).
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261202-ewp | Rename product Holo to Markora in forward-facing names (D-36) | 2026-12-02 | fb3c02c | [261202-ewp-rename-product-holo-to-markora-in-forwar](./quick/261202-ewp-rename-product-holo-to-markora-in-forwar/) |
 
 ### Daily-Use Log (Phase 5 gate)
 
