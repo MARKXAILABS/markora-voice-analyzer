@@ -1,0 +1,75 @@
+# D-22: the CI verdict for every push to the public repo. Every action is pinned to its release
+# tag's commit SHA; the scanner binary is checked against its release sha256.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: gitleaks over full history
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o gitleaks_8.30.1_linux_x64.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks_8.30.1_linux_x64.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks_8.30.1_linux_x64.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          export PATH="$RUNNER_TEMP:$PATH"
+          gitleaks git --no-banner --redact --exit-code 1
+      - name: privacy scan over tree, history, messages and identities
+        run: scripts/privacy-scan.sh
+      - name: privacy scan self-test
+        run: python3 -I scripts/test_privacy_scan.py
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Android SDK components (P7)
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0"
+      - name: ffmpeg with libopus (Opus player tests)
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -encoders | grep libopus
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - name: Gradle check and debug APK (Licensee, licence header scan, APP_NAME scan, all tests)
+        run: ./gradlew check :androidApp:assembleDebug
+      - name: stt-eval self-test
+        run: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/test_eval.py
+      - name: public golden-set fetch self-test
+        run: python3 -I tools/stt-eval/test_fetch.py
+      - name: plaud-probe self-test
+        run: python3 -I tools/plaud-probe/test_probe.py
+      - name: upload Licensee reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: licensee-reports
+          path: "*/build/reports/licensee/**"
+          retention-days: 7
