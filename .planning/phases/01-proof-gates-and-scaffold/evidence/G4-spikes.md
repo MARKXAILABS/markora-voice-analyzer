@@ -496,3 +496,89 @@ exit=1
 
 Run 2 (rotated key, stdin delivery): the first run-2 block above exited 1 at `MISSING: exactly one adb device (found 0)`, before any Keychain read, because the Fold was unplugged. The second run-2 block reproduced run 1. `structuredOutputParses` failed with NoSuchMethodError, and streaming (8 deltas), cache read (11,603 tokens), the Opus smoke call and OkHttp 5.5.1 passed, so S1 stays NO-GO as written above. `KEY-PREFIX-IN-LOGCAT: 0`. Independent checks after the run: `files/spike-key` is absent on the device, and a redacting count found 0 prefix hits and 0 full-key hits in logcat.
 
+
+## S3 Opus player on the real Plaud file (01-15)
+
+### ffprobe on the G1 Plaud file (recording[1], sha256 bd30a66e545a...)
+- utc: 2026-12-02T07:51:05Z
+- git: 0cb647d-dirty
+
+$ ffprobe -v error -show_entries stream=codec_name:format=format_name,duration -of default=nw=1 ~/Markora-private/phase1/ingest/bd30a66e545a.ogg
+
+```text
+codec_name=opus
+codec_name=unknown
+format_name=ogg
+duration=3399.500000
+```
+exit=0
+
+### opusCheck on the real G1 Plaud file (57 min Ogg/Opus, speed 1.5, no playback)
+- utc: 2026-12-02T07:51:14Z
+- git: 0cb647d-dirty
+
+$ scripts/gw :desktopApp:opusCheck -Pfile=~/Markora-private/phase1/ingest/bd30a66e545a.ogg -Pspeed=1.5 -q
+
+```text
+OPUS-CHECK file_sha256=bd30a66e545a51e74373f17f0ff4ee357bc3282113e4ddea2108e388d58c71f2 codec_ok=true decoded_s=3399.480 ffprobe_s=3399.500 delta_s=-0.020
+OPUS-SEEK target=0.000 got=0.000 err_ms=0.000 took_ms=0.926
+OPUS-SEEK target=1.500 got=1.500 err_ms=0.000 took_ms=0.554
+OPUS-SEEK target=339.961 got=339.961 err_ms=0.000 took_ms=0.467
+OPUS-SEEK target=850.240 got=850.240 err_ms=0.000 took_ms=0.409
+OPUS-SEEK target=1132.027 got=1132.027 err_ms=0.007 took_ms=0.515
+OPUS-SEEK target=1699.761 got=1699.761 err_ms=0.000 took_ms=0.359
+OPUS-SEEK target=2244.157 got=2244.157 err_ms=0.008 took_ms=0.300
+OPUS-SEEK target=3060.309 got=3060.309 err_ms=0.000 took_ms=0.298
+OPUS-SEEK target=3397.480 got=3397.480 err_ms=0.000 took_ms=0.241
+OPUS-SEEK target=3398.480 got=3398.480 err_ms=0.000 took_ms=0.277
+OPUS-SPEED speed=1.5 freq_hz=n/a samples_ratio=0.6666
+OPUS-THROUGHPUT x_realtime=499.977
+```
+exit=0
+
+
+## S4 import pre-flight staged (01-15 Task 1)
+
+### generate the 20 s synthetic MP3 (330 Hz sine, 64 kb/s)
+- utc: 2026-12-02T07:51:21Z
+- git: 0cb647d-dirty
+
+$ ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i sine=frequency=330:duration=20 -c:a libmp3lame -b:a 64k ~/Markora-private/phase1/import/synthetic.mp3
+
+```text
+```
+exit=0
+
+### Mac sha256 of synthetic.mp3
+- utc: 2026-12-02T07:51:21Z
+- git: 0cb647d-dirty
+
+$ shasum -a 256 ~/Markora-private/phase1/import/synthetic.mp3
+
+```text
+ec458957b5eebae486550409ef58cbb80716667871ffee0f98b186880cc6c1ff  ~/Markora-private/phase1/import/synthetic.mp3
+```
+exit=0
+
+### push synthetic.mp3 to the Fold's Download folder
+- utc: 2026-12-02T07:51:22Z
+- git: 0cb647d-dirty
+
+$ /opt/homebrew/share/android-commandlinetools/platform-tools/adb push ~/Markora-private/phase1/import/synthetic.mp3 /sdcard/Download/markora-synthetic.mp3
+
+```text
+~/Markora-private/phase1/import/synthetic.mp3: 1 file pushed, 0 skipped. 138.8 MB/s (160539 bytes in 0.001s)
+```
+exit=0
+
+### on-device sha256 of markora-synthetic.mp3 (stdin, no name in output)
+- utc: 2026-12-02T07:51:22Z
+- git: 0cb647d-dirty
+
+$ /opt/homebrew/share/android-commandlinetools/platform-tools/adb shell sha256sum < /sdcard/Download/markora-synthetic.mp3
+
+```text
+ec458957b5eebae486550409ef58cbb80716667871ffee0f98b186880cc6c1ff  -
+```
+exit=0
+
