@@ -727,7 +727,7 @@ def attested(redactor):
 
 
 def run_official(args, argv):
-    app_name = os.environ.get("APP_NAME") or "Holo"
+    app_name = os.environ.get("APP_NAME") or "Markora"
     out = preflight(args, app_name)
     p = Probe(args.base_url, out, args.no_browser, app_name)
     try:
@@ -794,7 +794,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="SC-1 Plaud probe (C-05). Exit 0 WORKS, 10 BLOCKED, 11 INCONCLUSIVE, 2 local, 3 redaction.")
     ap.add_argument("--evidence", required=True, help="evidence file to append to")
     ap.add_argument("--base-url", default=DEFAULT_BASE)
-    ap.add_argument("--out-dir", default=str(Path.home() / "Holo-private" / "phase1" / "ingest"))
+    ap.add_argument("--out-dir", default=str(Path.home() / "Markora-private" / "phase1" / "ingest"))
     ap.add_argument("--no-browser", action="store_true", help="test only: GET the authorize URL instead of opening a browser")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--metadata-only", action="store_true", help="three unauthenticated GETs only")
