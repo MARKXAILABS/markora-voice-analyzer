@@ -1,0 +1,309 @@
+VERDICT: PENDING — S3 player and S4 import run in 01-15
+
+# G4 spikes (SC-4, D-23, D-24): S1 Anthropic SDK on Android, S2 FTS5 trigram on the device
+
+Plan 01-13 writes S1 and S2 on the Galaxy Z Fold8 Ultra (SM-F976B, Android 17); 01-15 writes S3, S4 and line 1. Every block below was captured by `tools/evidence.sh`.
+
+## S2 FTS5 trigram on the Fold
+
+### FTS checks a-i on the Fold
+- utc: 2026-12-02T06:57:52Z
+- git: fabf1b1-dirty
+
+$ scripts/gw :shared:connectedAndroidDeviceTest
+
+```text
+Calculating task graph as no cached configuration is available for tasks: :shared:connectedAndroidDeviceTest
+
+> Configure project :shared
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Task :shared:generateComposeResClass SKIPPED
+> Task :shared:generateAndroidDeviceTestAssets UP-TO-DATE
+> Task :shared:androidPreBuild UP-TO-DATE
+> Task :shared:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :shared:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :shared:genAppConfig UP-TO-DATE
+> Task :shared:kmpPartiallyResolvedDependenciesChecker
+> Task :shared:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :shared:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :shared:copyNonXmlValueResourcesForAndroidDeviceTest NO-SOURCE
+> Task :shared:convertXmlValueResourcesForCommonTest NO-SOURCE
+> Task :shared:preAndroidMainBuild UP-TO-DATE
+> Task :shared:preAndroidDeviceTestBuild UP-TO-DATE
+> Task :shared:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForCommonTest NO-SOURCE
+> Task :shared:convertXmlValueResourcesForAndroidDeviceTest NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :shared:generateAndroidMainEmptyResourceFiles UP-TO-DATE
+> Task :shared:prepareComposeResourcesTaskForCommonTest NO-SOURCE
+> Task :shared:prepareComposeResourcesTaskForAndroidDeviceTest NO-SOURCE
+> Task :shared:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :shared:mergeAndroidMainJniLibFolders UP-TO-DATE
+> Task :shared:writeAndroidMainAarMetadata UP-TO-DATE
+> Task :shared:processAndroidMainManifest UP-TO-DATE
+> Task :shared:copyAndroidDeviceTestComposeResourcesToAndroidAssets SKIPPED
+> Task :shared:generateResourceAccessorsForAndroidDeviceTest SKIPPED
+> Task :shared:generateResourceAccessorsForCommonTest SKIPPED
+> Task :shared:generateResourceAccessorsForCommonMain SKIPPED
+> Task :shared:compressAndroidDeviceTestJavaRes NO-SOURCE
+> Task :shared:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :shared:mergeAndroidMainNativeLibs NO-SOURCE
+> Task :shared:copyAndroidMainJniLibsProjectOnly UP-TO-DATE
+> Task :shared:processAndroidDeviceTestNavigationResources FROM-CACHE
+> Task :shared:generateAndroidDeviceTestResources FROM-CACHE
+> Task :shared:androidJar
+> Task :shared:mapAndroidDeviceTestSourceSetPaths
+> Task :shared:desugarAndroidDeviceTestFileDependencies FROM-CACHE
+> Task :shared:validateSigningAndroidDeviceTest
+> Task :shared:writeAndroidDeviceTestSigningConfigVersions
+> Task :shared:mergeAndroidDeviceTestJniLibFolders
+> Task :shared:compileAndroidDeviceTestNavigationResources FROM-CACHE
+> Task :shared:kspAndroidMain UP-TO-DATE
+> Task :shared:packageAndroidDeviceTestResources FROM-CACHE
+> Task :shared:parseAndroidDeviceTestLocalResources FROM-CACHE
+> Task :shared:compileAndroidMain UP-TO-DATE
+> Task :shared:bundleAndroidMainClassesToCompileJar UP-TO-DATE
+> Task :shared:bundleLibRuntimeToDirAndroidMain UP-TO-DATE
+> Task :shared:generateAndroidDeviceTestRFile FROM-CACHE
+> Task :shared:compressAndroidMainJavaRes UP-TO-DATE
+> Task :shared:mergeAndroidDeviceTestAssets
+> Task :shared:compressAndroidDeviceTestAssets FROM-CACHE
+> Task :shared:checkAndroidDeviceTestAarMetadata
+> Task :shared:checkAndroidDeviceTestDuplicateClasses
+> Task :shared:mergeAndroidDeviceTestNativeLibs
+> Task :shared:mergeAndroidDeviceTestJavaResource
+
+> Task :shared:stripAndroidDeviceTestDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libsqliteJni.so. Run with --info option to learn more.
+
+> Task :shared:mergeAndroidDeviceTestResources FROM-CACHE
+> Task :shared:mergeAndroidDeviceTestManifest
+> Task :shared:processAndroidDeviceTestManifest
+> Task :shared:mergeExtDexAndroidDeviceTest FROM-CACHE
+> Task :shared:processAndroidDeviceTestResources FROM-CACHE
+> Task :shared:kspAndroidDeviceTest
+> Task :shared:mergeLibDexAndroidDeviceTest
+> Task :shared:compileAndroidDeviceTest
+> Task :shared:dexBuilderAndroidDeviceTest FROM-CACHE
+> Task :shared:mergeProjectDexAndroidDeviceTest FROM-CACHE
+> Task :shared:packageAndroidDeviceTest
+> Task :shared:createAndroidDeviceTestApkListingFileRedirect
+
+> Task :shared:connectedAndroidDeviceTest
+Running tests on devices: SM-F976B - 17
+
+BUILD SUCCESSFUL in 9s
+44 actionable tasks: 20 executed, 13 from cache, 11 up-to-date
+Configuration cache entry stored.
+```
+exit=0
+
+### FTS-FACT lines from the Fold run (on Android, println goes to logcat, not the XML)
+- utc: 2026-12-02T06:58:06Z
+- git: fabf1b1-dirty
+
+$ bash -c /opt/homebrew/share/android-commandlinetools/platform-tools/adb logcat -d | grep "FTS-FACT"
+
+```text
+12-02 12:27:51.053  3058  3103 I System.out: FTS-FACT h: MATCH 'mera' -> rows=[4] (row 3 Devanagari मेरा not hit)
+12-02 12:27:51.062  3058  3103 I System.out: FTS-FACT i: sqlite_version=3.50.1; compile_options has ENABLE_FTS5 (52 options)
+12-02 12:27:51.092  3058  3103 I System.out: FTS-FACT f: MATCH 'हो' (2 codepoints) -> rows=[]
+12-02 12:27:51.099  3058  3103 I System.out: FTS-FACT g: LIKE '%है%' -> rows=[3] count=1; EXPLAIN QUERY PLAN=[SCAN SpikeSegmentFts VIRTUAL TABLE INDEX 64:L0]
+```
+exit=0
+
+### TrigramDeviceTest totals on the Fold (checks a-i, same TrigramChecks body as JVM)
+- utc: 2026-12-02T06:58:07Z
+- git: fabf1b1-dirty
+
+$ grep -o <testsuite [^>]*> shared/build/outputs/androidTest-results/connected/androidMain/TEST-SM-F976B - 17.xml
+
+```text
+<testsuite name="com.markxailabs.markora.spike.TrigramDeviceTest" tests="9" failures="0" errors="0" skipped="0" time="0.058" timestamp="2026-12-02T06:57:51" hostname="localhost">
+```
+exit=0
+
+SPIKE S2 fts5-trigram: GO — checks a-e and i pass on the JVM (raw/S-fts-jvm.md, 9/9) and on the Fold8 (TrigramDeviceTest 9/9, 0 failures); same bundled SQLite 3.50.1 with ENABLE_FTS5 on both; the f-h limits match on both platforms (f `हो` -> [], g LIKE fallback -> [3], h `mera` -> [4] only)
+
+## S1 Anthropic SDK on the Fold
+
+### Anthropic SDK on the Fold
+- utc: 2026-12-02T06:58:26Z
+- git: fabf1b1-dirty
+
+$ scripts/run-sdk-spike.sh
+
+```text
+Calculating task graph as no cached configuration is available for tasks: :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
+
+> Configure project :shared
+WARNING: The 'commonTest' source directory exists, but android host tests are not enabled. To enable android host tests, add `withHostTest {}` to your android target configuration in the Gradle build file.
+Add android.sync.suppressAgpWarnings=GENERIC to the gradle.properties file to suppress this warning.
+
+> Task :shared:androidPreBuild UP-TO-DATE
+> Task :androidApp:preBuild UP-TO-DATE
+> Task :shared:generateExpectResourceCollectorsForCommonMain SKIPPED
+> Task :androidApp:generateDebugAssets UP-TO-DATE
+> Task :shared:preAndroidMainBuild UP-TO-DATE
+> Task :androidApp:generateDebugAndroidTestAssets UP-TO-DATE
+> Task :shared:generateComposeResClass SKIPPED
+> Task :shared:convertXmlValueResourcesForCommonMain NO-SOURCE
+> Task :shared:convertXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForCommonMain NO-SOURCE
+> Task :shared:copyNonXmlValueResourcesForAndroidMain NO-SOURCE
+> Task :shared:genAppConfig UP-TO-DATE
+> Task :shared:kmpPartiallyResolvedDependenciesChecker
+> Task :shared:generateAndroidMainEmptyResourceFiles UP-TO-DATE
+> Task :shared:prepareComposeResourcesTaskForCommonMain NO-SOURCE
+> Task :androidApp:preDebugBuild UP-TO-DATE
+> Task :androidApp:preDebugAndroidTestBuild SKIPPED
+> Task :shared:processAndroidMainManifest UP-TO-DATE
+> Task :shared:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :androidApp:javaPreCompileDebug UP-TO-DATE
+> Task :shared:prepareComposeResourcesTaskForAndroidMain NO-SOURCE
+> Task :shared:generateResourceAccessorsForAndroidMain SKIPPED
+> Task :shared:writeAndroidMainAarMetadata UP-TO-DATE
+> Task :androidApp:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :androidApp:generateDebugGlobalSynthetics UP-TO-DATE
+> Task :androidApp:mapDebugSourceSetPaths UP-TO-DATE
+> Task :androidApp:generateDebugResources UP-TO-DATE
+> Task :androidApp:extractDeepLinksDebug UP-TO-DATE
+> Task :shared:generateResourceAccessorsForCommonMain SKIPPED
+> Task :androidApp:desugarDebugFileDependencies UP-TO-DATE
+> Task :shared:generateActualResourceCollectorsForAndroidMain SKIPPED
+> Task :androidApp:mergeDebugJniLibFolders UP-TO-DATE
+> Task :shared:mergeAndroidMainJniLibFolders UP-TO-DATE
+> Task :androidApp:validateSigningDebug UP-TO-DATE
+> Task :androidApp:writeDebugAppMetadata UP-TO-DATE
+> Task :androidApp:writeDebugSigningConfigVersions UP-TO-DATE
+> Task :androidApp:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :shared:mergeAndroidMainNativeLibs NO-SOURCE
+> Task :androidApp:packageDebugResources UP-TO-DATE
+> Task :androidApp:mergeDebugAssets UP-TO-DATE
+> Task :shared:copyAndroidMainJniLibsProjectOnly UP-TO-DATE
+> Task :androidApp:processDebugNavigationResources UP-TO-DATE
+> Task :androidApp:checkDebugDuplicateClasses UP-TO-DATE
+> Task :androidApp:compressDebugAssets UP-TO-DATE
+> Task :androidApp:checkDebugAarMetadata UP-TO-DATE
+> Task :androidApp:parseDebugLocalResources UP-TO-DATE
+> Task :androidApp:compileDebugNavigationResources UP-TO-DATE
+> Task :shared:kspAndroidMain UP-TO-DATE
+> Task :androidApp:generateDebugRFile UP-TO-DATE
+> Task :androidApp:mergeDebugResources UP-TO-DATE
+> Task :androidApp:mergeDebugNativeLibs UP-TO-DATE
+> Task :androidApp:processDebugMainManifest UP-TO-DATE
+> Task :androidApp:mergeExtDexDebug UP-TO-DATE
+> Task :androidApp:stripDebugDebugSymbols UP-TO-DATE
+> Task :androidApp:processDebugManifest UP-TO-DATE
+> Task :androidApp:processDebugManifestForPackage UP-TO-DATE
+> Task :androidApp:validateSigningDebugAndroidTest
+> Task :androidApp:mapDebugAndroidTestSourceSetPaths
+> Task :androidApp:generateDebugAndroidTestGlobalSynthetics FROM-CACHE
+> Task :androidApp:processDebugAndroidTestNavigationResources
+> Task :shared:compileAndroidMain UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestJniLibFolders
+> Task :shared:bundleAndroidMainClassesToCompileJar UP-TO-DATE
+> Task :shared:bundleLibRuntimeToDirAndroidMain UP-TO-DATE
+> Task :shared:compressAndroidMainJavaRes UP-TO-DATE
+> Task :androidApp:generateDebugAndroidTestResources FROM-CACHE
+> Task :androidApp:writeDebugAndroidTestSigningConfigVersions
+> Task :androidApp:javaPreCompileDebugAndroidTest FROM-CACHE
+> Task :androidApp:desugarDebugAndroidTestFileDependencies FROM-CACHE
+> Task :androidApp:checkDebugAndroidTestAarMetadata
+> Task :androidApp:mergeLibDexDebug UP-TO-DATE
+> Task :androidApp:compileDebugAndroidTestNavigationResources FROM-CACHE
+> Task :androidApp:compileDebugKotlin UP-TO-DATE
+> Task :androidApp:compileDebugJavaWithJavac NO-SOURCE
+> Task :androidApp:compressDebugJavaRes UP-TO-DATE
+> Task :androidApp:processDebugResources UP-TO-DATE
+> Task :androidApp:packageDebugAndroidTestResources FROM-CACHE
+> Task :androidApp:mergeDebugAndroidTestAssets
+> Task :androidApp:dexBuilderDebug UP-TO-DATE
+> Task :androidApp:mergeProjectDexDebug UP-TO-DATE
+> Task :androidApp:parseDebugAndroidTestLocalResources FROM-CACHE
+> Task :androidApp:mergeDebugJavaResource UP-TO-DATE
+> Task :androidApp:packageDebug UP-TO-DATE
+> Task :androidApp:compressDebugAndroidTestAssets FROM-CACHE
+> Task :androidApp:assembleDebug UP-TO-DATE
+> Task :androidApp:mergeDebugAndroidTestResources FROM-CACHE
+> Task :androidApp:createDebugApkListingFileRedirect UP-TO-DATE
+> Task :androidApp:generateDebugAndroidTestRFile FROM-CACHE
+> Task :androidApp:bundleDebugClassesToCompileJar
+> Task :androidApp:mergeDebugAndroidTestManifest
+> Task :androidApp:processDebugAndroidTestManifest
+> Task :androidApp:mergeDebugAndroidTestNativeLibs NO-SOURCE
+> Task :androidApp:processDebugAndroidTestResources FROM-CACHE
+> Task :androidApp:stripDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :androidApp:checkDebugAndroidTestDuplicateClasses
+> Task :androidApp:mergeLibDexDebugAndroidTest FROM-CACHE
+> Task :androidApp:mergeExtDexDebugAndroidTest FROM-CACHE
+> Task :androidApp:compileDebugAndroidTestKotlin
+> Task :androidApp:compileDebugAndroidTestJavaWithJavac NO-SOURCE
+> Task :androidApp:compressDebugAndroidTestJavaRes FROM-CACHE
+> Task :androidApp:dexBuilderDebugAndroidTest FROM-CACHE
+> Task :androidApp:mergeProjectDexDebugAndroidTest FROM-CACHE
+> Task :androidApp:mergeDebugAndroidTestJavaResource
+> Task :androidApp:packageDebugAndroidTest
+> Task :androidApp:assembleDebugAndroidTest
+> Task :androidApp:createDebugAndroidTestApkListingFileRedirect
+
+BUILD SUCCESSFUL in 1s
+79 actionable tasks: 16 executed, 16 from cache, 47 up-to-date
+Configuration cache entry stored.
+Performing Streamed Install
+Success
+Performing Streamed Install
+Success
+RUNNER: com.markxailabs.markora.test/androidx.test.runner.AndroidJUnitRunner
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=opusSmoke
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=opusSmoke
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=okhttpIs5
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=okhttpIs5
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=structuredOutputParses
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=structuredOutputParses
+INSTRUMENTATION_STATUS_CODE: -2
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=cacheReadOnSecondCall
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=cacheReadOnSecondCall
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=streamingArrivesInPieces
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: class=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
+INSTRUMENTATION_STATUS: test=streamingArrivesInPieces
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: stream=
+FAILURES!!!
+Tests run: 5,  Failures: 1
+INSTRUMENTATION_CODE: -1
+12-02 12:28:23.999  3509  3537 I markora : SPIKE opusSmoke PASS in=22 out=33 cache_write=0 cache_read=0
+12-02 12:28:24.001  3509  3537 I markora : SPIKE okhttpIs5 PASS okhttp=5.5.1
+12-02 12:28:24.019  3509  3537 I markora : SPIKE structuredOutputParses FAIL NoSuchMethodError
+12-02 12:28:25.572  3509  3537 I markora : SPIKE cacheReadOnSecondCall PASS first[in=15 out=4 cache_write=11603 cache_read=0] second[in=15 out=4 cache_write=0 cache_read=11603]
+12-02 12:28:26.602  3509  3537 I markora : SPIKE streamingArrivesInPieces PASS deltas=8 in=23 out=61 cache_write=0 cache_read=0
+KEY-PREFIX-IN-LOGCAT: 1
+SPIKE-RESULT: FAIL (instrumentation reported a failure)
+```
+exit=1
+
+Run 1 findings (S1 verdict held for a decision; see 01-13-SUMMARY):
+- `structuredOutputParses` FAIL: `java.lang.NoSuchMethodError: No virtual method getAnnotatedReturnType()Ljava/lang/reflect/AnnotatedType; in class Ljava/lang/reflect/Method` at `com.github.victools.jsonschema.generator.MethodScope.getAnnotation(MethodScope.java:181)`. The SDK's class-derived JSON-schema path (victools jsonschema-generator plus its Jackson module) calls a JDK reflection method that Android's runtime does not have. The other four tests passed on the device: streaming (8 deltas), `cache_read_input_tokens` 11603 on the second call, Opus smoke, OkHttp 5.5.1.
+- `KEY-PREFIX-IN-LOGCAT: 1`: the device's `adbd` logs every shell service command line (`adbd service requested 'shell,v2,…,raw:am instrument … -e anthropicKey <value> …'`), so the C-04 key-passing mechanism (`am instrument -e anthropicKey`) writes the full key into the device log. Located with a redacting script (key never printed). All device log buffers were cleared at once (`adb logcat -b all -c`); the recheck found 0 prefix hits and 0 full-key hits.
+
