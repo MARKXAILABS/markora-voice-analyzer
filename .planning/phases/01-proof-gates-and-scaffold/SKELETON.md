@@ -1,4 +1,4 @@
-# Walking Skeleton — Holo (working name; product name is the `APP_NAME` config value)
+# Walking Skeleton — Markora (working name; product name is the `APP_NAME` config value)
 
 **Phase:** 1
 **Generated:** 2026-12-02
@@ -20,7 +20,7 @@ On both the Mac and the Fold8, the operator installs the app from one shared Gra
 | Import | Copy-while-hashing into `<data dir>/import/<sha256>.<ext>`; recording identity = audio SHA-256 | Content identity survives route changes (01-09 assumption delta, C-03) |
 | LLM | Anthropic Java SDK 3.16.0 (androidTest-only in Phase 1), Ktor 3.6.2 OkHttp engine, OkHttp 5 resolved | Official SDK on both JVMs; proven on device first (D-23) |
 | Licence gate | Licensee 1.14.1 default-deny on both apps + copyleft header scan in `check`; `THIRD_PARTY.md` | No copyleft code ships (D-29, D-30) |
-| Deployment target | Debug APK via adb on the operator's Fold8; desktop app via `scripts/gw :desktopApp:run` (DMG packaging configured, unsigned); CI on GitHub-hosted ubuntu-latest, public repo `MARKXAILABS/markxora-voice-analyzer` whose full history is privacy-scanned before every push | Personal use first; CI is the verdict (D-21, D-22) |
+| Deployment target | Debug APK via adb on the operator's Fold8; desktop app via `scripts/gw :desktopApp:run` (DMG packaging configured, unsigned); CI on GitHub-hosted ubuntu-latest, public repo `MARKXAILABS/markora-voice-analyzer` whose full history is privacy-scanned before every push | Personal use first; CI is the verdict (D-21, D-22) |
 | Directory layout | `shared/src/{commonMain,commonTest,jvmTest,androidDeviceTest}/kotlin/com/markxailabs/markora/…`; spikes live where the product will use them (no `spikes/` folder); tools in `tools/`, scripts in `scripts/` | D-27 |
 
 ## Stack Touched in Phase 1

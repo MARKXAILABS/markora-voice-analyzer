@@ -1,4 +1,4 @@
-# Requirements: Holo
+# Requirements: Markora
 
 **Defined:** 2026-12-01 (auto mode; council-decided, operator review pending)
 **Core Value:** Every Plaud recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.

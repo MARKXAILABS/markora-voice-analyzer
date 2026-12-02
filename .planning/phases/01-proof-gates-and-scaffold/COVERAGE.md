@@ -21,7 +21,7 @@
 | get_current_user | INTEGRATE | |
 | health | INTEGRATE | |
 | write-or-delete-tools | OPT-OUT | explicitly out of scope — read-only by design; write scopes are never requested (01-02 prohibition) |
-| plaud-ai-notes-and-summaries-content | OPT-OUT | not needed — Holo generates its own summaries (Phase 4); the probe only records whether the scope is granted |
+| plaud-ai-notes-and-summaries-content | OPT-OUT | not needed — Markora generates its own summaries (Phase 4); the probe only records whether the scope is granted |
 
 ## API Coverage — Plaud v4 web API (fallback, only if the official route is BLOCKED; plan 01-12)
 

@@ -1,4 +1,4 @@
-VERDICT: PENDING — golden set built and refs frozen; candidate matrix blocked on operator keys holo-deepgram, holo-anthropic (MISSING)
+VERDICT: PENDING — golden set built and refs frozen; candidate matrix blocked on operator keys markora-deepgram, markora-anthropic (MISSING)
 
 # G2 — STT gate (SC-2, STT-03) evidence
 
