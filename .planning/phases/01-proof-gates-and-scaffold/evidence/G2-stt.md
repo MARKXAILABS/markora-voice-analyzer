@@ -1,4 +1,4 @@
-VERDICT: PENDING — golden set built and refs frozen; candidate matrix blocked on operator keys markora-deepgram, markora-anthropic (MISSING)
+VERDICT: GO — default C2 (diarize_model=v2&language=multi&language_hint=en&language_hint=hi&mip_opt_out=true&model=nova-3&punctuate=true&smart_format=true&utterances=true) — no challenger beat the default by the rule-3 margin, script policy P1 codemix (Hindi in Devanagari, English in Latin, as emitted) (Hc 99.70%, Ec 98.93%), FULL (7 clips), basis=public-set — public datasets, not Plaud audio: WER likely optimistic; re-score on at least 2 real Plaud recordings (D-07)
 
 # G2 — STT gate (SC-2, STT-03) evidence
 
@@ -361,3 +361,654 @@ MISSING anthropic-key run: security add-generic-password -s holo-anthropic -a "$
 ```
 exit=1
 
+### Deepgram candidate matrix C1-C4 on the 7 decision clips (D-09, D-10, D-11, D-33; C5 skipped: no keyterms.txt)
+- utc: 2026-12-02T06:30:53Z
+- git: 32fc3d3
+
+$ uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py transcribe --golden ~/MarkoraGolden --configs C1,C2,C3,C4
+
+```text
+REFS-LOCK verified 89
+OK HI-1 C1 audio_s=300.2 wall_s=10.1 list_usd=0.0260
+OK HI-2 C1 audio_s=300.1 wall_s=11.8 list_usd=0.0260
+OK HI-3 C1 audio_s=300.5 wall_s=8.5 list_usd=0.0260
+OK HI-4 C1 audio_s=278.0 wall_s=7.5 list_usd=0.0241
+OK EN-1 C1 audio_s=300.0 wall_s=7.6 list_usd=0.0260
+OK EN-2 C1 audio_s=300.0 wall_s=7.2 list_usd=0.0260
+OK HE-5 C1 audio_s=298.2 wall_s=5.8 list_usd=0.0258
+OK HI-1 C2 audio_s=300.2 wall_s=6.2 list_usd=0.0260
+OK HI-2 C2 audio_s=300.1 wall_s=11.0 list_usd=0.0260
+OK HI-3 C2 audio_s=300.5 wall_s=8.9 list_usd=0.0260
+OK HI-4 C2 audio_s=278.0 wall_s=11.4 list_usd=0.0241
+OK EN-1 C2 audio_s=300.0 wall_s=7.5 list_usd=0.0260
+OK EN-2 C2 audio_s=300.0 wall_s=6.7 list_usd=0.0260
+OK HE-5 C2 audio_s=298.2 wall_s=14.6 list_usd=0.0258
+OK HI-1 C3 audio_s=300.2 wall_s=5.9 list_usd=0.0260
+OK HI-2 C3 audio_s=300.1 wall_s=8.7 list_usd=0.0260
+OK HI-3 C3 audio_s=300.5 wall_s=15.5 list_usd=0.0260
+OK HI-4 C3 audio_s=278.0 wall_s=7.8 list_usd=0.0241
+OK EN-1 C3 audio_s=300.0 wall_s=8.7 list_usd=0.0260
+OK EN-2 C3 audio_s=300.0 wall_s=11.5 list_usd=0.0260
+OK HE-5 C3 audio_s=298.2 wall_s=4.5 list_usd=0.0258
+OK HI-1 C4 audio_s=300.2 wall_s=6.3 list_usd=0.0260
+OK HI-2 C4 audio_s=300.1 wall_s=8.0 list_usd=0.0260
+OK HI-3 C4 audio_s=300.5 wall_s=6.4 list_usd=0.0260
+OK HI-4 C4 audio_s=278.0 wall_s=5.6 list_usd=0.0241
+OK EN-1 C4 audio_s=300.0 wall_s=10.1 list_usd=0.0260
+OK EN-2 C4 audio_s=300.0 wall_s=22.1 list_usd=0.0260
+OK HE-5 C4 audio_s=298.2 wall_s=6.1 list_usd=0.0258
+```
+exit=0
+
+### Coverage pass L and M over the FLEURS and DiarBench coverage items (D-34, informational only)
+- utc: 2026-12-02T06:39:37Z
+- git: 32fc3d3-dirty
+
+$ uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py transcribe --golden ~/MarkoraGolden --configs L,M
+
+```text
+REFS-LOCK verified 89
+OK COV-af L audio_s=27.9 wall_s=3.4 list_usd=0.0024
+OK COV-am L audio_s=28.2 wall_s=14.1 list_usd=0.0024
+OK COV-ar L audio_s=23.3 wall_s=2.9 list_usd=0.0020
+OK COV-as L audio_s=22.0 wall_s=3.2 list_usd=0.0019
+OK COV-az L audio_s=29.4 wall_s=5.6 list_usd=0.0026
+OK COV-be L audio_s=36.0 wall_s=7.2 list_usd=0.0031
+OK COV-bg L audio_s=23.8 wall_s=3.7 list_usd=0.0021
+OK COV-bn L audio_s=27.6 wall_s=4.4 list_usd=0.0024
+OK COV-bs L audio_s=33.5 wall_s=4.9 list_usd=0.0029
+OK COV-ca L audio_s=30.8 wall_s=4.5 list_usd=0.0027
+OK COV-ckb L audio_s=23.1 wall_s=2.9 list_usd=0.0020
+OK COV-zh L audio_s=19.7 wall_s=2.4 list_usd=0.0017
+OK COV-cs L audio_s=31.1 wall_s=3.9 list_usd=0.0027
+OK COV-cy L audio_s=23.4 wall_s=2.5 list_usd=0.0020
+OK COV-da L audio_s=24.3 wall_s=2.3 list_usd=0.0021
+OK COV-de L audio_s=30.1 wall_s=3.3 list_usd=0.0026
+OK COV-el L audio_s=24.8 wall_s=3.4 list_usd=0.0022
+OK COV-en L audio_s=20.3 wall_s=3.0 list_usd=0.0018
+OK COV-es L audio_s=35.2 wall_s=3.7 list_usd=0.0031
+OK COV-et L audio_s=27.0 wall_s=2.9 list_usd=0.0023
+OK COV-fa L audio_s=29.2 wall_s=2.9 list_usd=0.0025
+OK COV-fi L audio_s=34.8 wall_s=3.1 list_usd=0.0030
+OK COV-tl L audio_s=37.7 wall_s=3.8 list_usd=0.0033
+OK COV-fr L audio_s=34.6 wall_s=3.1 list_usd=0.0030
+OK COV-gl L audio_s=24.5 wall_s=3.2 list_usd=0.0021
+OK COV-gu L audio_s=20.6 wall_s=2.9 list_usd=0.0018
+OK COV-ha L audio_s=34.7 wall_s=2.9 list_usd=0.0030
+OK COV-he L audio_s=22.9 wall_s=2.8 list_usd=0.0020
+OK COV-hi L audio_s=23.9 wall_s=3.3 list_usd=0.0021
+OK COV-hr L audio_s=21.0 wall_s=7.4 list_usd=0.0018
+OK COV-hu L audio_s=25.2 wall_s=4.9 list_usd=0.0022
+OK COV-hy L audio_s=17.6 wall_s=3.0 list_usd=0.0015
+OK COV-id L audio_s=17.3 wall_s=2.3 list_usd=0.0015
+OK COV-is L audio_s=24.9 wall_s=2.6 list_usd=0.0022
+OK COV-it L audio_s=28.6 wall_s=4.7 list_usd=0.0025
+OK COV-ja L audio_s=25.7 wall_s=2.6 list_usd=0.0022
+OK COV-ka L audio_s=28.4 wall_s=3.4 list_usd=0.0025
+OK COV-kk L audio_s=40.2 wall_s=3.5 list_usd=0.0035
+OK COV-kn L audio_s=21.6 wall_s=2.9 list_usd=0.0019
+OK COV-ko L audio_s=24.3 wall_s=2.9 list_usd=0.0021
+OK COV-ky L audio_s=21.2 wall_s=2.8 list_usd=0.0018
+OK COV-lg L audio_s=40.0 wall_s=4.1 list_usd=0.0035
+OK COV-lt L audio_s=15.4 wall_s=2.6 list_usd=0.0013
+OK COV-luo L audio_s=21.8 wall_s=2.8 list_usd=0.0019
+OK COV-lv L audio_s=25.1 wall_s=2.8 list_usd=0.0022
+OK COV-mk L audio_s=19.1 wall_s=4.5 list_usd=0.0017
+OK COV-ml L audio_s=36.0 wall_s=3.6 list_usd=0.0031
+OK COV-mn L audio_s=22.7 wall_s=3.3 list_usd=0.0020
+OK COV-mr L audio_s=16.4 wall_s=2.9 list_usd=0.0014
+OK COV-ms L audio_s=17.5 wall_s=2.6 list_usd=0.0015
+OK COV-no L audio_s=27.4 wall_s=3.2 list_usd=0.0024
+OK COV-ne L audio_s=26.9 wall_s=4.5 list_usd=0.0023
+OK COV-nl L audio_s=11.9 wall_s=2.5 list_usd=0.0010
+OK COV-or L audio_s=25.1 wall_s=3.7 list_usd=0.0022
+OK COV-pa L audio_s=18.5 wall_s=5.1 list_usd=0.0016
+OK COV-pl L audio_s=20.8 wall_s=15.3 list_usd=0.0018
+OK COV-ps L audio_s=22.0 wall_s=2.3 list_usd=0.0019
+OK COV-pt L audio_s=32.4 wall_s=2.8 list_usd=0.0028
+OK COV-ro L audio_s=20.9 wall_s=2.6 list_usd=0.0018
+OK COV-ru L audio_s=29.4 wall_s=2.6 list_usd=0.0026
+OK COV-sd L audio_s=22.0 wall_s=3.7 list_usd=0.0019
+OK COV-sk L audio_s=27.6 wall_s=2.8 list_usd=0.0024
+OK COV-sl L audio_s=17.3 wall_s=2.5 list_usd=0.0015
+OK COV-sr L audio_s=25.7 wall_s=2.9 list_usd=0.0022
+OK COV-sv L audio_s=19.5 wall_s=2.8 list_usd=0.0017
+OK COV-sw L audio_s=32.0 wall_s=3.0 list_usd=0.0028
+OK COV-ta L audio_s=15.8 wall_s=2.6 list_usd=0.0014
+OK COV-te L audio_s=16.0 wall_s=2.6 list_usd=0.0014
+OK COV-th L audio_s=17.0 wall_s=3.2 list_usd=0.0015
+OK COV-tr L audio_s=27.5 wall_s=2.4 list_usd=0.0024
+OK COV-uk L audio_s=15.5 wall_s=4.1 list_usd=0.0013
+OK COV-ur L audio_s=19.5 wall_s=8.0 list_usd=0.0017
+OK COV-uz L audio_s=21.3 wall_s=7.7 list_usd=0.0018
+OK COV-vi L audio_s=19.6 wall_s=2.3 list_usd=0.0017
+REFUSED COV-xh L HTTP 400 (recorded as a coverage result)
+OK COV-yo L audio_s=36.7 wall_s=3.8 list_usd=0.0032
+OK COV-zh-HK L audio_s=21.5 wall_s=3.1 list_usd=0.0019
+OK COV-zu L audio_s=22.2 wall_s=2.9 list_usd=0.0019
+OK COV-brx L audio_s=47.9 wall_s=3.7 list_usd=0.0041
+OK COV-ks L audio_s=179.3 wall_s=5.4 list_usd=0.0155
+OK COV-kok L audio_s=55.8 wall_s=4.2 list_usd=0.0048
+OK COV-sat L audio_s=112.9 wall_s=5.5 list_usd=0.0098
+OK COV-af M audio_s=27.9 wall_s=3.2 list_usd=0.0024
+OK COV-ar M audio_s=23.3 wall_s=3.2 list_usd=0.0020
+OK COV-be M audio_s=36.0 wall_s=4.9 list_usd=0.0031
+OK COV-bg M audio_s=23.8 wall_s=3.2 list_usd=0.0021
+OK COV-bn M audio_s=27.6 wall_s=3.1 list_usd=0.0024
+OK COV-bs M audio_s=33.5 wall_s=3.2 list_usd=0.0029
+OK COV-ca M audio_s=30.8 wall_s=3.0 list_usd=0.0027
+OK COV-zh M audio_s=19.7 wall_s=5.4 list_usd=0.0017
+OK COV-cs M audio_s=31.1 wall_s=3.0 list_usd=0.0027
+OK COV-da M audio_s=24.3 wall_s=4.0 list_usd=0.0021
+OK COV-de M audio_s=30.1 wall_s=2.9 list_usd=0.0026
+OK COV-el M audio_s=24.8 wall_s=3.1 list_usd=0.0022
+OK COV-en M audio_s=20.3 wall_s=2.7 list_usd=0.0018
+OK COV-es M audio_s=35.2 wall_s=3.3 list_usd=0.0031
+OK COV-et M audio_s=27.0 wall_s=3.1 list_usd=0.0023
+OK COV-fa M audio_s=29.2 wall_s=3.1 list_usd=0.0025
+OK COV-fi M audio_s=34.8 wall_s=2.9 list_usd=0.0030
+OK COV-tl M audio_s=37.7 wall_s=3.3 list_usd=0.0033
+OK COV-fr M audio_s=34.6 wall_s=3.3 list_usd=0.0030
+OK COV-gl M audio_s=24.5 wall_s=3.2 list_usd=0.0021
+OK COV-gu M audio_s=20.6 wall_s=3.1 list_usd=0.0018
+OK COV-he M audio_s=22.9 wall_s=3.5 list_usd=0.0020
+OK COV-hi M audio_s=23.9 wall_s=7.3 list_usd=0.0021
+OK COV-hr M audio_s=21.0 wall_s=2.9 list_usd=0.0018
+OK COV-hu M audio_s=25.2 wall_s=2.8 list_usd=0.0022
+OK COV-id M audio_s=17.3 wall_s=2.2 list_usd=0.0015
+OK COV-it M audio_s=28.6 wall_s=3.1 list_usd=0.0025
+OK COV-ja M audio_s=25.7 wall_s=3.1 list_usd=0.0022
+OK COV-kn M audio_s=21.6 wall_s=2.8 list_usd=0.0019
+OK COV-ko M audio_s=24.3 wall_s=2.9 list_usd=0.0021
+OK COV-lt M audio_s=15.4 wall_s=4.1 list_usd=0.0013
+OK COV-lv M audio_s=25.1 wall_s=4.1 list_usd=0.0022
+OK COV-mk M audio_s=19.1 wall_s=2.6 list_usd=0.0017
+OK COV-mr M audio_s=16.4 wall_s=3.0 list_usd=0.0014
+OK COV-ms M audio_s=17.5 wall_s=2.5 list_usd=0.0015
+OK COV-no M audio_s=27.4 wall_s=3.4 list_usd=0.0024
+OK COV-nl M audio_s=11.9 wall_s=2.5 list_usd=0.0010
+OK COV-pl M audio_s=20.8 wall_s=3.0 list_usd=0.0018
+OK COV-pt M audio_s=32.4 wall_s=3.4 list_usd=0.0028
+OK COV-ro M audio_s=20.9 wall_s=2.8 list_usd=0.0018
+OK COV-ru M audio_s=29.4 wall_s=3.1 list_usd=0.0026
+OK COV-sk M audio_s=27.6 wall_s=3.2 list_usd=0.0024
+OK COV-sl M audio_s=17.3 wall_s=2.4 list_usd=0.0015
+OK COV-sr M audio_s=25.7 wall_s=2.3 list_usd=0.0022
+OK COV-sv M audio_s=19.5 wall_s=3.6 list_usd=0.0017
+OK COV-ta M audio_s=15.8 wall_s=2.5 list_usd=0.0014
+OK COV-te M audio_s=16.0 wall_s=7.9 list_usd=0.0014
+OK COV-th M audio_s=17.0 wall_s=3.0 list_usd=0.0015
+OK COV-tr M audio_s=27.5 wall_s=17.1 list_usd=0.0024
+OK COV-uk M audio_s=15.5 wall_s=3.5 list_usd=0.0013
+OK COV-vi M audio_s=19.6 wall_s=7.7 list_usd=0.0017
+OK COV-xh M audio_s=36.6 wall_s=3.9 list_usd=0.0032
+OK COV-zh-HK M audio_s=21.5 wall_s=2.9 list_usd=0.0019
+OK COV-zu M audio_s=22.2 wall_s=3.3 list_usd=0.0019
+```
+exit=0
+
+### Score after the matrix and coverage pass: ranking for the long-file configs (D-11, D-12)
+- utc: 2026-12-02T06:39:43Z
+- git: 32fc3d3-dirty
+
+$ uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/MarkoraGolden
+
+```text
+BASIS: public-set
+
+| clip | class | config | WER_strict | WER_skel | CER_skel | SpkAcc | dSpk | Hc | Ec |
+|---|---|---|---|---|---|---|---|---|---|
+| EN-1 | en | C1 | 27.55 | 27.55 | 21.87 | 90.02 | 0 | n/a | 100.00 |
+| EN-1 | en | C2 | 27.45 | 27.45 | 21.83 | 90.14 | 0 | n/a | 100.00 |
+| EN-1 | en | C3 | 29.93 | 29.93 | 23.63 | 91.75 | 0 | n/a | 100.00 |
+| EN-1 | en | C4 | 27.36 | 27.36 | 21.33 | 89.48 | 0 | n/a | 100.00 |
+| EN-2 | en | C1 | 11.43 | 11.09 | 8.49 | 98.53 | 2 | n/a | 100.00 |
+| EN-2 | en | C2 | 11.31 | 10.97 | 8.42 | 98.53 | 2 | n/a | 100.00 |
+| EN-2 | en | C3 | 15.66 | 15.66 | 10.56 | 99.01 | 2 | n/a | 100.00 |
+| EN-2 | en | C4 | 12.11 | 11.89 | 9.40 | 99.02 | 2 | n/a | 100.00 |
+| HE-5 | hinglish | C1 | 39.24 | 38.34 | 24.54 | 100.00 | 0 | 99.58 | 100.00 |
+| HE-5 | hinglish | C2 | 39.01 | 38.12 | 24.24 | 100.00 | 0 | 99.58 | 100.00 |
+| HE-5 | hinglish | C3 | 51.12 | 47.09 | 26.34 | 100.00 | 0 | 99.57 | 87.38 |
+| HE-5 | hinglish | C4 | 51.12 | 47.09 | 26.34 | 100.00 | 0 | 99.57 | 87.38 |
+| HI-1 | hinglish | C1 | 22.24 | 19.08 | 10.16 | 89.73 | 0 | 99.04 | 96.70 |
+| HI-1 | hinglish | C2 | 22.24 | 19.08 | 10.16 | 89.73 | 0 | 99.04 | 96.70 |
+| HI-1 | hinglish | C3 | 21.02 | 17.55 | 9.09 | 89.67 | 0 | 99.73 | 96.74 |
+| HI-1 | hinglish | C4 | 21.02 | 17.55 | 9.09 | 89.67 | 0 | 99.73 | 96.74 |
+| HI-2 | hi | C1 | 50.81 | 45.31 | 21.18 | 95.19 | 0 | 100.00 | 93.33 |
+| HI-2 | hi | C2 | 50.81 | 45.31 | 21.12 | 95.06 | 0 | 100.00 | 93.33 |
+| HI-2 | hi | C3 | 51.69 | 47.18 | 24.06 | 95.35 | 0 | 100.00 | 94.12 |
+| HI-2 | hi | C4 | 51.44 | 46.93 | 24.06 | 95.50 | 0 | 100.00 | 94.12 |
+| HI-3 | hinglish | C1 | 29.13 | 28.40 | 20.42 | 57.07 | 1 | 100.00 | 100.00 |
+| HI-3 | hinglish | C2 | 28.85 | 28.13 | 20.15 | 57.63 | 1 | 100.00 | 100.00 |
+| HI-3 | hinglish | C3 | 24.62 | 23.62 | 15.73 | 58.48 | 1 | 100.00 | 100.00 |
+| HI-3 | hinglish | C4 | 24.53 | 23.53 | 15.70 | 58.36 | 1 | 100.00 | 100.00 |
+| HI-4 | hinglish | C1 | 34.40 | 31.86 | 22.16 | 83.68 | 0 | 100.00 | 99.29 |
+| HI-4 | hinglish | C2 | 34.40 | 31.86 | 22.16 | 83.68 | 0 | 100.00 | 99.29 |
+| HI-4 | hinglish | C3 | 32.64 | 29.88 | 21.25 | 85.55 | 0 | 100.00 | 98.70 |
+| HI-4 | hinglish | C4 | 32.97 | 30.21 | 21.43 | 85.66 | 0 | 100.00 | 98.69 |
+| POOLED decision | - | C1 | 33.81 | 31.22 | 19.14 | 82.69 | 1 | 99.70 | 98.92 |
+| POOLED decision | - | C2 | 33.72 | 31.12 | 19.02 | 82.79 | 1 | 99.70 | 98.93 |
+| POOLED decision | - | C3 | 33.39 | 30.46 | 18.20 | 82.95 | 1 | 99.89 | 95.70 |
+| POOLED decision | - | C4 | 33.39 | 30.46 | 18.23 | 82.96 | 1 | 99.89 | 95.69 |
+| POOLED en | - | C1 | 20.22 | 20.06 | 15.69 | 94.14 | 2 | n/a | 100.00 |
+| POOLED en | - | C2 | 20.11 | 19.96 | 15.64 | 94.20 | 2 | n/a | 100.00 |
+| POOLED en | - | C3 | 23.44 | 23.44 | 17.59 | 95.32 | 2 | n/a | 100.00 |
+| POOLED en | - | C4 | 20.43 | 20.32 | 15.82 | 94.05 | 2 | n/a | 100.00 |
+
+DEFAULT-MODE: C2 (diarize_model=v2&language=multi&language_hint=en&language_hint=hi&mip_opt_out=true&model=nova-3&punctuate=true&smart_format=true&utterances=true) — no challenger beat the default by the rule-3 margin
+SCRIPT-POLICY: P1 codemix (Hindi in Devanagari, English in Latin, as emitted) (Hc 99.70%, Ec 98.93%)
+ENGLISH-GUARD: PASS (C2 20.11% vs C4 20.43% + 2.00 pp, WER_strict pooled on en clips)
+SPEAKER-GUARD: PASS (C2 86.30% vs best 86.67% - 3.00 pp)
+DECISION-STRENGTH: FULL (7 clips)
+PROCESSING-TIME: MEASUREMENT UNAVAILABLE — no long-file cache (run transcribe --long)
+TOKENS-PER-HOUR: MEASUREMENT UNAVAILABLE — token caches for 2 long-file configs (run transcribe --long, then tokens)
+COST-PER-AUDIO-HOUR C1: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR C2: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR C3: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR C4: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR L: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR M: 0.3120 (list price, from the ledger)
+LEDGER-TOTAL-USD (LIST-PRICE ESTIMATE): 1.0361
+COVERAGE (informational, never part of the decision, D-34)
+COVERAGE af L WER 9.62 n=52
+COVERAGE af M WER 9.62 n=52
+COVERAGE am L WER 18.92 n=37
+COVERAGE ar L WER 45.24 n=42
+COVERAGE ar M WER 50.00 n=42
+COVERAGE as L WER 21.28 n=47
+COVERAGE az L WER 11.36 n=44
+COVERAGE be L WER 16.33 n=49
+COVERAGE be M WER 91.84 n=49
+COVERAGE bg L WER 3.92 n=51
+COVERAGE bg M WER 5.88 n=51
+COVERAGE bn L WER 12.82 n=39
+COVERAGE bn M WER 17.95 n=39
+COVERAGE brx L WER 48.10 n=79
+COVERAGE bs L WER 18.97 n=58
+COVERAGE bs M WER 22.41 n=58
+COVERAGE ca L WER 12.96 n=54
+COVERAGE ca M WER 35.19 n=54
+COVERAGE ckb L WER 65.85 n=41
+COVERAGE cs L WER 9.09 n=44
+COVERAGE cs M WER 6.82 n=44
+COVERAGE cy L WER 26.67 n=45
+COVERAGE da L WER 2.22 n=45
+COVERAGE da M WER 11.11 n=45
+COVERAGE de L WER 7.69 n=39
+COVERAGE de M WER 10.26 n=39
+COVERAGE el L WER 7.55 n=53
+COVERAGE el M WER 9.43 n=53
+COVERAGE en L WER 15.00 n=40
+COVERAGE en M WER 15.00 n=40
+COVERAGE es L WER 2.50 n=80
+COVERAGE es M WER 2.50 n=80
+COVERAGE et L WER 11.63 n=43
+COVERAGE et M WER 11.63 n=43
+COVERAGE fa L WER 11.63 n=43
+COVERAGE fa M WER 13.95 n=43
+COVERAGE fi L WER 2.86 n=35
+COVERAGE fi M WER 5.71 n=35
+COVERAGE fr L WER 1.32 n=76
+COVERAGE fr M WER 2.63 n=76
+COVERAGE gl L WER 20.34 n=59
+COVERAGE gl M WER 15.25 n=59
+COVERAGE gu L WER 20.00 n=45
+COVERAGE gu M WER 17.78 n=45
+COVERAGE ha L WER 29.79 n=47
+COVERAGE he L WER 53.33 n=30
+COVERAGE he M WER 53.33 n=30
+COVERAGE hi L WER 7.81 n=64
+COVERAGE hi M WER 12.50 n=64
+COVERAGE hr L WER 5.13 n=39
+COVERAGE hr M WER 5.13 n=39
+COVERAGE hu L WER 14.29 n=42
+COVERAGE hu M WER 14.29 n=42
+COVERAGE hy L WER 16.67 n=30
+COVERAGE id L WER 4.35 n=23
+COVERAGE id M WER 0.00 n=23
+COVERAGE is L WER 10.81 n=37
+COVERAGE it L WER 0.00 n=52
+COVERAGE it M WER 0.00 n=52
+COVERAGE ja L CER 0.00 n=91
+COVERAGE ja M CER 0.00 n=91
+COVERAGE ka L WER 10.64 n=47
+COVERAGE kk L WER 2.50 n=40
+COVERAGE kn L WER 11.54 n=26
+COVERAGE kn M WER 11.54 n=26
+COVERAGE ko L WER 58.62 n=29
+COVERAGE ko M WER 65.52 n=29
+COVERAGE kok L WER 72.97 n=111
+COVERAGE ks L WER 53.45 n=595
+COVERAGE ky L WER 40.00 n=35
+COVERAGE lg L WER 48.72 n=39
+COVERAGE lt L WER 9.09 n=22
+COVERAGE lt M WER 4.55 n=22
+COVERAGE luo L WER 31.91 n=47
+COVERAGE lv L WER 17.95 n=39
+COVERAGE lv M WER 23.08 n=39
+COVERAGE mk L WER 13.16 n=38
+COVERAGE mk M WER 5.26 n=38
+COVERAGE ml L WER 27.27 n=33
+COVERAGE mn L WER 11.90 n=42
+COVERAGE mr L WER 21.43 n=28
+COVERAGE mr M WER 25.00 n=28
+COVERAGE ms L WER 7.89 n=38
+COVERAGE ms M WER 7.89 n=38
+COVERAGE ne L WER 47.22 n=36
+COVERAGE nl L WER 10.34 n=29
+COVERAGE nl M WER 3.45 n=29
+COVERAGE no L WER 5.36 n=56
+COVERAGE no M WER 7.14 n=56
+COVERAGE or L WER 43.59 n=39
+COVERAGE pa L WER 34.15 n=41
+COVERAGE pl L WER 5.41 n=37
+COVERAGE pl M WER 5.41 n=37
+COVERAGE ps L WER 40.48 n=42
+COVERAGE pt L WER 10.17 n=59
+COVERAGE pt M WER 11.86 n=59
+COVERAGE ro L WER 12.50 n=40
+COVERAGE ro M WER 5.00 n=40
+COVERAGE ru L WER 0.00 n=35
+COVERAGE ru M WER 0.00 n=35
+COVERAGE sat L WER 29.34 n=392
+COVERAGE sd L WER 59.52 n=42
+COVERAGE sk L WER 2.17 n=46
+COVERAGE sk M WER 0.00 n=46
+COVERAGE sl L WER 13.51 n=37
+COVERAGE sl M WER 18.92 n=37
+COVERAGE sr L WER 58.97 n=39
+COVERAGE sr M WER 66.67 n=39
+COVERAGE sv L WER 15.15 n=33
+COVERAGE sv M WER 18.18 n=33
+COVERAGE sw L WER 5.26 n=38
+COVERAGE ta L WER 27.27 n=22
+COVERAGE ta M WER 54.55 n=22
+COVERAGE te L WER 16.67 n=30
+COVERAGE te M WER 16.67 n=30
+COVERAGE th L CER 15.35 n=202
+COVERAGE th M CER 13.86 n=202
+COVERAGE tl L WER 6.00 n=50
+COVERAGE tl M WER 8.00 n=50
+COVERAGE tr L WER 5.88 n=34
+COVERAGE tr M WER 5.88 n=34
+COVERAGE uk L WER 0.00 n=24
+COVERAGE uk M WER 0.00 n=24
+COVERAGE ur L WER 26.56 n=64
+COVERAGE uz L WER 25.00 n=24
+COVERAGE vi L WER 5.13 n=39
+COVERAGE vi M WER 7.69 n=39
+COVERAGE xh L ERROR 400
+COVERAGE xh M WER 50.00 n=36
+COVERAGE yo L WER 56.14 n=57
+COVERAGE zh L CER 0.00 n=44
+COVERAGE zh M CER 13.64 n=44
+COVERAGE zh-HK L CER 3.95 n=76
+COVERAGE zh-HK M CER 1.32 n=76
+COVERAGE zu L WER 33.33 n=18
+COVERAGE zu M WER 72.22 n=18
+COVERAGE-UNTESTED (19): ab ady ak sq eu dv mhr kbd kab kln rw kmr si nr dav tn ug ve fy — no free gold source
+COMPLETE: no
+```
+exit=0
+
+### Long file (3,600 s) on the top two configs: default C2 and C3 (D-13 processing time)
+- utc: 2026-12-02T06:45:34Z
+- git: 32fc3d3-dirty
+
+$ uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py transcribe --golden ~/MarkoraGolden --long --configs C2,C3
+
+```text
+REFS-LOCK verified 89
+OK LONG C2 audio_s=3600.5 wall_s=287.4 list_usd=0.3120
+OK LONG C3 audio_s=3600.5 wall_s=49.7 list_usd=0.3120
+```
+exit=0
+
+### count_tokens on the long-file transcripts of C2 and C3 (D-13; free endpoint)
+- utc: 2026-12-02T06:45:46Z
+- git: 32fc3d3-dirty
+
+$ uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py tokens --golden ~/MarkoraGolden --configs C2,C3
+
+```text
+TOKENS claude-opus-5-5 S1 C2: 35324
+TOKENS claude-opus-5-5 S1 C3: 35072
+TOKENS claude-opus-5-5 S1 baseline: 24
+TOKENS claude-opus-5-5 S2 C2: 50501
+TOKENS claude-opus-5-5 S2 C3: 50393
+TOKENS claude-opus-5-5 S2 baseline: 802
+TOKENS claude-sonnet-5-5 S1 C2: 35324
+TOKENS claude-sonnet-5-5 S1 C3: 35072
+TOKENS claude-sonnet-5-5 S1 baseline: 24
+TOKENS claude-sonnet-5-5 S2 C2: 50584
+TOKENS claude-sonnet-5-5 S2 C3: 50476
+TOKENS claude-sonnet-5-5 S2 baseline: 885
+TOKENS claude-haiku-5-5 S1 C2: 35324
+TOKENS claude-haiku-5-5 S1 C3: 35072
+TOKENS claude-haiku-5-5 S1 baseline: 24
+TOKENS claude-haiku-5-5 S2 C2: 50501
+TOKENS claude-haiku-5-5 S2 C3: 50393
+TOKENS claude-haiku-5-5 S2 baseline: 802
+```
+exit=0
+
+### SC-2 command, verbatim (C-06): final offline score
+- utc: 2026-12-02T06:45:51Z
+- git: 32fc3d3-dirty
+
+$ uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/MarkoraGolden
+
+```text
+[... 6 lines elided ...]
+| EN-1 | en | C3 | 29.93 | 29.93 | 23.63 | 91.75 | 0 | n/a | 100.00 |
+| EN-1 | en | C4 | 27.36 | 27.36 | 21.33 | 89.48 | 0 | n/a | 100.00 |
+| EN-2 | en | C1 | 11.43 | 11.09 | 8.49 | 98.53 | 2 | n/a | 100.00 |
+| EN-2 | en | C2 | 11.31 | 10.97 | 8.42 | 98.53 | 2 | n/a | 100.00 |
+| EN-2 | en | C3 | 15.66 | 15.66 | 10.56 | 99.01 | 2 | n/a | 100.00 |
+| EN-2 | en | C4 | 12.11 | 11.89 | 9.40 | 99.02 | 2 | n/a | 100.00 |
+| HE-5 | hinglish | C1 | 39.24 | 38.34 | 24.54 | 100.00 | 0 | 99.58 | 100.00 |
+| HE-5 | hinglish | C2 | 39.01 | 38.12 | 24.24 | 100.00 | 0 | 99.58 | 100.00 |
+| HE-5 | hinglish | C3 | 51.12 | 47.09 | 26.34 | 100.00 | 0 | 99.57 | 87.38 |
+| HE-5 | hinglish | C4 | 51.12 | 47.09 | 26.34 | 100.00 | 0 | 99.57 | 87.38 |
+| HI-1 | hinglish | C1 | 22.24 | 19.08 | 10.16 | 89.73 | 0 | 99.04 | 96.70 |
+| HI-1 | hinglish | C2 | 22.24 | 19.08 | 10.16 | 89.73 | 0 | 99.04 | 96.70 |
+| HI-1 | hinglish | C3 | 21.02 | 17.55 | 9.09 | 89.67 | 0 | 99.73 | 96.74 |
+| HI-1 | hinglish | C4 | 21.02 | 17.55 | 9.09 | 89.67 | 0 | 99.73 | 96.74 |
+| HI-2 | hi | C1 | 50.81 | 45.31 | 21.18 | 95.19 | 0 | 100.00 | 93.33 |
+| HI-2 | hi | C2 | 50.81 | 45.31 | 21.12 | 95.06 | 0 | 100.00 | 93.33 |
+| HI-2 | hi | C3 | 51.69 | 47.18 | 24.06 | 95.35 | 0 | 100.00 | 94.12 |
+| HI-2 | hi | C4 | 51.44 | 46.93 | 24.06 | 95.50 | 0 | 100.00 | 94.12 |
+| HI-3 | hinglish | C1 | 29.13 | 28.40 | 20.42 | 57.07 | 1 | 100.00 | 100.00 |
+| HI-3 | hinglish | C2 | 28.85 | 28.13 | 20.15 | 57.63 | 1 | 100.00 | 100.00 |
+| HI-3 | hinglish | C3 | 24.62 | 23.62 | 15.73 | 58.48 | 1 | 100.00 | 100.00 |
+| HI-3 | hinglish | C4 | 24.53 | 23.53 | 15.70 | 58.36 | 1 | 100.00 | 100.00 |
+| HI-4 | hinglish | C1 | 34.40 | 31.86 | 22.16 | 83.68 | 0 | 100.00 | 99.29 |
+| HI-4 | hinglish | C2 | 34.40 | 31.86 | 22.16 | 83.68 | 0 | 100.00 | 99.29 |
+| HI-4 | hinglish | C3 | 32.64 | 29.88 | 21.25 | 85.55 | 0 | 100.00 | 98.70 |
+| HI-4 | hinglish | C4 | 32.97 | 30.21 | 21.43 | 85.66 | 0 | 100.00 | 98.69 |
+| POOLED decision | - | C1 | 33.81 | 31.22 | 19.14 | 82.69 | 1 | 99.70 | 98.92 |
+| POOLED decision | - | C2 | 33.72 | 31.12 | 19.02 | 82.79 | 1 | 99.70 | 98.93 |
+| POOLED decision | - | C3 | 33.39 | 30.46 | 18.20 | 82.95 | 1 | 99.89 | 95.70 |
+| POOLED decision | - | C4 | 33.39 | 30.46 | 18.23 | 82.96 | 1 | 99.89 | 95.69 |
+| POOLED en | - | C1 | 20.22 | 20.06 | 15.69 | 94.14 | 2 | n/a | 100.00 |
+| POOLED en | - | C2 | 20.11 | 19.96 | 15.64 | 94.20 | 2 | n/a | 100.00 |
+| POOLED en | - | C3 | 23.44 | 23.44 | 17.59 | 95.32 | 2 | n/a | 100.00 |
+| POOLED en | - | C4 | 20.43 | 20.32 | 15.82 | 94.05 | 2 | n/a | 100.00 |
+
+DEFAULT-MODE: C2 (diarize_model=v2&language=multi&language_hint=en&language_hint=hi&mip_opt_out=true&model=nova-3&punctuate=true&smart_format=true&utterances=true) — no challenger beat the default by the rule-3 margin
+SCRIPT-POLICY: P1 codemix (Hindi in Devanagari, English in Latin, as emitted) (Hc 99.70%, Ec 98.93%)
+ENGLISH-GUARD: PASS (C2 20.11% vs C4 20.43% + 2.00 pp, WER_strict pooled on en clips)
+SPEAKER-GUARD: PASS (C2 86.30% vs best 86.67% - 3.00 pp)
+DECISION-STRENGTH: FULL (7 clips)
+PROCESSING-TIME C2: 287.4 s wall for 3600.5 s audio
+PROCESSING-TIME C3: 49.7 s wall for 3600.5 s audio
+TOKENS-PER-HOUR claude-opus-5-5 S1 C2: 35295
+TOKENS-PER-HOUR claude-opus-5-5 S2 C2: 49692
+TOKENS-PER-HOUR claude-sonnet-5-5 S1 C2: 35295
+TOKENS-PER-HOUR claude-sonnet-5-5 S2 C2: 49692
+TOKENS-PER-HOUR claude-haiku-5-5 S1 C2: 35295
+TOKENS-PER-HOUR claude-haiku-5-5 S2 C2: 49692
+TOKENS-PER-HOUR claude-opus-5-5 S1 C3: 35043
+TOKENS-PER-HOUR claude-opus-5-5 S2 C3: 49584
+TOKENS-PER-HOUR claude-sonnet-5-5 S1 C3: 35043
+TOKENS-PER-HOUR claude-sonnet-5-5 S2 C3: 49584
+TOKENS-PER-HOUR claude-haiku-5-5 S1 C3: 35043
+TOKENS-PER-HOUR claude-haiku-5-5 S2 C3: 49584
+COST-PER-AUDIO-HOUR C1: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR C2: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR C3: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR C4: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR L: 0.3120 (list price, from the ledger)
+COST-PER-AUDIO-HOUR M: 0.3120 (list price, from the ledger)
+LEDGER-TOTAL-USD (LIST-PRICE ESTIMATE): 1.6602
+COVERAGE (informational, never part of the decision, D-34)
+COVERAGE af L WER 9.62 n=52
+COVERAGE af M WER 9.62 n=52
+COVERAGE am L WER 18.92 n=37
+COVERAGE ar L WER 45.24 n=42
+COVERAGE ar M WER 50.00 n=42
+COVERAGE as L WER 21.28 n=47
+COVERAGE az L WER 11.36 n=44
+COVERAGE be L WER 16.33 n=49
+COVERAGE be M WER 91.84 n=49
+COVERAGE bg L WER 3.92 n=51
+COVERAGE bg M WER 5.88 n=51
+COVERAGE bn L WER 12.82 n=39
+COVERAGE bn M WER 17.95 n=39
+COVERAGE brx L WER 48.10 n=79
+COVERAGE bs L WER 18.97 n=58
+COVERAGE bs M WER 22.41 n=58
+COVERAGE ca L WER 12.96 n=54
+COVERAGE ca M WER 35.19 n=54
+COVERAGE ckb L WER 65.85 n=41
+COVERAGE cs L WER 9.09 n=44
+COVERAGE cs M WER 6.82 n=44
+COVERAGE cy L WER 26.67 n=45
+COVERAGE da L WER 2.22 n=45
+COVERAGE da M WER 11.11 n=45
+COVERAGE de L WER 7.69 n=39
+COVERAGE de M WER 10.26 n=39
+COVERAGE el L WER 7.55 n=53
+COVERAGE el M WER 9.43 n=53
+COVERAGE en L WER 15.00 n=40
+COVERAGE en M WER 15.00 n=40
+COVERAGE es L WER 2.50 n=80
+COVERAGE es M WER 2.50 n=80
+COVERAGE et L WER 11.63 n=43
+COVERAGE et M WER 11.63 n=43
+COVERAGE fa L WER 11.63 n=43
+COVERAGE fa M WER 13.95 n=43
+COVERAGE fi L WER 2.86 n=35
+COVERAGE fi M WER 5.71 n=35
+COVERAGE fr L WER 1.32 n=76
+COVERAGE fr M WER 2.63 n=76
+COVERAGE gl L WER 20.34 n=59
+COVERAGE gl M WER 15.25 n=59
+COVERAGE gu L WER 20.00 n=45
+COVERAGE gu M WER 17.78 n=45
+COVERAGE ha L WER 29.79 n=47
+COVERAGE he L WER 53.33 n=30
+COVERAGE he M WER 53.33 n=30
+COVERAGE hi L WER 7.81 n=64
+COVERAGE hi M WER 12.50 n=64
+COVERAGE hr L WER 5.13 n=39
+COVERAGE hr M WER 5.13 n=39
+COVERAGE hu L WER 14.29 n=42
+COVERAGE hu M WER 14.29 n=42
+COVERAGE hy L WER 16.67 n=30
+COVERAGE id L WER 4.35 n=23
+COVERAGE id M WER 0.00 n=23
+COVERAGE is L WER 10.81 n=37
+COVERAGE it L WER 0.00 n=52
+COVERAGE it M WER 0.00 n=52
+COVERAGE ja L CER 0.00 n=91
+COVERAGE ja M CER 0.00 n=91
+COVERAGE ka L WER 10.64 n=47
+COVERAGE kk L WER 2.50 n=40
+COVERAGE kn L WER 11.54 n=26
+COVERAGE kn M WER 11.54 n=26
+COVERAGE ko L WER 58.62 n=29
+COVERAGE ko M WER 65.52 n=29
+COVERAGE kok L WER 72.97 n=111
+COVERAGE ks L WER 53.45 n=595
+COVERAGE ky L WER 40.00 n=35
+COVERAGE lg L WER 48.72 n=39
+COVERAGE lt L WER 9.09 n=22
+COVERAGE lt M WER 4.55 n=22
+COVERAGE luo L WER 31.91 n=47
+COVERAGE lv L WER 17.95 n=39
+COVERAGE lv M WER 23.08 n=39
+COVERAGE mk L WER 13.16 n=38
+COVERAGE mk M WER 5.26 n=38
+COVERAGE ml L WER 27.27 n=33
+COVERAGE mn L WER 11.90 n=42
+COVERAGE mr L WER 21.43 n=28
+COVERAGE mr M WER 25.00 n=28
+COVERAGE ms L WER 7.89 n=38
+COVERAGE ms M WER 7.89 n=38
+COVERAGE ne L WER 47.22 n=36
+COVERAGE nl L WER 10.34 n=29
+COVERAGE nl M WER 3.45 n=29
+COVERAGE no L WER 5.36 n=56
+COVERAGE no M WER 7.14 n=56
+COVERAGE or L WER 43.59 n=39
+COVERAGE pa L WER 34.15 n=41
+COVERAGE pl L WER 5.41 n=37
+COVERAGE pl M WER 5.41 n=37
+COVERAGE ps L WER 40.48 n=42
+COVERAGE pt L WER 10.17 n=59
+COVERAGE pt M WER 11.86 n=59
+COVERAGE ro L WER 12.50 n=40
+COVERAGE ro M WER 5.00 n=40
+COVERAGE ru L WER 0.00 n=35
+COVERAGE ru M WER 0.00 n=35
+COVERAGE sat L WER 29.34 n=392
+COVERAGE sd L WER 59.52 n=42
+COVERAGE sk L WER 2.17 n=46
+COVERAGE sk M WER 0.00 n=46
+COVERAGE sl L WER 13.51 n=37
+COVERAGE sl M WER 18.92 n=37
+COVERAGE sr L WER 58.97 n=39
+COVERAGE sr M WER 66.67 n=39
+COVERAGE sv L WER 15.15 n=33
+COVERAGE sv M WER 18.18 n=33
+COVERAGE sw L WER 5.26 n=38
+COVERAGE ta L WER 27.27 n=22
+COVERAGE ta M WER 54.55 n=22
+COVERAGE te L WER 16.67 n=30
+COVERAGE te M WER 16.67 n=30
+COVERAGE th L CER 15.35 n=202
+COVERAGE th M CER 13.86 n=202
+COVERAGE tl L WER 6.00 n=50
+COVERAGE tl M WER 8.00 n=50
+COVERAGE tr L WER 5.88 n=34
+COVERAGE tr M WER 5.88 n=34
+COVERAGE uk L WER 0.00 n=24
+COVERAGE uk M WER 0.00 n=24
+COVERAGE ur L WER 26.56 n=64
+COVERAGE uz L WER 25.00 n=24
+COVERAGE vi L WER 5.13 n=39
+COVERAGE vi M WER 7.69 n=39
+COVERAGE xh L ERROR 400
+COVERAGE xh M WER 50.00 n=36
+COVERAGE yo L WER 56.14 n=57
+COVERAGE zh L CER 0.00 n=44
+COVERAGE zh M CER 13.64 n=44
+COVERAGE zh-HK L CER 3.95 n=76
+COVERAGE zh-HK M CER 1.32 n=76
+COVERAGE zu L WER 33.33 n=18
+COVERAGE zu M WER 72.22 n=18
+COVERAGE-UNTESTED (19): ab ady ak sq eu dv mhr kbd kab kln rw kmr si nr dav tn ug ve fy — no free gold source
+COMPLETE: yes
+```
+exit=0
+
+## Known gaps
+
+- English words written in Devanagari are under-credited by the script-neutral metric: their skeleton never matches the English spelling's skeleton exactly, so WER_skel penalises a config that writes English in Devanagari (most likely C3, `language=hi`); CER_skel gives partial credit (D-09).
+- The set is public read speech and meetings, not Plaud audio, and it holds less English than the operator speaks. The WER above is likely optimistic for Plaud recordings; the default is re-scored on at least 2 real Plaud recordings at the start of Phase 3 (D-07).
+- FLEURS and AMI may be in Deepgram's training data, which would flatter both the English clips and the coverage rows.
+- AMI utterances that cross the window edges are left out of the references, so speech near the start and end of each AMI window can count as insertions.
+- Overlapping speech in the DiarBench rows depresses speaker accuracy for every config alike.
+- The PROCESSING-TIME lines measure wall time from this Mac, upload included, so they reflect the operator's uplink as much as Deepgram's processing.
+- The coverage table is informational only and never enters the decision; the untested languages are the ones score lists on its COVERAGE-UNTESTED line (no free gold source).
