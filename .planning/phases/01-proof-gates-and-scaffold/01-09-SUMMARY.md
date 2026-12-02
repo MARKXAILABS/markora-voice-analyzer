@@ -2,102 +2,125 @@
 phase: 01-proof-gates-and-scaffold
 plan: 09
 subsystem: plaud-ingest-gate
-status: partial
-tags: [plaud, sc-1, evidence, mcp, oauth, checkpoint]
+status: complete
+tags: [plaud, sc-1, evidence, mcp, oauth]
 requires:
   - 01-02 (tools/plaud-probe/probe.py, C-05)
 provides:
-  - .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md (line 1 VERDICT PENDING + probe-written public metadata)
-affects: [01-12 (v4 fallback only if official is BLOCKED), 01-15 (plays the recordings the operator's run downloads), 01-16 (final G1 verdict)]
+  - .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md (line 1 VERDICT GO; ROUTE-VERDICT official WORKS; D-05 facts and attestations)
+  - "~/Markora-private/phase1/ingest/bd30a66e545a.ogg and 8f9a1d2cd884.ogg (outside git, input to 01-15)"
+affects: [01-12 (not needed: its condition is official BLOCKED), 01-15 (plays the two downloaded recordings), 01-16 (final G1 check), Phase 2 PlaudSource]
 tech-stack:
   added: []
   patterns:
-    - "G1 is written by probe.py itself (C-01 writers table), not by tools/evidence.sh"
+    - "G1 is written by probe.py itself (C-01 writers table); Claude edits only line 1 plus one labelled NOTE block"
 key-files:
   created:
     - .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md
-  modified: []
+  modified:
+    - .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md
 decisions:
-  - "The Task 1 gate greps a flat key (FACT metadata.registration_endpoint) that the probe never writes. The probe writes metadata.authorization_server.registration_endpoint, and test_probe.py:398 pins that key. Neither probe.py nor the PLAN was edited; the gate typo is surfaced for the orchestrator to fix"
+  - "SC-1 official route WORKS (all eight D-02 conditions true), so G1 line 1 is VERDICT GO and the v4 fallback (01-12) is not needed"
+  - "The API-vs-app recording count difference is recorded as a NOTE with its cause marked MEASUREMENT UNAVAILABLE, not explained by guesswork"
 metrics:
-  duration: ~10 min (Task 1 only)
-  completed: null
+  duration: ~10 min (Task 1) + operator run (Task 2) + ~10 min (Task 3)
+  completed: 2026-12-02
 plan_head_before: 3b6ebbde6c28506432986f92994f39e32b66628f
 actuals:
-  tokens: 2500
-  tasks: 1
-  commits: 1
+  tokens: 3758   # chars/4 over G1 (6116 B) + this SUMMARY (8914 B)
+  tasks: 3
+  commits: 5
 ---
 
-# Phase 1 Plan 09: Gate 1 ingest evidence Summary (PARTIAL — stopped at Task 2, operator action)
+# Phase 1 Plan 09: Gate 1 ingest evidence Summary
 
-`G1-ingest.md` exists, and its line 1 is `VERDICT: PENDING — official route not yet run by the operator`. Below it is the probe's own record of the live public Plaud OAuth/MCP metadata (exit 0, three unauthenticated GETs). The signed-in official-route run (Task 2) is the operator's to do, in their own Terminal. Task 3 (redaction check and verdict) runs after that.
+The official Plaud route works. Markora registered its own MCP client, was granted `file-audio`, listed recordings, downloaded two Ogg/Opus recordings whose ffprobe durations match the API exactly, and saw the refresh token rotate. G1 line 1 is now `VERDICT: GO — official MCP route (own DCR client) downloads audio; see facts`.
 
 ## Tasks
 
 | Task | Name | Commit | Result |
 |---|---|---|---|
-| 1 (tracer) | Public metadata recorded by the probe into G1 | `c775896` | probe exit 0. The verbatim gate exits 1 on a plan key typo (see Deviations). The same check run against the key the probe actually writes exits 0. |
-| 2 (checkpoint:human-action) | Operator runs the signed-in probe | — | **Awaiting operator** |
-| 3 (auto) | Validate redaction and set the G1 verdict | — | Not started; it needs Task 2's output |
+| 1 (tracer) | Public metadata recorded by the probe into G1 | `c775896` | probe exit 0 |
+| 2 (checkpoint:human-action) | Operator runs the signed-in probe in their own Terminal | `c041c14` | `ROUTE-VERDICT official: WORKS — all eight D-02 conditions true` |
+| 3 (auto) | Validate redaction and set the G1 verdict | `e0b6696` | Redaction gate exit 0; line 1 set to GO |
 
-## Verification (run in this session)
+Other 01-09 commits: `42ccb11` (partial summary), plus this summary's commit.
 
-- `python3 -I tools/plaud-probe/probe.py --metadata-only --evidence .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md` → `PROBE_EXIT=0` (Python 3.15.0, git `3b6ebbd`, UTC 2026-12-01T22:33:05Z).
-- The facts it recorded, live:
-  - issuer `https://mcp.plaud.ai/`;
-  - authorize, token and revoke endpoints;
-  - `registration_endpoint: https://mcp.plaud.ai/register`;
-  - PKCE `["S256"]`;
-  - token auth methods include `none`;
-  - grants `authorization_code` and `refresh_token`;
-  - protected resource `https://mcp.plaud.ai/mcp`, bearer in the header only;
-  - `/health` HTTP 200, server version 0.3.14.
+## Verification (Task 3, run in this session)
 
-  All of this matches the curl check in 01-CONTEXT.md (2026-12-02).
-- **Task 1 `<automated>` gate, verbatim:** `FAIL: metadata facts absent`, exit 1.
-- **The same gate with only the key corrected** (`^FACT metadata\.authorization_server\.registration_endpoint: https://mcp\.plaud\.ai/register`): exit 0. It is just as strict: anchored, with the full URL.
-- **Leak scan before commit:**
-  - C-01 refusal-pattern grep plus the presigned-URL pattern: 0 hits;
-  - `$HOME` literal: 0 hits;
-  - e-mail shape: 0 hits;
-  - `gitleaks dir --no-banner`: "no leaks found", rc=0;
-  - `detect-secrets-hook --baseline .secrets.baseline`: rc=0.
-- **Commit hooks** (gitleaks, detect-secrets, large-file, no-audio) all passed on `c775896`.
+- **Plan `<verify><automated>`, verbatim** (from the worktree root): `VERIFY_EXIT=0`. It covers the C-01 refusal-pattern grep (no output), `gitleaks dir --no-banner` ("no leaks found"), the final `ROUTE-VERDICT official: WORKS — ` line and a GO line 1.
+- **Extra scans before commit, as counts only:**
+  - presigned-URL pattern `https?://[^ ]*(X-Amz|Signature|token=)`, `/Users/` and `@`: 0 hits, both before and after the line-1 edit and the note.
+  - `scripts/privacy-scan.sh` does not exist in this tree yet (C-08 names it), so it was not run.
+- **Commit hooks** on `e0b6696`: gitleaks, detect-secrets and large-file passed; no-audio skipped (no audio files staged).
+- **Downloaded audio against G1:** `shasum -a 256` and `stat -f %z` on both files under `~/Markora-private/phase1/ingest/` match `FACT recording[n].audio` and `FACT recording[n].bytes` exactly. The directory holds no other files, and every name has the `<sha12>.<ext>` shape.
 
-## Deviations from Plan
+## D-05 rows
 
-**1. [Rule 1 - Gate defect, not fixed here] The Task 1 gate greps a key the probe never writes**
-- **Found during:** Task 1.
-- **Issue:** the plan's `<automated>` gate and its acceptance criterion expect `FACT metadata.registration_endpoint: …`. The probe (01-02) writes the document name into the key, `FACT metadata.authorization_server.registration_endpoint: …`. Its own test asserts that shape (`tools/plaud-probe/test_probe.py:398`). C-05 says only `FACT metadata.<key>`.
-- **Why it isn't fixed here:**
-  - Editing probe.py would break its pinned test. It also touches 01-02's file, which 01-12 extends.
-  - Editing 01-09-PLAN.md would change the `plans_sha256` that `rt_exec_guard.py` checks for later waves (HASH-MISMATCH).
-  - Hand-typing a flat FACT line would be fabricated evidence (C-01).
-- **What was done:** the verbatim gate was run and is reported as failing, exit 1. The equally strict corrected check passes, exit 0. The evidence itself is genuine and complete.
-- **Orchestrator action:** fix the regex and the acceptance text in 01-09-PLAN.md to the namespaced key, then re-hash through the plan-phase exit gate. The other choice is for 01-16's verifier to accept the namespaced key.
-- **Tracer gate:** the verbatim re-run fails, so expansion is halted, as the tracer rule requires. That matches the plan anyway: the next task is the operator checkpoint.
+| D-05 row | G1 line(s) | Kind |
+|---|---|---|
+| account version and region host | `account.version: not exposed`; `account.region_host: ap-southeast-1` | FACT |
+| sign-in type and plan | `sign_in_type: Google`; `plan: starter` | ATTESTED |
+| API vs app recording count | `recordings.api_count: 9` vs `app_recording_count: 10`, plus a NOTE | FACT + ATTESTED |
+| codec and container | `recording[1..2].codec: opus`, `container: ogg`, `file_type: REC` | FACT |
+| original vs transcoded audio | **No explicit row.** G1 shows `content_type: AUDIO` and `file_type: REC`, and a byte-identical re-download, but no line saying "original" or "transcoded". | **missing** |
+| MB per hour from ≥ 2 recordings | `audio.mb_per_hour: 15.36 (2 recordings …)` | FACT |
+| presigned URL lifetime | `presigned.lifetime_s: 3600` | FACT |
+| identical re-download | `redownload.identical: yes (same sha256)` | FACT |
+| highlight markers | `highlights: none found in list_recordings or get_recording`; `highlight_test_recording_present: yes` | FACT + ATTESTED |
+| incremental-change support | `incremental: get_changes exposed (not called)` | FACT |
+| paging and rate-limit headers | `paging: cursor_field=next,next_cursor; … pages_read=1`; `ratelimit_headers: none seen` | FACT |
+| time zone of timestamps | `timestamps.tz: created_at_ms=epoch-number, updated_at_ms=epoch-number` | FACT |
+| custom-scheme (Android) redirect | `custom_scheme_redirect: accepted 201` | FACT |
+| phone session still signed in | `phone_signed_in_before: yes`; `phone_signed_in_after: yes` | ATTESTED |
 
-**2. [Process] G1 is written by probe.py directly, not through `tools/evidence.sh`**
-- The dispatch said "via tools/evidence.sh". The plan's Task 1 action and the C-01 writers table both name probe.py itself as G1's writer. If the probe were wrapped in evidence.sh and pointed at the same file, it would append a second, duplicate block.
-- The probe's real exit code (0) is recorded above.
+Firmware (D-06): `ATTESTED firmware_version: V1.8.1`; BLE is not read (deferred).
 
-**3. [Environment] The plan commit ledger was not written to `.git/worktrees/…`**
-- The worktree sandbox refuses writes under the git dir. `plan_head_before` is the verified base `3b6ebbd`, and `commits` is measured with `git rev-list --count 3b6ebbd..HEAD`, which gives 1 before this SUMMARY commit.
+## Recording count: API vs app
+
+- G1 has `FACT recordings.api_count: 9`. It is exact: one page, no next cursor, no page failure.
+- G1 has `ATTESTED app_recording_count: 10`. The operator said that was 7 of their own recordings plus 3 Plaud sample recordings that shipped with the app.
+- The operator made one more recording while the probe was running, after the probe had already listed recordings. That recording is in neither count, so it does not explain the difference of one.
+- The probe does not record where each recording came from. **G1 therefore does not show whether the 3 Plaud sample recordings are in the API list.** The cause of the difference is recorded in G1 as `MEASUREMENT UNAVAILABLE`. Settling it needs a re-list that marks each item as a Plaud sample or the operator's own, or the operator matching the two lists item by item.
+- For Phase 2 this matters: a recording visible in the app may be missing from the API list. Phase 2 import should not assume the two lists have the same count.
 
 ## Operator-side outputs for 01-15
 
-None yet. The sha256 prefixes and the `~/Holo-private/phase1/ingest/<sha12>.<ext>` names get recorded in Task 3, after the operator's run.
+Both files live outside git under `~/Markora-private/phase1/ingest/` (directory mode 700), and the probe names them by sha256. No titles appear here or in G1.
+
+| File name | sha256 prefix | Bytes | Duration (API = ffprobe) | Codec / container |
+|---|---|---|---|---|
+| `bd30a66e545a.ogg` | `bd30a66e545a` | 14504960 | 3399.500 s | opus / ogg |
+| `8f9a1d2cd884.ogg` | `8f9a1d2cd884` | 1044992 | 244.820 s | opus / ogg |
+
+## 01-12 (v4 fallback)
+
+**Not needed.** 01-12 runs only when the official route is BLOCKED (D-03). The official route WORKS, so 01-12's own condition is false. 01-12 itself was not edited.
+
+## Deviations from Plan
+
+**1. [Resolved] Task 1 gate key typo.** The partial summary reported that the Task 1 gate grepped a flat key the probe never writes. The orchestrator has since corrected the plan: it now uses `FACT metadata.authorization_server.registration_endpoint`. Nothing more to do here.
+
+**2. [Orchestrator-directed] G1 got a NOTE block as well as the line-1 change.** Task 3 step 3 says "edit only line 1". The orchestrator told me to record the operator's count caveat in G1 as a note. It is appended as a separate block headed `### 01-09 Task 3 note (Claude, 2026-12-02; not probe output, no fix applied)`. No probe-written line was changed. It contains no number typed by Claude. The verify gate passes with the note in place.
+
+**3. [Process] G1 is written by probe.py directly, not through `tools/evidence.sh`** (as in the partial summary; the C-01 writers table names the probe).
+
+**4. [Environment] Commit count.** The worktree sandbox refused writes under the git dir, so no plan ledger was written. `git rev-list --count 3b6ebbd..HEAD` gives 42 before this commit. Most of those belong to other plans merged into the branch between Task 1 and Task 3. `actuals.commits: 5` is the measured count of commits touching 01-09's files: `git log --oneline 3b6ebbd..HEAD -- evidence/G1-ingest.md 01-09-SUMMARY.md`, which gave 4 before this summary commit, plus this summary commit.
+
+**5. [Observation, not fixed] `~/Markora-private` is mode 755.** The ingest subdirectory, which holds the audio, is mode 700, as T-09-03 requires. The parent is outside the repo and was left alone.
+
+**6. [Gap] D-05 "original vs transcoded" has no explicit row** (see the table). It is not blocking for the official verdict. The audio is byte-stable across downloads and decodes as Ogg/Opus. Whether it is the device original is not stated.
 
 ## Known Stubs
 
-None. Line 1 says `VERDICT: PENDING`, which C-01 defines as an interim state. 01-16 fails if it is still PENDING.
+None.
 
 ## Threat Flags
 
-None. The only network activity was three unauthenticated GETs on `https://mcp.plaud.ai`. No sign-in, token, client registration or download happened in this session.
+None. Task 3 made no network calls. It only read local files and ran local scans.
 
 ## Self-Check: PASSED
 
-- FOUND: .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md
-- FOUND: commit c775896
+- FOUND: .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md (line 1 `VERDICT: GO — …`)
+- FOUND: commits c775896, 42ccb11, c041c14, e0b6696
+- FOUND: ~/Markora-private/phase1/ingest/bd30a66e545a.ogg, 8f9a1d2cd884.ogg (sha256 and bytes match G1)
