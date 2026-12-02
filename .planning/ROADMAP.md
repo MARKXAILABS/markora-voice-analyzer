@@ -49,7 +49,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. Each platform spike reports go or no-go with evidence: the Anthropic Java SDK streams, returns structured output and hits the prompt cache on a real Android device; FTS5 trigram search finds Devanagari and Latin text on both targets; macOS plays Plaud Opus audio with seek and 1.5x speed (or the Concentus fallback is chosen); an exported MP3 imports through the Android share sheet and Mac drag-and-drop.
   5. `THIRD_PARTY.md` records the origin and licence of every reused piece of code, and an automated check fails the build if AGPL code appears.
 
-**Plans**: 12/16 plans executed
+**Plans**: 14/16 plans executed
 
 Plans:
 **Wave 1**
@@ -84,8 +84,8 @@ Plans:
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
-- [ ] 01-13-PLAN.md — Clean-clone build, first launch on Mac and Fold8, SDK and FTS device spikes (W5)
-- [ ] 01-14-PLAN.md — CI workflow, private repo and PR after operator approval (W5)
+- [x] 01-13-PLAN.md — Clean-clone build, first launch on Mac and Fold8, SDK and FTS device spikes (W5)
+- [x] 01-14-PLAN.md — CI workflow, private repo and PR after operator approval (W5)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 
@@ -236,7 +236,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Proof Gates and Scaffold | 12/16 | In Progress|  |
+| 1. Proof Gates and Scaffold | 14/16 | In Progress|  |
 | 2. Vault and Import | 0/TBD | Not started | - |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
