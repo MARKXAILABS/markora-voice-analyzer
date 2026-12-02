@@ -95,3 +95,15 @@ ATTESTED phone_signed_in_after: yes
 ### 01-09 Task 3 note (Claude, 2026-12-02; not probe output, no fix applied)
 - NOTE count: `FACT recordings.api_count` (exact: one page, no next cursor) differs from `ATTESTED app_recording_count`. Operator statement, relayed by the orchestrator verbatim: "the operator made an 11th recording WHILE the probe was running, after the probe had listed recordings at sign-in time; they answered 10 because that matched the list at that moment." The operator also stated the app list was 7 own recordings plus 3 Plaud sample recordings that shipped with the app.
 - NOTE what the evidence shows: the in-run recording was made after the list call, so it is in neither count and does not explain the difference. The probe records no per-recording origin, so this file does not show whether the Plaud sample recordings are in the API list. Cause of the difference: MEASUREMENT UNAVAILABLE — needs a re-list that marks each item as Plaud sample or own recording, or the operator matching the app list against the API list item by item.
+### fallback not needed
+- utc: 2026-12-02T06:45:03Z
+- git: ecb958d
+
+$ grep -m1 ^ROUTE-VERDICT official: WORKS .planning/phases/01-proof-gates-and-scaffold/evidence/G1-ingest.md
+
+```text
+ROUTE-VERDICT official: WORKS — all eight D-02 conditions true
+```
+exit=0
+
+FALLBACK: not run — official route works
