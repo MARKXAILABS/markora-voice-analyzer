@@ -132,6 +132,8 @@ class AppGraphE2ETest {
                 a.await()
                 b.await()
             }
+            // `rows` follows Room's invalidation asynchronously; wait for the settled snapshot, then assert it exactly.
+            eventually("row Safe") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
             assertEquals(1, w.graph.library.rows.value.size)
             assertEquals(VaultState.SAFE, w.graph.library.rows.value.single().vaultState)
             val initializes = w.net.log.count { it.body.contains("\"initialize\"") }
@@ -224,6 +226,8 @@ class AppGraphE2ETest {
         val w = world()
         try {
             runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            // `rows` follows Room's invalidation asynchronously; wake() returning does not mean the flow has caught up.
+            eventually("row Safe") { w.graph.library.rows.value.singleOrNull()?.vaultState == VaultState.SAFE }
             val row = w.graph.library.rows.value.single()
             assertEquals(VaultState.SAFE, row.vaultState)
             val recBefore = runBlocking { w.graph.db.recordingDao().getById(row.id) }!!
