@@ -190,8 +190,8 @@ class FakePlaudAuth {
     /** Holds a refresh grant open this long, so a second refresh of the same family overlaps it. */
     @Volatile var refreshDelayMs = 0L
 
-    /** The next refresh rotates on the server, then the response is lost (IOException). One shot. */
-    @Volatile var dropNextRefreshResponse = false
+    /** The next N successful refresh replies are lost after the server committed them (IOException). */
+    @Volatile var dropRefreshResponses = 0
 
     /** The next `/token` request is answered with this status (429 carries `Retry-After: 7`). One shot. */
     @Volatile var nextTokenStatus: Int? = null
@@ -309,7 +309,7 @@ class FakePlaudAuth {
                 if (nowMs() - fam.rotatedAtMs <= REUSE_WINDOW_MS && fam.reuseLeft > 0) {
                     fam.reuseLeft--
                     reuseAccepted++
-                    return tokens(fam)
+                    return deliver(fam)
                 }
                 fam.revoked = true // replay of a superseded token: the whole family dies
                 replayDetections++
@@ -331,9 +331,13 @@ class FakePlaudAuth {
             fam.reuseLeft = 1
             mint(fam)
         }
-        if (dropNextRefreshResponse) {
-            dropNextRefreshResponse = false
-            throw IOException("connection reset") // rotated on the server; the client never sees the reply
+        return deliver(fam)
+    }
+
+    private fun MockRequestHandleScope.deliver(fam: Family): HttpResponseData {
+        if (dropRefreshResponses > 0) {
+            dropRefreshResponses--
+            throw IOException("connection reset") // committed on the server; the client never sees the reply
         }
         return tokens(fam)
     }

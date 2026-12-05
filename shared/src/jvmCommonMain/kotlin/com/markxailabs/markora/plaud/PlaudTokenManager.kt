@@ -1,5 +1,6 @@
 package com.markxailabs.markora.plaud
 
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.net.Audience
 import com.markxailabs.markora.net.HttpClients
@@ -10,6 +11,7 @@ import io.ktor.client.request.forms.submitForm
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Parameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,11 +21,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
+import java.io.IOException
 
 /**
- * The production [PlaudAuth] (C-06, D-02): the grant lives in ONE SecretStore entry, mirrored in memory.
- * Every read and write of the grant happens under one [Mutex] (one manager per process, T-14).
+ * The production [PlaudAuth] (C-06, D-02, T-06, T-14, T-17): the grant lives in ONE SecretStore entry,
+ * mirrored in memory. Every read and write of the grant happens under one [Mutex], so a refresh is
+ * single-flight: a waiter re-reads the grant after the lock and uses a token another caller already
+ * rotated instead of presenting a spent refresh token (which Plaud treats as a replay and revokes the
+ * whole grant). A rotated grant is persisted BEFORE its access token is returned. Auth loss is never
+ * silent: `invalid_grant` moves [state] to NeedsReconnect.
  */
+// ponytail: one Mutex per manager and one manager per process (T-14: Android single process, Mac single instance).
 class PlaudTokenManager(
     private val http: HttpClients,
     private val store: SecretStore,
@@ -34,19 +42,118 @@ class PlaudTokenManager(
     private val _state = MutableStateFlow<PlaudAuthState>(PlaudAuthState.Disconnected)
     override val state: StateFlow<PlaudAuthState> = _state.asStateFlow()
 
+    /** The current access token; refreshed first when it has under a minute left. */
     override suspend fun bearer(): String = mutex.withLock {
-        if (_state.value == PlaudAuthState.NeedsReconnect) throw PlaudError.NeedsReconnect()
-        (grant ?: read()).accessToken
+        val g = usable(grant ?: read())
+        if (g.expiresAtMs - clock.nowMs() < PROACTIVE_REFRESH_MS) refreshLocked(g) else g.accessToken
     }
 
-    // ponytail: first pass (02-03 Task 1); the single-flight rotating refresh lands in Task 3.
-    override suspend fun refreshAfter401(stale: String): String = throw PlaudError.NeedsReconnect()
+    /** After a 401 carrying [stale]: one refresh, unless another caller already rotated past [stale]. */
+    override suspend fun refreshAfter401(stale: String): String = mutex.withLock {
+        val g = usable(read()) // re-read under the lock (check-after-acquire)
+        if (g.accessToken != stale) g.accessToken else refreshLocked(g)
+    }
+
+    /**
+     * Best-effort `/revoke` (a public client may be refused, Q-1: status logged, failure swallowed), then
+     * the grant is removed and [state] is Disconnected. Recordings, the DB and the vault are never touched.
+     */
+    suspend fun disconnect() = mutex.withLock {
+        val g = grant ?: (store.get(SecretKey.PLAUD_GRANT) as? SecretRead.Present)
+            ?.let { PlaudOAuth.decode(PlaudGrant.serializer(), it.value.reveal()) }
+        if (g != null) revoke(g)
+        store.remove(SecretKey.PLAUD_GRANT)
+        grant = null
+        _state.value = PlaudAuthState.Disconnected
+        AppLog.event("plaud.auth", "outcome" to "DISCONNECTED")
+    }
 
     /** Stores a freshly issued grant (PlaudOAuth): persisted BEFORE anything can use it. */
     internal suspend fun install(next: PlaudGrant) = mutex.withLock {
         store.put(SecretKey.PLAUD_GRANT, PlaudOAuth.json.encodeToString(PlaudGrant.serializer(), next))
         grant = next
         _state.value = PlaudAuthState.Connected(next.externalUserId)
+    }
+
+    private fun usable(g: PlaudGrant): PlaudGrant {
+        if (_state.value == PlaudAuthState.NeedsReconnect) throw PlaudError.NeedsReconnect()
+        return g
+    }
+
+    /** Called with the lock held. */
+    private suspend fun refreshLocked(g: PlaudGrant): String {
+        val form = listOf(
+            "grant_type" to "refresh_token",
+            "refresh_token" to g.refreshToken,
+            "client_id" to g.clientId,
+            "resource" to PlaudConstants.RESOURCE,
+        )
+        val reply = try {
+            postToken(http, form)
+        } catch (e: IOException) {
+            // No status: the server may have rotated and the reply was lost. The old refresh token is the only
+            // credential held, and Plaud's reuse window returns the same new pair for it: retry ONCE with it.
+            AppLog.event("plaud.auth", "refresh" to "RETRY_SAME_TOKEN", "error" to e::class.simpleName)
+            try {
+                postToken(http, form)
+            } catch (e2: IOException) {
+                AppLog.event("plaud.auth", "refresh" to "NETWORK", "error" to e2::class.simpleName)
+                throw PlaudError.Network()
+            }
+        }
+        when (reply) {
+            is TokenReply.Issued -> {
+                val next = g.copy(
+                    accessToken = reply.accessToken,
+                    refreshToken = reply.refreshToken ?: g.refreshToken,
+                    expiresAtMs = expiresAt(clock, reply.expiresInSec),
+                    scope = reply.scope ?: g.scope,
+                )
+                // Persist BEFORE use (D-02). If this throws, nothing uses the new token and the next refresh
+                // presents the old one: inside the reuse window that recovers, outside it is invalid_grant →
+                // NeedsReconnect. Either way the loss is visible, never silent (T-17).
+                store.put(SecretKey.PLAUD_GRANT, PlaudOAuth.json.encodeToString(PlaudGrant.serializer(), next))
+                grant = next
+                _state.value = PlaudAuthState.Connected(next.externalUserId)
+                AppLog.event("plaud.auth", "refresh" to "ROTATED")
+                return next.accessToken
+            }
+            is TokenReply.Refused -> {
+                if (reply.error == "invalid_grant" || reply.error == "invalid_client") {
+                    _state.value = PlaudAuthState.NeedsReconnect
+                    AppLog.event("plaud.auth", "outcome" to "NEEDS_RECONNECT")
+                    throw PlaudError.NeedsReconnect()
+                }
+                AppLog.event("plaud.auth", "refresh" to "REFUSED")
+                throw PlaudError.ApiChanged("token-refused")
+            }
+            is TokenReply.RateLimited -> {
+                AppLog.event("plaud.auth", "refresh" to "RATE_LIMITED")
+                throw PlaudError.RateLimited(reply.retryAfterMs) // nothing rotated: the stored grant stands
+            }
+            is TokenReply.Failed -> {
+                AppLog.event("plaud.auth", "refresh" to "HTTP", "status" to reply.status)
+                throw reply.toError("token")
+            }
+        }
+    }
+
+    private suspend fun revoke(g: PlaudGrant) {
+        try {
+            val resp = http.client(Audience.PLAUD_AUTH).submitForm(
+                PlaudConstants.BASE + PlaudConstants.PATH_REVOKE,
+                Parameters.build {
+                    append("token", g.refreshToken)
+                    append("token_type_hint", "refresh_token")
+                    append("client_id", g.clientId)
+                },
+            )
+            AppLog.event("plaud.auth", "revoke" to resp.status.value)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.event("plaud.auth", "revoke" to "FAILED", "error" to e::class.simpleName)
+        }
     }
 
     /** Loads PLAUD_GRANT into memory. Missing → Disconnected; Unavailable (locked) → Network, state kept. */
@@ -63,11 +170,16 @@ class PlaudTokenManager(
         }
         if (g == null) {
             _state.value = PlaudAuthState.NeedsReconnect // a grant we cannot read is a lost grant: say so (T-17)
+            AppLog.event("plaud.auth", "outcome" to "NEEDS_RECONNECT")
             throw PlaudError.NeedsReconnect()
         }
         grant = g
-        if (_state.value !is PlaudAuthState.Connected) _state.value = PlaudAuthState.Connected(g.externalUserId)
+        if (_state.value == PlaudAuthState.Disconnected) _state.value = PlaudAuthState.Connected(g.externalUserId)
         return g
+    }
+
+    private companion object {
+        const val PROACTIVE_REFRESH_MS = 60_000L
     }
 }
 
