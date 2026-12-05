@@ -26,41 +26,41 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
 
 ### A. Plaud account and sync
 
-- **D-01 Connect, once per install.** Each install registers its own public client (DCR, `token_endpoint_auth_method=none`, PKCE S256, `client_name` = APP_NAME). Clients are never shared, because refresh tokens rotate with replay detection (P1 D-01).
+- **D-01 — Connect, once per install.** Each install registers its own public client (DCR, `token_endpoint_auth_method=none`, PKCE S256, `client_name` = APP_NAME). Clients are never shared, because refresh tokens rotate with replay detection (P1 D-01).
   - **Android redirect:** custom scheme `com.markxailabs.markora:/oauth/callback`. This is the exact string the server accepted with 201 (probe.py:40, G1-ingest.md:41). The flow runs in Custom Tabs, and `state` is checked before `error` (WR-07).
   - **Mac redirect:** loopback `127.0.0.1` via the JDK HTTP server (the packaged runtime must include `jdk.httpserver`). If the port is busy, register a fresh client.
   - One Plaud account in v1; a different account blocks sync with a visible state.
   - Host is pinned to `mcp.plaud.ai`. Region (ap-southeast-1) is shown for display only.
   - *Divergence:* the spine proposed the path `/oauth/plaud`; security proposed `/oauth/callback`. **Security wins:** only `/oauth/callback` was tested. Rejected: loopback on Android (port hijack, process death) and App Links (a failed verification would send the code to a MarkX server).
-- **D-02 Token lifecycle.** The whole Plaud grant is ONE SecretStore entry.
+- **D-02 — Token lifecycle.** The whole Plaud grant is ONE SecretStore entry.
   - Refresh is single-flight per account: one mutex, and the new tokens are saved before they are used.
   - If a refresh fails ambiguously (the response is lost), retry with the same refresh token. It is the only token held, and Plaud's code allows a short reuse window (D-sync §0; re-check on the live server 0.3.14).
   - `invalid_grant` puts Plaud jobs in WAITING and shows a lasting "Reconnect" banner, plus an Android notification. A 429 keeps the old token. Auth loss is never silent.
   - One process on Android; a single-instance lock on the Mac, because two instances would trip replay detection.
   - Revocation on disconnect is best effort: Plaud's revoke endpoint wants a client secret (open question Q-1).
-- **D-03 MCP client.** A hand-written Ktor JSON-RPC client of about 200 lines in the shared source set; the MCP Kotlin SDK is not used.
+- **D-03 — MCP client.** A hand-written Ktor JSON-RPC client of about 200 lines in the shared source set; the MCP Kotlin SDK is not used.
   - Handles `application/json` and SSE replies, `Mcp-Session-Id`, and protocol 2025-06-18. Initialize runs once per sync.
   - Tools come only from a fixed read-only enum. Phase 2 uses `get_current_user`, `list_recordings` (page size 100) and `get_recording`.
   - A `schema_version` jump, a missing required field or a parse failure produces a visible "Plaud API changed" or "sync error" state, never "0 recordings".
   - Rejected: the MCP Kotlin SDK (extra surface for 3 calls).
-- **D-04 Triggers.**
+- **D-04 — Triggers.**
   - Sync runs on app open, on "Sync now", and every 30 min: on Android via WorkManager, and on the Mac while the app runs.
   - Closing the Mac window hides the app to a menu-bar (Tray) icon, and sync continues. Quit stops everything, which is safe because Plaud keeps the audio. Settings says so.
   - "Open at login" is deferred.
   - *Divergence:* the spine said the Mac does not sync once its window is closed; sync proposed the tray. **Tray wins:** SC-1 says recordings appear "with no manual file handling", and on a Mac a window close is not a quit. The interval is 30 min on both platforms, not the 15 min sync proposed for the Mac; the planner may tune it.
-- **D-05 Completeness.** Every sync lists ALL recordings page by page and diffs the full set.
+- **D-05 — Completeness.** Every sync lists ALL recordings page by page and diffs the full set.
   - Each page is saved before the next is requested. No cursor is stored; a crash restarts from page 1.
   - Never stop at the first known item: late uploads sort by their older recording date.
   - `get_changes` is NOT built. 02-01 measures how it behaves (O-3). Upgrade path: above 20 pages, use `get_changes` for quick syncs plus a daily full list.
   - Data's proposal to use `coverage` as a completeness check waits on O-2, which establishes what that field means.
-- **D-06 Counts and alerts (SC-1, SYNC-05).**
+- **D-06 — Counts and alerts (SC-1, SYNC-05).**
   - All counts are database queries: Plaud total from the last COMPLETE list, in library, safe, and "no longer listed".
   - `sync_state.lastOutcome` ∈ {OK, ZERO_ALERT, EMPTY_UNCONFIRMED, DROP_ALERT, MISMATCH, INCOMPLETE}.
   - A list that returns zero when recordings are known, or that would mark more than max(3, 20%) as gone, changes nothing and raises a lasting alert.
   - A recording is marked "no longer listed" only after two complete lists without it. Audio is never removed.
   - Raw Plaud item JSON and the list's `coverage`/`sources` values are stored, so the 9-vs-10 gap can be explained item by item.
   - **SC-1 waits on that gap being explained** (O-2: per-item comparison with the Plaud app in the operator smoke run).
-- **D-07 Download pipeline.** One durable `DOWNLOAD_AUDIO` job per recording.
+- **D-07 — Download pipeline.** One durable `DOWNLOAD_AUDIO` job per recording.
   - **Each attempt:**
     - Call `get_recording` for a fresh presigned URL. It is held in memory only, never persisted or logged, and sent with no auth header.
     - Resume into `staging/<id>.part` with an HTTP Range request, using `If-Match` on the ETag.
@@ -77,29 +77,29 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
 
     A crash can only make a recording look not-safe, never falsely safe.
   - SHA-256 and MD5 are computed in one pass. MD5 is stored for Phase 5 Drive.
-- **D-08 Plaud artifacts.** Plaud's TRANSCRIPT/SUMMARY/OUTLINE/MARK_MEMO are not fetched. Only `plaudContentTypes` (which ones exist) is stored, at no extra calls. Revisit in Phase 3 or 4.
-- **D-09 Identity and dedupe.** Recording ids are derived from the source, so both devices produce the same id and Phase 8 needs no remapping: UUIDv8 built from SHA-256 of `plaud:<externalUserId>/<file_id>`, `file:<sha256>` or `drive:<driveFileId>`. Other rows use `Uuid.generateV7()` (stdlib 2.4.21, confirmed by the data architect).
+- **D-08 — Plaud artifacts.** Plaud's TRANSCRIPT/SUMMARY/OUTLINE/MARK_MEMO are not fetched. Only `plaudContentTypes` (which ones exist) is stored, at no extra calls. Revisit in Phase 3 or 4.
+- **D-09 — Identity and dedupe.** Recording ids are derived from the source, so both devices produce the same id and Phase 8 needs no remapping: UUIDv8 built from SHA-256 of `plaud:<externalUserId>/<file_id>`, `file:<sha256>` or `drive:<driveFileId>`. Other rows use `Uuid.generateV7()` (stdlib 2.4.21, confirmed by the data architect).
   - Importing audio already in the library creates no row and tells the user.
   - A Plaud recording whose bytes equal an existing one is kept with `duplicateOfId` and hidden by default.
   - Different hashes are never merged. Identical bytes are stored once.
-- **D-10 Metadata.**
+- **D-10 — Metadata.**
   - Stored from Plaud: title, `created_at_ms` (as recordedAt, the date the Plaud app shows), duration, version and node id.
   - These are stored apart from user-editable fields, with per-field provenance, so sync never overwrites a user edit.
   - Once a recording is safe, the locally measured duration wins.
-- **D-11 Fallback.** Define the `PlaudSource` interface now (list, resolve download, account identity, typed errors). Build NO v4 code and NO stub.
+- **D-11 — Fallback.** Define the `PlaudSource` interface now (list, resolve download, account identity, typed errors). Build NO v4 code and NO stub.
   - *Divergence:* the spine said no interface (YAGNI); sync said interface. **Interface wins on precedent:** STATE.md:67 ("v4 web API as fallback behind one `PlaudSource`") and SYNC-01 ("behind the same interface").
   - `tools/plaud-probe/` is deleted once the Kotlin client passes the real-account run on both devices (P1 D-27).
 
 ### B. Vault and integrity
 
-- **D-12 Layout.**
+- **D-12 — Layout.**
   - Paths: `filesDir/vault/` on Android; `~/Library/Application Support/com.markxailabs.markora/vault/` on the Mac.
   - Files are named `audio/<sha256>.<ext>`. The extension comes from the magic bytes, and the path is computed, not stored.
   - Original bytes only: no transcoding, ever.
   - Disk full means downloads WAIT behind a visible banner. Nothing is evicted (eviction needs Drive, Phase 5).
   - Android declares `android:hasFragileUserData="true"`.
   - Phase-1 import folders are adopted into the vault, not deleted.
-- **D-13 Safe.**
+- **D-13 — Safe.**
   - Safe is DERIVED, not a flag: `recording.audioSha256` is set AND `localLostAtMs` is null. Other states come from the job row: discovered, downloading, verifying, waiting-for-Plaud, needs-attention, damaged.
   - "Verified", since Plaud gives no hash:
     - the read-back SHA-256 equals the hash of the received stream;
@@ -111,7 +111,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
   - A startup check demotes missing or wrong-size files to `localLostAtMs`.
   - Every state shows an icon plus a word, never colour alone (measured-interface).
   - *Divergence:* the spine wanted a state enum written in the commit transaction; data wanted safety derived from the data. **Data wins:** a derived state cannot drift from the bytes. The enum appears only in UI mapping.
-- **D-14 No-delete proof (SC-3).** Four layers, all in CI:
+- **D-14 — No-delete proof (SC-3).** Four layers, all in CI:
   1. **Design.**
      - VaultStore has no delete verb. The single discard function is limited to `staging/*.part`.
      - Committed files are made read-only. A corrupt copy is quarantined, not overwritten.
@@ -121,7 +121,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
      - DB triggers block DELETE on `recording`/`audio_blob`, any change to a stored hash, and un-setting a safe recording's audio.
   3. **Static scan.** `scripts/no-delete-scan.sh` joins `./gradlew check`. Allowed sites need an inline marker, and the allowlist fails on stale entries. The scan also greps for Plaud write-tool names.
   4. **Red proof.** A Python self-test plants each banned form and must fail. JVM tests cover the triggers and the tool enum. One planted `File.delete()` commit is pushed to a throwaway branch, and its red CI run is recorded as evidence.
-- **D-15 Schema v1.**
+- **D-15 — Schema v1.**
   - Room 3 `VaultDatabase` tables: `source_account`, `sync_state`, `folder`, `audio_blob`, `recording`, `drive_inbox_item`, `job`. The `job` table is generic, so Phase 3 reuses it.
   - Ids are TEXT and enums are stored by name. Every FK is indexed. No cascade deletes.
   - Schema exported via the `androidx.room3` plugin and committed. A CI check fails if a schema file already on main is edited.
@@ -131,17 +131,17 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
 
 ### C. Manual import
 
-- **D-16 Formats.**
+- **D-16 — Formats.**
   - The format is decided by magic bytes only: Ogg (Opus or Vorbis), MP3, M4A/MP4-audio, WAV. Never MIME type or file name.
   - Before entering the vault, a manual import is test-decoded. Failures are refused with a one-line reason (example: an MP3-in-WAV failed in the platform architect's measurement).
   - Plaud downloads are never refused: they become safe and are marked "can't play here" if needed.
   - Duration is measured once per audio blob.
-- **D-17 Entry points.**
+- **D-17 — Entry points.**
   - **Android:** share sheet for a single file and `ACTION_SEND_MULTIPLE`, `content://` only. URIs pointing at our own app's providers are refused (a gap the WR-04 fix left open). Plus the in-app SAF picker.
   - **Mac:** drag-drop, plus File > Import… (Cmd+O).
   - One shared importer runs in an app-scoped coroutine. It copies while the URI grant is live, and an interrupted import says "share again".
   - Source files are copied, never moved. File names are sanitised for titles, and never used in paths or logs.
-- **D-18 Google Drive inbox (SC-2).** Four readings.
+- **D-18 — Google Drive inbox (SC-2).** Four readings.
   - Security, sync and spine: spike visibility under drive.file first.
   - Platform: no Drive sign-in in Phase 2. The Mac watches a Drive-for-desktop folder; Android uses share/SAF; the Picker moves to Phase 5.
   - **Selected: spike first, then build in order of preference.** Plan 02-06 runs a ≤30-min operator test with the real Google account, under drive.file only:
@@ -153,7 +153,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
   - If only the fallback holds, SC-2's "Google Drive inbox folder" wording needs the operator (O-1, parked; it does not block the other plans).
   - Always: downloads are checked against Drive's `md5Checksum`; "processed" is a local ledger (`drive_inbox_item`); nothing is ever written, moved or trashed in Drive.
   - Rejected: `drive.readonly` (restricted scope, STACK §5). Also rejected: skipping OAuth entirely now, because DriveAuth is needed in Phase 5 anyway (Permanence: build it once, here).
-- **D-19 Drive OAuth.**
+- **D-19 — Drive OAuth.**
   - One Google Cloud project, with the consent screen set to "In production" before any test run (Testing gives 7-day refresh tokens).
   - **Android:** Play services `AuthorizationClient`, with no Google token stored by us.
   - **Mac:** a "Desktop app" client using loopback and PKCE, with the refresh token in the Keychain. The client id and secret come from an uncommitted Gradle property or environment variable, never from git.
@@ -162,25 +162,25 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
 
 ### D. Playback
 
-- **D-20 Android.** Media3 ExoPlayer 1.11.1 handles all five formats, with exact seeking enabled for MP3. It runs in a `MediaSessionService` from day one, so a fold or unfold never stops audio.
-- **D-21 Mac non-Opus.** The spine and platform agree. JNA calls Apple AudioToolbox `ExtAudioFile` to decode to PCM, which feeds the existing Sonic speed and output path. Opus stays on Concentus (P1 D-25 locked).
+- **D-20 — Android.** Media3 ExoPlayer 1.11.1 handles all five formats, with exact seeking enabled for MP3. It runs in a `MediaSessionService` from day one, so a fold or unfold never stops audio.
+- **D-21 — Mac non-Opus.** The spine and platform agree. JNA calls Apple AudioToolbox `ExtAudioFile` to decode to PCM, which feeds the existing Sonic speed and output path. Opus stays on Concentus (P1 D-25 locked).
   - **Evidence:** the platform architect measured on the operator's macOS 27.2.1. wav, mp3, m4a and opus seeks were exact, and Vorbis was within 20 ms, all at 0.2 ms or less per seek. JNA passes Licensee under Apache-2.0: the dual licence means any allowed licence suffices.
   - Fallback 1: the same calls via FFM, which needs JDK 25.
   - Fallback 2: `/usr/bin/afconvert` to a temporary WAV cache outside the vault.
   - Ogg/Vorbis plays on the Mac. The oldest macOS that supports it is checked at runtime (O-4 resolved; Q-3 matters only at launch).
   - Plan 02-05 opens with a spike gate on the packaged app.
-- **D-22 Player scope.** Play/pause, seek bar, ±15 s, and speed 0.75×–2×. *Divergence:* the platform architect proposed 1–2×; the spine's range was taken because Sonic supports it. One shared Compose player bar sits over two engines. The player interface is frozen for Phase 3 (UI-01 adds sync and skip-silence there).
+- **D-22 — Player scope.** Play/pause, seek bar, ±15 s, and speed 0.75×–2×. *Divergence:* the platform architect proposed 1–2×; the spine's range was taken because Sonic supports it. One shared Compose player bar sits over two engines. The player interface is frozen for Phase 3 (UI-01 adds sync and skip-silence there).
 
 ### E. Library UI
 
-- **D-23 Folders.** Folders are flat, with one folder per recording. Plaud folders are mirrored via `list_folder`, and a user's move always wins over sync. Manual imports land in Unfiled. Smart views are filters. Deleting a folder is undoable and never touches audio.
+- **D-23 — Folders.** Folders are flat, with one folder per recording. Plaud folders are mirrored via `list_folder`, and a user's move always wins over sync. Manual imports land in Unfiled. Smart views are filters. Deleting a folder is undoable and never touches audio.
   - *Divergence:* sync said not to mirror Plaud folders in Phase 2; the spine and platform said mirror. **Mirror wins:** UI-02 requires folders, and Plaud's are the user's existing structure.
-- **D-24 Views.**
+- **D-24 — Views.**
   - The default is a timeline grouped by day, newest first. A month calendar shows a count on each day; tapping a day filters the list.
   - Sort by recorded date, added date, duration or title. Filter by source, safe state, folder or date range.
   - All sorting and filtering happens in memory over one Room Flow (`ponytail:` this is fine to about 10k recordings; push filters into SQL above that).
   - Play is the only emphasised control on the detail screen; the library screen has none (frequency × reversibility).
-- **D-25 Shell.**
+- **D-25 — Shell.**
   - Material 3 adaptive list-detail: a bottom bar on the Fold cover screen, a rail on the inner screen and the Mac. Library and Settings are the top-level destinations.
   - Navigation uses JetBrains Navigation Compose with type-safe routes. The recording route carries an optional timestamp for later citation deep links.
   - *Divergence:* the spine said no navigation library. **Library wins on precedent:** STACK.md:46 names the JetBrains KMP Navigation/Lifecycle artifacts, and Phase 6 citations need deep links.
@@ -188,35 +188,35 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
 
 ### F. Settings and secrets
 
-- **D-26 SecretStore** (get/put/remove, one contract).
+- **D-26 — SecretStore** (get/put/remove, one contract).
   - **Android:** a Keystore AES-256-GCM key, with the entry name bound as AAD. Ciphertext lives in `noBackupFilesDir`. *Divergence:* security proposed private SharedPreferences; the spine proposed `noBackupFilesDir`. **The spine wins:** that directory is excluded from backup by definition. No Tink, and no Jetpack Security (deprecated).
   - **Mac:** JNA to the Security.framework Keychain, service `com.markxailabs.markora` (derived from the frozen app id, never from APP_NAME). Dev runs use a separate service suffix, because their items trust the shared `java` binary. The Phase-1 dev items `markora-deepgram`/`markora-anthropic` are NOT reused. A locked keychain reads as "unavailable", never "missing".
   - `allowBackup=false` stays. Android 12+ `dataExtractionRules` exclude everything from both cloud backup and device-to-device transfer, with tests (Q-6: Smart Switch behaviour is unverified).
-- **D-27 Providers.**
+- **D-27 — Providers.**
   - Phase 2 adds keys for Deepgram and Anthropic only, from a data-driven list; Voyage is added in Phase 6.
   - One-tap tests are zero-spend: Deepgram `GET /v1/projects` (a 403 means a scoped key and counts as a limited pass, Q-7) and Anthropic `GET /v1/models`.
   - A test pins the method and path, so the check can never drift onto a billable call.
-- **D-28 UX.**
+- **D-28 — UX.**
   - Keys show only their last 4 characters, with Test, Replace and Remove. Status uses an icon plus text plus time.
   - Raw provider error bodies are never shown, because some echo the key.
   - Plaud and Drive each get Connect, Reconnect and Disconnect. Disconnecting keeps every recording.
 
 ### G. Architecture and process
 
-- **D-29 Modules.**
+- **D-29 — Modules.**
   - Keep `:shared`, `:androidApp` and `:desktopApp`, and add a `jvmCommon` source set holding vault, importer, format sniff, Ogg reader, OkHttp/Ktor and the Plaud client.
   - Interfaces live in commonMain. Platform engines stay in the apps: ExoPlayer and workers in `:androidApp`; Concentus and AudioToolbox in `:desktopApp`.
   - Wiring is one hand-built `AppGraph`, with no DI framework.
-- **D-30 Background.**
+- **D-30 — Background.**
   - One durable `job` table with one runner, 5-minute leases and dedupe keys. WorkManager and the Mac timer only wake it.
   - Android uses WorkManager (2.12.0) with no foreground service, because Range resume makes the execution limits harmless. Workers still provide a notification for older Android versions.
   - The Mac runs in-process with a single-instance lock (T-14).
-- **D-31 Tests.**
+- **D-31 — Tests.**
   - Fakes: a fake Plaud MCP server (including refresh-token replay detection), a fake S3 with faults (403 expiry, truncation, Range) and a fake Drive. Plus crash-injection tests and Compose UI tests.
   - Synthetic audio fixtures under `fixtures/audio/`, with pinned hashes (WR-09 rules).
   - A new macOS CI job runs the AudioToolbox tests, which fail, never skip, there.
   - Real accounts stay with the operator.
-- **D-32 Spike retirement.**
+- **D-32 — Spike retirement.**
   - ImportCopier and DropImport merge into the shared VaultStore and importer.
   - ImportViewModel is replaced by the app-scoped importer.
   - OggOpusReader moves to jvmCommon. OpusPlayer splits into a decoder plus a general player, and OpusCheck becomes a general audio check.
