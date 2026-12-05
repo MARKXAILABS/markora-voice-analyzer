@@ -371,3 +371,10 @@ Device evidence:
 
 *Phase: 02-vault-and-import*
 *Context gathered: 2026-12-05 via discuss-architect-fleet (spine + 4 specialists, opus)*
+
+## Exit Gate Log
+
+Exit gate — CLEAN — 2026-12-05 — corpus aaa94bc — checker PASSED after 3 iterations + targeted re-check 3b (it1 spot-check not accepted; it2 12 BLOCKER / 15 WARNING → one planner revision; it3 3 BLOCKER / 4 WARNING → orchestrator fixes; it3b 0 / 0; log in 02-CHECKER-ISSUES.md) — lint OK (hard 0, 439,679 of 1,048,576 B, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0) · step0 PASS 0 / expected-RED FAIL 53 (all pre-execution `MISSING:` guards) / SKIPPED 0 · consumers 0 precise, 0 uncovered (run with --tests '.:**/*Test.kt' --tests '.:**/test_*.py') · decision coverage 32/32
+Token census (T7, tokcensus.py --session 4d45c0d8): this plan-phase session 26.6M OIE — main 3.9M (109 calls), 13 agents 22.7M (gsd-planner 16.5M over 452 calls, incl. the revision; 8 plan-checker runs 4.5M). Fleet-wide since 2026-12-05: cache-read 63%, calls at 300–600K context 22%, full-context re-writes gap<5m 4.5M.
+plans_sha256 = 60ad289c0bd1489f781859f0e3adae66f7a8ad8e3ff2bb57f42b4a1d55a4c856
+EXIT_GATE_CLEAN = true
