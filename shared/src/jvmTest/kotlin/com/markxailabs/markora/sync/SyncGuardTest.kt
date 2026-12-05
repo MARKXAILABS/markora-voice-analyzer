@@ -202,6 +202,20 @@ class SyncGuardTest {
         assertEquals(SyncOutcome.OK, sync.syncOnce())
     }
 
+    /**
+     * SC-1/SYNC-05 (verifier gap, 02-VERIFICATION): a first list with no items while Plaud's own total says 5 is not a
+     * confirmed-empty account. It must raise the lasting MISMATCH alert, never "No recordings in your Plaud account".
+     */
+    @Test
+    fun emptyFirstSyncWithRemoteTotalIsMismatch() = world {
+        plaud.reportedTotal = 5
+        assertEquals(SyncOutcome.MISMATCH, sync.syncOnce())
+        val state = assertNotNull(db.syncStateDao().get(accountId))
+        assertEquals("MISMATCH", state.lastOutcome)
+        assertEquals(5, state.lastRemoteCount)
+        assertEquals(emptyList(), rows("recording"))
+    }
+
     /** C-07: Plaud's own total (11) differs from the items returned (9): MISMATCH, and the list is still applied. */
     @Test
     fun mismatch() = world {
