@@ -7,10 +7,10 @@ import io.ktor.http.HttpStatusCode
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * One MockEngine routing by host to the fakes (C-15) and recording every request: method, host, path,
+ * One MockEngine routing by host to the fakes (C-15: Plaud, S3, and the two Google hosts → [FakeDrive]) and recording every request: method, host, path,
  * headers and body text. Hosts with no fake answer 404.
  */
-class FakeNet(val plaud: FakePlaud, val s3: FakeS3) {
+class FakeNet(val plaud: FakePlaud, val s3: FakeS3, val drive: FakeDrive = FakeDrive()) {
     data class Request(
         val method: String,
         val host: String,
@@ -37,6 +37,7 @@ class FakeNet(val plaud: FakePlaud, val s3: FakeS3) {
         when (req.url.host) {
             FakePlaud.HOST -> plaud.handle(this, r)
             s3.host -> s3.handle(this, r)
+            FakeDrive.AUTH_HOST, FakeDrive.API_HOST -> drive.handle(this, r)
             else -> respond("", HttpStatusCode.NotFound)
         }
     }
