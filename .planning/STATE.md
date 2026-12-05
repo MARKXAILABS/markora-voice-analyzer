@@ -5,11 +5,11 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-10-PLAN.md
-last_updated: "2026-12-05T18:28:02.158Z"
+stopped_at: "02-11 Tasks 1-2 done; Task 3 awaiting operator Mac run (resume: mac-run done)"
+last_updated: "2026-12-05T18:49:15.538Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 1a67ca2da25708a6c2650f8439c456b4c9be5b6e
+state_head: 3d791e54907650ddafa4f35260caade980d7ca0e
 progress:
   total_phases: 8
   completed_phases: 1
@@ -128,6 +128,7 @@ None yet.
 - [Phase 1]: Note the Plaud firmware version before updating; firmware updates are allowed (cloud route does not depend on firmware; optional BLE route may break, accepted).
 - [Phase 1]: Toolchain missing on this Mac (no JDK, no Android SDK packages); Phase 1 installs temurin@21, platforms;android-36, build-tools;36.0.0.
 - [Phase 2]: UNVERIFIED: the Drive inbox folder may not see user-uploaded files under `drive.file`; check before planning (Picker fallback).
+- 02-11 Task 3 (checkpoint:human-action): operator runs the packaged Mac app against the real Plaud account; steps in 02-11-PARTIAL.md; resume signal 'mac-run done'
 
 ### Quick Tasks Completed
 
@@ -149,6 +150,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T18:28:02.137Z
-Stopped at: Completed 02-10-PLAN.md
-Resume file: None
+Last session: 2026-12-05T18:49:15.361Z
+Stopped at: 02-11 Tasks 1-2 done; Task 3 awaiting operator Mac run (resume: mac-run done)
+Resume file: .planning/phases/02-vault-and-import/02-11-PARTIAL.md
