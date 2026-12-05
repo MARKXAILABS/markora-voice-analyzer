@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 15
+open_count: 17
 waived_count: 0
-fixed_count: 15
-total_count: 30
-last_updated: 2026-12-05T21:49:16.312Z
+fixed_count: 16
+total_count: 33
+last_updated: 2026-12-05T22:02:45.116Z
 ---
 
 # Broken Windows Ledger
@@ -39,12 +39,15 @@ last_updated: 2026-12-05T21:49:16.312Z
 | 22 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:30:42.481Z | 2026-12-05T21:13:37.375Z |
 | 23 | 02 | unrun-verify | .planning/phases/02-vault-and-import/evidence/raw/drive-spike.md |  | 02-15 Task 3: D-18 spike evidence gate not run; needs the operator's Google Cloud setup (drive.file only, In production) and scripts/gw :desktopApp:driveSpike with the real account (02-15-PARTIAL.md) | fixed |  | 2026-12-05T20:30:42.608Z | 2026-12-05T21:45:08.181Z |
 | 24 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:50:10.779Z | 2026-12-05T21:13:37.489Z |
-| 25 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-17-PLAN.md |  | 02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md) | open |  | 2026-12-05T20:50:10.899Z |  |
+| 25 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-17-PLAN.md |  | 02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md) | fixed |  | 2026-12-05T20:50:10.899Z | 2026-12-05T22:02:44.779Z |
 | 26 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-17: a Drive file whose bytes changed in Drive is recorded under file:<sha256> (sourceKind DRIVE) because drive:<fileId> is held by the first version; cross-device identity of changed Drive files is a Phase 8 / council question (02-17-PARTIAL.md deviation 2) | open |  | 2026-12-05T20:50:11.019Z |  |
 | 27 | 02 | fixme | shared/src/jvmTest/kotlin/com/markxailabs/markora/spike/TrigramJvmTest.kt |  | Intermittent CI failure: run 47563448351 (1e14933) build job failed TrigramJvmTest.h_romanisedVsDevanagari with kotlinx.coroutines.test.UncaughtExceptionsBeforeTest — a coroutine exception leaked from an earlier test class (Trigram is the only runTest user, so it gets blamed). Same code green on 47566238891 twice; 7 local runs (3 plain, 4 CPU-saturated) and a 40-iteration teardown probe never reproduced it. Cause unknown. aadf054 now uploads test-results XML on build failure: on the next occurrence read the suppressed cause there, fix the leaking source (or test teardown) and close this window. | open |  | 2026-12-05T20:53:14.494Z |  |
 | 28 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-18-PLAN.md |  | 02-18 Tasks 2 and 3 not run: device proofs (SC-2 imports/plays/Drive inbox on both devices, SC-3 Fold kill mid-download, SC-4 Fold renders, SC-5 roll-up) are operator-only; phase PR green lane, red-proof draft PR and zero-PENDING roll-up wait on every other plan and phase verification (02-18-PARTIAL.md) | open |  | 2026-12-05T21:10:28.847Z |  |
 | 29 | 02 | deviation | shared/build.gradle.kts |  | 02-18: the Task 1 gate can pass its gradle step from the build cache without running RenderBackstopTest, because shared/build/renders is not a declared jvmTest output; after a cache restore the PNGs are absent and the gate fails at the capture floor (seen once, 2026-12-05). Workaround used: --rerun before the gate. Lean: declare outputs.dir(layout.buildDirectory.dir("renders")) on the jvmTest task (hub file, CI-gated) | fixed |  | 2026-12-05T21:10:28.961Z | 2026-12-05T21:49:16.312Z |
 | 30 | 02 | deviation | .planning/phases/02-vault-and-import/02-15-PLAN.md |  | 02-15 Task 3 step 1 / D-19 not met: the Drive OAuth consent screen is External but still in Testing (operator as test user), not In production, because publishing needs a homepage and privacy-policy URL the project lacks; refresh tokens expire after 7 days until published (T-02-15-5 mitigation not in place). Operator item parked: publish the OAuth app to In production. | open |  | 2026-12-05T21:45:08.295Z |  |
+| 31 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate: full CI lane not yet run on a head containing 02-17 Task 2 (96db69a RED, e9567e8 GREEN); local Task 2 verify, full check + assembleDebug, Python self-tests and privacy scan green | open |  | 2026-12-05T22:02:44.892Z |  |
+| 32 | 02 | unrun-verify | desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DesktopPlatform.kt |  | 02-17 Task 2: the Mac folder-mode FileDialog (Choose watched folder…) and File > Open Inbox Folder (Finder) are AWT-modal and not exercised headless; JVM tests inject the chooser. Needs one operator run on the Mac | open |  | 2026-12-05T22:02:45.004Z |  |
+| 33 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-17 Task 2: Import from Drive and the watched-folder scan post no import notice; outcomes live in the drive_inbox_item ledger and counts-only logs (DriveInboxDao.observeCounts has no UI). A visible per-pick result needs UI-SPEC copy the operator has not approved | open |  | 2026-12-05T22:02:45.116Z |  |
 
 ````json
 [
@@ -367,10 +370,10 @@ last_updated: 2026-12-05T21:49:16.312Z
     "file": ".planning/phases/02-vault-and-import/02-17-PLAN.md",
     "line": null,
     "description": "02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md)",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T20:50:10.899Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T22:02:44.779Z",
     "milestone": "v1.0"
   },
   {
@@ -435,6 +438,45 @@ last_updated: 2026-12-05T21:49:16.312Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T21:45:08.295Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 31,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-17 done_requires_ci_gate: full CI lane not yet run on a head containing 02-17 Task 2 (96db69a RED, e9567e8 GREEN); local Task 2 verify, full check + assembleDebug, Python self-tests and privacy scan green",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T22:02:44.892Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 32,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DesktopPlatform.kt",
+    "line": null,
+    "description": "02-17 Task 2: the Mac folder-mode FileDialog (Choose watched folder…) and File > Open Inbox Folder (Finder) are AWT-modal and not exercised headless; JVM tests inject the chooser. Needs one operator run on the Mac",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T22:02:45.004Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 33,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt",
+    "line": null,
+    "description": "02-17 Task 2: Import from Drive and the watched-folder scan post no import notice; outcomes live in the drive_inbox_item ledger and counts-only logs (DriveInboxDao.observeCounts has no UI). A visible per-pick result needs UI-SPEC copy the operator has not approved",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T22:02:45.116Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
