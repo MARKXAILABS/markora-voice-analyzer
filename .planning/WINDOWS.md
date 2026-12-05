@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 17
+open_count: 16
 waived_count: 0
-fixed_count: 16
+fixed_count: 17
 total_count: 33
-last_updated: 2026-12-05T22:02:45.116Z
+last_updated: 2026-12-05T22:13:52.200Z
 ---
 
 # Broken Windows Ledger
@@ -45,7 +45,7 @@ last_updated: 2026-12-05T22:02:45.116Z
 | 28 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-18-PLAN.md |  | 02-18 Tasks 2 and 3 not run: device proofs (SC-2 imports/plays/Drive inbox on both devices, SC-3 Fold kill mid-download, SC-4 Fold renders, SC-5 roll-up) are operator-only; phase PR green lane, red-proof draft PR and zero-PENDING roll-up wait on every other plan and phase verification (02-18-PARTIAL.md) | open |  | 2026-12-05T21:10:28.847Z |  |
 | 29 | 02 | deviation | shared/build.gradle.kts |  | 02-18: the Task 1 gate can pass its gradle step from the build cache without running RenderBackstopTest, because shared/build/renders is not a declared jvmTest output; after a cache restore the PNGs are absent and the gate fails at the capture floor (seen once, 2026-12-05). Workaround used: --rerun before the gate. Lean: declare outputs.dir(layout.buildDirectory.dir("renders")) on the jvmTest task (hub file, CI-gated) | fixed |  | 2026-12-05T21:10:28.961Z | 2026-12-05T21:49:16.312Z |
 | 30 | 02 | deviation | .planning/phases/02-vault-and-import/02-15-PLAN.md |  | 02-15 Task 3 step 1 / D-19 not met: the Drive OAuth consent screen is External but still in Testing (operator as test user), not In production, because publishing needs a homepage and privacy-policy URL the project lacks; refresh tokens expire after 7 days until published (T-02-15-5 mitigation not in place). Operator item parked: publish the OAuth app to In production. | open |  | 2026-12-05T21:45:08.295Z |  |
-| 31 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate: full CI lane not yet run on a head containing 02-17 Task 2 (96db69a RED, e9567e8 GREEN); local Task 2 verify, full check + assembleDebug, Python self-tests and privacy scan green | open |  | 2026-12-05T22:02:44.892Z |  |
+| 31 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate: full CI lane not yet run on a head containing 02-17 Task 2 (96db69a RED, e9567e8 GREEN); local Task 2 verify, full check + assembleDebug, Python self-tests and privacy scan green | fixed |  | 2026-12-05T22:02:44.892Z | 2026-12-05T22:13:52.200Z |
 | 32 | 02 | unrun-verify | desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DesktopPlatform.kt |  | 02-17 Task 2: the Mac folder-mode FileDialog (Choose watched folder…) and File > Open Inbox Folder (Finder) are AWT-modal and not exercised headless; JVM tests inject the chooser. Needs one operator run on the Mac | open |  | 2026-12-05T22:02:45.004Z |  |
 | 33 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-17 Task 2: Import from Drive and the watched-folder scan post no import notice; outcomes live in the drive_inbox_item ledger and counts-only logs (DriveInboxDao.observeCounts has no UI). A visible per-pick result needs UI-SPEC copy the operator has not approved | open |  | 2026-12-05T22:02:45.116Z |  |
 
@@ -448,10 +448,10 @@ last_updated: 2026-12-05T22:02:45.116Z
     "file": ".github/workflows/ci.yml",
     "line": null,
     "description": "02-17 done_requires_ci_gate: full CI lane not yet run on a head containing 02-17 Task 2 (96db69a RED, e9567e8 GREEN); local Task 2 verify, full check + assembleDebug, Python self-tests and privacy scan green",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T22:02:44.892Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T22:13:52.200Z",
     "milestone": "v1.0"
   },
   {
