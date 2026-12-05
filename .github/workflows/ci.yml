@@ -85,3 +85,34 @@ jobs:
           name: licensee-reports
           path: "*/build/reports/licensee/**"
           retention-days: 7
+
+  desktop-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Android SDK components (P7)
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0"
+      - name: ffmpeg with libopus (Opus player tests)
+        run: |
+          brew install ffmpeg
+          ffmpeg -hide_banner -encoders | grep libopus
+      - name: macOS audio lane (AudioToolbox, Concentus, DesktopPlayer; fails, never skips, T-19)
+        run: REQUIRE_MACOS_AUDIO=1 ./gradlew :desktopApp:jvmTest
+      - name: packaged app decodes all 8 formats through its own runtime (D-21)
+        run: |
+          ./gradlew :desktopApp:createDistributable
+          app=$(ls -d desktopApp/build/compose/binaries/main/app/*.app)
+          launcher=$(ls "$app"/Contents/MacOS/*)
+          out="$RUNNER_TEMP/audiocheck.txt"
+          : > "$out"
+          for f in s16.wav f32.wav cbr.mp3 vbr-id3.mp3 aac.m4a alac.m4a vorbis.ogg opus.ogg; do
+            "$launcher" --audio-check "fixtures/audio/$f" | tee -a "$out"
+          done
+          test "$(grep -c ' ok=true$' "$out")" -eq 8
