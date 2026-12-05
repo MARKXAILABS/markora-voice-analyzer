@@ -13,7 +13,7 @@ import androidx.room3.Query
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
 
-// Phase 1 FTS spike (D-24): in-memory only, replaced by the real schema in Phase 2.
+// Phase 1 FTS spike (D-24): in-memory only, test-only since D-15/D-32 (trigram regression tests).
 @Entity
 @Fts5(tokenizer = FtsOptions.TOKENIZER_TRIGRAM)
 data class SpikeSegmentFts(

@@ -111,4 +111,7 @@ tasks.withType<Test>().configureEach {
 dependencies {
     add("kspJvm", libs.room3.compiler)
     add("kspAndroid", libs.room3.compiler)
+    // The FTS spike DB is test-only (D-15, D-32): commonTest, seen by jvmTest and androidDeviceTest.
+    add("kspJvmTest", libs.room3.compiler)
+    add("kspAndroidDeviceTest", libs.room3.compiler)
 }

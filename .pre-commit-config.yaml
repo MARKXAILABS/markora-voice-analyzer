@@ -19,6 +19,9 @@ repos:
           - '--exclude-lines=^\s*-?\s*uses:\s+[\w.-]+/[\w./-]+@[0-9a-f]{40}\b'
           - '--exclude-lines=^\s*rev:\s+[0-9a-f]{40}\s*(#.*)?$'
           - '--exclude-lines=\b[0-9a-f]{64}  [\w.+-]+\.(tar\.gz|tgz|zip)\b'
+          # Room's exported schema identity hash (shared/schemas/**/<n>.json, generated, frozen on main: T-13).
+          - '--exclude-lines=^\s*"identityHash": "[0-9a-f]{32}",?\s*$'
+          - '--exclude-lines=^\s*"INSERT OR REPLACE INTO room_master_table \(id,identity_hash\) VALUES\(42, ''[0-9a-f]{32}''\)"\s*$'
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
