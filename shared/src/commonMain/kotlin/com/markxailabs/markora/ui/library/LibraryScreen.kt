@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,13 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.library.DayGroup
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.alerts.AlertAction
 import com.markxailabs.markora.ui.alerts.AlertBanners
@@ -64,6 +62,7 @@ import kotlinx.coroutines.flow.emptyFlow
 enum class LibraryEmpty { NO_RECORDINGS, FIRST_SYNC, PLAUD_EMPTY, FOLDER_EMPTY, FILTERED_EMPTY }
 
 data class LibraryUiState(
+    /** The rows the list shows, already filtered and sorted (LibraryController.visible). */
     val rows: List<RecordingRowModel>,
     val selectedId: String? = null,
     val syncing: Boolean = false,
@@ -74,6 +73,11 @@ data class LibraryUiState(
     val nowMs: Long = 0,
     /** Lasting alerts, already ordered and one per kind (LibraryController.alerts, C-13). */
     val alerts: List<AppAlert> = emptyList(),
+    /** Day groups for date sorts; null draws [rows] as one flat list (duration and title sorts, D-24). */
+    val groups: List<DayGroup>? = null,
+    /** The whole library, for the sync strip: filters narrow the list, never the counts (C-07). */
+    val totalCount: Int = rows.size,
+    val safeCount: Int = rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE },
 )
 
 /** A null act hides its control: a button is never drawn before the act behind it exists. */
@@ -153,8 +157,7 @@ fun LibraryScreen(
     listState: LazyListState = rememberLazyListState(),
     banners: @Composable () -> Unit = { AlertBanners(state.alerts, actions::forAlert, compact = compact) },
     syncStrip: @Composable () -> Unit = {
-        val safe = state.rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE }
-        SyncStrip(state.syncing, state.lastSyncedAtMs, state.nowMs, state.rows.size, safe, actions.onSyncNow)
+        SyncStrip(state.syncing, state.lastSyncedAtMs, state.nowMs, state.totalCount, state.safeCount, actions.onSyncNow)
     },
 ) {
     val snackbars = remember { SnackbarHostState() }
@@ -200,16 +203,7 @@ fun LibraryScreen(
             if (state.rows.isEmpty()) {
                 EmptyState(state.empty, actions)
             } else {
-                LazyColumn(Modifier.fillMaxSize().testTag(LIBRARY_LIST_TAG), state = listState) {
-                    items(state.rows, key = { it.id }) { row ->
-                        RecordingRow(
-                            row,
-                            selected = row.id == state.selectedId,
-                            onClick = { actions.onOpen(row.id) },
-                            onRetry = { actions.onRetry(row.id) },
-                        )
-                    }
-                }
+                Timeline(state.groups, state.rows, state.selectedId, actions.onOpen, actions.onRetry, listState = listState)
             }
         }
     }

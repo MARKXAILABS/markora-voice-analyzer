@@ -40,7 +40,7 @@ import com.markxailabs.markora.vault.VaultState
 
 /**
  * One library row (C-13): title, times, state and ids only, never a path, URL or key (T-02-08-1). 02-13
- * appends `addedAtMs`.
+ * appends `addedAtMs` (= `recording.discoveredAtMs`, the "Date added" sort).
  */
 data class RecordingRowModel(
     val id: String,
@@ -52,10 +52,12 @@ data class RecordingRowModel(
     val progressPct: Int?,
     val remoteGone: Boolean,
     val folderId: String?,
+    val addedAtMs: Long = recordedAtMs,
 ) {
     // T-12: state strings reach crash reports and logs; the title (user data) never does. Add new fields here too.
     override fun toString() = "RecordingRowModel(id=$id, title=****, recordedAtMs=$recordedAtMs, durationMs=$durationMs, " +
-        "source=$source, vaultState=$vaultState, progressPct=$progressPct, remoteGone=$remoteGone, folderId=$folderId)"
+        "source=$source, vaultState=$vaultState, progressPct=$progressPct, remoteGone=$remoteGone, folderId=$folderId, " +
+        "addedAtMs=$addedAtMs)"
 }
 
 /** Locale and time-zone aware date text (system 12/24 h). The shell provides the platform one (java.time). */

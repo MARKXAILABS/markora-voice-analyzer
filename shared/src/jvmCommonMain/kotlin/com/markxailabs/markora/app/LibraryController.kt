@@ -12,6 +12,9 @@ import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.importer.sanitiseTitle
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.library.LibraryEngine
+import com.markxailabs.markora.library.LibraryQuery
+import com.markxailabs.markora.library.LibraryView
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.sync.SyncEngine
@@ -63,14 +66,30 @@ class LibraryController(
     private val clock: Clock,
     private val wake: suspend (WakeReason) -> Unit,
     syncFailure: StateFlow<SyncFailure?> = MutableStateFlow(null),
+    private val prefs: LocalPrefs,
+    /** HLC stamps for user edits (C-03): AppGraph's `Hlc.next` over `LocalPrefs.deviceId`. */
+    private val hlc: () -> String,
+    val engine: LibraryEngine = LibraryEngine(clock),
 ) {
     private val stored: StateFlow<List<LibraryRow>> =
         db.recordingDao().observeLibraryRows().stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    // ponytail: newest first then id; 02-13 adds the other sort keys and the filters over this same list.
+    /** Every library row, newest first then id: the alerts, the sync strip and the calendar counts read all of them. */
     val rows: StateFlow<List<RecordingRowModel>> = stored
         .map { list -> list.map(::toModel).sortedWith(compareByDescending<RecordingRowModel> { it.recordedAtMs }.thenBy { it.id }) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val _query = MutableStateFlow(prefs.libraryQuery)
+
+    /** The sort and filters the user picked (D-24), loaded from and saved to LocalPrefs (per device, never synced). */
+    val query: StateFlow<LibraryQuery> = _query.asStateFlow()
+
+    /** Soft-deleted folder ids: their recordings show as Unfiled (D-23). */
+    private val deletedFolderIds = flowOf(emptySet<String>())
+
+    /** What the list pane shows: [rows] filtered, sorted and grouped by [query], in memory (D-24). */
+    val visible: StateFlow<LibraryView> = combine(rows, deletedFolderIds, _query) { all, deleted, q -> engine.view(all, deleted, q) }
+        .stateIn(scope, SharingStarted.Eagerly, LibraryView(emptyList(), emptyList(), isEmpty = true, isFolderEmpty = false, isFilteredEmpty = false))
 
     /** Lasting alerts raised by other controllers (NEEDS_RECONNECT from Settings, 02-20); one per kind. */
     private val raised = MutableStateFlow<List<AppAlert>>(emptyList())
@@ -130,8 +149,10 @@ class LibraryController(
      * What an empty list says: "Bringing in your recordings" while the first sync runs; "No recordings in your Plaud
      * account" after a complete empty list with nothing known (EMPTY_UNCONFIRMED).
      */
-    val empty: StateFlow<LibraryEmpty> = combine(rows, syncing, syncState) { r, s, st ->
+    val empty: StateFlow<LibraryEmpty> = combine(rows, syncing, syncState, visible) { r, s, st, v ->
         when {
+            v.isFolderEmpty -> LibraryEmpty.FOLDER_EMPTY
+            v.isFilteredEmpty -> LibraryEmpty.FILTERED_EMPTY
             r.isNotEmpty() -> LibraryEmpty.NO_RECORDINGS
             s -> LibraryEmpty.FIRST_SYNC
             st?.lastOutcome == SyncOutcome.EMPTY_UNCONFIRMED.name -> LibraryEmpty.PLAUD_EMPTY
@@ -146,6 +167,12 @@ class LibraryController(
 
     fun select(id: String?) {
         _selected.value = id
+    }
+
+    /** Applies and remembers a sort/filter choice (D-24). */
+    fun setQuery(q: LibraryQuery) {
+        _query.value = q
+        prefs.libraryQuery = q
     }
 
     fun syncNow() {
@@ -246,6 +273,7 @@ class LibraryController(
             progressPct = pct,
             remoteGone = r.remoteGoneAtMs != null,
             folderId = r.folderId,
+            addedAtMs = r.addedAtMs,
         )
     }
 

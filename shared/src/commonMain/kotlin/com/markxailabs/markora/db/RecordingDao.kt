@@ -152,7 +152,7 @@ interface RecordingDao {
      */
     @Query(
         """SELECT r.id, r.title, r.userTitle, r.recordedAtMs, r.durationMs, r.sourceKind, r.folderId, r.remoteGoneAtMs,
-             r.audioSha256, b.ext, b.durationMs AS blobDurationMs, b.localLostAtMs, b.decodeStatus,
+             r.discoveredAtMs AS addedAtMs, r.audioSha256, b.ext, b.durationMs AS blobDurationMs, b.localLostAtMs, b.decodeStatus,
              j.state AS jobState, j.phase AS jobPhase, j.errorKind AS jobErrorKind, j.progressDone, j.progressTotal
            FROM recording r
            LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
@@ -175,6 +175,8 @@ data class LibraryRow(
     val sourceKind: String,
     val folderId: String?,
     val remoteGoneAtMs: Long?,
+    /** `recording.discoveredAtMs`: set when the row is first written, for every source kind (C-03 "Date added"). */
+    val addedAtMs: Long,
     val audioSha256: String?,
     val ext: String?,
     val blobDurationMs: Long?,

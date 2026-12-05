@@ -2,6 +2,7 @@ package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.core.Hlc
 import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
@@ -26,6 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Why the app woke up (D-30): every source ends in the same [AppGraph.wake]. */
 enum class WakeReason { APP_OPEN, SYNC_NOW, TIMER, WORKER, IMPORT }
@@ -57,7 +59,12 @@ class AppGraph(
     val importer = Importer(vault, db, platform.decodeCheck, clock, scope)
     val providerKeys = ProviderKeys(platform.secretStore)
     val keyTester = KeyTestClient(http)
-    val library = LibraryController(db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure)
+    private val lastHlc = AtomicReference<String?>(null)
+
+    /** The next HLC stamp for a user edit on this device (C-03): monotonic within the process, ordered by wall time across. */
+    fun nextHlc(): String = lastHlc.updateAndGet { Hlc.next(it, clock.nowMs(), prefs.deviceId) }!!
+
+    val library = LibraryController(db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure, prefs, ::nextHlc)
     val settings = SettingsController(
         providerKeys, keyTester, plaudOAuth, plaudAuth, library, platform.alertNotifier, scope, clock,
         isMac = System.getProperty("os.name").orEmpty().startsWith("Mac"),

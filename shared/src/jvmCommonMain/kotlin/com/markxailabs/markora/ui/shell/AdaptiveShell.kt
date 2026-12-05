@@ -55,6 +55,7 @@ import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.settings.AccountState
 import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.vault.VaultState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -159,6 +160,7 @@ private fun LibraryPanes(
     onShowSyncDetails: () -> Unit,
 ) {
     val rows by library.rows.collectAsState()
+    val visible by library.visible.collectAsState()
     val alerts by library.alerts.collectAsState()
     val account by settings.state.collectAsState()
     val selectedId by library.selected.collectAsState()
@@ -209,7 +211,10 @@ private fun LibraryPanes(
             AnimatedPane(Modifier.testTag(LIST_PANE_TAG)) {
                 LibraryScreen(
                     state = LibraryUiState(
-                        rows = rows,
+                        rows = visible.rows,
+                        groups = visible.groups,
+                        totalCount = rows.size,
+                        safeCount = rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE },
                         selectedId = if (twoPane) selectedId else null,
                         syncing = syncing,
                         empty = empty,
