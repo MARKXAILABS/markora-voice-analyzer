@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 12
+open_count: 11
 waived_count: 0
-fixed_count: 5
+fixed_count: 6
 total_count: 17
-last_updated: 2026-12-05T18:26:07.929Z
+last_updated: 2026-12-05T18:28:41.117Z
 ---
 
 # Broken Windows Ledger
@@ -25,7 +25,7 @@ last_updated: 2026-12-05T18:26:07.929Z
 | 8 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt |  | 02-08: detail metadata lacks the UI-SPEC '· verified {date}' suffix (no verifiedAt on LibraryRow yet) | open |  | 2026-12-05T17:18:02.047Z |  |
 | 9 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt |  | 02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20 | open |  | 2026-12-05T17:18:02.163Z |  |
 | 10 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-20: Plaud account row shows Connected · Region but no masked e-mail: C-06 get_current_user carries id + region only, so there is no e-mail to mask; needs a Plaud field or a UI-SPEC change | open |  | 2026-12-05T17:51:02.056Z |  |
-| 11 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor) | open |  | 2026-12-05T17:53:58.889Z |  |
+| 11 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor) | fixed |  | 2026-12-05T17:53:58.889Z | 2026-12-05T18:28:41.117Z |
 | 12 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt |  | 02-10: DIFFERENT_ACCOUNT banner says 'another Plaud account' without the UI-SPEC masked e-mail (same root as #10: get_current_user has no e-mail) | open |  | 2026-12-05T18:26:07.364Z |  |
 | 13 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt |  | 02-10: INCOMPLETE banner's page number is held in memory only (no sync_state column in the frozen v1 schema); after a restart the INCOMPLETE banner is not shown until the next sync | open |  | 2026-12-05T18:26:07.476Z |  |
 | 14 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt |  | 02-10: sync strip Offline / Rate limited (429) / Not connected lines from UI-SPEC not built; strip shows syncing or 'Synced {rel} · n recordings · s safe' only | open |  | 2026-12-05T18:26:07.588Z |  |
@@ -172,10 +172,10 @@ last_updated: 2026-12-05T18:26:07.929Z
     "file": ".github/workflows/ci.yml",
     "line": null,
     "description": "02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor)",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T17:53:58.889Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T18:28:41.117Z",
     "milestone": "v1.0"
   },
   {
