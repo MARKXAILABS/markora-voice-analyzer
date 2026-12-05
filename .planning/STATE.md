@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: 02-18 Task 1 done (dfe87a1, 6bff520, 2c94e27); Task 2 device proofs wait on the operator after the 02-11/02-12/02-15/02-16 runs (02-18-PARTIAL.md, resume 'devices done'); Task 3 waits on every other plan + phase verification
-last_updated: "2026-12-05T21:11:54.166Z"
+stopped_at: "02-15 complete (SUMMARY 374ca20; D-18 spike FALLBACK, D-19 open as WINDOWS #30); 02-18 Task 2 device proofs still wait on the operator (02-18-PARTIAL.md, resume 'devices done')"
+last_updated: "2026-12-05T21:47:28.349Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 2c94e27761d1b9f93209c577f9e12ce90a79f17d
+state_head: 374ca2072fb23b0a56c7cfee5208f608fc0d170d
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 29
+  completed_plans: 30
 ---
 
 # Project State
@@ -72,6 +72,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P10 | 26 min | 3 tasks | 26 files |
 | Phase 02 P13 | 32min | 3 tasks | 23 files |
 | Phase 02 P14 | 8min | 2 tasks | 10 files |
+| Phase 02 P15 | 1h37m | 3 tasks | 28 files |
 
 ## Accumulated Context
 
@@ -126,6 +127,8 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-15: PlatformServices.isMac (DesktopPlatform true) replaces the os.name check; KEYCHAIN_LOCKED keys off it
 - [Phase 02]: 02-15: D-18 spike output lives at ~/<APP_NAME>-private/phase2/drive-spike.txt, not $TMPDIR (operator Terminal and agent shell differ)
 - [Phase 02]: 02-15: DriveAuth gains restore() (offline grant-presence read, default no-op) so the Drive row is right after a restart
+- [Phase 02]: 02-15: D-18 spike measured DRIVE-BUILD: FALLBACK (a/b NOT-VISIBLE, c READABLE); 02-17 builds Picker import, no auto-scanned inbox
+- [Phase 02]: 02-15: D-19 NOT met — OAuth consent screen still Testing (7-day refresh tokens), WINDOWS #30; operator to publish In production
 
 ### Pending Todos
 
@@ -162,6 +165,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T21:11:54.134Z
-Stopped at: 02-18 Task 1 done (dfe87a1, 6bff520, 2c94e27); Task 2 device proofs wait on the operator after the 02-11/02-12/02-15/02-16 runs (02-18-PARTIAL.md, resume 'devices done'); Task 3 waits on every other plan + phase verification
+Last session: 2026-12-05T21:47:28.326Z
+Stopped at: 02-15 complete (SUMMARY 374ca20; D-18 spike FALLBACK, D-19 open as WINDOWS #30); 02-18 Task 2 device proofs still wait on the operator (02-18-PARTIAL.md, resume 'devices done')
 Resume file: .planning/phases/02-vault-and-import/02-18-PARTIAL.md

@@ -109,7 +109,7 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: 13/20 plans executed
+**Plans**: 14/20 plans executed
 
 Plans:
 **Wave 1**
@@ -148,7 +148,7 @@ Plans:
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
-- [ ] 02-15-PLAN.md — Drive seam, Mac Drive sign-in with Picker, GET-only client, D-18 visibility spike (W7)
+- [x] 02-15-PLAN.md — Drive seam, Mac Drive sign-in with Picker, GET-only client, D-18 visibility spike (W7)
 
 **Wave 8** *(blocked on Wave 7 completion)*
 
@@ -289,7 +289,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
-| 2. Vault and Import | 13/20 | In Progress|  |
+| 2. Vault and Import | 14/20 | In Progress|  |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
