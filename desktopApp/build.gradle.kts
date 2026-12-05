@@ -42,8 +42,11 @@ kotlin {
 
 // C-15: tests locate the committed synthetic fixtures through this property.
 val fixturesDir: String = rootProject.file("fixtures/audio").absolutePath
+// T-19 / C-12: REQUIRE_MACOS_AUDIO=1 turns a macOS-only test's skip into a failure (MacOnly.kt).
+val requireMacosAudio: String = providers.environmentVariable("REQUIRE_MACOS_AUDIO").orElse("").get()
 tasks.withType<Test>().configureEach {
     systemProperty("markora.fixtures", fixturesDir)
+    environment("REQUIRE_MACOS_AUDIO", requireMacosAudio)
 }
 
 // D-21/D-32 decode check on any vault format, routed like the player (Concentus for Ogg/Opus, AudioToolbox

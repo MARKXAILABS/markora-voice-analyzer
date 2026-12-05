@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  * against the position the player reports about itself.
  */
 object OpusCheck {
-    private const val RATE = OpusPlayer.RATE
+    private const val RATE = OpusDecoder.RATE
     private const val WINDOW = 4800 // 100 ms compared per seek
     private const val SEARCH_S = 0.1 // reference starts this far before the reported position
 
@@ -31,7 +31,7 @@ object OpusCheck {
      * the target. Null when the match cannot tell: too weak (silence, samples missing) or ambiguous
      * (another lag more than 1 ms away matches almost as well, as with a pure tone's repeating periods).
      */
-    fun measureSeek(player: OpusPlayer, file: Path, target: Double): SeekResult {
+    fun measureSeek(player: OpusDecoder, file: Path, target: Double): SeekResult {
         val t0 = System.nanoTime()
         val got = player.seekTo(target)
         val ours = readMono(player, WINDOW)
@@ -45,7 +45,7 @@ object OpusCheck {
     }
 
     /** Stretches up to [inputSeconds] from the start at [speed]; counts, times and pitch-checks the output. */
-    fun measureSpeed(player: OpusPlayer, speed: Float, inputSeconds: Double = Double.POSITIVE_INFINITY): SpeedResult {
+    fun measureSpeed(player: OpusDecoder, speed: Float, inputSeconds: Double = Double.POSITIVE_INFINITY): SpeedResult {
         val t0 = System.nanoTime()
         player.seekTo(0.0)
         val out = ArrayList<ShortArray>()
@@ -78,7 +78,7 @@ object OpusCheck {
         return if (steady.size >= 0.9 * periods.size) RATE / steady.average() else null
     }
 
-    private fun readMono(player: OpusPlayer, n: Int): ShortArray {
+    private fun readMono(player: OpusDecoder, n: Int): ShortArray {
         val chunks = ArrayList<ShortArray>()
         var got = 0
         while (got < n) {

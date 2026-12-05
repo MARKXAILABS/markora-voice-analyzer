@@ -1,5 +1,6 @@
 package com.markxailabs.markora.desktop.player
 
+import sonic.Sonic
 import java.io.Closeable
 import java.io.RandomAccessFile
 import java.nio.file.Path
@@ -37,7 +38,7 @@ fun decodePathFor(path: Path): DecodePath {
 }
 
 fun openDecoder(path: Path): PcmDecoder = when (decodePathFor(path)) {
-    DecodePath.CONCENTUS_OPUS -> OpusPlayer(path)
+    DecodePath.CONCENTUS_OPUS -> OpusDecoder(path)
     DecodePath.AUDIOTOOLBOX -> AudioToolboxDecoder(path)
 }
 
@@ -49,3 +50,33 @@ private fun firstPacketIsOpusHead(path: Path): Boolean = RandomAccessFile(path.t
     val start = 27 + (head[26].toInt() and 0xff)
     head.size >= start + 8 && String(head, start, 8, Charsets.ISO_8859_1) == "OpusHead"
 }
+
+/**
+ * PCM from the cursor time-stretched by Sonic at [speed] with pitch kept (pitch 1.0), as interleaved 16-bit
+ * chunks. Reads at most [inputSeconds] of source audio. (Moved from the Phase-1 OpusPlayer, any rate now.)
+ */
+fun PcmDecoder.stream(speed: Float, inputSeconds: Double = Double.POSITIVE_INFINITY): Sequence<ShortArray> = sequence {
+    val sonic = Sonic(sampleRate, channels).apply { setSpeed(speed); setPitch(1.0f) }
+    val out = ShortArray(OUT_CHUNK * channels)
+    fun drain(): List<ShortArray> {
+        val chunks = ArrayList<ShortArray>()
+        while (sonic.samplesAvailable() > 0) {
+            val n = sonic.readShortFromStream(out, OUT_CHUNK)
+            if (n <= 0) break
+            chunks += out.copyOf(n * channels)
+        }
+        return chunks
+    }
+    var left = if (inputSeconds.isInfinite()) Long.MAX_VALUE else (inputSeconds * sampleRate).toLong()
+    while (left > 0) {
+        var pcm = read() ?: break
+        if (pcm.size / channels > left) pcm = pcm.copyOf((left * channels).toInt())
+        left -= pcm.size / channels
+        sonic.writeShortToStream(pcm, pcm.size / channels)
+        yieldAll(drain())
+    }
+    sonic.flushStream()
+    yieldAll(drain())
+}
+
+private const val OUT_CHUNK = 4096 // stretched frames per yielded chunk

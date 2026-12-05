@@ -4,7 +4,7 @@ import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
-/** ffmpeg/ffprobe as independent references for the player checks (tests and the opusCheck CLI). */
+/** ffmpeg/ffprobe as independent references for the player checks. Test-only since 02-05 (D-32): no shipping class shells out. */
 object Tools {
     /** Runs a tool and returns its stdout bytes; stderr is folded into the failure message. */
     fun runBytes(vararg cmd: String): ByteArray {

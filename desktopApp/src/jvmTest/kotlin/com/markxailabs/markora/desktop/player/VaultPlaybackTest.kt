@@ -31,9 +31,9 @@ class VaultPlaybackTest {
 
         val granuleSeconds = OggOpusReader(path).use { r ->
             assertFalse(r.truncated)
-            (r.lastGranule - r.startGranule - r.preSkip) / OpusPlayer.RATE.toDouble()
+            (r.lastGranule - r.startGranule - r.preSkip) / OpusDecoder.RATE.toDouble()
         }
-        OpusPlayer(path).use { p ->
+        OpusDecoder(path).use { p ->
             val stats = p.decodeAll()
             assertFalse(stats.truncated)
             assertTrue(stats.samples > 0)
