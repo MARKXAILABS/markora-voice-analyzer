@@ -4,6 +4,7 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Safe is derived, never stored (T-03, C-04): `recording.audioSha256 IS NOT NULL AND
@@ -75,4 +76,42 @@ interface RecordingDao {
            WHERE r.audioSha256 IS NOT NULL AND b.localLostAtMs IS NULL ORDER BY r.id""",
     )
     suspend fun safeRecordingIds(): List<String>
+
+    /**
+     * The library (D-24, C-13): ONE query over recording ⋈ audio_blob (LEFT) ⋈ its DOWNLOAD_AUDIO job (LEFT;
+     * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one). Duplicates (D-09) are hidden.
+     * Room re-emits whenever any of the three tables changes; the state is derived by the caller (T-03).
+     */
+    @Query(
+        """SELECT r.id, r.title, r.userTitle, r.recordedAtMs, r.durationMs, r.sourceKind, r.folderId, r.remoteGoneAtMs,
+             r.audioSha256, b.ext, b.durationMs AS blobDurationMs, b.localLostAtMs, b.decodeStatus,
+             j.state AS jobState, j.phase AS jobPhase, j.errorKind AS jobErrorKind, j.progressDone, j.progressTotal
+           FROM recording r
+           LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
+           LEFT JOIN job j ON j.kind = 'DOWNLOAD_AUDIO' AND j.dedupeKey = r.id
+           WHERE r.duplicateOfId IS NULL""",
+    )
+    fun observeLibraryRows(): Flow<List<LibraryRow>>
 }
+
+/** One library row as stored; [LibraryController] turns it into the UI model. */
+data class LibraryRow(
+    val id: String,
+    val title: String,
+    val userTitle: String?,
+    val recordedAtMs: Long,
+    val durationMs: Long?,
+    val sourceKind: String,
+    val folderId: String?,
+    val remoteGoneAtMs: Long?,
+    val audioSha256: String?,
+    val ext: String?,
+    val blobDurationMs: Long?,
+    val localLostAtMs: Long?,
+    val decodeStatus: String?,
+    val jobState: String?,
+    val jobPhase: String?,
+    val jobErrorKind: String?,
+    val progressDone: Long?,
+    val progressTotal: Long?,
+)

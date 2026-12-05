@@ -74,7 +74,8 @@ section "MIT sources ported": "None."). A later port from either repo adds its r
   - `:shared`: `org.jetbrains.compose.material3.adaptive:adaptive`, `adaptive-layout`, `adaptive-navigation`
     1.3.0; `org.jetbrains.compose.material3:material3-adaptive-navigation-suite` 1.13.0;
     `org.jetbrains.androidx.navigation:navigation-compose` 2.10.0;
-    `org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose` 2.11.0: Apache-2.0.
+    `org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose` 2.11.0;
+    `org.jetbrains.androidx.navigationevent:navigationevent-compose` 1.1.0 (02-08; already transitive via navigation-compose): Apache-2.0.
   - `:shared` (jvmTest only): `androidx.room3:room3-testing` 3.0.3: Apache-2.0.
 - **Python tool dependencies** (development only, never shipped): `tools/stt-eval/requirements.txt`
   (hash-pinned). The direct dependencies `jiwer` 4.0.0 (Apache-2.0) and `indic-transliteration`

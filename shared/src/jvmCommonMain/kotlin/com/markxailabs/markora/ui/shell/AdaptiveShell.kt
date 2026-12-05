@@ -1,0 +1,244 @@
+package com.markxailabs.markora.ui.shell
+
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.WindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldValue
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.markxailabs.markora.app.LibraryController
+import com.markxailabs.markora.app.LibraryRoute
+import com.markxailabs.markora.app.RecordingRoute
+import com.markxailabs.markora.app.SettingsController
+import com.markxailabs.markora.app.SettingsRoute
+import com.markxailabs.markora.player.Player
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.ui.Glyphs
+import com.markxailabs.markora.ui.detail.DetailActions
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.ui.library.DateText
+import com.markxailabs.markora.ui.library.LibraryActions
+import com.markxailabs.markora.ui.library.LibraryScreen
+import com.markxailabs.markora.ui.library.LibraryUiState
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.settings.SettingsScreen
+import com.markxailabs.markora.ui.settings.glyphTag
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+const val LIST_PANE_TAG = "list-pane"
+const val DETAIL_PANE_TAG = "detail-pane"
+
+/** UI-SPEC assumption 5 / D-25: two panes from 600 dp (the Fold inner screen), one below. */
+fun isTwoPane(info: WindowAdaptiveInfo): Boolean = info.windowSizeClass.isWidthAtLeastBreakpoint(600)
+
+/** System zone and locale, 12/24 h from the locale (UI-SPEC Row). Read once per composition of the shell. */
+object SystemDateText : DateText {
+    private fun zone() = ZoneId.systemDefault()
+    private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    private val date = DateTimeFormatter.ofPattern("EEE d MMM yyyy")
+
+    override fun time(ms: Long): String = time.format(Instant.ofEpochMilli(ms).atZone(zone()))
+    override fun dateTime(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone()).let { "${date.format(it)}, ${time.format(it)}" }
+}
+
+/**
+ * The app shell (C-13, D-25): a navigation suite (bottom bar on compact, rail from 600 dp; Library and
+ * Settings, the selected one with its filled glyph and weight 600) around a type-safe NavHost, and the library
+ * as a list-detail scaffold (two panes from 600 dp, list 360 dp; one pane below, the detail covering the list
+ * with Back). It takes controllers, never the AppGraph, and owns the one [Player] it gets from [newPlayer]
+ * (closed when the shell leaves composition); no ViewModel or Activity holds an engine (D-29).
+ * [windowAdaptiveInfo] is injectable so tests render any width.
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun AdaptiveShell(
+    library: LibraryController,
+    settings: SettingsController,
+    newPlayer: () -> Player,
+    onImportRequest: () -> Unit = {},
+    windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
+) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val onSettings = entry?.destination?.hasRoute<SettingsRoute>() == true
+    val twoPane = isTwoPane(windowAdaptiveInfo)
+
+    fun goTo(route: Any) = nav.navigate(route) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    CompositionLocalProvider(LocalDateText provides SystemDateText) {
+        NavigationSuiteScaffold(
+            navigationSuiteItems = {
+                item(
+                    selected = !onSettings,
+                    onClick = { goTo(LibraryRoute) },
+                    icon = { NavGlyph(if (!onSettings) Glyphs.LibraryMusicFilled else Glyphs.LibraryMusic) },
+                    label = { Text("Library", fontWeight = if (!onSettings) FontWeight.SemiBold else FontWeight.Normal) },
+                )
+                item(
+                    selected = onSettings,
+                    onClick = { goTo(SettingsRoute) },
+                    icon = { NavGlyph(if (onSettings) Glyphs.SettingsFilled else Glyphs.Settings) },
+                    label = { Text("Settings", fontWeight = if (onSettings) FontWeight.SemiBold else FontWeight.Normal) },
+                )
+            },
+            layoutType = if (twoPane) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
+        ) {
+            NavHost(nav, startDestination = LibraryRoute) {
+                composable<LibraryRoute> { LibraryPanes(library, newPlayer, onImportRequest, windowAdaptiveInfo) }
+                composable<RecordingRoute> { e ->
+                    val id = e.toRoute<RecordingRoute>().id
+                    LaunchedEffect(id) { library.select(id) }
+                    LibraryPanes(library, newPlayer, onImportRequest, windowAdaptiveInfo)
+                }
+                composable<SettingsRoute> {
+                    val state by settings.state.collectAsState()
+                    SettingsScreen(state, settings.actions)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavGlyph(g: androidx.compose.ui.graphics.vector.ImageVector) =
+    Icon(g, contentDescription = null, modifier = Modifier.testTag(glyphTag(g)))
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun LibraryPanes(library: LibraryController, newPlayer: () -> Player, onImportRequest: () -> Unit, info: WindowAdaptiveInfo) {
+    val rows by library.rows.collectAsState()
+    val selectedId by library.selected.collectAsState()
+    val syncing by library.syncing.collectAsState()
+    val empty by library.empty.collectAsState()
+    val lastSynced by library.lastSyncedAtMs.collectAsState()
+    val twoPane = isTwoPane(info)
+    val selected = rows.firstOrNull { it.id == selectedId }
+
+    val player = remember { newPlayer() }
+    DisposableEffect(player) { onDispose { player.close() } }
+    val playerState by player.state.collectAsState()
+    var loadedId by remember { mutableStateOf<String?>(null) }
+    // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
+    val shown = if (selected != null && selected.id == loadedId) {
+        playerState
+    } else {
+        PlayerState(PlayerStatus.IDLE, 0, selected?.durationMs, playerState.speed, null)
+    }
+
+    val showDetail = selectedId != null
+    // Single pane: system Back (and the detail's Back arrow) returns to the list (UI-SPEC Shell).
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = !twoPane && showDetail,
+        onBackCompleted = { library.select(null) },
+    )
+
+    val base = calculatePaneScaffoldDirective(info)
+    val directive = if (twoPane) {
+        base.copy(maxHorizontalPartitions = 2, defaultPanePreferredWidth = 360.dp)
+    } else {
+        base.copy(maxHorizontalPartitions = 1)
+    }
+    val expanded = PaneAdaptedValue.Expanded
+    val hidden = PaneAdaptedValue.Hidden
+    val value = when {
+        twoPane -> ThreePaneScaffoldValue(primary = expanded, secondary = expanded, tertiary = hidden)
+        showDetail -> ThreePaneScaffoldValue(primary = expanded, secondary = hidden, tertiary = hidden)
+        else -> ThreePaneScaffoldValue(primary = hidden, secondary = expanded, tertiary = hidden)
+    }
+    val listState = rememberLazyListState()
+
+    ListDetailPaneScaffold(
+        directive = directive,
+        value = value,
+        listPane = {
+            AnimatedPane(Modifier.testTag(LIST_PANE_TAG)) {
+                LibraryScreen(
+                    state = LibraryUiState(
+                        rows = rows,
+                        selectedId = if (twoPane) selectedId else null,
+                        syncing = syncing,
+                        empty = empty,
+                        lastSyncedAtMs = lastSynced,
+                        nowMs = System.currentTimeMillis(),
+                    ),
+                    actions = LibraryActions(
+                        onOpen = library::select,
+                        onRetry = library::retryDownload,
+                        onImport = onImportRequest,
+                        onSyncNow = library::syncNow,
+                    ),
+                    compact = !twoPane,
+                    importNotices = library.importResults,
+                    listState = listState,
+                )
+            }
+        },
+        detailPane = {
+            AnimatedPane(Modifier.testTag(DETAIL_PANE_TAG)) {
+                RecordingDetail(
+                    row = selected,
+                    player = shown,
+                    actions = DetailActions(
+                        onPlayPause = {
+                            val id = selected?.id
+                            when {
+                                id == null -> Unit
+                                id != loadedId -> {
+                                    loadedId = id
+                                    library.play(id, player)
+                                }
+                                playerState.status == PlayerStatus.PLAYING -> player.pause()
+                                else -> player.play()
+                            }
+                        },
+                        onSeek = player::seekTo,
+                        onSkip = player::skipBy,
+                        onSpeed = player::setSpeed,
+                        onRetryDownload = library::retryDownload,
+                        onRetryPlayback = { selected?.id?.let { library.play(it, player) } },
+                    ),
+                    onBack = if (twoPane) null else ({ library.select(null) }),
+                )
+            }
+        },
+    )
+}

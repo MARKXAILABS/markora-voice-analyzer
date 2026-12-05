@@ -10,7 +10,13 @@ class FakePlayer(initial: PlayerState = PlayerState(PlayerStatus.IDLE, 0, null, 
     override val state = MutableStateFlow(initial)
     val calls = mutableListOf<String>()
 
-    override suspend fun load(path: String, durationHintMs: Long?) { calls += "load($durationHintMs)" }
+    /** Every loaded path, in order (02-08: the shell must hand the hash-named vault file over). */
+    val loads = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    override suspend fun load(path: String, durationHintMs: Long?) {
+        loads += path
+        calls += "load($durationHintMs)"
+    }
     override fun play() { calls += "play" }
     override fun pause() { calls += "pause" }
     override fun seekTo(ms: Long) { calls += "seekTo($ms)" }

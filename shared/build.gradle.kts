@@ -62,6 +62,15 @@ kotlin {
                 // C-02: their types appear in signatures the hosts call (AppGraph, PlaudSource), so api.
                 api(libs.ktor.client.core)
                 api(libs.kotlinx.coroutines.core)
+                // C-02 (02-08): WindowAdaptiveInfo is in the AdaptiveShell signature the hosts call.
+                api(libs.compose.adaptive)
+                api(libs.compose.adaptive.layout)
+                api(libs.compose.adaptive.navigation)
+                implementation(libs.compose.adaptive.navigation.suite)
+                implementation(libs.navigation.compose)
+                implementation(libs.lifecycle.viewmodel.compose)
+                // System Back from the one-pane detail; already resolved transitively by navigation-compose.
+                implementation(libs.navigationevent.compose)
                 implementation(libs.ktor.client.content.negotiation)
                 implementation(libs.ktor.serialization.kotlinx.json)
                 implementation(libs.kotlinx.serialization.json)
