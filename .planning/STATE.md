@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-03-PLAN.md
-last_updated: "2026-12-05T15:29:15.915Z"
+stopped_at: Completed 02-04-PLAN.md
+last_updated: "2026-12-05T15:54:15.556Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 236da757acf38aaef8f9e61e0b94f07e6cdc025c
+state_head: e604be346e67a50a2120f32d649a265055339eb6
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 19
+  completed_plans: 20
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 4 of 20
+Plan: 5 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -62,6 +62,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P01 | 23min | 3 tasks | 65 files |
 | Phase 02 P02 | 20 min | 2 tasks | 9 files |
 | Phase 02 P03 | 11 min | 3 tasks | 8 files |
+| Phase 02 P04 | 19 min | 3 tasks | 24 files |
 
 ## Accumulated Context
 
@@ -86,6 +87,12 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-02: deriveVaultState maps RUNNING+RESOLVING/unset to Downloading and RUNNING+COMMITTING to Verifying; DONE/unknown job = no job
 - [Phase 02]: 02-03: refreshAfter401 re-reads PLAUD_GRANT under one mutex; rotated grant persisted before use; lost reply retried once with the same refresh token; invalid_grant keeps the grant and sets NeedsReconnect
 - [Phase 02]: 02-03: callback consumes pending on first read; state (constant-time) checked before error/code; 4xx at code exchange = Rejected(EXCHANGE_REFUSED)
+- [Phase 02]: 02-04: no-delete scan uses git :(glob) pathspecs and also bans case-insensitive DELETE/DROP, REPLACE (bypasses delete triggers), Files.move, moveTo, overwrite=true
+- [Phase 02]: 02-04: recursive_triggers not enabled (per-connection); REPLACE bypass closed by the scan
+- [Phase 02]: 02-04: a 416 whose total equals the kept partial verifies the partial instead of re-downloading
+- [Phase 02]: 02-04: enqueue re-queues DONE jobs of not-safe recordings so startup-check losses re-download
+- [Phase 02]: 02-04: auth loss parks downloads WAITING_REMOTE with errorKind AUTH
+- [Phase 02]: 02-04: a lost recording is never rebound to different bytes (Failed VERIFY_FAILED)
 
 ### Pending Todos
 
@@ -119,6 +126,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T15:29:15.896Z
-Stopped at: Completed 02-03-PLAN.md
+Last session: 2026-12-05T15:54:15.537Z
+Stopped at: Completed 02-04-PLAN.md
 Resume file: None
