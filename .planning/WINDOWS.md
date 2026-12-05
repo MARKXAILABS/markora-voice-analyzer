@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 3
+open_count: 6
 waived_count: 0
-fixed_count: 2
-total_count: 5
-last_updated: 2026-12-05T16:52:20.259Z
+fixed_count: 3
+total_count: 9
+last_updated: 2026-12-05T17:18:02.163Z
 ---
 
 # Broken Windows Ledger
@@ -18,8 +18,12 @@ last_updated: 2026-12-05T16:52:20.259Z
 | 1 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultStore.kt |  | VaultStore.commit stores Ogg only (other formats Rejected UNSUPPORTED_FORMAT) until the 02-06 AudioSniffer supplies ext/mime | fixed |  | 2026-12-05T15:02:19.874Z | 2026-12-05T16:35:22.853Z |
 | 2 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-01 done_requires_ci_gate: phase PR full CI lane not yet run on a head containing 02-01 (branch not pushed by the executor) | fixed |  | 2026-12-05T15:02:19.998Z | 2026-12-05T16:52:20.259Z |
 | 3 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-07: three copy strings not in the UI-SPEC contract need operator approval: malformed-key inline error, Show key / Hide key reveal toggle | open |  | 2026-12-05T16:49:57.581Z |  |
-| 4 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt |  | 02-07: KeyTestResult folds 429 and 5xx into UNREACHABLE (per plan), so the distinct UI-SPEC lines 'Test: 429' / 'Test: 5xx' cannot be chosen; 02-08 must carry the status or accept one line | open |  | 2026-12-05T16:49:57.695Z |  |
+| 4 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt |  | 02-07: KeyTestResult folds 429 and 5xx into UNREACHABLE (per plan), so the distinct UI-SPEC lines 'Test: 429' / 'Test: 5xx' cannot be chosen; 02-08 must carry the status or accept one line | fixed |  | 2026-12-05T16:49:57.695Z | 2026-12-05T17:17:39.850Z |
 | 5 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-07: confirm dialogs do not move initial focus to the safe button (UI-SPEC 'default focus first') | open |  | 2026-12-05T16:49:57.810Z |  |
+| 6 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-08 done_requires_ci_gate: full CI lane not yet run on a head containing 02-08 (branch not pushed by the executor) | open |  | 2026-12-05T17:18:01.814Z |  |
+| 7 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt |  | 02-08: importResults emits commonMain ImportNotice (not ImportBatchResult) and play takes (id, player); hosts 02-11/02-12 consume these shapes | open |  | 2026-12-05T17:18:01.928Z |  |
+| 8 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt |  | 02-08: detail metadata lacks the UI-SPEC '· verified {date}' suffix (no verifiedAt on LibraryRow yet) | open |  | 2026-12-05T17:18:02.047Z |  |
+| 9 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt |  | 02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20 | open |  | 2026-12-05T17:18:02.163Z |  |
 
 ````json
 [
@@ -69,10 +73,10 @@ last_updated: 2026-12-05T16:52:20.259Z
     "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt",
     "line": null,
     "description": "02-07: KeyTestResult folds 429 and 5xx into UNREACHABLE (per plan), so the distinct UI-SPEC lines 'Test: 429' / 'Test: 5xx' cannot be chosen; 02-08 must carry the status or accept one line",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T16:49:57.695Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T17:17:39.850Z",
     "milestone": "v1.0"
   },
   {
@@ -85,6 +89,58 @@ last_updated: 2026-12-05T16:52:20.259Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T16:49:57.810Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 6,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-08 done_requires_ci_gate: full CI lane not yet run on a head containing 02-08 (branch not pushed by the executor)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:01.814Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 7,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt",
+    "line": null,
+    "description": "02-08: importResults emits commonMain ImportNotice (not ImportBatchResult) and play takes (id, player); hosts 02-11/02-12 consume these shapes",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:01.928Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 8,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt",
+    "line": null,
+    "description": "02-08: detail metadata lacks the UI-SPEC '· verified {date}' suffix (no verifiedAt on LibraryRow yet)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:02.047Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 9,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt",
+    "line": null,
+    "description": "02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:02.163Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }

@@ -109,7 +109,7 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: 7/20 plans executed
+**Plans**: 8/20 plans executed
 
 Plans:
 **Wave 1**
@@ -127,7 +127,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 02-08-PLAN.md — App assembly: AppGraph (+ engine-less create), controllers over one Room Flow, adaptive list-detail shell, host compile proof (W3)
+- [x] 02-08-PLAN.md — App assembly: AppGraph (+ engine-less create), controllers over one Room Flow, adaptive list-detail shell, host compile proof (W3)
 - [ ] 02-09-PLAN.md — Android playback: Media3 in a MediaSessionService, Android test-decode (W3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
@@ -289,7 +289,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
-| 2. Vault and Import | 7/20 | In Progress|  |
+| 2. Vault and Import | 8/20 | In Progress|  |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
