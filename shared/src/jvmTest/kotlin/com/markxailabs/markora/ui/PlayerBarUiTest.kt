@@ -1,5 +1,7 @@
 package com.markxailabs.markora.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -16,6 +18,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.test.assertTrue
 import com.markxailabs.markora.fakes.FakePlayer
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
@@ -102,5 +111,28 @@ class PlayerBarUiTest {
         bar(player)
         onNodeWithContentDescription("Seek").performSemanticsAction(SemanticsActions.SetProgress) { it(120_000f) }
         assertEquals(listOf("seekTo(120000)"), player.calls)
+    }
+
+    /**
+     * 02-18 render backstop finding: at the 400 dp cover (and the ~400 dp detail pane beside the list at 840 dp) the
+     * centred skip/play cluster ran under the trailing speed button. No two controls may overlap at any width; the
+     * cluster stays centred where it fits (1200 dp).
+     */
+    @Test
+    fun controlsNeverOverlapAndClusterCentresWhenItFits() {
+        for (width in listOf(200, 320, 400, 1200)) runSkikoComposeUiTest(Size(width.toFloat(), 300f), Density(1f)) {
+            setContent {
+                AppTheme(darkTheme = false) {
+                    Box(Modifier.requiredSize(width.dp, 300.dp)) { PlayerBar(ready(speed = 1.75f), {}, {}, {}, {}) }
+                }
+            }
+            val boxes = listOf(
+                onNodeWithText("−15 s"), onNodeWithContentDescription("Play"), onNodeWithText("+15 s"),
+                onNodeWithContentDescription("Playback speed 1.75×"),
+            ).map { it.fetchSemanticsNode().boundsInRoot }
+            for (i in boxes.indices) for (j in i + 1 until boxes.size) assertTrue(!boxes[i].overlaps(boxes[j]), "$width dp: controls overlap (${boxes[i]}, ${boxes[j]})")
+            for (b in boxes) assertTrue(b.left >= 0f && b.right <= width + 0.5f, "$width dp: a control leaves the bar ($b)")
+            if (width == 1200) assertTrue(abs(boxes[1].center.x - width / 2f) <= 1f, "1200 dp: Play is not centred (${boxes[1].center.x})")
+        }
     }
 }
