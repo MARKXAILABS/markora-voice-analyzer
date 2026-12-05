@@ -1,8 +1,13 @@
 package com.markxailabs.markora.desktop
 
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +20,7 @@ import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.DragData
 import androidx.compose.ui.draganddrop.dragData
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.markxailabs.markora.App
@@ -58,7 +64,12 @@ fun main(args: Array<String>) {
                         ConsentMarker.accept(dir)
                         consentAccepted = true
                     },
-                    status = status,
+                    content = {
+                        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(AppConfig.APP_NAME, style = MaterialTheme.typography.headlineMedium)
+                            if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    },
                 )
             }
         }

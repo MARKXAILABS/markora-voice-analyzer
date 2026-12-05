@@ -32,6 +32,10 @@ android {
 dependencies {
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
+    // 02-20: the host's own App content slot (Column + Text) until 02-12 passes AdaptiveShell. Already in :shared's
+    // runtime closure, so the shipped classpath (and the licence gate) is unchanged.
+    implementation(libs.compose.foundation)
+    implementation(libs.material3)
     // D-20: service-owned ExoPlayer behind a MediaSession; the UI talks to it through a MediaController.
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
