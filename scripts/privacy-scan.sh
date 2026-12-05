@@ -23,10 +23,14 @@ CLASSES="home email phone-in phone-intl token"
 # Sets P to the -e arguments of one class (ERE syntax that PCRE reads the same way).
 patterns() {
   case $1 in
-    home) P=(-e '/Users/[A-Za-z0-9._-]+') ;;
+    # macOS paths are case-insensitive, so match /users/ too; plus Windows C:\Users\<name>.
+    home) P=(-e '/[Uu][Ss][Ee][Rr][Ss]/[A-Za-z0-9._-]+'
+             -e '[A-Za-z]:\\[Uu][Ss][Ee][Rr][Ss]\\[A-Za-z0-9._-]+') ;;
     email) P=(-e '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}') ;;
-    phone-in) P=(-e '(^|[^0-9A-Za-z+/=_.-])(\+91[ -]?)?[6-9][0-9]{4}[ -]?[0-9]{5}([^0-9A-Za-z/_-]|$)') ;;
-    phone-intl) P=(-e '(^|[^0-9A-Za-z])\+[1-9][0-9]{0,3}([ -]?[0-9]){7,12}([^0-9]|$)') ;;
+    # Indian mobile: optional +91 / 91 / trunk 0, then 10 digits from [6-9] as 5-5, 3-3-4 or contiguous.
+    phone-in) P=(-e '(^|[^0-9A-Za-z+/=_.-])(\+?91[ -]?|0)?[6-9][0-9]{2}([0-9]{2}[ -]?[0-9]{5}|[ -]?[0-9]{3}[ -]?[0-9]{4})([^0-9A-Za-z/_-]|$)') ;;
+    phone-intl) P=(-e '(^|[^0-9A-Za-z])\+[1-9][0-9]{0,3}([ -]?[0-9]){7,12}([^0-9]|$)'
+                   -e '(^|[^0-9A-Za-z])\(?[0-9]{3}\)?[ -][0-9]{3}-[0-9]{4}([^0-9]|$)') ;;
     token) P=(-e 'Bearer [A-Za-z0-9._~+/=-]{20,}'
               -e 'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
               -e 'X-Amz-(Signature|Credential)=[A-Za-z0-9%/_-]{16,}'
@@ -44,9 +48,18 @@ trap 'rm -f "$hits"' EXIT
 report() { # <class> <rev label> [where]
   awk -v c="$1" -v rev="$2" -v where="${3:-}" '
     function allowed(m) {
-      if (c == "home") return m == "/Users/Shared"
+      # The two exact lowercase matches are REST API URL paths in planning docs, not home directories:
+      # GitHub (gh api /users/<public org>/...) and the Plaud partner API (/open/partner/users/access-token).
+      if (c == "home") return tolower(m) == "/users/shared" || m == "/users/access-token" || m == "/users/MARKXAILABS"
       if (c == "email") return m ~ /@users\.noreply\.github\.com$/ || m == "noreply@github.com" ||
                                m == "noreply@anthropic.com" || m ~ /@example\.(com|org|net)$/
+      # The phase-1 code review (WR-01) quotes the synthetic sequential and 555-01xx examples it planted;
+      # allowed only in that one file, so the same digits anywhere else still hit.
+      if (c ~ /^phone-/ && path == ".planning/phases/01-proof-gates-and-scaffold/01-REVIEW.md") {
+        d = m; gsub(/[^0-9]/, "", d)
+        s = "98765" "43210"  # split so this file does not match itself
+        return d == s || d == "0" s || d == "91" s || d == "415" "555" "0123"
+      }
       return 0
     }
     {

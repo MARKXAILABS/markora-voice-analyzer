@@ -24,7 +24,14 @@ PHONE_IN = "+91 " + "98765" + " 43210"
 PHONE_BARE = "98765" + "43210"
 PHONE_INTL = "+44 " + "20" + "7946" + "0958"
 TOKEN = "sk-" + "ant-" + "Ab1_" * 6
-PLANTED = [NAME, HOME_PATH, EMAIL, PHONE_IN, PHONE_BARE, PHONE_INTL.replace(" ", ""), "7946" + "0958", TOKEN]
+PHONE_TRUNK0 = "0" + PHONE_BARE
+PHONE_91 = "91" + PHONE_BARE
+PHONE_334 = "987 " + "654 " + "3210"
+PHONE_US = "(415) " + "555-" + "0123"
+HOME_LOWER = "/users/" + NAME
+HOME_WIN = "C:\\Users\\" + NAME
+PLANTED = [NAME, HOME_PATH, EMAIL, PHONE_IN, PHONE_BARE, PHONE_INTL.replace(" ", ""), "7946" + "0958", TOKEN,
+           PHONE_334, "555-" + "0123"]
 
 
 def git(d, *args, email=OK_ID):
@@ -105,7 +112,10 @@ def email_rules():
 
 
 def phone_rules():
-    for value, cls in [(PHONE_IN, "phone-in"), ("call " + PHONE_BARE + " now", "phone-in"), (PHONE_INTL, "phone-intl")]:
+    for value, cls in [(PHONE_IN, "phone-in"), ("call " + PHONE_BARE + " now", "phone-in"), (PHONE_INTL, "phone-intl"),
+                       ("call " + PHONE_TRUNK0, "phone-in"), (PHONE_91, "phone-in"), ("tel " + PHONE_334, "phone-in"),
+                       (PHONE_US + " office", "phone-intl"), ("cd " + HOME_LOWER + "/x", "home"),
+                       ("dir " + HOME_WIN + "\\Desktop", "home")]:
         d = repo()
         r = commit(d, {"p.txt": "x\n" + value + "\n"})
         expect(d, 1, f"HIT {cls} {r[:12]}:p.txt:2")
