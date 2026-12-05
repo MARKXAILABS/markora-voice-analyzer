@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 7
+open_count: 10
 waived_count: 0
 fixed_count: 10
-total_count: 17
-last_updated: 2026-12-05T19:44:15.415Z
+total_count: 20
+last_updated: 2026-12-05T20:00:10.753Z
 ---
 
 # Broken Windows Ledger
@@ -32,6 +32,9 @@ last_updated: 2026-12-05T19:44:15.415Z
 | 15 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-10: DOWNLOADS_NEED_ATTENTION banner's 'Show affected' act is not wired by any host (onShowAffected null, act hidden) until the 02-13 Filters work | fixed |  | 2026-12-05T18:26:07.699Z | 2026-12-05T19:44:15.415Z |
 | 16 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-10: Sync details block is always shown under the Plaud row instead of an expandable section (UI-SPEC 'Sync details'); needs operator OK or a follow-up | open |  | 2026-12-05T18:26:07.816Z |  |
 | 17 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green | fixed |  | 2026-12-05T18:26:07.929Z | 2026-12-05T18:50:55.204Z |
+| 18 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:00:10.526Z |  |
+| 19 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-14 (from 02-06): refusal copy needs an operator/UI-SPEC decision: (a) files past the 50-file cap read TOO_LARGE 'Not enough storage to import this file.' (proposed: 'Only 50 files can be imported at once. Import this one again.'); (b) a refused file with no name (own-app or file:// URI) is listed as 'Imported recording' in Refused files | open |  | 2026-12-05T20:00:10.639Z |  |
+| 20 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-14: UI-SPEC Import snackbar row 'In progress: Importing {n} files…' is not built by any plan (importMessage has no in-progress case); a long share or SAF import shows nothing until its result snackbar | open |  | 2026-12-05T20:00:10.753Z |  |
 
 ````json
 [
@@ -254,6 +257,45 @@ last_updated: 2026-12-05T19:44:15.415Z
     "reason": "",
     "recorded_at": "2026-12-05T18:26:07.929Z",
     "resolved_at": "2026-12-05T18:50:55.204Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 18,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:00:10.526Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 19,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt",
+    "line": null,
+    "description": "02-14 (from 02-06): refusal copy needs an operator/UI-SPEC decision: (a) files past the 50-file cap read TOO_LARGE 'Not enough storage to import this file.' (proposed: 'Only 50 files can be imported at once. Import this one again.'); (b) a refused file with no name (own-app or file:// URI) is listed as 'Imported recording' in Refused files",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:00:10.639Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 20,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt",
+    "line": null,
+    "description": "02-14: UI-SPEC Import snackbar row 'In progress: Importing {n} files…' is not built by any plan (importMessage has no in-progress case); a long share or SAF import shows nothing until its result snackbar",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:00:10.753Z",
+    "resolved_at": null,
     "milestone": "v1.0"
   }
 ]
