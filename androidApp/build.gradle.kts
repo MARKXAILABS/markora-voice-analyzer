@@ -51,4 +51,9 @@ licensee {
     allow("BSD-2-Clause")
     allow("BSD-3-Clause")
     allow("ISC")
+    // Reasoned single allowance: slf4j-api's POM names "MIT" but gives the URL opensource.org/license/mit,
+    // which Licensee does not map to SPDX. Transitive via the Ktor client (02-01). Pinned to the version.
+    allowDependency("org.slf4j", "slf4j-api", "2.0.20") {
+        because("MIT licence; POM licence URL not in Licensee's SPDX map")
+    }
 }
