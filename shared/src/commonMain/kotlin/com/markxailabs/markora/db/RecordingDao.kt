@@ -108,6 +108,25 @@ interface RecordingDao {
     suspend fun markMissed(accountId: String, fileIds: List<String>, nowMs: Long): Int
 
     /**
+     * Folder mirror (D-23): files a Plaud recording into a mirrored folder only while the user has never moved it
+     * (`folderHlc` null); a user's move always wins. Only the folder column changes.
+     */
+    @Query(
+        """UPDATE recording SET folderId = :folderId
+           WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND sourceKey = :fileId
+             AND folderHlc IS NULL AND folderId IS NOT :folderId""",
+    )
+    suspend fun setPlaudFolder(accountId: String, fileId: String, folderId: String): Int
+
+    /** Folder mirror (D-23): a recording Plaud no longer files anywhere is unfiled, again only while the user never moved it. */
+    @Query(
+        """UPDATE recording SET folderId = NULL
+           WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND folderHlc IS NULL AND folderId IS NOT NULL
+             AND sourceKey NOT IN (:filedIds)""",
+    )
+    suspend fun unfilePlaudExcept(accountId: String, filedIds: List<String>): Int
+
+    /**
      * Sync details counts (C-07, D-06), all queries over this account's Plaud rows: in library = still listed;
      * safe = the derived predicate; no longer listed = `remoteGoneAtMs` set; duplicates hidden = `duplicateOfId` set.
      * Plaud's own total is `sync_state.lastRemoteCount`. Re-emits whenever recording or audio_blob changes.

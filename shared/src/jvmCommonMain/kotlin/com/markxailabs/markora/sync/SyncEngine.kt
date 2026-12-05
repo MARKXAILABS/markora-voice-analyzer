@@ -156,7 +156,41 @@ class SyncEngine(
         AppLog.fact("PAGE limit_accepted", PlaudConstants.LIST_PAGE_SIZE.toString()) // page 1 came back with no tool error
         AppLog.fact("O-2 coverage", coverageKeys(meta))
         AppLog.event("sync", "outcome" to outcome.name, "seen" to seen.size, "missing" to missing, "pages" to pages)
+        // Folders follow only a list that was applied; a zero/drop/unconfirmed list changes nothing, folders included.
+        if (outcome == SyncOutcome.OK || outcome == SyncOutcome.MISMATCH) mirrorFolders(accountId, account.externalUserId)
         return outcome
+    }
+
+    /**
+     * Folder mirror (C-07, D-23): Plaud folders become `PLAUD` folder rows (id from the `plaud-folder:` key) and a
+     * recording's folder follows Plaud only while the user has never moved it (`folderHlc` null). All writes land in
+     * one transaction after every `list_folder` call succeeded. A failure never fails the recordings sync: it only
+     * records the error kind (API_CHANGED for a changed reply), and the next sync tries again.
+     */
+    private suspend fun mirrorFolders(accountId: String, externalUserId: String) {
+        val folders = try {
+            plaud.listFolders()
+        } catch (e: PlaudError) {
+            writeState(accountId) { it.copy(lastErrorKind = errorKind(e)) }
+            AppLog.event("sync.folders", "error" to errorKind(e))
+            return
+        }
+        val now = clock.nowMs()
+        var moved = 0
+        db.withWriteTransaction {
+            val recordings = db.recordingDao()
+            val filed = ArrayList<String>()
+            for (f in folders) {
+                val id = Ids.fromNaturalKey("plaud-folder:$externalUserId/${f.id}")
+                db.folderDao().upsertPlaud(id, accountId, f.id, f.name, now)
+                for (fileId in f.fileIds) {
+                    moved += recordings.setPlaudFolder(accountId, fileId, id)
+                    filed += fileId
+                }
+            }
+            moved += recordings.unfilePlaudExcept(accountId, filed)
+        }
+        AppLog.event("sync.folders", "folders" to folders.size, "moved" to moved)
     }
 
     /** An interrupted list (C-07): INCOMPLETE and the error kind; no guard runs and no row is marked. */

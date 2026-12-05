@@ -11,7 +11,9 @@ import io.ktor.http.Parameters
 import io.ktor.http.Url
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
+import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.JsonArray
@@ -73,6 +75,27 @@ class FakePlaud(
      * that carries [SENTINEL_KEY], so any path that shows or logs provider text is caught.
      */
     @Volatile var listToolError: String? = null
+
+    /** 02-10: every JSON-RPC reply goes out as `text/event-stream`: a comment, a notification, then the reply split over data lines. */
+    @Volatile var sse = false
+
+    /** 02-10 drift knobs: the `schema_version` sent, and one field removed from every listed item. */
+    @Volatile var schemaVersion = "1"
+    @Volatile var dropItemField: String? = null
+
+    /** 02-10: `list_recordings` answers with this many bytes, streamed with no Content-Length ([oversizeDeclared]: with one). */
+    @Volatile var oversizeBytes: Int? = null
+    @Volatile var oversizeDeclared = false
+
+    /** Bytes of an oversized reply actually produced: the client must stop reading near the cap. */
+    val oversizeWritten = java.util.concurrent.atomic.AtomicLong()
+
+    /** 02-10: Plaud folders for `list_folder` (top level: folders and unfiled files; a folder's children: its files). */
+    class Folder(val id: String, val name: String, val fileIds: List<String>)
+    val folders = mutableListOf<Folder>()
+
+    /** 02-10: `list_folder` answers `isError: true` with this code. */
+    @Volatile var folderToolError: String? = null
     private val session = "sess-7f1c"
 
     fun presignedUrl(fileId: String) =
@@ -106,6 +129,7 @@ class FakePlaud(
             "tools/call" -> {
                 val params = msg["params"]!!.jsonObject
                 if (params["name"]!!.jsonPrimitive.content == "list_recordings") {
+                    oversizeBytes?.let { return oversized(it) }
                     if (listDelayMs > 0) delay(listDelayMs)
                     val cursor = params["arguments"]?.jsonObject?.get("cursor")?.jsonPrimitive?.content
                     if (cursor != null && cursor == failListAtCursor) throw IOException("connection reset")
@@ -118,6 +142,18 @@ class FakePlaud(
             put("jsonrpc", "2.0")
             put("id", id)
             put("result", result)
+        }
+        if (sse) {
+            val text = reply.toString()
+            val cut = text.indexOf(',') + 1 // the reply split across two data lines, joined by the client with "\n"
+            val body = ": keep-alive\n" +
+                "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\n\n" +
+                "event: message\ndata: ${text.substring(0, cut)}\ndata: ${text.substring(cut)}\n\n"
+            return respond(
+                body,
+                HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType to listOf("text/event-stream; charset=utf-8"), "Mcp-Session-Id" to listOf(session)),
+            )
         }
         respond(
             reply.toString(),
@@ -151,7 +187,7 @@ class FakePlaud(
                 val page = recordings.drop(start).take(limit)
                 val next = start + page.size
                 buildJsonObject {
-                    put("schema_version", "1")
+                    put("schema_version", schemaVersion)
                     put("recordings", buildJsonArray {
                         for (rec in page) add(buildJsonObject {
                             put("file_id", rec.fileId)
@@ -161,12 +197,34 @@ class FakePlaud(
                             put("duration_ms", rec.durationMs)
                             putJsonArray("content_types") { add(JsonPrimitive("AUDIO")); add(JsonPrimitive("SUMMARY")) }
                             putJsonObject("extra") { put("download_url", presignedUrl(rec.fileId)) }
-                        })
+                        }.let { item -> dropItemField?.let { JsonObject(item - it) } ?: item })
                     })
                     if (next < recordings.size) put("next_cursor", next.toString())
                     reportedTotal?.let { put("total", it) }
                     putJsonObject("coverage") { put("complete", next >= recordings.size) }
                     putJsonArray("sources") { add(JsonPrimitive("note")) }
+                }
+            }
+            "list_folder" -> {
+                folderToolError?.let { code ->
+                    return buildJsonObject {
+                        put("isError", true)
+                        putJsonObject("structuredContent") { putJsonObject("error") { put("code", code) } }
+                    }
+                }
+                val folderId = args["folder_id"]?.jsonPrimitive?.content
+                buildJsonObject {
+                    put("items", buildJsonArray {
+                        if (folderId == null) {
+                            for (f in folders) add(buildJsonObject { put("id", f.id); put("name", f.name); put("type", "folder") })
+                            val filed = folders.flatMap { it.fileIds }.toSet()
+                            for (r in recordings) if (r.fileId !in filed) add(buildJsonObject { put("file_id", r.fileId); put("type", "file") })
+                        } else {
+                            for (fileId in folders.first { it.id == folderId }.fileIds) {
+                                add(buildJsonObject { put("file_id", fileId); put("type", "file") })
+                            }
+                        }
+                    })
                 }
             }
             "get_recording" -> {
@@ -198,6 +256,32 @@ class FakePlaud(
             put("structuredContent", sc)
             put("isError", false)
         }
+    }
+
+    private fun MockRequestHandleScope.oversized(n: Int): HttpResponseData {
+        val chunk = ByteArray(64 * 1024) { ' '.code.toByte() }
+        if (oversizeDeclared) {
+            oversizeWritten.addAndGet(n.toLong())
+            return respond(ByteArray(n) { 0x20 }, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json"), HttpHeaders.ContentLength to listOf(n.toString())))
+        }
+        val channel = io.ktor.utils.io.ByteChannel()
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                var left = n
+                while (left > 0) {
+                    val k = minOf(left, chunk.size)
+                    channel.writeFully(chunk, 0, k)
+                    channel.flush()
+                    oversizeWritten.addAndGet(k.toLong())
+                    left -= k
+                }
+            } catch (e: Exception) {
+                // the reader gave up: stop producing
+            } finally {
+                channel.flushAndClose()
+            }
+        }
+        return respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
 
     /** The OAuth side (02-03); see [FakePlaudAuth]. */

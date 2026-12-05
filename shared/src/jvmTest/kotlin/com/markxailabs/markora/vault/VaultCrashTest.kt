@@ -55,6 +55,7 @@ class VaultCrashTest {
     private val plaud = object : PlaudSource {
         override suspend fun account(): PlaudAccount = error("unused")
         override suspend fun listPage(cursor: String?): PlaudPage = error("unused")
+        override suspend fun listFolders(): List<com.markxailabs.markora.plaud.PlaudFolder> = error("not used by downloads")
         override suspend fun resolveDownload(fileId: String) =
             PlaudDownload("https://${s3.host}/audio/$fileId.ogg?X-Amz-Signature=x", null, "AUDIO", true)
     }
