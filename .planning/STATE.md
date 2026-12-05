@@ -2,20 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v1.0
 milestone_name: Personal Tool
-current_phase: 2
+current_phase: 02
 current_phase_name: Vault and Import
-status: planning
-stopped_at: Phase 1 complete, ready to plan Phase 2
-last_updated: "2026-12-05T09:34:33.977Z"
+status: executing
+stopped_at: 02-18 Task 1 done (dfe87a1, 6bff520, 2c94e27); Task 2 device proofs wait on the operator after the 02-11/02-12/02-15/02-16 runs (02-18-PARTIAL.md, resume 'devices done'); Task 3 waits on every other plan + phase verification
+last_updated: "2026-12-05T21:11:54.166Z"
 last_activity: 2026-12-05
-last_activity_desc: Phase 1 complete, transitioned to Phase 2
-state_head: 320678d7c820e9c120fcdb6f71dad60319e16e47
+last_activity_desc: Phase 02 execution started
+state_head: 2c94e27761d1b9f93209c577f9e12ce90a79f17d
 progress:
   total_phases: 8
   completed_phases: 1
-  total_plans: 16
-  completed_plans: 16
-  percent: 13
+  total_plans: 36
+  completed_plans: 29
 ---
 
 # Project State
@@ -25,14 +24,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-01)
 
 **Core value:** Every Plaud recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.
-**Current focus:** Phase 1 — Proof Gates and Scaffold
+**Current focus:** Phase 02 — Vault and Import
 
 ## Current Position
 
-Phase: 2 — Vault and Import
-Plan: Not started
-Status: Ready to plan
-Last activity: 2026-12-05 — Phase 1 complete, transitioned to Phase 2
+Phase: 02 (Vault and Import) — EXECUTING
+Plan: 14 of 20
+Status: Ready to execute
+Last activity: 2026-12-05 — Phase 02 execution started
 
 Progress: [█░░░░░░░░░] 13%
 
@@ -56,6 +55,23 @@ Progress: [█░░░░░░░░░] 13%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 02 P01 | 23min | 3 tasks | 65 files |
+| Phase 02 P02 | 20 min | 2 tasks | 9 files |
+| Phase 02 P03 | 11 min | 3 tasks | 8 files |
+| Phase 02 P04 | 19 min | 3 tasks | 24 files |
+| Phase 02 P05 | 22min | 3 tasks | 20 files |
+| Phase 02 P06 | 8min | 3 tasks | 9 files |
+| Phase 02 P07 | 35min | 3 tasks | 7 files |
+| Phase 02 P08 | 22min | 2 tasks | 27 files |
+| Phase 02 P09 | 15min | 2 tasks | 8 files |
+| Phase 02 P20 | 14min | 3 tasks | 20 files |
+| Phase 02 P10 | 26 min | 3 tasks | 26 files |
+| Phase 02 P13 | 32min | 3 tasks | 23 files |
+| Phase 02 P14 | 8min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -72,6 +88,44 @@ Recent decisions affecting current work:
 - [Phase 1]: STT default is Deepgram Nova-3 C2 (`language=multi`) with the codemix script policy; ~49.7K tokens per Hinglish hour; basis=public-set, re-scored on real Plaud recordings in Phase 3 (evidence/G2-stt.md).
 - [Phase 1]: Ingest route G1 GO: official Plaud MCP route with own DCR client (evidence/G1-ingest.md). API listed 9 recordings vs 10 in the app; Phase 2 SC-1 must reconcile.
 - [Roadmap]: MVP boundary is the end of Phase 5; Phase 6 opens only after 2 weeks of logged daily use. BLE and public launch are listed under ROADMAP "Later".
+- [Phase 02]: 02-01: jvmCommon wired with explicit dependsOn (A4); hierarchy group did not reach androidMain
+- [Phase 02]: 02-01: Expectation gains optional streamSha256 so commit checks read-back SHA == stream SHA (D-13)
+- [Phase 02]: 02-01: slf4j-api 2.0.20 allowed by a version-pinned Licensee allowDependency (MIT, unmapped URL)
+- [Phase 02]: 02-01: CI gate pending — phase PR full lane must run on a head containing 0545639
+- [Phase 02]: 02-02: activeLanguage draws only the boundary; the hover/focus wash is the M3 indication on the same interactionSource (no double wash)
+- [Phase 02]: 02-02: deriveVaultState maps RUNNING+RESOLVING/unset to Downloading and RUNNING+COMMITTING to Verifying; DONE/unknown job = no job
+- [Phase 02]: 02-03: refreshAfter401 re-reads PLAUD_GRANT under one mutex; rotated grant persisted before use; lost reply retried once with the same refresh token; invalid_grant keeps the grant and sets NeedsReconnect
+- [Phase 02]: 02-03: callback consumes pending on first read; state (constant-time) checked before error/code; 4xx at code exchange = Rejected(EXCHANGE_REFUSED)
+- [Phase 02]: 02-04: no-delete scan uses git :(glob) pathspecs and also bans case-insensitive DELETE/DROP, REPLACE (bypasses delete triggers), Files.move, moveTo, overwrite=true
+- [Phase 02]: 02-04: recursive_triggers not enabled (per-connection); REPLACE bypass closed by the scan
+- [Phase 02]: 02-04: a 416 whose total equals the kept partial verifies the partial instead of re-downloading
+- [Phase 02]: 02-04: enqueue re-queues DONE jobs of not-safe recordings so startup-check losses re-download
+- [Phase 02]: 02-04: auth loss parks downloads WAITING_REMOTE with errorKind AUTH
+- [Phase 02]: 02-04: a lost recording is never rebound to different bytes (Failed VERIFY_FAILED)
+- [Phase 02]: 02-05: D-21 packaged spike GO 8/8; Ogg routes by codec (OpusHead to Concentus, Vorbis and all others to AudioToolbox via JNA)
+- [Phase 02]: 02-05: packaging must use a Temurin JDK; a Homebrew-JDK jlink image links /opt/homebrew dylibs
+- [Phase 02]: 02-06: RefuseReason TOO_LARGE uses the UI-SPEC storage line (also disk-full staging writes); batch-cap copy flagged for 02-14
+- [Phase 02]: 02-06: AudioSniffer.STORED_EXTS is the single stored-ext list; VaultVerify page-checks any Ogg and names other formats by sniff (WINDOWS #1 fixed)
+- [Phase 02]: 02-06: ImportSource gains optional sizeBytes (provider size); import id file:<sha> + insertIgnore decides races; re-import of a lost blob restores it
+- [Phase 02]: 02-07: provider keys refuse internal whitespace or >512 chars before storage (SaveResult.MALFORMED); new inline copy awaits operator approval
+- [Phase 02]: 02-07: key test is prepareGet(constant URL).execute{status}; body never read; Anthropic GET /v1/models with no query
+- [Phase 02]: 02-07: SecretStore Unavailable always renders Keychain locked, Corrupt renders No key
+- [Phase 02]: 02-08: KeyTestResult splits 429/5xx (RATE_LIMITED/PROVIDER_ERROR), both still statusKind UNREACHABLE; KeyStatus carries the result for the Test line (WINDOWS #4 fixed)
+- [Phase 02]: 02-08: LibraryController.importResults emits commonMain ImportNotice and play(id, player); the shell owns the one Player
+- [Phase 02]: 02-09: Android playback is service-owned (Media3 MediaSessionService + ExoPlayer); AndroidPlayer(context) is a disposable MediaController, AndroidDecodeCheck() is headless MediaExtractor+MediaCodec; codec routing proven on device via trackMime/lastMime
+- [Phase 02]: 02-20: SettingsController takes plaudAuth as PlaudTokenManager (disconnect lives only there); same C-13 position
+- [Phase 02]: 02-20: destructive confirms go only through AppTheme.ConfirmDialog (safe button focused on open); ConfirmDialogFocusTest pins the census
+- [Phase 02]: 02-20: controller state types holding user data redact title/name in toString (T-12)
+- [Phase 02]: 02-10: sync guards decide on a pre-list known-set snapshot and apply in one write transaction; INCOMPLETE page held in memory (no v1 column)
+- [Phase 02]: 02-10: Plaud folder mirror runs only after an applied list; a user's move (folderHlc) always wins; mirror failure is non-fatal (lastErrorKind)
+- [Phase 02]: 02-13: folder column uses M3 adaptive V2 window size classes (V1 has no 1200dp class)
+- [Phase 02]: 02-13: a soft-deleted folder's recordings read as Unfiled; folderId is never rewritten, Undo is one UPDATE
+- [Phase 02]: 02-14: LibraryController.importResults is a Channel(8, DROP_OLDEST) read as a Flow so a notice posted before the library shows (cold-start share) still reaches its snackbar
+- [Phase 02]: 02-14: host refusals (own-app/non-content URIs, files past the 50 cap) go through LibraryController.import(sources, refused) into the same batch snackbar; batch-cap copy left to the operator (WINDOWS #19)
+- [Phase 02]: 02-15: Mac DriveAuth is built by the host before the graph; HttpClients.create() keeps the OkHttp engine inside :shared (C-02)
+- [Phase 02]: 02-15: PlatformServices.isMac (DesktopPlatform true) replaces the os.name check; KEYCHAIN_LOCKED keys off it
+- [Phase 02]: 02-15: D-18 spike output lives at ~/<APP_NAME>-private/phase2/drive-spike.txt, not $TMPDIR (operator Terminal and agent shell differ)
+- [Phase 02]: 02-15: DriveAuth gains restore() (offline grant-presence read, default no-op) so the Drive row is right after a restart
 
 ### Pending Todos
 
@@ -84,6 +138,9 @@ None yet.
 - [Phase 1]: Note the Plaud firmware version before updating; firmware updates are allowed (cloud route does not depend on firmware; optional BLE route may break, accepted).
 - [Phase 1]: Toolchain missing on this Mac (no JDK, no Android SDK packages); Phase 1 installs temurin@21, platforms;android-36, build-tools;36.0.0.
 - [Phase 2]: UNVERIFIED: the Drive inbox folder may not see user-uploaded files under `drive.file`; check before planning (Picker fallback).
+- 02-11 Task 3 (checkpoint:human-action): operator runs the packaged Mac app against the real Plaud account; steps in 02-11-PARTIAL.md; resume signal 'mac-run done'
+- 02-12 Task 3: operator's Galaxy Z Fold run (device suites via am instrument, real Plaud end to end, fold mid-playback, window widths) — see 02-12-PARTIAL.md
+- 02-16 blocked: Task 1 precondition (SC-1 FACT lines blocks from 02-11/02-12 runs) unmet, then Task 2 operator same-session SC-1 run; see 02-16-PARTIAL.md, resume 'sc1 done'
 
 ### Quick Tasks Completed
 
@@ -105,6 +162,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-01
-Stopped at: Phase 1 complete, ready to plan Phase 2
-Resume file: None
+Last session: 2026-12-05T21:11:54.134Z
+Stopped at: 02-18 Task 1 done (dfe87a1, 6bff520, 2c94e27); Task 2 device proofs wait on the operator after the 02-11/02-12/02-15/02-16 runs (02-18-PARTIAL.md, resume 'devices done'); Task 3 waits on every other plan + phase verification
+Resume file: .planning/phases/02-vault-and-import/02-18-PARTIAL.md

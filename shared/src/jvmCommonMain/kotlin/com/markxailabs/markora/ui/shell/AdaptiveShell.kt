@@ -1,0 +1,369 @@
+package com.markxailabs.markora.ui.shell
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.markxailabs.markora.library.FolderFilter
+import com.markxailabs.markora.ui.library.FolderPane
+import kotlinx.coroutines.launch
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.WindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.layout.AnimatedPane
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
+import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldValue
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.markxailabs.markora.app.LibraryController
+import com.markxailabs.markora.app.LibraryRoute
+import com.markxailabs.markora.app.RecordingRoute
+import com.markxailabs.markora.app.SettingsController
+import com.markxailabs.markora.app.SettingsRoute
+import com.markxailabs.markora.player.Player
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.ui.Glyphs
+import com.markxailabs.markora.ui.detail.DetailActions
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.ui.library.DateText
+import com.markxailabs.markora.ui.library.LibraryActions
+import com.markxailabs.markora.ui.library.LibraryScreen
+import com.markxailabs.markora.ui.library.LibraryUiState
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.settings.AccountState
+import com.markxailabs.markora.ui.settings.SettingsScreen
+import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.vault.VaultState
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
+const val LIST_PANE_TAG = "list-pane"
+const val DETAIL_PANE_TAG = "detail-pane"
+const val FOLDER_COLUMN_TAG = "folder-column"
+
+/** UI-SPEC assumption 5 / D-25: two panes from 600 dp (the Fold inner screen), one below. */
+fun isTwoPane(info: WindowAdaptiveInfo): Boolean = info.windowSizeClass.isWidthAtLeastBreakpoint(600)
+
+/** UI-SPEC assumption 6: the folder column is permanent from 1200 dp (a wide Mac window); a drawer below. */
+fun hasFolderColumn(info: WindowAdaptiveInfo): Boolean = info.windowSizeClass.isWidthAtLeastBreakpoint(1200)
+
+const val FOLDER_COLUMN_WIDTH_DP = 240
+
+/** System zone and locale, 12/24 h from the locale (UI-SPEC Row). Read once per composition of the shell. */
+object SystemDateText : DateText {
+    private fun zone() = ZoneId.systemDefault()
+    private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    private val date = DateTimeFormatter.ofPattern("EEE d MMM yyyy")
+    private val chipDay = DateTimeFormatter.ofPattern("d MMM yyyy")
+
+    override fun time(ms: Long): String = time.format(Instant.ofEpochMilli(ms).atZone(zone()))
+    override fun dateTime(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone()).let { "${date.format(it)}, ${time.format(it)}" }
+    override fun day(epochDay: Long): String = chipDay.format(LocalDate.ofEpochDay(epochDay))
+}
+
+/**
+ * The app shell (C-13, D-25): a navigation suite (bottom bar on compact, rail from 600 dp; Library and
+ * Settings, the selected one with its filled glyph and weight 600) around a type-safe NavHost, and the library
+ * as a list-detail scaffold (two panes from 600 dp, list 360 dp; one pane below, the detail covering the list
+ * with Back). It takes controllers, never the AppGraph, and owns the one [Player] it gets from [newPlayer]
+ * (closed when the shell leaves composition); no ViewModel or Activity holds an engine (D-29).
+ * [windowAdaptiveInfo] is injectable so tests render any width. Each emission of [openSettings] navigates to
+ * Settings (a host action outside the window's own navigation).
+ */
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+fun AdaptiveShell(
+    library: LibraryController,
+    settings: SettingsController,
+    newPlayer: () -> Player,
+    onImportRequest: () -> Unit = {},
+    // V2 breakpoints: the default (V1) tops out at 840 dp, so the 1200 dp folder column would never appear.
+    windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfoV2(),
+    openSettings: Flow<Unit> = emptyFlow(),
+) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val onSettings = entry?.destination?.hasRoute<SettingsRoute>() == true
+    val twoPane = isTwoPane(windowAdaptiveInfo)
+
+    fun goTo(route: Any) = nav.navigate(route) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+    // A host request to show Settings (the Mac tray's "Plaud sign-in expired. Reconnect…", UI-SPEC E8).
+    LaunchedEffect(openSettings) { openSettings.collect { goTo(SettingsRoute) } }
+
+    CompositionLocalProvider(LocalDateText provides SystemDateText) {
+        NavigationSuiteScaffold(
+            navigationSuiteItems = {
+                item(
+                    selected = !onSettings,
+                    onClick = { goTo(LibraryRoute) },
+                    icon = { NavGlyph(if (!onSettings) Glyphs.LibraryMusicFilled else Glyphs.LibraryMusic) },
+                    label = { Text("Library", fontWeight = if (!onSettings) FontWeight.SemiBold else FontWeight.Normal) },
+                )
+                item(
+                    selected = onSettings,
+                    onClick = { goTo(SettingsRoute) },
+                    icon = { NavGlyph(if (onSettings) Glyphs.SettingsFilled else Glyphs.Settings) },
+                    label = { Text("Settings", fontWeight = if (onSettings) FontWeight.SemiBold else FontWeight.Normal) },
+                )
+            },
+            layoutType = if (twoPane) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
+        ) {
+            NavHost(nav, startDestination = LibraryRoute) {
+                composable<LibraryRoute> { LibraryPanes(library, settings, newPlayer, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
+                composable<RecordingRoute> { e ->
+                    val id = e.toRoute<RecordingRoute>().id
+                    LaunchedEffect(id) { library.select(id) }
+                    LibraryPanes(library, settings, newPlayer, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
+                }
+                composable<SettingsRoute> {
+                    val state by settings.state.collectAsState()
+                    SettingsScreen(state, settings.actions)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavGlyph(g: androidx.compose.ui.graphics.vector.ImageVector) =
+    Icon(g, contentDescription = null, modifier = Modifier.testTag(glyphTag(g)))
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun LibraryPanes(
+    library: LibraryController,
+    settings: SettingsController,
+    newPlayer: () -> Player,
+    onImportRequest: () -> Unit,
+    info: WindowAdaptiveInfo,
+    onShowSyncDetails: () -> Unit,
+) {
+    val rows by library.rows.collectAsState()
+    val visible by library.visible.collectAsState()
+    val alerts by library.alerts.collectAsState()
+    val account by settings.state.collectAsState()
+    val selectedId by library.selected.collectAsState()
+    val syncing by library.syncing.collectAsState()
+    val empty by library.empty.collectAsState()
+    val lastSynced by library.lastSyncedAtMs.collectAsState()
+    val query by library.query.collectAsState()
+    val calendarOpen by library.calendarOpen.collectAsState()
+    val twoPane = isTwoPane(info)
+    val engine = library.engine
+    var month by remember { mutableStateOf(YearMonth.from(engine.today())) }
+    // Counts come from the same Room Flow as the list (E2-loading): no separate query, no spinner.
+    val grid = remember(rows, month, query.dayEpoch) { engine.monthGrid(month, engine.countsByDay(rows), query.dayEpoch) }
+    val selected = rows.firstOrNull { it.id == selectedId }
+    val folders by library.folders.collectAsState()
+    val column = hasFolderColumn(info)
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val title = when (val f = query.folder) {
+        FolderFilter.All -> "All recordings"
+        FolderFilter.Unfiled -> "Unfiled"
+        is FolderFilter.Id -> folders.firstOrNull { it.id == f.id }?.name ?: "All recordings"
+    }
+
+    val player = remember { newPlayer() }
+    DisposableEffect(player) { onDispose { player.close() } }
+    // The last speed survives a restart (UI-SPEC assumption 12); both engines keep it across loads.
+    LaunchedEffect(player) {
+        val saved = library.playbackSpeed.value
+        if (player.state.value.speed != saved) player.setSpeed(saved)
+    }
+    val playerState by player.state.collectAsState()
+    var loadedId by remember { mutableStateOf<String?>(null) }
+    // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
+    val shown = if (selected != null && selected.id == loadedId) {
+        playerState
+    } else {
+        PlayerState(PlayerStatus.IDLE, 0, selected?.durationMs, playerState.speed, null)
+    }
+
+    val showDetail = selectedId != null
+    // Single pane: system Back (and the detail's Back arrow) returns to the list (UI-SPEC Shell).
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = !twoPane && showDetail,
+        onBackCompleted = { library.select(null) },
+    )
+
+    val base = calculatePaneScaffoldDirective(info)
+    val directive = if (twoPane) {
+        base.copy(maxHorizontalPartitions = 2, defaultPanePreferredWidth = 360.dp)
+    } else {
+        base.copy(maxHorizontalPartitions = 1)
+    }
+    val expanded = PaneAdaptedValue.Expanded
+    val hidden = PaneAdaptedValue.Hidden
+    val value = when {
+        twoPane -> ThreePaneScaffoldValue(primary = expanded, secondary = expanded, tertiary = hidden)
+        showDetail -> ThreePaneScaffoldValue(primary = expanded, secondary = hidden, tertiary = hidden)
+        else -> ThreePaneScaffoldValue(primary = hidden, secondary = expanded, tertiary = hidden)
+    }
+    val listState = rememberLazyListState()
+
+    val folderPane: @Composable (Modifier) -> Unit = { m ->
+        FolderPane(
+            folders = folders,
+            selected = query.folder,
+            onSelect = { f ->
+                library.setQuery(query.copy(folder = f))
+                scope.launch { drawer.close() }
+            },
+            onAdd = library::createFolder,
+            onRename = library::renameFolder,
+            onDelete = { id -> scope.launch { library.deleteFolder(id) } },
+            modifier = m,
+        )
+    }
+    val panes: @Composable () -> Unit = {
+        ListDetailPaneScaffold(
+            directive = directive,
+            value = value,
+            listPane = {
+                AnimatedPane(Modifier.testTag(LIST_PANE_TAG)) {
+                    LibraryScreen(
+                        state = LibraryUiState(
+                            rows = visible.rows,
+                            groups = visible.groups,
+                            totalCount = rows.size,
+                            safeCount = rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE },
+                            selectedId = if (twoPane) selectedId else null,
+                            syncing = syncing,
+                            empty = empty,
+                            lastSyncedAtMs = lastSynced,
+                            nowMs = System.currentTimeMillis(),
+                            alerts = alerts,
+                            title = title,
+                            query = query,
+                            calendar = grid,
+                            calendarOpen = calendarOpen,
+                        ),
+                        actions = LibraryActions(
+                            onOpen = library::select,
+                            onRetry = library::retryDownload,
+                            onImport = onImportRequest,
+                            onSyncNow = library::syncNow,
+                            // The empty state's "Connect Plaud" only while no account is connected (WINDOWS #9, Connect part).
+                            onConnectPlaud = if (account.plaud.state == AccountState.NOT_CONNECTED) settings::connectPlaud else null,
+                            onReconnectPlaud = settings::reconnectPlaud,
+                            onReconnectDrive = settings::reconnectDrive,
+                            onShowSyncDetails = onShowSyncDetails,
+                            onShowAffected = library::showAffected,
+                            onQuery = library::setQuery,
+                            onClearFilters = { library.setQuery(query.cleared()) },
+                            onToggleCalendar = library::toggleCalendar,
+                            onCalendarMonth = { d -> month = if (d == 0) YearMonth.from(engine.today()) else month.plusMonths(d.toLong()) },
+                            onFolders = if (column) null else ({ scope.launch { drawer.open() } }),
+                            onUndoFolderDelete = { token -> scope.launch { library.undoDeleteFolder(token) } },
+                        ),
+                        compact = !twoPane,
+                        importNotices = library.importResults,
+                        folderNotices = library.folderDeletes,
+                        listState = listState,
+                    )
+                }
+            },
+            detailPane = {
+                AnimatedPane(Modifier.testTag(DETAIL_PANE_TAG)) {
+                    RecordingDetail(
+                        row = selected,
+                        player = shown,
+                        actions = DetailActions(
+                            onPlayPause = {
+                                val id = selected?.id
+                                when {
+                                    id == null -> Unit
+                                    id != loadedId -> {
+                                        loadedId = id
+                                        library.play(id, player)
+                                    }
+                                    playerState.status == PlayerStatus.PLAYING -> player.pause()
+                                    else -> player.play()
+                                }
+                            },
+                            onSeek = player::seekTo,
+                            onSkip = player::skipBy,
+                            onSpeed = { speed ->
+                                player.setSpeed(speed)
+                                library.setPlaybackSpeed(speed)
+                            },
+                            onRetryDownload = library::retryDownload,
+                            onRetryPlayback = { selected?.id?.let { library.play(it, player) } },
+                            onRename = { t -> selected?.id?.let { library.renameRecording(it, t) } },
+                            onUseOriginalTitle = { selected?.id?.let { library.useOriginalTitle(it) } },
+                            onMove = { folder -> selected?.id?.let { library.moveRecording(it, folder) } },
+                            onAddFolder = library::createFolder,
+                        ),
+                        onBack = if (twoPane) null else ({ library.select(null) }),
+                        folders = folders,
+                    )
+                }
+            },
+        )
+    }
+    if (column) {
+        Row {
+            Surface(Modifier.width(FOLDER_COLUMN_WIDTH_DP.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                folderPane(Modifier.fillMaxWidth().testTag(FOLDER_COLUMN_TAG))
+            }
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            panes()
+        }
+    } else {
+        // Swipe only closes it: an edge swipe must not fight the list or system Back.
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = drawer.isOpen,
+            drawerContent = { ModalDrawerSheet { folderPane(Modifier) } },
+        ) { panes() }
+    }
+}

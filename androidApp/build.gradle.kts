@@ -25,11 +25,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appName"] = appName
     }
+    // 02-09: the device suites (PlaybackServiceTest, AndroidDecodeCheckTest) read the C-15 fixtures as assets.
+    sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("fixtures/audio").path)
 }
 
 dependencies {
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
+    // 02-20: the host's own App content slot (Column + Text) until 02-12 passes AdaptiveShell. Already in :shared's
+    // runtime closure, so the shipped classpath (and the licence gate) is unchanged.
+    implementation(libs.compose.foundation)
+    implementation(libs.material3)
+    // D-20: service-owned ExoPlayer behind a MediaSession; the UI talks to it through a MediaController.
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+    // D-04/D-30: the periodic wake (WorkManager, no foreground service); D-01: the Plaud sign-in in Custom Tabs.
+    implementation(libs.work.runtime.ktx)
+    implementation(libs.androidx.browser)
+    // D-19/C-14: Drive authorization (drive.file) and the native Picker through Play services AuthorizationClient.
+    implementation(libs.play.services.auth)
 
     testImplementation(libs.junit)
 
@@ -44,6 +58,19 @@ dependencies {
     androidTestImplementation(libs.kotlinx.coroutines.test)
 }
 
+// T-14/T-16/D-25: ManifestContractTest reads the merged manifest the APK ships, never the source one.
+val mergedDebugManifest = layout.buildDirectory.file("intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml")
+tasks.withType<Test>().configureEach {
+    if (name == "testDebugUnitTest") {
+        dependsOn("processDebugMainManifest")
+        inputs.file(mergedDebugManifest).withPropertyName("mergedManifest")
+        // BackupRulesTest reads the source rules file at run time: declared, so an edit to it re-runs the test
+        // instead of replaying a cached pass.
+        inputs.file("src/main/res/xml/data_extraction_rules.xml").withPropertyName("dataExtractionRules")
+        systemProperty("markora.mergedManifest", mergedDebugManifest.get().asFile.path)
+    }
+}
+
 // D-30 default-deny licence gate: only these SPDX ids; anything else needs a reasoned single allowance.
 licensee {
     allow("Apache-2.0")
@@ -51,4 +78,12 @@ licensee {
     allow("BSD-2-Clause")
     allow("BSD-3-Clause")
     allow("ISC")
+    // Google Play services (play-services-auth and its gms/firebase closure) are under the Android SDK licence,
+    // which has no SPDX id; this is its one canonical URL (D-19, 02-17).
+    allowUrl("https://developer.android.com/studio/terms.html")
+    // Reasoned single allowance: slf4j-api's POM names "MIT" but gives the URL opensource.org/license/mit,
+    // which Licensee does not map to SPDX. Transitive via the Ktor client (02-01). Pinned to the version.
+    allowDependency("org.slf4j", "slf4j-api", "2.0.20") {
+        because("MIT licence; POM licence URL not in Licensee's SPDX map")
+    }
 }

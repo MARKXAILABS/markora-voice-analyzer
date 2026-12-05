@@ -1,0 +1,428 @@
+---
+schema_version: 1
+open_count: 16
+waived_count: 0
+fixed_count: 13
+total_count: 29
+last_updated: 2026-12-05T21:13:37.489Z
+---
+
+# Broken Windows Ledger
+
+> Cross-phase defect register. With `workflow.windows_enforce` enabled, `/gsd-ship` blocks while `open_count > 0`.
+> Waive with `gsd-tools windows waive <id> "<reason>"` (reason required).
+> Mark fixed with `gsd-tools windows fixed <id>`.
+
+| id | phase | kind | file | line | description | status | reason | recorded_at | resolved_at |
+|----|-------|------|------|------|-------------|--------|--------|-------------|-------------|
+| 1 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultStore.kt |  | VaultStore.commit stores Ogg only (other formats Rejected UNSUPPORTED_FORMAT) until the 02-06 AudioSniffer supplies ext/mime | fixed |  | 2026-12-05T15:02:19.874Z | 2026-12-05T16:35:22.853Z |
+| 2 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-01 done_requires_ci_gate: phase PR full CI lane not yet run on a head containing 02-01 (branch not pushed by the executor) | fixed |  | 2026-12-05T15:02:19.998Z | 2026-12-05T16:52:20.259Z |
+| 3 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-07: three copy strings not in the UI-SPEC contract need operator approval: malformed-key inline error, Show key / Hide key reveal toggle | open |  | 2026-12-05T16:49:57.581Z |  |
+| 4 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt |  | 02-07: KeyTestResult folds 429 and 5xx into UNREACHABLE (per plan), so the distinct UI-SPEC lines 'Test: 429' / 'Test: 5xx' cannot be chosen; 02-08 must carry the status or accept one line | fixed |  | 2026-12-05T16:49:57.695Z | 2026-12-05T17:17:39.850Z |
+| 5 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-07: confirm dialogs do not move initial focus to the safe button (UI-SPEC 'default focus first') | fixed |  | 2026-12-05T16:49:57.810Z | 2026-12-05T17:50:46.474Z |
+| 6 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-08 done_requires_ci_gate: full CI lane not yet run on a head containing 02-08 (branch not pushed by the executor) | fixed |  | 2026-12-05T17:18:01.814Z | 2026-12-05T17:34:19.577Z |
+| 7 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt |  | 02-08: importResults emits commonMain ImportNotice (not ImportBatchResult) and play takes (id, player); hosts 02-11/02-12 consume these shapes | open |  | 2026-12-05T17:18:01.928Z |  |
+| 8 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt |  | 02-08: detail metadata lacks the UI-SPEC '· verified {date}' suffix (no verifiedAt on LibraryRow yet) | fixed |  | 2026-12-05T17:18:02.047Z | 2026-12-05T19:44:15.193Z |
+| 9 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt |  | 02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20 | fixed |  | 2026-12-05T17:18:02.163Z | 2026-12-05T19:44:15.303Z |
+| 10 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-20: Plaud account row shows Connected · Region but no masked e-mail: C-06 get_current_user carries id + region only, so there is no e-mail to mask; needs a Plaud field or a UI-SPEC change | open |  | 2026-12-05T17:51:02.056Z |  |
+| 11 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor) | fixed |  | 2026-12-05T17:53:58.889Z | 2026-12-05T18:28:41.117Z |
+| 12 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt |  | 02-10: DIFFERENT_ACCOUNT banner says 'another Plaud account' without the UI-SPEC masked e-mail (same root as #10: get_current_user has no e-mail) | open |  | 2026-12-05T18:26:07.364Z |  |
+| 13 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt |  | 02-10: INCOMPLETE banner's page number is held in memory only (no sync_state column in the frozen v1 schema); after a restart the INCOMPLETE banner is not shown until the next sync | open |  | 2026-12-05T18:26:07.476Z |  |
+| 14 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt |  | 02-10: sync strip Offline / Rate limited (429) / Not connected lines from UI-SPEC not built; strip shows syncing or 'Synced {rel} · n recordings · s safe' only | open |  | 2026-12-05T18:26:07.588Z |  |
+| 15 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-10: DOWNLOADS_NEED_ATTENTION banner's 'Show affected' act is not wired by any host (onShowAffected null, act hidden) until the 02-13 Filters work | fixed |  | 2026-12-05T18:26:07.699Z | 2026-12-05T19:44:15.415Z |
+| 16 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-10: Sync details block is always shown under the Plaud row instead of an expandable section (UI-SPEC 'Sync details'); needs operator OK or a follow-up | open |  | 2026-12-05T18:26:07.816Z |  |
+| 17 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green | fixed |  | 2026-12-05T18:26:07.929Z | 2026-12-05T18:50:55.204Z |
+| 18 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:00:10.526Z | 2026-12-05T21:13:37.264Z |
+| 19 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-14 (from 02-06): refusal copy needs an operator/UI-SPEC decision: (a) files past the 50-file cap read TOO_LARGE 'Not enough storage to import this file.' (proposed: 'Only 50 files can be imported at once. Import this one again.'); (b) a refused file with no name (own-app or file:// URI) is listed as 'Imported recording' in Refused files | open |  | 2026-12-05T20:00:10.639Z |  |
+| 20 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-14: UI-SPEC Import snackbar row 'In progress: Importing {n} files…' is not built by any plan (importMessage has no in-progress case); a long share or SAF import shows nothing until its result snackbar | open |  | 2026-12-05T20:00:10.753Z |  |
+| 21 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-15: Drive row status word 'Google Drive not connected' is not in the UI-SPEC contract (mirrors 'Plaud not connected'); the row also reuses 'Google Drive access removed' (banner headline) and 'Keychain locked' (key status word) as status words, and the inbox line waits for 02-17. Needs operator copy approval | open |  | 2026-12-05T20:30:42.356Z |  |
+| 22 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:30:42.481Z | 2026-12-05T21:13:37.375Z |
+| 23 | 02 | unrun-verify | .planning/phases/02-vault-and-import/evidence/raw/drive-spike.md |  | 02-15 Task 3: D-18 spike evidence gate not run; needs the operator's Google Cloud setup (drive.file only, In production) and scripts/gw :desktopApp:driveSpike with the real account (02-15-PARTIAL.md) | open |  | 2026-12-05T20:30:42.608Z |  |
+| 24 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:50:10.779Z | 2026-12-05T21:13:37.489Z |
+| 25 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-17-PLAN.md |  | 02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md) | open |  | 2026-12-05T20:50:10.899Z |  |
+| 26 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-17: a Drive file whose bytes changed in Drive is recorded under file:<sha256> (sourceKind DRIVE) because drive:<fileId> is held by the first version; cross-device identity of changed Drive files is a Phase 8 / council question (02-17-PARTIAL.md deviation 2) | open |  | 2026-12-05T20:50:11.019Z |  |
+| 27 | 02 | fixme | shared/src/jvmTest/kotlin/com/markxailabs/markora/spike/TrigramJvmTest.kt |  | Intermittent CI failure: run 47563448351 (1e14933) build job failed TrigramJvmTest.h_romanisedVsDevanagari with kotlinx.coroutines.test.UncaughtExceptionsBeforeTest — a coroutine exception leaked from an earlier test class (Trigram is the only runTest user, so it gets blamed). Same code green on 47566238891 twice; 7 local runs (3 plain, 4 CPU-saturated) and a 40-iteration teardown probe never reproduced it. Cause unknown. aadf054 now uploads test-results XML on build failure: on the next occurrence read the suppressed cause there, fix the leaking source (or test teardown) and close this window. | open |  | 2026-12-05T20:53:14.494Z |  |
+| 28 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-18-PLAN.md |  | 02-18 Tasks 2 and 3 not run: device proofs (SC-2 imports/plays/Drive inbox on both devices, SC-3 Fold kill mid-download, SC-4 Fold renders, SC-5 roll-up) are operator-only; phase PR green lane, red-proof draft PR and zero-PENDING roll-up wait on every other plan and phase verification (02-18-PARTIAL.md) | open |  | 2026-12-05T21:10:28.847Z |  |
+| 29 | 02 | deviation | shared/build.gradle.kts |  | 02-18: the Task 1 gate can pass its gradle step from the build cache without running RenderBackstopTest, because shared/build/renders is not a declared jvmTest output; after a cache restore the PNGs are absent and the gate fails at the capture floor (seen once, 2026-12-05). Workaround used: --rerun before the gate. Lean: declare outputs.dir(layout.buildDirectory.dir("renders")) on the jvmTest task (hub file, CI-gated) | open |  | 2026-12-05T21:10:28.961Z |  |
+
+````json
+[
+  {
+    "id": 1,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultStore.kt",
+    "line": null,
+    "description": "VaultStore.commit stores Ogg only (other formats Rejected UNSUPPORTED_FORMAT) until the 02-06 AudioSniffer supplies ext/mime",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T15:02:19.874Z",
+    "resolved_at": "2026-12-05T16:35:22.853Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 2,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-01 done_requires_ci_gate: phase PR full CI lane not yet run on a head containing 02-01 (branch not pushed by the executor)",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T15:02:19.998Z",
+    "resolved_at": "2026-12-05T16:52:20.259Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 3,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt",
+    "line": null,
+    "description": "02-07: three copy strings not in the UI-SPEC contract need operator approval: malformed-key inline error, Show key / Hide key reveal toggle",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T16:49:57.581Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 4,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt",
+    "line": null,
+    "description": "02-07: KeyTestResult folds 429 and 5xx into UNREACHABLE (per plan), so the distinct UI-SPEC lines 'Test: 429' / 'Test: 5xx' cannot be chosen; 02-08 must carry the status or accept one line",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T16:49:57.695Z",
+    "resolved_at": "2026-12-05T17:17:39.850Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 5,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt",
+    "line": null,
+    "description": "02-07: confirm dialogs do not move initial focus to the safe button (UI-SPEC 'default focus first')",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T16:49:57.810Z",
+    "resolved_at": "2026-12-05T17:50:46.474Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 6,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-08 done_requires_ci_gate: full CI lane not yet run on a head containing 02-08 (branch not pushed by the executor)",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:01.814Z",
+    "resolved_at": "2026-12-05T17:34:19.577Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 7,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt",
+    "line": null,
+    "description": "02-08: importResults emits commonMain ImportNotice (not ImportBatchResult) and play takes (id, player); hosts 02-11/02-12 consume these shapes",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:01.928Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 8,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt",
+    "line": null,
+    "description": "02-08: detail metadata lacks the UI-SPEC '· verified {date}' suffix (no verifiedAt on LibraryRow yet)",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:02.047Z",
+    "resolved_at": "2026-12-05T19:44:15.193Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 9,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt",
+    "line": null,
+    "description": "02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:18:02.163Z",
+    "resolved_at": "2026-12-05T19:44:15.303Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 10,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt",
+    "line": null,
+    "description": "02-20: Plaud account row shows Connected · Region but no masked e-mail: C-06 get_current_user carries id + region only, so there is no e-mail to mask; needs a Plaud field or a UI-SPEC change",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:51:02.056Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 11,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor)",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:53:58.889Z",
+    "resolved_at": "2026-12-05T18:28:41.117Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 12,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt",
+    "line": null,
+    "description": "02-10: DIFFERENT_ACCOUNT banner says 'another Plaud account' without the UI-SPEC masked e-mail (same root as #10: get_current_user has no e-mail)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.364Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 13,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt",
+    "line": null,
+    "description": "02-10: INCOMPLETE banner's page number is held in memory only (no sync_state column in the frozen v1 schema); after a restart the INCOMPLETE banner is not shown until the next sync",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.476Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 14,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt",
+    "line": null,
+    "description": "02-10: sync strip Offline / Rate limited (429) / Not connected lines from UI-SPEC not built; strip shows syncing or 'Synced {rel} · n recordings · s safe' only",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.588Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 15,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt",
+    "line": null,
+    "description": "02-10: DOWNLOADS_NEED_ATTENTION banner's 'Show affected' act is not wired by any host (onShowAffected null, act hidden) until the 02-13 Filters work",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.699Z",
+    "resolved_at": "2026-12-05T19:44:15.415Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 16,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt",
+    "line": null,
+    "description": "02-10: Sync details block is always shown under the Plaud row instead of an expandable section (UI-SPEC 'Sync details'); needs operator OK or a follow-up",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.816Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 17,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.929Z",
+    "resolved_at": "2026-12-05T18:50:55.204Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 18,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:00:10.526Z",
+    "resolved_at": "2026-12-05T21:13:37.264Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 19,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt",
+    "line": null,
+    "description": "02-14 (from 02-06): refusal copy needs an operator/UI-SPEC decision: (a) files past the 50-file cap read TOO_LARGE 'Not enough storage to import this file.' (proposed: 'Only 50 files can be imported at once. Import this one again.'); (b) a refused file with no name (own-app or file:// URI) is listed as 'Imported recording' in Refused files",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:00:10.639Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 20,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt",
+    "line": null,
+    "description": "02-14: UI-SPEC Import snackbar row 'In progress: Importing {n} files…' is not built by any plan (importMessage has no in-progress case); a long share or SAF import shows nothing until its result snackbar",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:00:10.753Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 21,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt",
+    "line": null,
+    "description": "02-15: Drive row status word 'Google Drive not connected' is not in the UI-SPEC contract (mirrors 'Plaud not connected'); the row also reuses 'Google Drive access removed' (banner headline) and 'Keychain locked' (key status word) as status words, and the inbox line waits for 02-17. Needs operator copy approval",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:30:42.356Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 22,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:30:42.481Z",
+    "resolved_at": "2026-12-05T21:13:37.375Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 23,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/evidence/raw/drive-spike.md",
+    "line": null,
+    "description": "02-15 Task 3: D-18 spike evidence gate not run; needs the operator's Google Cloud setup (drive.file only, In production) and scripts/gw :desktopApp:driveSpike with the real account (02-15-PARTIAL.md)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:30:42.608Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 24,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green",
+    "status": "fixed",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:50:10.779Z",
+    "resolved_at": "2026-12-05T21:13:37.489Z",
+    "milestone": "v1.0"
+  },
+  {
+    "id": 25,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-17-PLAN.md",
+    "line": null,
+    "description": "02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:50:10.899Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 26,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt",
+    "line": null,
+    "description": "02-17: a Drive file whose bytes changed in Drive is recorded under file:<sha256> (sourceKind DRIVE) because drive:<fileId> is held by the first version; cross-device identity of changed Drive files is a Phase 8 / council question (02-17-PARTIAL.md deviation 2)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:50:11.019Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 27,
+    "kind": "fixme",
+    "phase": "02",
+    "file": "shared/src/jvmTest/kotlin/com/markxailabs/markora/spike/TrigramJvmTest.kt",
+    "line": null,
+    "description": "Intermittent CI failure: run 47563448351 (1e14933) build job failed TrigramJvmTest.h_romanisedVsDevanagari with kotlinx.coroutines.test.UncaughtExceptionsBeforeTest — a coroutine exception leaked from an earlier test class (Trigram is the only runTest user, so it gets blamed). Same code green on 47566238891 twice; 7 local runs (3 plain, 4 CPU-saturated) and a 40-iteration teardown probe never reproduced it. Cause unknown. aadf054 now uploads test-results XML on build failure: on the next occurrence read the suppressed cause there, fix the leaking source (or test teardown) and close this window.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:53:14.494Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 28,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-18-PLAN.md",
+    "line": null,
+    "description": "02-18 Tasks 2 and 3 not run: device proofs (SC-2 imports/plays/Drive inbox on both devices, SC-3 Fold kill mid-download, SC-4 Fold renders, SC-5 roll-up) are operator-only; phase PR green lane, red-proof draft PR and zero-PENDING roll-up wait on every other plan and phase verification (02-18-PARTIAL.md)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T21:10:28.847Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 29,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/build.gradle.kts",
+    "line": null,
+    "description": "02-18: the Task 1 gate can pass its gradle step from the build cache without running RenderBackstopTest, because shared/build/renders is not a declared jvmTest output; after a cache restore the PNGs are absent and the gate fails at the capture floor (seen once, 2026-12-05). Workaround used: --rerun before the gate. Lean: declare outputs.dir(layout.buildDirectory.dir(\"renders\")) on the jvmTest task (hub file, CI-gated)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T21:10:28.961Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  }
+]
+````

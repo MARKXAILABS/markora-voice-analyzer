@@ -1,0 +1,364 @@
+package com.markxailabs.markora.app
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.FakeNet
+import com.markxailabs.markora.fakes.FakePlaud
+import com.markxailabs.markora.fakes.FakePlayer
+import com.markxailabs.markora.fakes.FakeS3
+import com.markxailabs.markora.fakes.JvmTestPlatform
+import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.importer.ImportSource
+import com.markxailabs.markora.importer.RefuseReason
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.plaud.PlaudAuthState
+import com.markxailabs.markora.plaud.PlaudConstants
+import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.secrets.SecretRead
+import com.markxailabs.markora.ui.AppTheme
+import com.markxailabs.markora.ui.detail.STATUS_CARD_TAG
+import com.markxailabs.markora.ui.shell.AdaptiveShell
+import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * SYNC-01/UI-02 tracer (D-29, D-25): the whole app on the JVM test platform behind one hand-built AppGraph —
+ * wake → sync → download → the row reads Safe → detail → Play hands the hash-named vault file to the player.
+ */
+@OptIn(ExperimentalTestApi::class)
+class AppGraphE2ETest {
+    private val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
+    private val sha = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+
+    private class World(
+        val platform: JvmTestPlatform,
+        val graph: AppGraph,
+        val scope: CoroutineScope,
+        val net: FakeNet,
+        val clock: TestClock,
+    )
+
+    private fun world(grant: Boolean = true, extra: FakePlaud.() -> Unit = {}): World {
+        val clock = TestClock()
+        val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
+        val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
+        plaud.recordings += FakePlaud.Rec("f1", TITLE, 1_763_990_000_000L, 5_006L)
+        plaud.extra()
+        val net = FakeNet(plaud, s3)
+        val platform = JvmTestPlatform(net, TOKEN, clock.now, grant)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        return World(platform, AppGraph(platform, net.engine, scope, clock), scope, net, clock)
+    }
+
+    private fun eventually(what: String, check: () -> Boolean) = runBlocking {
+        withTimeoutOrNull(5_000) { while (!check()) delay(10) } ?: throw AssertionError("timed out waiting for: $what")
+    }
+
+    private fun World.close() {
+        scope.cancel()
+        graph.db.close()
+    }
+
+    @Test
+    fun wakeToPlay() = runComposeUiTest {
+        val w = world()
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            setContent {
+                AppTheme(darkTheme = false) {
+                    Box(Modifier.requiredSize(1000.dp, 800.dp)) {
+                        AdaptiveShell(w.graph.library, w.graph.settings, w.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(1000, 800))
+                    }
+                }
+            }
+            val row = hasClickAction() and hasContentDescription(TITLE, substring = true)
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(VaultState.SAFE, w.graph.library.rows.value.single().vaultState)
+            onNode(row).assert(hasContentDescription(", Safe", substring = true))
+            onNode(row).assert(hasText(TITLE))
+            onNodeWithContentDescription("Safe").assertExists() // the badge's own glyph + word node
+
+            onNode(row).performClick()
+            onNodeWithContentDescription("Play").assertExists()
+            onNodeWithTag(STATUS_CARD_TAG).assertDoesNotExist()
+            onNodeWithContentDescription("Play").performClick()
+
+            val player = w.platform.players.single()
+            waitUntil(timeoutMillis = 5_000) { player.loads.isNotEmpty() }
+            assertEquals(listOf(w.platform.dataDir.resolve("vault/audio/$sha.ogg").toString()), player.loads)
+            waitUntil(timeoutMillis = 5_000) { "play" in player.calls }
+            // D-10: the hint is the verified file's duration, not Plaud's listed one.
+            val verifiedMs = runBlocking { w.graph.db.audioBlobDao().get(sha)?.durationMs }
+            assertEquals(listOf("load($verifiedMs)", "play"), player.calls.take(2))
+        } finally {
+            w.close()
+        }
+    }
+
+    /** Wakes coalesce (T-02-08-3): two at once never run sync twice in parallel, and every wake is served. */
+    @Test
+    fun concurrentWakesCoalesce() {
+        val w = world()
+        try {
+            runBlocking {
+                val a = w.scope.async { w.graph.wake(WakeReason.APP_OPEN) }
+                val b = w.scope.async { w.graph.wake(WakeReason.SYNC_NOW) }
+                a.await()
+                b.await()
+            }
+            // `rows` follows Room's invalidation asynchronously; wait for the settled snapshot, then assert it exactly.
+            eventually("row Safe") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+            assertEquals(1, w.graph.library.rows.value.size)
+            assertEquals(VaultState.SAFE, w.graph.library.rows.value.single().vaultState)
+            val initializes = w.net.log.count { it.body.contains("\"initialize\"") }
+            assertTrue(initializes in 1..2, "sync ran $initializes times for 2 wakes")
+        } finally {
+            w.close()
+        }
+    }
+
+    /** No grant (never connected): wake does the startup work and the jobs, and never calls Plaud. */
+    @Test
+    fun wakeWithoutGrantNeverCallsPlaud() {
+        val w = world(grant = false)
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            assertEquals(0, w.net.log.size)
+            assertEquals(emptyList(), w.graph.library.rows.value)
+        } finally {
+            w.close()
+        }
+    }
+
+    /** LocalPrefs (C-02): the device id is created once and survives a new instance; no secret is ever in it. */
+    @Test
+    fun prefsKeepTheDeviceId() {
+        val w = world()
+        try {
+            val id = w.graph.prefs.deviceId
+            assertEquals(id, LocalPrefs(w.platform.dataDir).deviceId)
+            w.graph.prefs[PrefKey.PLAYBACK_SPEED] = "1.5"
+            assertEquals("1.5", LocalPrefs(w.platform.dataDir)[PrefKey.PLAYBACK_SPEED])
+            val text = Files.readString(w.platform.dataDir.resolve("prefs.properties"))
+            assertTrue(TOKEN !in text && "rt_" !in text, "prefs must never hold a secret")
+        } finally {
+            w.close()
+        }
+    }
+
+    /**
+     * T-17: the seeded refresh token is refused (`invalid_grant`) once the access token runs out → a lasting
+     * NEEDS_RECONNECT alert + one notifier call; the waiting download parks as WAITING_REMOTE/AUTH and no
+     * recording row changes; a reconnect through the browser clears both the alert and the notification.
+     */
+    @Test
+    fun authLossIsVisible() {
+        val w = world { recordings += FakePlaud.Rec("f2", "Fixture recording two", 1_763_990_100_000L, 4_000L, downloadAvailable = false) }
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            // rows is stateIn(scope, Eagerly): it settles just after wake() returns, so wait for the snapshot.
+            eventually("two rows, one Safe") { w.graph.library.rows.value.let { r -> r.size == 2 && r.any { it.vaultState == VaultState.SAFE } } }
+            val ids = w.graph.library.rows.value.map { it.id }
+            assertEquals(2, ids.size)
+            val before = runBlocking { ids.map { w.graph.db.recordingDao().getById(it) } }
+            val waiting = ids.single { w.graph.library.rows.value.first { r -> r.id == it }.vaultState != VaultState.SAFE }
+            assertEquals("REMOTE_NOT_READY", runBlocking { w.graph.db.jobDao().byDedupe("DOWNLOAD_AUDIO", waiting) }?.errorKind)
+            assertTrue(w.platform.alerts.isEmpty())
+
+            // The seeded install registered this client (DCR) before it held a grant.
+            w.net.plaud.auth.clients["client-test"] = listOf(PlaudConstants.ANDROID_REDIRECT)
+            // The access token runs out: the next call refreshes, and FakePlaud refuses the refresh token.
+            w.clock.now += 2 * 3_600_000L
+            runBlocking { w.graph.wake(WakeReason.TIMER) }
+
+            assertEquals(PlaudAuthState.NeedsReconnect, w.graph.plaudAuth.state.value)
+            eventually("NEEDS_RECONNECT alert") { AppAlert(AlertKind.NEEDS_RECONNECT, null) in w.graph.library.alerts.value }
+            eventually("notifier call") { "notify:NEEDS_RECONNECT:null" in w.platform.alerts }
+            assertEquals(1, w.platform.alerts.count { it == "notify:NEEDS_RECONNECT:null" })
+            assertEquals(1, w.net.log.count { it.path == "/token" }, "one refresh, refused")
+            val job = runBlocking { w.graph.db.jobDao().byDedupe("DOWNLOAD_AUDIO", waiting) }!!
+            assertEquals("WAITING_REMOTE", job.state)
+            assertEquals("AUTH", job.errorKind)
+            assertEquals(before, runBlocking { ids.map { w.graph.db.recordingDao().getById(it) } })
+            assertEquals(VaultState.WAITING_FOR_PLAUD, w.graph.library.rows.value.first { it.id == waiting }.vaultState)
+            assertEquals(com.markxailabs.markora.ui.settings.AccountState.NEEDS_RECONNECT, w.graph.settings.state.value.plaud.state)
+
+            w.graph.settings.connectPlaud()
+            eventually("alert cleared") { w.graph.library.alerts.value.none { it.kind == AlertKind.NEEDS_RECONNECT } }
+            eventually("notification cleared") { "clear:NEEDS_RECONNECT" in w.platform.alerts }
+            assertTrue(w.graph.plaudAuth.state.value is PlaudAuthState.Connected)
+            assertEquals(1, w.platform.alerts.count { it == "notify:NEEDS_RECONNECT:null" }, "no second notify")
+            eventually("account row connected") {
+                w.graph.settings.state.value.plaud.state == com.markxailabs.markora.ui.settings.AccountState.CONNECTED
+            }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** D-02, D-28: disconnect revokes and forgets the grant; the recording, its blob row and the vault file stay. */
+    @Test
+    fun disconnectKeepsRecordings() {
+        val w = world()
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            // `rows` follows Room's invalidation asynchronously; wake() returning does not mean the flow has caught up.
+            eventually("row Safe") { w.graph.library.rows.value.singleOrNull()?.vaultState == VaultState.SAFE }
+            val row = w.graph.library.rows.value.single()
+            assertEquals(VaultState.SAFE, row.vaultState)
+            val recBefore = runBlocking { w.graph.db.recordingDao().getById(row.id) }!!
+            val blobBefore = runBlocking { w.graph.db.audioBlobDao().get(sha) }!!
+            val file = w.platform.dataDir.resolve("vault/audio/$sha.ogg")
+            assertEquals("ap-southeast-1", w.graph.settings.state.value.plaud.region)
+
+            w.graph.settings.disconnectPlaud()
+            eventually("grant removed") { runBlocking { w.platform.secretStore.get(SecretKey.PLAUD_GRANT) } == SecretRead.Missing }
+            eventually("Disconnected") { w.graph.plaudAuth.state.value == PlaudAuthState.Disconnected }
+
+            assertEquals(1, w.net.log.count { it.host == FakePlaud.HOST && it.path == "/revoke" })
+            assertEquals(recBefore, runBlocking { w.graph.db.recordingDao().getById(row.id) })
+            assertEquals(blobBefore, runBlocking { w.graph.db.audioBlobDao().get(sha) })
+            assertTrue(Files.readAllBytes(file).contentEquals(bytes))
+            assertEquals(sha, MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)).toHexString())
+            assertEquals(VaultState.SAFE, w.graph.library.rows.value.single().vaultState)
+            eventually("account row not connected") {
+                w.graph.settings.state.value.plaud.state == com.markxailabs.markora.ui.settings.AccountState.NOT_CONNECTED
+            }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** C-01: exactly one `FACT PLAY started` per load, once the player first reports PLAYING past 0. */
+    @Test
+    fun playFactEmitted() {
+        val w = world()
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            eventually("row Safe") { w.graph.library.rows.value.singleOrNull()?.vaultState == VaultState.SAFE }
+            lines.clear() // the wake's own sync/download FACT lines (02-10 C-01 producers) are not this test's subject
+            val id = w.graph.library.rows.value.single().id
+            val player = FakePlayer()
+            fun facts() = lines.filter { it.startsWith("FACT ") }
+
+            w.graph.library.play(id, player)
+            eventually("play called") { "play" in player.calls }
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 0, null, 1.0f, null)
+            runBlocking { delay(100) }
+            assertEquals(emptyList(), facts(), "position 0 is not yet playing")
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 250, null, 1.0f, null)
+            eventually("first fact") { facts().isNotEmpty() }
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 500, null, 1.0f, null)
+            runBlocking { delay(100) }
+            assertEquals(listOf("FACT PLAY started: source=PLAUD ext=ogg"), facts())
+
+            player.state.value = PlayerState(PlayerStatus.IDLE, 0, null, 1.0f, null) // a new load resets the engine
+            w.graph.library.play(id, player)
+            eventually("second load") { player.loads.size == 2 && player.calls.count { it == "play" } == 2 }
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 250, null, 1.0f, null)
+            eventually("second fact") { facts().size == 2 }
+            runBlocking { delay(100) }
+            assertEquals(List(2) { "FACT PLAY started: source=PLAUD ext=ogg" }, facts())
+        } finally {
+            AppLog.sink = previous
+            w.close()
+        }
+    }
+
+    /**
+     * A file shared into a cold app (02-14): the Android host starts the import in onCreate, before the shell is on
+     * screen, so the batch's notice is posted while nothing collects it. It must still reach the snackbar once the
+     * library shows (UI-SPEC "Import (snackbars; one per batch)"), never vanish.
+     */
+    @Test
+    fun importNoticeWaitsForTheLibrary() = runComposeUiTest {
+        val w = world(grant = false)
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            val cbr = Paths.get(System.getProperty("markora.fixtures")).resolve("cbr.mp3")
+            w.graph.library.import(listOf(ImportSource({ Files.newInputStream(cbr) }, "cbr.mp3")))
+            // The batch line is written as the notice is built, the statement before it is posted.
+            eventually("batch notice built") { lines.any { it.contains("import.batch") } }
+            runBlocking { delay(200) }
+            setContent {
+                AppTheme(darkTheme = false) {
+                    Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                        AdaptiveShell(w.graph.library, w.graph.settings, w.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(400, 800))
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Imported \"cbr\".").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Show recording").assertExists()
+        } finally {
+            AppLog.sink = previous
+            w.close()
+        }
+    }
+
+    /**
+     * 02-14: a URI the Android host refuses before opening it (an own-app provider, D-17) is counted in the same
+     * batch snackbar as the files it imported, and its line is the UI-SPEC own-provider line.
+     */
+    @Test
+    fun hostRefusalJoinsTheBatchNotice() = runComposeUiTest {
+        val w = world(grant = false)
+        try {
+            setContent {
+                AppTheme(darkTheme = false) {
+                    Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                        AdaptiveShell(w.graph.library, w.graph.settings, w.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(400, 800))
+                    }
+                }
+            }
+            val cbr = Paths.get(System.getProperty("markora.fixtures")).resolve("cbr.mp3")
+            w.graph.library.import(listOf(ImportSource({ Files.newInputStream(cbr) }, "cbr.mp3")), listOf(RefuseReason.OWN_APP_URI))
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Imported 1 of 2. 1 couldn't be imported.").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Show refused files").performClick()
+            onNodeWithText("This file can't be imported from here.").assertExists()
+            eventually("one imported row") { w.graph.library.rows.value.count { it.source == SourceKind.IMPORT } == 1 }
+        } finally {
+            w.close()
+        }
+    }
+
+    private companion object {
+        const val TITLE = "Fixture recording one"
+        const val TOKEN = "at_graph_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)
+    }
+}

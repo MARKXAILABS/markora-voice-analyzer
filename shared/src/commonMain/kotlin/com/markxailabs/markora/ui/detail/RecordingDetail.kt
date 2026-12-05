@@ -1,0 +1,352 @@
+package com.markxailabs.markora.ui.detail
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import com.markxailabs.markora.db.FolderWithCount
+import com.markxailabs.markora.library.FolderResult
+import com.markxailabs.markora.ui.QuietTextButton
+import com.markxailabs.markora.ui.library.NameDialog
+import kotlinx.coroutines.launch
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.ui.Glyphs
+import com.markxailabs.markora.ui.QuietButton
+import com.markxailabs.markora.ui.Space
+import com.markxailabs.markora.ui.TabularNumbers
+import com.markxailabs.markora.ui.VaultStateBadge
+import com.markxailabs.markora.ui.glyph
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.library.RecordingRowModel
+import com.markxailabs.markora.ui.library.formatDuration
+import com.markxailabs.markora.ui.library.glyph
+import com.markxailabs.markora.ui.library.sourceWord
+import com.markxailabs.markora.ui.player.PlayerBar
+import com.markxailabs.markora.ui.vaultStateWord
+import com.markxailabs.markora.vault.VaultState
+
+/** Every act the detail can take; the shell routes them to the player and the LibraryController. */
+class DetailActions(
+    val onPlayPause: () -> Unit = {},
+    val onSeek: (Long) -> Unit = {},
+    val onSkip: (Long) -> Unit = {},
+    val onSpeed: (Float) -> Unit = {},
+    val onRetryDownload: (String) -> Unit = {},
+    val onRetryPlayback: () -> Unit = {},
+    /** "Save title" (D-10); null hides the overflow menu (no act, no control). */
+    val onRename: (suspend (String) -> Unit)? = null,
+    val onUseOriginalTitle: suspend () -> Unit = {},
+    /** "Move recording": null = Unfiled (D-23). */
+    val onMove: suspend (String?) -> Unit = {},
+    /** Move to folder's "Add folder…"; returns the new folder for the radio list to select. */
+    val onAddFolder: suspend (String) -> FolderResult = { FolderResult.NotEditable },
+)
+
+/** The status card that replaces the player bar (UI-SPEC "Detail status card"); [action] is a label or null. */
+data class StatusCardCopy(val glyph: ImageVector, val headline: String, val body: String, val action: String?)
+
+/** Null when the player bar is shown: the audio is safe here and the engine has not failed. */
+fun statusCardCopy(row: RecordingRowModel, player: PlayerState): StatusCardCopy? {
+    val plaud = row.source == SourceKind.PLAUD
+    return when (row.vaultState) {
+        VaultState.SAFE -> if (player.status != PlayerStatus.ERROR) {
+            null
+        } else {
+            StatusCardCopy(
+                Glyphs.Warning,
+                "Couldn't play this recording",
+                "The file itself is safe. Retry playback; if it fails again, restart the app.",
+                "Retry playback",
+            )
+        }
+        VaultState.CANT_PLAY_HERE -> StatusCardCopy(
+            row.vaultState.glyph,
+            "Can't play this format on this device",
+            "The file is safe and kept exactly as it arrived. Open the recording on your other device, or import an m4a, mp3, wav, ogg or opus copy.",
+            null,
+        )
+        VaultState.NEEDS_ATTENTION -> StatusCardCopy(
+            row.vaultState.glyph,
+            "Download needs attention",
+            "The download stopped after several tries. Your recording is still in Plaud.",
+            "Retry download",
+        )
+        VaultState.DAMAGED -> StatusCardCopy(
+            row.vaultState.glyph,
+            "This copy is damaged",
+            if (plaud) "The downloaded file didn't pass verification. Download it again; Plaud still has it." else "Import the original file again.",
+            if (plaud) "Download audio again" else null,
+        )
+        VaultState.MISSING -> StatusCardCopy(
+            row.vaultState.glyph,
+            "Audio file missing on this device",
+            if (plaud) "It will download again on the next sync." else "Import the original file again.",
+            if (plaud) "Download audio again" else null,
+        )
+        VaultState.WAITING, VaultState.WAITING_FOR_PLAUD, VaultState.DOWNLOADING, VaultState.PAUSED, VaultState.VERIFYING ->
+            StatusCardCopy(
+                row.vaultState.glyph,
+                "Not on this device yet",
+                "${vaultStateWord(row.vaultState, row.progressPct)}. It plays once it's downloaded and verified.",
+                null,
+            )
+    }
+}
+
+const val DETAIL_TITLE_TAG = "detail-title"
+const val STATUS_CARD_TAG = "status-card"
+
+/**
+ * The recording detail pane (UI-SPEC Layout › Recording detail pane, E6). Stateless. Nothing selected: one
+ * centred line, no button. Otherwise the title (up to 3 lines), the metadata block with the vault badge, and at
+ * the bottom either the player bar (Play is the only L2) or the status card; a disabled player is never drawn.
+ * [onBack] is non-null only when the detail covers the list (one pane).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RecordingDetail(
+    row: RecordingRowModel?,
+    player: PlayerState,
+    actions: DetailActions,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    /** Live folders: the metadata's folder name and the Move to folder list. */
+    folders: List<FolderWithCount> = emptyList(),
+) {
+    var renaming by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
+    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        if (row == null) {
+            Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
+                Text("Select a recording to play it.", style = MaterialTheme.typography.bodyLarge)
+            }
+            return@Surface
+        }
+        Column(Modifier.fillMaxSize()) {
+            // UI-SPEC detail top bar: Back on compact only; the overflow (Rename, Move to folder…) at every width.
+            if (onBack != null || actions.onRename != null) {
+                TopAppBar(
+                    title = {},
+                    navigationIcon = {
+                        if (onBack != null) IconAction(Glyphs.ArrowBack, "Back", onBack)
+                    },
+                    actions = {
+                        if (actions.onRename != null) {
+                            Box {
+                                var menu by remember { mutableStateOf(false) }
+                                IconAction(Glyphs.MoreVert, "Recording options") { menu = true }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                                    DropdownMenuItem(text = { Text("Move to folder…") }, onClick = { menu = false; moving = true })
+                                }
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                )
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.lg),
+                verticalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                    Text(
+                        row.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(DETAIL_TITLE_TAG),
+                    )
+                    Metadata(row, folders)
+                }
+            }
+            val card = statusCardCopy(row, player)
+            if (card == null) {
+                PlayerBar(player, actions.onPlayPause, actions.onSeek, actions.onSkip, actions.onSpeed)
+            } else {
+                StatusCard(card) {
+                    if (card.action == "Retry playback") actions.onRetryPlayback() else actions.onRetryDownload(row.id)
+                }
+            }
+        }
+    }
+    val rename = actions.onRename
+    if (renaming && row != null && rename != null) {
+        NameDialog(
+            "Rename recording", "Title", row.title, "Save title", "Keep title",
+            onDismiss = { renaming = false },
+            extra = if (row.userTitled) {
+                {
+                    val scope = rememberCoroutineScope()
+                    QuietTextButton(onClick = { scope.launch { actions.onUseOriginalTitle(); renaming = false } }, label = "Use original title")
+                }
+            } else {
+                null
+            },
+        ) {
+            rename(it)
+            FolderResult.Ok(row.id)
+        }
+    }
+    if (moving && row != null) {
+        MoveDialog(row.folderId, folders, actions.onAddFolder, onDismiss = { moving = false }) { actions.onMove(it) }
+    }
+}
+
+/**
+ * UI-SPEC "Move to folder": a radio list ("Unfiled" first, then the live folders), "Add folder…", then "Leave in
+ * place" / "Move recording". A soft-deleted folder is not listed, so its recordings start on "Unfiled".
+ */
+@Composable
+private fun MoveDialog(
+    current: String?,
+    folders: List<FolderWithCount>,
+    onAddFolder: suspend (String) -> FolderResult,
+    onDismiss: () -> Unit,
+    onMove: suspend (String?) -> Unit,
+) {
+    var choice by remember { mutableStateOf(current?.takeIf { id -> folders.any { it.id == id } }) }
+    var adding by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move to folder") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                val options = listOf<Pair<String?, String>>(null to "Unfiled") + folders.map { it.id to it.name }
+                for ((id, name) in options) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(choice == id, role = Role.RadioButton) { choice = id },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == id, onClick = null)
+                        Text(
+                            name,
+                            Modifier.padding(start = Space.sm),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (choice == id) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+                QuietTextButton(onClick = { adding = true }, label = "Add folder…")
+            }
+        },
+        dismissButton = { QuietTextButton(onClick = onDismiss, label = "Leave in place") },
+        confirmButton = {
+            QuietTextButton(onClick = { scope.launch { onMove(choice); onDismiss() } }, label = "Move recording")
+        },
+    )
+    if (adding) {
+        NameDialog("New folder", "Folder name", "", "Create folder", "Don't create folder", onDismiss = { adding = false }) { name ->
+            onAddFolder(name).also { if (it is FolderResult.Ok) choice = it.id }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IconAction(glyph: ImageVector, label: String, onClick: () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick) { Icon(glyph, contentDescription = label) }
+    }
+}
+
+@Composable
+private fun Metadata(row: RecordingRowModel, folders: List<FolderWithCount>) {
+    val c = MaterialTheme.colorScheme
+    val label = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
+    val dates = LocalDateText.current
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text(dates.dateTime(row.recordedAtMs), style = label, color = c.onSurfaceVariant)
+        row.durationMs?.let { Text(formatDuration(it), style = label, color = c.onSurfaceVariant) }
+        GlyphLine(row.source.glyph, sourceWord(row.source))
+        // A soft-deleted folder is not live, so its recordings read "Unfiled" (D-23).
+        GlyphLine(Glyphs.Folder, folders.firstOrNull { it.id == row.folderId }?.name ?: "Unfiled")
+        // "Can't play here" is a playback fact, not a vault one: the detail still says Safe (UI-SPEC Vault State Contract).
+        val safe = row.vaultState == VaultState.SAFE || row.vaultState == VaultState.CANT_PLAY_HERE
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+            VaultStateBadge(if (safe) VaultState.SAFE else row.vaultState, row.progressPct)
+            val verified = row.verifiedAtMs
+            if (safe && verified != null) Text("· verified ${dates.dateTime(verified)}", style = label, color = c.onSurfaceVariant)
+        }
+        if (row.remoteGone) GlyphLine(Glyphs.CloudOff, "Removed from Plaud")
+    }
+}
+
+@Composable
+private fun GlyphLine(glyph: ImageVector, word: String) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Icon(glyph, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Text(word, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun StatusCard(copy: StatusCardCopy, onAction: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth().testTag(STATUS_CARD_TAG), color = c.surfaceContainerHighest) {
+        Row(Modifier.padding(Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            Icon(copy.glyph, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Text(copy.headline, style = MaterialTheme.typography.titleSmall)
+                Text(copy.body, style = MaterialTheme.typography.bodyLarge)
+                copy.action?.let { QuietButton(onClick = onAction, label = it) }
+            }
+        }
+    }
+}

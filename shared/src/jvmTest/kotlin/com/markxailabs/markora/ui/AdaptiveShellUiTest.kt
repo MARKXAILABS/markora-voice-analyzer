@@ -1,0 +1,226 @@
+package com.markxailabs.markora.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.fakes.FakeNet
+import com.markxailabs.markora.fakes.FakePlaud
+import com.markxailabs.markora.fakes.FakeS3
+import com.markxailabs.markora.fakes.JvmTestPlatform
+import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.ui.library.LibraryActions
+import com.markxailabs.markora.ui.library.LibraryScreen
+import com.markxailabs.markora.ui.library.LibraryUiState
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.ui.shell.AdaptiveShell
+import com.markxailabs.markora.ui.shell.DETAIL_PANE_TAG
+import com.markxailabs.markora.ui.shell.FOLDER_COLUMN_TAG
+import com.markxailabs.markora.ui.shell.LIST_PANE_TAG
+import com.markxailabs.markora.ui.shell.SystemDateText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import java.nio.file.Paths
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/** D-25 / E8: the shell at the Fold cover (400 dp), the Fold inner (1000 dp) and a wide Mac window (1280 dp). */
+@OptIn(ExperimentalTestApi::class)
+class AdaptiveShellUiTest {
+    private val window = Size(1400f, 1000f) // density 1: dp == px, and every frame fits inside the root
+
+    private class World(val graph: AppGraph, val scope: CoroutineScope)
+
+    private fun world(grant: Boolean = true): World {
+        val clock = TestClock()
+        val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
+        val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
+        val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
+        plaud.recordings += FakePlaud.Rec("f1", TITLE, 1_763_990_000_000L, 5_006L)
+        val net = FakeNet(plaud, s3)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(JvmTestPlatform(net, TOKEN, clock.now, grant), net.engine, scope, clock)
+        if (grant) runBlocking { graph.wake(WakeReason.APP_OPEN) }
+        return World(graph, scope)
+    }
+
+    private fun shellTest(
+        width: Int,
+        height: Int,
+        grant: Boolean = true,
+        openSettings: Flow<Unit> = emptyFlow(),
+        block: ComposeUiTest.(World) -> Unit,
+    ) =
+        runSkikoComposeUiTest(window, Density(1f)) {
+            val w = world(grant)
+            try {
+                setContent {
+                    AppTheme(darkTheme = false) {
+                        Box(Modifier.requiredSize(width.dp, height.dp)) {
+                            AdaptiveShell(
+                                w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
+                                windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings,
+                            )
+                        }
+                    }
+                }
+                if (grant) waitUntil(timeoutMillis = 5_000) { onAllNodes(rowMatcher).fetchSemanticsNodes().isNotEmpty() }
+                block(w)
+            } finally {
+                w.scope.cancel()
+                w.graph.db.close()
+            }
+        }
+
+    private val rowMatcher = hasClickAction() and hasContentDescription(TITLE, substring = true)
+
+    private fun ComposeUiTest.navItem(label: String) = onNode(hasText(label) and hasClickAction(), useUnmergedTree = false)
+
+    private fun ComposeUiTest.width(tag: String): Dp = onNodeWithTag(tag).getUnclippedBoundsInRoot().let { it.right - it.left }
+
+    private fun near(a: Dp, b: Dp) = abs(a.value - b.value) <= 1f
+
+    @Test
+    fun coverScreenOnePaneBottomBarAndBack() = shellTest(400, 880) {
+        val lib = navItem("Library").getUnclippedBoundsInRoot()
+        assertTrue(lib.top > 700.dp, "compact: the destinations sit in a bottom bar (Library top = ${lib.top})")
+        onNodeWithTag(LIST_PANE_TAG).assertExists()
+        onNodeWithTag(DETAIL_PANE_TAG).assertDoesNotExist()
+        onNode(rowMatcher).performClick()
+        onNodeWithTag(DETAIL_PANE_TAG).assertExists()
+        onNodeWithTag(LIST_PANE_TAG).assertDoesNotExist()
+        onNodeWithContentDescription("Play").assertExists()
+        onNodeWithContentDescription("Back").performClick()
+        onNodeWithTag(LIST_PANE_TAG).assertExists()
+        onNodeWithTag(DETAIL_PANE_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun innerScreenTwoPanesRailList360() = shellTest(1000, 800) {
+        val lib = navItem("Library").getUnclippedBoundsInRoot()
+        assertTrue(lib.left < 120.dp && lib.top < 500.dp, "medium+: the destinations sit in a rail (Library at ${lib.left}, ${lib.top})")
+        onNodeWithTag(LIST_PANE_TAG).assertExists()
+        onNodeWithTag(DETAIL_PANE_TAG).assertExists()
+        assertTrue(near(width(LIST_PANE_TAG), 360.dp), "list pane is 360 dp, was ${width(LIST_PANE_TAG)}")
+        onNodeWithText("Select a recording to play it.").assertExists()
+        onNode(rowMatcher).performClick()
+        onNodeWithTag(LIST_PANE_TAG).assertExists() // the list stays beside the detail
+        onNodeWithContentDescription("Play").assertExists()
+        onNodeWithContentDescription("Back").assertDoesNotExist()
+    }
+
+    @Test
+    fun wideMacWindowTwoPanes() = shellTest(1280, 800) {
+        onNodeWithTag(LIST_PANE_TAG).assertExists()
+        onNodeWithTag(DETAIL_PANE_TAG).assertExists()
+        assertTrue(near(width(LIST_PANE_TAG), 360.dp), "list pane is 360 dp, was ${width(LIST_PANE_TAG)}")
+        // From 1200 dp the permanent 240 dp folder column (UI-SPEC Shell, assumption 6, 02-13) sits before the list,
+        // so "the rest" is now the window minus rail, column and list: the detail runs from the list to the window edge.
+        val column = onNodeWithTag(FOLDER_COLUMN_TAG).getUnclippedBoundsInRoot()
+        val list = onNodeWithTag(LIST_PANE_TAG).getUnclippedBoundsInRoot()
+        val detail = onNodeWithTag(DETAIL_PANE_TAG).getUnclippedBoundsInRoot()
+        assertTrue(near(column.right - column.left, 240.dp), "folder column is 240 dp, was ${column.right - column.left}")
+        assertTrue(column.right <= list.left && list.right <= detail.left, "column, list, detail in that order")
+        assertTrue(near(detail.right, 1280.dp), "the detail takes the rest, up to the window edge (right = ${detail.right})")
+        assertTrue(width(DETAIL_PANE_TAG) > 500.dp, "the detail stays wide enough to read, was ${width(DETAIL_PANE_TAG)}")
+    }
+
+    /** SELECTED language on the destinations: filled glyph (+ weight 600) on the current one only. */
+    @Test
+    fun navLabelsAndFilledGlyphOnTheSelectedDestination() = shellTest(1000, 800) {
+        navItem("Library").assertExists()
+        navItem("Settings").assertExists()
+        onNodeWithTag(glyphTag(Glyphs.LibraryMusicFilled), useUnmergedTree = true).assertExists()
+        onNodeWithTag(glyphTag(Glyphs.Settings), useUnmergedTree = true).assertExists()
+        onNodeWithTag(glyphTag(Glyphs.SettingsFilled), useUnmergedTree = true).assertDoesNotExist()
+        navItem("Settings").performClick()
+        onNodeWithText("Provider keys").assertExists()
+        onNodeWithTag(glyphTag(Glyphs.SettingsFilled), useUnmergedTree = true).assertExists()
+        onNodeWithTag(glyphTag(Glyphs.LibraryMusic), useUnmergedTree = true).assertExists()
+        onNodeWithTag(glyphTag(Glyphs.LibraryMusicFilled), useUnmergedTree = true).assertDoesNotExist()
+        navItem("Library").performClick()
+        onNode(rowMatcher).assertExists()
+    }
+
+    /** E8-error (02-11): a host request (the Mac tray's "Reconnect…") shows Settings, once per emission. */
+    @Test
+    fun openSettingsRequestShowsSettings() {
+        val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        shellTest(1000, 800, openSettings = requests) {
+            onNodeWithText("Provider keys").assertDoesNotExist()
+            assertTrue(requests.tryEmit(Unit))
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Provider keys")).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(glyphTag(Glyphs.SettingsFilled), useUnmergedTree = true).assertExists()
+            navItem("Library").performClick()
+            onNodeWithText("Provider keys").assertDoesNotExist()
+            assertTrue(requests.tryEmit(Unit))
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Provider keys")).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    /** E8-loading: the shell draws at once, before any sync; the pane shows its own empty state. */
+    @Test
+    fun shellRendersBeforeAnyData() = shellTest(400, 880, grant = false) {
+        navItem("Library").assertExists()
+        onNodeWithText("No recordings yet").assertExists()
+        onNodeWithText("Import").assertExists()
+    }
+
+    /** E8-overflow: on the cover screen Filters collapses to glyph + count, Import keeps its word, the title ellipsizes. */
+    @Test
+    fun coverTopBarCollapsesFiltersKeepsImport() = runSkikoComposeUiTest(window, Density(1f)) {
+        val long = "A folder name long enough to push every action off a four-hundred dp top bar"
+        setContent {
+            AppTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Box(Modifier.requiredSize(400.dp, 880.dp)) {
+                        LibraryScreen(LibraryUiState(emptyList(), title = long, filterCount = 2), LibraryActions(onFilters = {}), compact = true)
+                    }
+                }
+            }
+        }
+        onNodeWithContentDescription("Filters · 2").assertExists()
+        onNodeWithText("Filters · 2").assertDoesNotExist()
+        onNodeWithText("· 2", useUnmergedTree = true).assertExists()
+        onNodeWithText("Import").assertExists()
+        val out = mutableListOf<TextLayoutResult>()
+        onNode(hasText(long), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(out)
+        assertTrue(out.single().lineCount == 1 && out.single().isLineEllipsized(0), "the title ellipsizes first")
+        val import = onNodeWithText("Import").getUnclippedBoundsInRoot()
+        assertTrue(import.right <= 400.dp, "Import stays on screen at 400 dp (right = ${import.right})")
+    }
+
+    private companion object {
+        const val TITLE = "Fixture recording one"
+        const val TOKEN = "at_shell_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)
+    }
+}

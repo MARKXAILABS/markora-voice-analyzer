@@ -1,0 +1,239 @@
+package com.markxailabs.markora.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * The one theme every screen draws from (UI-SPEC Design System, Color, Typography, Spacing; D-24).
+ * Fixed schemes, no dynamic colour, so the Fold and the Mac render the same tokens. Light and dark
+ * follow the system.
+ */
+@Composable
+fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = if (darkTheme) DarkColors else LightColors,
+        typography = AppTypography,
+    ) {
+        // 48 dp collars stay on for the Mac too (UI-SPEC Spacing); stated here so no screen drops it.
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp, content = content)
+    }
+}
+
+// UI-SPEC Color table: M3 baseline accent, neutral surfaces. Light inverts the container ramp so panels
+// rise toward white; dark keeps M3's forward = brighter.
+val LightColors = lightColorScheme(
+    primary = Color(0xFF6750A4),
+    secondaryContainer = Color(0xFFE8DEF8),
+    onSecondaryContainer = Color(0xFF1D192B),
+    background = Color(0xFFEFEEF2),
+    onBackground = Color(0xFF1C1B1F),
+    surface = Color(0xFFEFEEF2),
+    onSurface = Color(0xFF1C1B1F),
+    onSurfaceVariant = Color(0xFF47464F),
+    surfaceContainerLowest = Color(0xFFF3F2F5),
+    surfaceContainerLow = Color(0xFFF7F6F9),
+    surfaceContainer = Color(0xFFFAFAFC),
+    surfaceContainerHigh = Color(0xFFFDFDFE),
+    surfaceContainerHighest = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFE3E2E7),
+    surfaceBright = Color(0xFFFFFFFF),
+    outline = Color(0xFF77757E),
+    outlineVariant = Color(0xFFC8C6CE),
+    error = Color(0xFFB3261E),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
+)
+
+val DarkColors = darkColorScheme(
+    primary = Color(0xFFD0BCFF),
+    secondaryContainer = Color(0xFF4A4458),
+    onSecondaryContainer = Color(0xFFE8DEF8),
+    background = Color(0xFF131316),
+    onBackground = Color(0xFFE5E4E8),
+    surface = Color(0xFF131316),
+    onSurface = Color(0xFFE5E4E8),
+    onSurfaceVariant = Color(0xFFC8C6CE),
+    surfaceContainerLowest = Color(0xFF0E0E11),
+    surfaceContainerLow = Color(0xFF1C1C20),
+    surfaceContainer = Color(0xFF232327),
+    surfaceContainerHigh = Color(0xFF2C2C31),
+    surfaceContainerHighest = Color(0xFF37373C),
+    surfaceDim = Color(0xFF131316),
+    surfaceBright = Color(0xFF37373C),
+    outline = Color(0xFF918F98),
+    outlineVariant = Color(0xFF47464F),
+    error = Color(0xFFF2B8B5),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFF9DEDC),
+)
+
+// Exactly four sizes (16/14/12/22 sp) and two weights (400/600) cover all fifteen M3 slots (UI-SPEC Typography).
+private val Heading = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold)
+private val Body = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal)
+private val Label = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal)
+private val Caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
+
+val AppTypography = Typography(
+    displayLarge = Heading,
+    displayMedium = Heading,
+    displaySmall = Heading,
+    headlineLarge = Heading,
+    headlineMedium = Heading,
+    headlineSmall = Heading,
+    titleLarge = Heading,
+    titleMedium = Body.copy(fontWeight = FontWeight.SemiBold),
+    titleSmall = Label.copy(fontWeight = FontWeight.SemiBold),
+    bodyLarge = Body,
+    bodyMedium = Label,
+    bodySmall = Caption,
+    labelLarge = Label.copy(fontWeight = FontWeight.SemiBold),
+    labelMedium = Caption,
+    labelSmall = Caption,
+)
+
+/** Tabular figures for numerals that change in place; merge onto a role: `typography.bodyMedium.merge(TabularNumbers)`. */
+val TabularNumbers = TextStyle(fontFeatureSettings = "tnum")
+
+/** UI-SPEC Spacing Scale (dp). */
+object Space {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 16.dp
+    val lg = 24.dp
+    val xl = 32.dp
+    val xxl = 48.dp
+    val xxxl = 64.dp
+}
+
+/**
+ * Every L3 act (UI-SPEC Emphasis Map): outlined, `onSurface` ink (`error` when destructive), never the M3
+ * default `primary` ink. The 1 dp `outline` border is its resting affordance channel (3:1 on every surface).
+ */
+@Composable
+fun QuietButton(
+    onClick: () -> Unit,
+    label: String,
+    glyph: ImageVector? = null,
+    destructive: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) c.error else c.onSurface),
+        border = BorderStroke(1.dp, c.outline),
+    ) {
+        if (glyph != null) {
+            Icon(glyph, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        }
+        Text(label)
+    }
+}
+
+/** Dialog actions only: `onSurface` ink (`error` for a destructive confirm). */
+@Composable
+fun QuietTextButton(onClick: () -> Unit, label: String, destructive: Boolean = false, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    TextButton(
+        onClick = onClick,
+        modifier = modifier,
+        colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) c.error else c.onSurface),
+    ) { Text(label) }
+}
+
+/**
+ * Every destructive confirm (UI-SPEC "Destructive and reversible confirmations"): [safeLabel] is the dismiss act
+ * and takes keyboard focus when the dialog opens ("default focus first"), so Enter or Space right after opening
+ * never destroys; [confirmLabel] carries `error` ink when [destructive]. A tap outside or Esc is the safe act.
+ */
+@Composable
+fun ConfirmDialog(
+    title: String,
+    body: String,
+    safeLabel: String,
+    confirmLabel: String,
+    onSafe: () -> Unit,
+    onConfirm: () -> Unit,
+    destructive: Boolean = true,
+) {
+    AlertDialog(
+        onDismissRequest = onSafe,
+        title = { Text(title) },
+        text = { Text(body) },
+        dismissButton = {
+            val focus = remember { FocusRequester() }
+            QuietTextButton(onClick = onSafe, label = safeLabel, modifier = Modifier.focusRequester(focus))
+            LaunchedEffect(focus) { focus.requestFocus() }
+        },
+        confirmButton = { QuietTextButton(onClick = onConfirm, label = confirmLabel, destructive = destructive) },
+    )
+}
+
+/**
+ * ACTIVE language (UI-SPEC State Languages): hover adds a 1 dp `outline` boundary, keyboard focus a 2 dp
+ * `primary` ring. The state-layer wash is the M3 indication on the same [interactionSource] (every M3
+ * clickable component already draws it), so this modifier adds only the boundary and never a second wash.
+ */
+@Composable
+fun Modifier.activeLanguage(interactionSource: InteractionSource, shape: Shape = RectangleShape): Modifier {
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
+    val c = MaterialTheme.colorScheme
+    return when {
+        focused -> border(2.dp, c.primary, shape)
+        hovered -> border(1.dp, c.outline, shape)
+        else -> this
+    }
+}
+
+/** SELECTED language: a 2 dp `primary` rail on the start edge. Pair with weight 600 (and a check where one exists). */
+@Composable
+fun Modifier.selectedRail(): Modifier {
+    val rail = MaterialTheme.colorScheme.primary
+    return drawWithContent {
+        drawContent()
+        val w = 2.dp.toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f
+        drawRect(rail, topLeft = Offset(x, 0f), size = Size(w, size.height))
+    }
+}

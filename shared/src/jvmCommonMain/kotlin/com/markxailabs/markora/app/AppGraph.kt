@@ -1,0 +1,165 @@
+package com.markxailabs.markora.app
+
+import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.core.Hlc
+import com.markxailabs.markora.core.SystemClock
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.db.openVaultDatabase
+import com.markxailabs.markora.drive.DriveClient
+import com.markxailabs.markora.drive.DriveInbox
+import com.markxailabs.markora.importer.Importer
+import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.jobs.JobRunner
+import com.markxailabs.markora.net.HttpClients
+import com.markxailabs.markora.plaud.PlaudMcpClient
+import com.markxailabs.markora.plaud.PlaudOAuth
+import com.markxailabs.markora.plaud.PlaudSource
+import com.markxailabs.markora.plaud.PlaudTokenManager
+import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.secrets.SecretRead
+import com.markxailabs.markora.secrets.SecretStore
+import com.markxailabs.markora.settings.KeyTestClient
+import com.markxailabs.markora.settings.ProviderKeys
+import com.markxailabs.markora.sync.SyncEngine
+import com.markxailabs.markora.vault.DownloadJob
+import com.markxailabs.markora.vault.VaultStore
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** Why the app woke up (D-30): every source ends in the same [AppGraph.wake]. */
+enum class WakeReason { APP_OPEN, SYNC_NOW, TIMER, WORKER, IMPORT }
+
+/**
+ * The whole app, wired by hand (D-29, C-02): no DI framework. Hosts call only [create] (so neither depends on an
+ * engine artifact); tests pass a MockEngine to the constructor. Everything is built once per process.
+ */
+class AppGraph(
+    val platform: PlatformServices,
+    engine: HttpClientEngine,
+    scope: CoroutineScope,
+    val clock: Clock,
+) {
+    val db: VaultDatabase = openVaultDatabase(platform.dataDir.resolve("vault.db"))
+    val vault = VaultStore(platform.dataDir, clock)
+    val http = HttpClients(engine)
+    val prefs = LocalPrefs(platform.dataDir)
+
+    /** Every graph-owned secret read goes through this, so a locked keychain is seen wherever it happens (D-26). */
+    private val secrets = HealthTrackingSecretStore(platform.secretStore)
+
+    /** True while the last SecretStore read answered Unavailable (KEYCHAIN_LOCKED on the Mac). */
+    val secretsUnavailable: StateFlow<Boolean> = secrets.unavailable
+
+    val plaudAuth = PlaudTokenManager(http, secrets, clock)
+    val plaudOAuth = PlaudOAuth(http, secrets, platform.authBrowser, plaudAuth, clock)
+    val plaudSource: PlaudSource = PlaudMcpClient(http, plaudAuth)
+    val syncEngine = SyncEngine(db, plaudSource, clock)
+    val jobRunner = JobRunner(
+        db,
+        mapOf(JobKind.DOWNLOAD_AUDIO to DownloadJob(db, vault, plaudSource, http, clock)),
+        clock,
+        freeBytes = vault::freeBytes,
+    )
+    val importer = Importer(vault, db, platform.decodeCheck, clock, scope)
+    val providerKeys = ProviderKeys(secrets)
+    val keyTester = KeyTestClient(http)
+
+    /** GET-only Drive v3 over the platform's grant (C-14); null when the platform has no Drive. */
+    val driveClient: DriveClient? = platform.driveAuth?.let { DriveClient(http, it) }
+
+    /** The ledger-driven Drive import (C-14, 02-17), shared by every DRIVE-BUILD variant; null without Drive. */
+    val driveInbox: DriveInbox? = driveClient?.let { DriveInbox(it, importer, db.driveInboxDao(), clock) }
+    private val lastHlc = AtomicReference<String?>(null)
+
+    /** The next HLC stamp for a user edit on this device (C-03): monotonic within the process, ordered by wall time across. */
+    fun nextHlc(): String = lastHlc.updateAndGet { Hlc.next(it, clock.nowMs(), prefs.deviceId) }!!
+
+    val library = LibraryController(
+        db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure, prefs, ::nextHlc,
+        isMac = platform.isMac,
+        secretsUnavailable = secretsUnavailable,
+        driveState = platform.driveAuth?.state,
+    )
+    val settings = SettingsController(
+        providerKeys, keyTester, plaudOAuth, plaudAuth, library, platform.alertNotifier, scope, clock,
+        isMac = platform.isMac,
+        driveAuth = platform.driveAuth,
+    )
+
+    private val wakeMutex = Mutex()
+    private val pending = AtomicBoolean(false)
+
+    @Volatile private var started = false
+
+    /**
+     * One pass (D-30, T-02-08-3): on the first wake the vault startup check and the Phase-1 import adoption run
+     * once; then one sync if a Plaud grant exists, then the due jobs. Concurrent wakes coalesce: a wake that
+     * arrives while one runs only marks [pending], and the running pass goes round once more, so no reason is
+     * lost and sync never runs twice at once. Failures are logged by class name and never escape (a wake comes
+     * from a timer, a worker or a tap: there is nobody to throw to).
+     */
+    suspend fun wake(reason: WakeReason) {
+        pending.set(true)
+        while (pending.get() && wakeMutex.tryLock()) {
+            try {
+                while (pending.getAndSet(false)) runOnce(reason)
+            } finally {
+                wakeMutex.unlock()
+            }
+        }
+    }
+
+    private suspend fun runOnce(reason: WakeReason) {
+        try {
+            if (!started) {
+                val lost = vault.startupCheck(db)
+                val adopted = importer.adoptLegacyImports(platform.dataDir.resolve("import"))
+                started = true
+                AppLog.event("wake.start", "lost" to lost, "legacy" to adopted.outcomes.size)
+            }
+            if (secrets.get(SecretKey.PLAUD_GRANT) is SecretRead.Present) {
+                library.syncStarted()
+                try {
+                    syncEngine.syncOnce() // every outcome lands in sync_state, which the library reads
+                } finally {
+                    library.syncFinished()
+                }
+            }
+            jobRunner.runDue()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.event("wake", "reason" to reason, "error" to e::class.simpleName)
+        }
+    }
+
+    companion object {
+        /** What the hosts call: the production HTTP engine stays inside :shared (C-02, T-02-08-2). */
+        fun create(platform: PlatformServices, scope: CoroutineScope, clock: Clock = SystemClock): AppGraph =
+            AppGraph(platform, OkHttp.create(), scope, clock)
+    }
+}
+
+/**
+ * A pass-through [SecretStore] that remembers whether the last read could reach the store (D-26): Unavailable sets
+ * [unavailable]; Present, Missing or Corrupt (the store answered) clears it. Writes and removes pass through untouched.
+ */
+class HealthTrackingSecretStore(private val inner: SecretStore) : SecretStore {
+    private val _unavailable = MutableStateFlow(false)
+    val unavailable: StateFlow<Boolean> = _unavailable.asStateFlow()
+
+    override suspend fun get(key: SecretKey): SecretRead = inner.get(key).also { _unavailable.value = it is SecretRead.Unavailable }
+
+    override suspend fun put(key: SecretKey, value: String) = inner.put(key, value)
+
+    override suspend fun remove(key: SecretKey) = inner.remove(key)
+}
