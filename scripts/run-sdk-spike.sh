@@ -6,14 +6,19 @@
 # 01-13 run 1 when it went through `am instrument -e`. Never printed, never in a Mac file, the APK
 # or git. Shell tracing is never enabled in this script.
 # Exit 0 only when every spike test passed and the key prefix count in logcat is 0.
+# MARKORA_ADB overrides the adb path (used by scripts/test_run_sdk_spike.py with a fake adb).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ADB=/opt/homebrew/share/android-commandlinetools/platform-tools/adb
+ADB=${MARKORA_ADB:-/opt/homebrew/share/android-commandlinetools/platform-tools/adb}
 APP_ID=com.markxailabs.markora
 TEST_CLASS=com.markxailabs.markora.spike.AnthropicSdkSpikeTest
 APK=androidApp/build/outputs/apk/debug/androidApp-debug.apk
 TEST_APK=androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk
+
+# Lines of $2 containing the fixed string $1. The pattern reaches grep over a pipe (printf is a
+# builtin, so no exec), never as an argument: an external command's argv is readable through ps.
+count() { grep -cFf <(printf '%s\n' "$1") <<<"$2" || true; }
 
 main() {
   [ -x "$ADB" ] || { printf 'MISSING: adb at %s\n' "$ADB"; exit 1; }
@@ -50,19 +55,21 @@ main() {
   out=$("$ADB" shell am instrument -w -r -e class "$TEST_CLASS" "$runner" | tr -d '\r') || rc=$?
 
   # Same buffers as the clear above, nothing cleared in between. Counts only: never print the substrings.
-  local logcat leaked
+  local logcat log_hits out_hits leaked
   logcat=$("$ADB" logcat -b all -d)
-  leaked=$(( $(grep -cF -- "$prefix" <<<"$logcat" || true) + $(grep -cF -- "$suffix" <<<"$logcat" || true) ))
-
-  local out_hits
-  out_hits=$(( $(grep -cF -- "$prefix" <<<"$out" || true) + $(grep -cF -- "$suffix" <<<"$out" || true) ))
+  log_hits=$(( $(count "$prefix" "$logcat") + $(count "$suffix" "$logcat") ))
+  out_hits=$(( $(count "$prefix" "$out") + $(count "$suffix" "$out") ))
+  leaked=$((log_hits + out_hits))
   if [ "$out_hits" -gt 0 ]; then
     printf 'INSTRUMENTATION-OUTPUT: withheld (it contains key text)\n'
-    leaked=$((leaked + out_hits))
   else
     grep -E '^INSTRUMENTATION_(STATUS: (class|test)=|STATUS_CODE|RESULT|CODE|FAILED)|^(OK \(|FAILURES!!!|Tests run:)' <<<"$out" || true
   fi
-  grep -E ' markora *: SPIKE ' <<<"$logcat" || true
+  if [ "$log_hits" -gt 0 ]; then
+    printf 'LOGCAT-SPIKE-LINES: withheld (logcat contains key text)\n'
+  else
+    grep -E ' markora *: SPIKE ' <<<"$logcat" || true
+  fi
   printf 'KEY-PREFIX-IN-LOGCAT: %s\n' "$leaked"
 
   if [ "$rc" -ne 0 ] || ! grep -qE '^OK \(' <<<"$out" \
