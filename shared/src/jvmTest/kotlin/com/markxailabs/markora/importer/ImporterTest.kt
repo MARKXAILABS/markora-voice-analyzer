@@ -8,13 +8,22 @@ import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.FakeDecodeCheck
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.vault.VaultStore
+import com.markxailabs.markora.core.AppLog
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
@@ -22,8 +31,10 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** C-11 / D-09 / D-16 / D-17 importer rules on the committed fixtures, a real vault and a real Room database. */
 class ImporterTest {
@@ -87,5 +98,230 @@ class ImporterTest {
         assertEquals(emptyList(), stagingFiles(), "no staging part left")
         assertEquals(listOf("mp3"), decode.calls)
         assertUntouched(src, before)
+    }
+
+    @Test
+    fun alreadyInLibrary() = runBlocking {
+        val src = fixture("cbr.mp3")
+        val first = assertIs<ImportOutcome.Imported>(importer.import(listOf(source(src))).outcomes.single()).recordingId
+        clock.now += 60_000
+        val again = importer.import(listOf(source(src, "renamed copy.mp3"))).outcomes.single()
+        assertEquals(ImportOutcome.AlreadyInLibrary(first), again)
+        assertEquals(1L, count("recording"))
+        assertEquals(1L, count("audio_blob"))
+        assertEquals(1, audioFiles().size)
+        assertEquals(emptyList(), stagingFiles())
+        assertEquals("cbr", db.recordingDao().getById(first)?.title, "the first import's title stays")
+    }
+
+    /** D-13 + UI-SPEC "Import the original file again": re-importing the bytes of a lost blob makes it safe again. */
+    @Test
+    fun reimportRestoresLostBlob() = runBlocking {
+        val src = fixture("s16.wav")
+        val id = assertIs<ImportOutcome.Imported>(importer.import(listOf(source(src))).outcomes.single()).recordingId
+        val digest = sha(Files.readAllBytes(src))
+        db.audioBlobDao().markLost(digest, clock.nowMs())
+        assertEquals(emptyList(), db.recordingDao().safeRecordingIds())
+        assertEquals(ImportOutcome.AlreadyInLibrary(id), importer.import(listOf(source(src))).outcomes.single())
+        assertEquals(listOf(id), db.recordingDao().safeRecordingIds())
+    }
+
+    @Test
+    fun refusals() = runBlocking {
+        val truncated = fixture("truncated.mp3")
+        val decodeRefuses = FakeDecodeCheck(mapOf(sha(Files.readAllBytes(truncated)) to DecodeCheckResult.Unplayable("decode failed")))
+        val imp = Importer(vault, db, decodeRefuses, clock, appScope)
+        fun reasonOf(name: String) = runBlocking { assertIs<ImportOutcome.Refused>(imp.import(listOf(source(fixture(name)))).outcomes.single()).reason }
+
+        assertEquals(RefuseReason.NOT_AUDIO, reasonOf("text.mp3"))
+        for (name in listOf("native.flac", "adts.aac", "mp3-in.wav")) assertEquals(RefuseReason.UNSUPPORTED_FORMAT, reasonOf(name), name)
+        assertEquals(RefuseReason.EMPTY, reasonOf("empty.mp3"))
+        assertEquals(emptyList(), decodeRefuses.calls, "nothing the sniff refused reached the decoder")
+        assertEquals(RefuseReason.DECODE_FAILED, reasonOf("truncated.mp3"))
+
+        // Over 2 GiB by the provider's size: refused without opening the stream.
+        var opened = 0
+        val huge = ImportSource({ opened++; Files.newInputStream(fixture("cbr.mp3")) }, "huge.mp3", sizeBytes = Importer.MAX_FILE_BYTES + 1)
+        assertEquals(ImportOutcome.Refused(RefuseReason.TOO_LARGE), imp.import(listOf(huge)).outcomes.single())
+        assertEquals(0, opened)
+
+        // A size that lies: the copy itself stops at the cap.
+        val capped = Importer(vault, db, decodeRefuses, clock, appScope, maxFileBytes = 10_000)
+        assertEquals(ImportOutcome.Refused(RefuseReason.TOO_LARGE), capped.import(listOf(source(fixture("cbr.mp3")))).outcomes.single())
+
+        // The disk refuses the staging write: "Not enough storage".
+        val fullVault = object : VaultStore(dataDir, clock) {
+            override fun openStaging(id: String, append: Boolean): OutputStream {
+                val real = super.openStaging(id, append)
+                return object : OutputStream() {
+                    override fun write(b: Int) = throw IOException("No space left on device")
+                    override fun write(b: ByteArray, off: Int, len: Int) = throw IOException("No space left on device")
+                    override fun close() = real.close()
+                }
+            }
+        }
+        val full = Importer(fullVault, db, decodeRefuses, clock, appScope)
+        assertEquals(ImportOutcome.Refused(RefuseReason.TOO_LARGE), full.import(listOf(source(fixture("cbr.mp3")))).outcomes.single())
+
+        // Batch of 51: the 51st is refused TOO_LARGE and never opened.
+        var opened51 = false
+        val batch = List(50) { source(fixture("text.mp3")) } + ImportSource({ opened51 = true; Files.newInputStream(fixture("cbr.mp3")) }, "51.mp3")
+        val outcomes = imp.import(batch).outcomes
+        assertEquals(51, outcomes.size)
+        assertEquals(List(50) { ImportOutcome.Refused(RefuseReason.NOT_AUDIO) }, outcomes.take(50))
+        assertEquals(ImportOutcome.Refused(RefuseReason.TOO_LARGE), outcomes[50])
+        assertFalse(opened51)
+
+        assertEquals(0L, count("recording"), "a refusal leaves no row")
+        assertEquals(0L, count("audio_blob"))
+        assertEquals(emptyList(), audioFiles(), "a refusal leaves no vault file")
+        assertEquals(emptyList(), stagingFiles(), "every staging part discarded")
+        assertEquals("Not a supported audio format (m4a, mp3, wav, ogg, opus).", RefuseReason.NOT_AUDIO.copy)
+        assertEquals(RefuseReason.NOT_AUDIO.copy, RefuseReason.UNSUPPORTED_FORMAT.copy, "UI-SPEC has one format line")
+        for (r in RefuseReason.entries) assertTrue(r.copy.isNotBlank() && '\n' !in r.copy, "$r has one line of copy")
+    }
+
+    @Test
+    fun hostileNames() = runBlocking {
+        val lines = CopyOnWriteArrayList<String>()
+        val old = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            val cases = listOf(
+                "../../x.mp3" to "cbr.mp3",
+                "a\u0000b.mp3" to "vbr-id3.mp3",
+                "\u202Eevil.mp3" to "s16.wav",
+                "../$SENTINEL_NAME" to "f32.wav",
+            )
+            val sources = cases.map { (name, f) -> source(fixture(f), name) }
+            val outcomes = importer.import(sources).outcomes
+            val titles = outcomes.map { db.recordingDao().getById(assertIs<ImportOutcome.Imported>(it).recordingId)?.title }
+            assertEquals(listOf("x", "ab", "evil", SENTINEL_NAME.removeSuffix(".mp3")), titles)
+
+            for ((_, f) in cases) {
+                val bytes = Files.readAllBytes(fixture(f))
+                val ext = (AudioSniffer.sniff(fixture(f)) as Sniffed.Audio).ext
+                assertContentEquals(bytes, Files.readAllBytes(vault.pathFor(sha(bytes), ext)), "lands at audio/<sha>.<ext>")
+            }
+            val hex = Regex("[0-9a-f]{64}\\.(ogg|mp3|m4a|wav)")
+            assertTrue(audioFiles().all { hex.matches(it.fileName.toString()) }, "vault names are hashes only: ${audioFiles().map { it.fileName }}")
+            Files.walk(dir).use { w -> assertTrue(w.noneMatch { "evil" in it.toString() || SENTINEL_NAME in it.toString() }, "a name reached the disk") }
+
+            val logged = lines.joinToString("\n")
+            assertTrue(lines.isNotEmpty())
+            for (raw in cases.map { it.first } + listOf("evil", "x.mp3", "ab.mp3", "NAME_SENTINEL")) assertFalse(raw in logged, "log carries a display name")
+            assertFalse(SENTINEL_NAME in sources.toString() + outcomes.toString(), "toString carries a display name")
+        } finally {
+            AppLog.sink = old
+        }
+        assertEquals("Imported recording", sanitiseTitle(null))
+        assertEquals("Imported recording", sanitiseTitle(" .mp3 "))
+        assertEquals("Imported recording", sanitiseTitle("\u0007\u2066\u2069"))
+        assertEquals("Meeting v1.2 notes", sanitiseTitle("C:\\Users\\me\\Meeting   v1.2\tnotes"))
+        assertEquals("मीटिंग नोट्स", sanitiseTitle("मीटिंग नोट्स.m4a"), "Devanagari (with its joiners) survives")
+        assertEquals(120, sanitiseTitle("a".repeat(500)).length)
+    }
+
+    @Test
+    fun interrupted() = runBlocking {
+        val src = fixture("cbr.mp3")
+        val dying = ImportSource({ FailingStream(Files.newInputStream(src), failAfter = 10_000) }, "cut.mp3")
+        assertEquals(ImportOutcome.Refused(RefuseReason.GRANT_LOST), importer.import(listOf(dying)).outcomes.single())
+        val revoked = ImportSource({ throw SecurityException("grant revoked") }, "revoked.mp3")
+        assertEquals(ImportOutcome.Refused(RefuseReason.GRANT_LOST), importer.import(listOf(revoked)).outcomes.single())
+        assertEquals(0L, count("recording"))
+        assertEquals(0L, count("audio_blob"))
+        assertEquals(emptyList(), audioFiles())
+        assertEquals(emptyList(), stagingFiles(), "the staging part is discarded")
+        assertEquals("The import was interrupted. Share the file again.", RefuseReason.GRANT_LOST.copy)
+    }
+
+    /** Reads normally until [failAfter] bytes, then throws like a revoked content:// grant. */
+    private class FailingStream(private val inner: InputStream, private val failAfter: Int) : InputStream() {
+        private var n = 0
+        override fun read(): Int = if (n >= failAfter) throw IOException("stream closed") else inner.read().also { if (it >= 0) n++ }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (n >= failAfter) throw IOException("stream closed")
+            return inner.read(b, off, minOf(len, failAfter - n)).also { if (it > 0) n += it }
+        }
+        override fun close() = inner.close()
+    }
+
+    @Test
+    fun concurrentSameBytes() = runBlocking {
+        val src = fixture("vbr-id3.mp3")
+        val bothCopying = CountDownLatch(2)
+        fun gated() = ImportSource({
+            val inner = Files.newInputStream(src)
+            object : InputStream() {
+                private var first = true
+                private fun gate() {
+                    if (first) { first = false; bothCopying.countDown(); bothCopying.await(10, TimeUnit.SECONDS) }
+                }
+                override fun read(): Int { gate(); return inner.read() }
+                override fun read(b: ByteArray, off: Int, len: Int): Int { gate(); return inner.read(b, off, len) }
+                override fun close() = inner.close()
+            }
+        }, "same.mp3")
+        val a = async(Dispatchers.IO) { importer.import(listOf(gated())).outcomes.single() }
+        val b = async(Dispatchers.IO) { importer.import(listOf(gated())).outcomes.single() }
+        val outcomes = listOf(a.await(), b.await())
+        assertEquals(0L, bothCopying.count, "both copies were in flight together")
+        val id = Ids.fromNaturalKey("file:${sha(Files.readAllBytes(src))}")
+        assertEquals(setOf(ImportOutcome.Imported(id), ImportOutcome.AlreadyInLibrary(id)), outcomes.toSet())
+        assertEquals(1L, count("audio_blob"))
+        assertEquals(1L, count("recording"))
+        assertEquals(1, audioFiles().size)
+        assertEquals(emptyList(), stagingFiles())
+    }
+
+    @Test
+    fun adoptLegacy() = runBlocking {
+        val legacy = Files.createDirectories(dataDir.resolve("import"))
+        val names = listOf("opus.ogg", "aac.m4a")
+        val copies = names.map { n ->
+            val bytes = Files.readAllBytes(fixture(n))
+            Files.write(legacy.resolve("${sha(bytes)}.${n.substringAfterLast('.')}"), bytes)
+        }
+        Files.write(legacy.resolve("import-123.part"), byteArrayOf(1, 2, 3)) // a Phase-1 temp partial: skipped
+        val before = copies.map { Snapshot(it) }
+
+        val r = importer.adoptLegacyImports(legacy)
+
+        assertEquals(2, r.outcomes.size)
+        assertTrue(r.outcomes.all { it is ImportOutcome.Imported }, "${r.outcomes}")
+        assertEquals(2L, count("recording"))
+        copies.zip(before).forEach { (p, s) -> assertUntouched(p, s) }
+        assertTrue(Files.exists(legacy.resolve("import-123.part")))
+        assertEquals(setOf("ogg", "m4a"), audioFiles().map { it.fileName.toString().substringAfterLast('.') }.toSet())
+        assertEquals(List(2) { "Imported recording" }, r.outcomes.map { db.recordingDao().getById((it as ImportOutcome.Imported).recordingId)?.title })
+        // Running it again changes nothing.
+        assertTrue(importer.adoptLegacyImports(legacy).outcomes.all { it is ImportOutcome.AlreadyInLibrary })
+        assertEquals(2L, count("recording"))
+        assertEquals(ImportBatchResult(emptyList()), importer.adoptLegacyImports(dataDir.resolve("no-such-dir")))
+    }
+
+    @Test
+    fun copyNotMove() = runBlocking {
+        val truncated = fixture("truncated.mp3")
+        val imp = Importer(vault, db, FakeDecodeCheck(mapOf(sha(Files.readAllBytes(truncated)) to DecodeCheckResult.Unplayable("decode failed"))), clock, appScope)
+        // Work on copies in a temp folder, so a failure here can never touch the committed fixtures.
+        val srcDir = Files.createDirectories(dir.resolve("user-files"))
+        val all = listOf("cbr.mp3", "cbr.mp3", "opus.opus", "text.mp3", "native.flac", "empty.mp3", "truncated.mp3")
+        val sources = all.mapIndexed { i, n -> Files.copy(fixture(n), srcDir.resolve("$i-$n")) }
+        val before = sources.map { Snapshot(it) }
+        val outcomes = imp.import(sources.map { source(it) }).outcomes
+        assertEquals(
+            listOf(ImportOutcome.Imported::class, ImportOutcome.AlreadyInLibrary::class, ImportOutcome.Imported::class) +
+                List(4) { ImportOutcome.Refused::class },
+            outcomes.map { it::class },
+        )
+        sources.zip(before).forEach { (p, s) -> assertUntouched(p, s) }
+        assertEquals(sources.size, srcDir.listDirectoryEntries().size, "nothing added to or removed from the user's folder")
+    }
+
+    private companion object {
+        /** C-08 sentinel; same literal as 02-07's `privacy/Sentinels.kt`, which supersedes this copy. */
+        const val SENTINEL_NAME = "NAME_SENTINEL_e2.mp3" // pragma: allowlist secret gitleaks:allow
     }
 }

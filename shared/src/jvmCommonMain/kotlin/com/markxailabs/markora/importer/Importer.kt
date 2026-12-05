@@ -15,16 +15,25 @@ import com.markxailabs.markora.vault.RejectReason
 import com.markxailabs.markora.vault.VaultStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 
 /**
  * One file handed to the app (share sheet, SAF, drag-drop, Cmd+O, Drive inbox). [open] is called once, while
  * the grant is live; the stream is only read. [displayName] is untrusted: it becomes a sanitised title and
- * nothing else (never a path, never a log field).
+ * nothing else (never a path, never a log field). [sizeBytes] is what the provider reports (SAF
+ * `OpenableColumns.SIZE`, `Files.size`), if anything: over the cap refuses without opening; the copy enforces
+ * the cap again, so a lying size changes nothing.
  */
-class ImportSource(val open: () -> InputStream, val displayName: String?) {
+class ImportSource(val open: () -> InputStream, val displayName: String?, val sizeBytes: Long? = null) {
     override fun toString() = "ImportSource(****)" // never the display name (C-08)
 }
 
@@ -37,7 +46,62 @@ sealed interface ImportOutcome {
 /** One outcome per source, in source order. */
 data class ImportBatchResult(val outcomes: List<ImportOutcome>)
 
-enum class RefuseReason { NOT_AUDIO, UNSUPPORTED_FORMAT, DECODE_FAILED, EMPTY, TOO_LARGE, OWN_APP_URI, GRANT_LOST }
+/**
+ * Why a file was not imported, each with its one line of copy (UI-SPEC Copywriting Contract, "Refused files").
+ * The source file is untouched in every case.
+ */
+enum class RefuseReason(val copy: String) {
+    /** Text, zero-length-after-sniff garbage, anything the sniff does not recognise. */
+    NOT_AUDIO(FORMAT_LINE),
+
+    /** Recognised audio the vault does not store (FLAC, ADTS AAC, MP3-in-WAV, other Ogg codecs). */
+    UNSUPPORTED_FORMAT(FORMAT_LINE),
+
+    /** The platform decoder could not play it, or the staged copy failed verification. */
+    DECODE_FAILED("The file is damaged and can't be played."),
+    EMPTY("The file is empty."),
+
+    /** Over 2 GiB, past the 50-file batch cap, or the disk refused the staging write. */
+    TOO_LARGE("Not enough storage to import this file."),
+
+    /** A URI from this app's own providers (D-17); the Android entry point (02-14) decides it. */
+    OWN_APP_URI("This file can't be imported from here."),
+
+    /** The source stream failed mid-copy (grant revoked, device unplugged): share again (D-17). */
+    GRANT_LOST("The import was interrupted. Share the file again."),
+}
+
+private const val FORMAT_LINE = "Not a supported audio format (m4a, mp3, wav, ogg, opus)."
+private const val DEFAULT_TITLE = "Imported recording"
+private const val MAX_TITLE = 120
+private val BIDI_CONTROLS = (0x202A..0x202E) + (0x2066..0x2069) + listOf(0x200E, 0x200F, 0x061C)
+private val NAME_EXT = Regex("[A-Za-z0-9]{1,5}")
+private val SPACES = Regex("(?U)\\s+")
+
+/**
+ * A display name made safe to show (C-11): control characters (NUL included) and bidi controls removed (tabs
+ * and newlines become spaces), any path before the last `/` or `\` dropped, whitespace collapsed, a short
+ * trailing extension stripped, at most 120 code points; nothing left → "Imported recording". The result is
+ * only ever a title. Zero-width joiners stay: Devanagari needs them.
+ */
+fun sanitiseTitle(displayName: String?): String {
+    if (displayName == null) return DEFAULT_TITLE
+    val clean = buildString {
+        displayName.codePoints().forEach { cp ->
+            when {
+                Character.isWhitespace(cp) -> append(' ') // tab, newline: a word break, not a join
+                Character.isISOControl(cp) || cp in BIDI_CONTROLS -> Unit
+                else -> appendCodePoint(cp)
+            }
+        }
+    }
+    var name = clean.substringAfterLast('/').substringAfterLast('\\').replace(SPACES, " ").trim()
+    val dot = name.lastIndexOf('.')
+    if (dot >= 0 && NAME_EXT.matches(name.substring(dot + 1))) name = name.substring(0, dot)
+    name = name.replace(SPACES, " ").trim()
+    if (name.codePointCount(0, name.length) > MAX_TITLE) name = name.substring(0, name.offsetByCodePoints(0, MAX_TITLE)).trim()
+    return name.ifEmpty { DEFAULT_TITLE }
+}
 
 /**
  * The one importer (C-11, D-09, D-16, D-17): copy (never move) into `staging/<v7>.part` while hashing, sniff the
@@ -51,26 +115,85 @@ class Importer(
     private val decodeCheck: AudioDecodeCheck,
     private val clock: Clock,
     private val scope: CoroutineScope,
+    /** 2 GiB (C-11); a parameter only so a test can prove the streaming cap without writing 2 GiB. */
+    private val maxFileBytes: Long = MAX_FILE_BYTES,
 ) {
+    /** Files past the first [MAX_BATCH] are refused TOO_LARGE without being opened (C-11, T-02-06-2). */
     suspend fun import(sources: List<ImportSource>): ImportBatchResult =
-        scope.async(Dispatchers.IO) { ImportBatchResult(sources.map { importOne(it) }) }.await()
+        scope.async(Dispatchers.IO) {
+            ImportBatchResult(sources.mapIndexed { i, src -> if (i < MAX_BATCH) importOne(src) else refuse(RefuseReason.TOO_LARGE, 0) })
+        }.await()
 
-    private suspend fun importOne(src: ImportSource): ImportOutcome {
-        val id = Ids.newV7()
+    /**
+     * D-12 "adopted, not deleted": every Phase-1 copy in [dir] (`<dataDir>/import/<sha256>.<ext>`) is imported
+     * by copy; the legacy files stay exactly where they are. Phase-1 temp partials (`*.part`) are skipped. Safe
+     * to run again: already-adopted files read AlreadyInLibrary. Phase-1 names are hashes, so titles are the
+     * default.
+     */
+    suspend fun adoptLegacyImports(dir: Path): ImportBatchResult {
+        if (!Files.isDirectory(dir)) return ImportBatchResult(emptyList())
+        val files = Files.list(dir).use { s -> s.filter { Files.isRegularFile(it) && !it.fileName.toString().endsWith(".part") }.sorted().toList() }
+        val outcomes = files.chunked(MAX_BATCH).flatMap { chunk ->
+            import(chunk.map { f -> ImportSource({ Files.newInputStream(f, StandardOpenOption.READ) }, null, Files.size(f)) }).outcomes
+        }
+        AppLog.event("import.legacy", "files" to files.size, "imported" to outcomes.count { it is ImportOutcome.Imported })
+        return ImportBatchResult(outcomes)
+    }
+
+    private sealed interface Copied {
+        data class Done(val bytes: Long, val sha256: String) : Copied
+        data class Refused(val outcome: ImportOutcome.Refused) : Copied
+    }
+
+    /**
+     * Streams the source into `staging/<id>.part` (CREATE_NEW) while hashing it. A failure to open or read the
+     * source is GRANT_LOST; a failure to write is the disk (TOO_LARGE, "Not enough storage"); more than
+     * [maxFileBytes] stops the copy (TOO_LARGE).
+     */
+    private suspend fun copyToStaging(src: ImportSource, id: String): Copied {
+        val sha = MessageDigest.getInstance("SHA-256")
+        var bytes = 0L
+        val input = try {
+            src.open()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Copied.Refused(refuse(RefuseReason.GRANT_LOST, 0, e))
+        }
         try {
-            val sha = MessageDigest.getInstance("SHA-256")
-            var bytes = 0L
-            src.open().use { input ->
+            try {
                 vault.openStaging(id, append = false).use { out ->
                     val buf = ByteArray(1 shl 16)
                     while (true) {
-                        val n = input.read(buf)
+                        currentCoroutineContext().ensureActive()
+                        val n = try {
+                            input.read(buf)
+                        } catch (e: IOException) {
+                            return Copied.Refused(refuse(RefuseReason.GRANT_LOST, bytes, e))
+                        }
                         if (n < 0) break
+                        bytes += n
+                        if (bytes > maxFileBytes) return Copied.Refused(refuse(RefuseReason.TOO_LARGE, bytes))
                         sha.update(buf, 0, n)
                         out.write(buf, 0, n)
-                        bytes += n
                     }
                 }
+            } catch (e: IOException) {
+                return Copied.Refused(refuse(RefuseReason.TOO_LARGE, bytes, e)) // the staging write: disk full or failing
+            }
+        } finally {
+            runCatching { input.close() } // a source that fails to close after a full read changes nothing
+        }
+        return Copied.Done(bytes, sha.digest().toHexString())
+    }
+
+    private suspend fun importOne(src: ImportSource): ImportOutcome {
+        if (src.sizeBytes != null && src.sizeBytes > maxFileBytes) return refuse(RefuseReason.TOO_LARGE, src.sizeBytes)
+        val id = Ids.newV7()
+        try {
+            val (bytes, digest) = when (val c = copyToStaging(src, id)) {
+                is Copied.Refused -> return c.outcome
+                is Copied.Done -> c
             }
             if (bytes == 0L) return refuse(RefuseReason.EMPTY, bytes)
             val staging = vault.stagingFile(id)
@@ -83,12 +206,12 @@ class Importer(
                 is DecodeCheckResult.Unplayable -> return refuse(RefuseReason.DECODE_FAILED, bytes)
                 is DecodeCheckResult.Playable -> d
             }
-            val expect = Expectation(bytes, null, null, SourceKind.IMPORT, sha.digest().toHexString())
+            val expect = Expectation(bytes, null, null, SourceKind.IMPORT, digest)
             val committed = when (val r = vault.commit(staging, expect)) {
                 is CommitResult.Rejected -> return refuse(r.reason.toRefuse(), bytes)
                 is CommitResult.Committed -> r
             }
-            val outcome = record(committed, playable.durationMs, src.displayName)
+            val outcome = record(committed, playable.durationMs, sanitiseTitle(src.displayName))
             AppLog.event("import", "outcome" to outcome::class.simpleName, "bytes" to bytes, "sha256" to committed.sha256.take(12))
             return outcome
         } finally {
@@ -102,7 +225,7 @@ class Importer(
      * inserted, Unfiled, safe at once. Its id is `file:<sha>`, so a racing second import of the same bytes
      * hits the primary key and reads AlreadyInLibrary too.
      */
-    private suspend fun record(c: CommitResult.Committed, decodedMs: Long?, displayName: String?): ImportOutcome {
+    private suspend fun record(c: CommitResult.Committed, decodedMs: Long?, title: String): ImportOutcome {
         val recId = Ids.fromNaturalKey("file:${c.sha256}")
         val now = clock.nowMs()
         return db.withWriteTransaction {
@@ -129,7 +252,7 @@ class Importer(
             val outcome = if (holder != null) {
                 ImportOutcome.AlreadyInLibrary(holder)
             } else {
-                val inserted = recordings.insertIgnore(importRecording(recId, c, decodedMs, displayName, now)) != -1L
+                val inserted = recordings.insertIgnore(importRecording(recId, c, decodedMs, title, now)) != -1L
                 if (inserted) ImportOutcome.Imported(recId) else ImportOutcome.AlreadyInLibrary(recId)
             }
             vault.step(CommitStep.DB_COMMIT)
@@ -144,13 +267,13 @@ class Importer(
         return db.recordingDao().firstByAudio(sha256)?.id
     }
 
-    private fun importRecording(id: String, c: CommitResult.Committed, decodedMs: Long?, displayName: String?, now: Long) =
+    private fun importRecording(id: String, c: CommitResult.Committed, decodedMs: Long?, title: String, now: Long) =
         RecordingEntity(
             id = id,
             sourceKind = SourceKind.IMPORT.name,
             sourceAccountId = null,
             sourceKey = c.sha256,
-            title = displayName ?: "Imported recording",
+            title = title,
             userTitle = null,
             userTitleHlc = null,
             recordedAtMs = now,
@@ -169,8 +292,9 @@ class Importer(
             discoveredAtMs = now,
         )
 
-    private fun refuse(reason: RefuseReason, bytes: Long): ImportOutcome.Refused {
-        AppLog.event("import", "outcome" to "Refused", "reason" to reason.name, "bytes" to bytes)
+    /** Logs the reason word, the byte count and at most the exception's class name (C-08), never a name or message. */
+    private fun refuse(reason: RefuseReason, bytes: Long, e: Exception? = null): ImportOutcome.Refused {
+        AppLog.event("import", "outcome" to "Refused", "reason" to reason.name, "bytes" to bytes, "error" to e?.javaClass?.simpleName)
         return ImportOutcome.Refused(reason)
     }
 
@@ -178,5 +302,10 @@ class Importer(
         RejectReason.EMPTY -> RefuseReason.EMPTY
         RejectReason.UNSUPPORTED_FORMAT -> RefuseReason.UNSUPPORTED_FORMAT
         else -> RefuseReason.DECODE_FAILED // verify failed on the staged copy: it is damaged
+    }
+
+    companion object {
+        const val MAX_BATCH = 50
+        const val MAX_FILE_BYTES: Long = 2L shl 30
     }
 }
