@@ -59,6 +59,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 const val LIST_PANE_TAG = "list-pane"
 const val DETAIL_PANE_TAG = "detail-pane"
@@ -82,7 +84,8 @@ object SystemDateText : DateText {
  * as a list-detail scaffold (two panes from 600 dp, list 360 dp; one pane below, the detail covering the list
  * with Back). It takes controllers, never the AppGraph, and owns the one [Player] it gets from [newPlayer]
  * (closed when the shell leaves composition); no ViewModel or Activity holds an engine (D-29).
- * [windowAdaptiveInfo] is injectable so tests render any width.
+ * [windowAdaptiveInfo] is injectable so tests render any width. Each emission of [openSettings] navigates to
+ * Settings (a host action outside the window's own navigation).
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -92,6 +95,7 @@ fun AdaptiveShell(
     newPlayer: () -> Player,
     onImportRequest: () -> Unit = {},
     windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
+    openSettings: Flow<Unit> = emptyFlow(),
 ) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -103,6 +107,8 @@ fun AdaptiveShell(
         launchSingleTop = true
         restoreState = true
     }
+    // A host request to show Settings (the Mac tray's "Plaud sign-in expired. Reconnect…", UI-SPEC E8).
+    LaunchedEffect(openSettings) { openSettings.collect { goTo(SettingsRoute) } }
 
     CompositionLocalProvider(LocalDateText provides SystemDateText) {
         NavigationSuiteScaffold(

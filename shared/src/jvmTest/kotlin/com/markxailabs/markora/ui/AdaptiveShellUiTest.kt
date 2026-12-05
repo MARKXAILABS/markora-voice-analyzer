@@ -42,6 +42,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -69,14 +72,23 @@ class AdaptiveShellUiTest {
         return World(graph, scope)
     }
 
-    private fun shellTest(width: Int, height: Int, grant: Boolean = true, block: ComposeUiTest.(World) -> Unit) =
+    private fun shellTest(
+        width: Int,
+        height: Int,
+        grant: Boolean = true,
+        openSettings: Flow<Unit> = emptyFlow(),
+        block: ComposeUiTest.(World) -> Unit,
+    ) =
         runSkikoComposeUiTest(window, Density(1f)) {
             val w = world(grant)
             try {
                 setContent {
                     AppTheme(darkTheme = false) {
                         Box(Modifier.requiredSize(width.dp, height.dp)) {
-                            AdaptiveShell(w.graph.library, w.graph.settings, w.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(width, height))
+                            AdaptiveShell(
+                                w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
+                                windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings,
+                            )
                         }
                     }
                 }
@@ -148,6 +160,22 @@ class AdaptiveShellUiTest {
         onNodeWithTag(glyphTag(Glyphs.LibraryMusicFilled), useUnmergedTree = true).assertDoesNotExist()
         navItem("Library").performClick()
         onNode(rowMatcher).assertExists()
+    }
+
+    /** E8-error (02-11): a host request (the Mac tray's "Reconnect…") shows Settings, once per emission. */
+    @Test
+    fun openSettingsRequestShowsSettings() {
+        val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        shellTest(1000, 800, openSettings = requests) {
+            onNodeWithText("Provider keys").assertDoesNotExist()
+            assertTrue(requests.tryEmit(Unit))
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Provider keys")).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(glyphTag(Glyphs.SettingsFilled), useUnmergedTree = true).assertExists()
+            navItem("Library").performClick()
+            onNodeWithText("Provider keys").assertDoesNotExist()
+            assertTrue(requests.tryEmit(Unit))
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Provider keys")).fetchSemanticsNodes().isNotEmpty() }
+        }
     }
 
     /** E8-loading: the shell draws at once, before any sync; the pane shows its own empty state. */
