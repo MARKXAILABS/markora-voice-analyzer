@@ -53,11 +53,15 @@ data class RecordingRowModel(
     val remoteGone: Boolean,
     val folderId: String?,
     val addedAtMs: Long = recordedAtMs,
+    /** When the vault file last passed verification; null until safe (detail "Safe · verified {date}"). */
+    val verifiedAtMs: Long? = null,
+    /** The user renamed it (D-10): the rename dialog offers "Use original title". */
+    val userTitled: Boolean = false,
 ) {
     // T-12: state strings reach crash reports and logs; the title (user data) never does. Add new fields here too.
     override fun toString() = "RecordingRowModel(id=$id, title=****, recordedAtMs=$recordedAtMs, durationMs=$durationMs, " +
         "source=$source, vaultState=$vaultState, progressPct=$progressPct, remoteGone=$remoteGone, folderId=$folderId, " +
-        "addedAtMs=$addedAtMs)"
+        "addedAtMs=$addedAtMs, verifiedAtMs=$verifiedAtMs, userTitled=$userTitled)"
 }
 
 /** Locale and time-zone aware date text (system 12/24 h). The shell provides the platform one (java.time). */

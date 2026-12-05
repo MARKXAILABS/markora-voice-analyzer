@@ -79,6 +79,21 @@ data class MonthGrid(val title: String, val weekdayInitials: List<String>, val c
 /** A day of the month grid; null cells pad the first week to the locale's first day of the week. */
 data class DayCell(val dayOfMonth: Int, val dayEpoch: Long, val count: Int, val isToday: Boolean, val isSelected: Boolean)
 
+/** The outcome of creating or renaming a folder (D-23); the dialog maps each refusal to its inline copy. */
+sealed interface FolderResult {
+    data class Ok(val id: String) : FolderResult
+    data object EmptyName : FolderResult
+    data object DuplicateName : FolderResult
+    /** A Plaud folder (sync owns it, UI-SPEC assumption 8) or one that no longer exists. */
+    data object NotEditable : FolderResult
+}
+
+/** The undo token of a folder delete: which folder, and how many recordings now show as Unfiled. */
+data class FolderDeleted(val folderId: String, val recordings: Int)
+
+/** UI-SPEC "Delete folder" snackbar. */
+fun folderDeletedMessage(d: FolderDeleted): String = "Folder deleted. ${recordingsLabel(d.recordings)} moved to Unfiled."
+
 /** "1 recording" / "{n} recordings" (UI-SPEC Copywriting plurals). */
 fun recordingsLabel(n: Int): String = if (n == 1) "1 recording" else "$n recordings"
 

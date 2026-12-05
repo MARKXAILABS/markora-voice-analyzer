@@ -118,6 +118,22 @@ interface RecordingDao {
     )
     suspend fun setPlaudFolder(accountId: String, fileId: String, folderId: String): Int
 
+    /** Library rows filed in [folderId] (duplicates are hidden, so not counted): the delete snackbar's number. */
+    @Query("SELECT COUNT(*) FROM recording WHERE folderId = :folderId AND duplicateOfId IS NULL")
+    suspend fun countInFolder(folderId: String): Int
+
+    /** A user's move (D-23): the folder (null = Unfiled) and its HLC; from now on the folder mirror leaves this row alone. */
+    @Query("UPDATE recording SET folderId = :folderId, folderHlc = :hlc WHERE id = :id")
+    suspend fun moveToFolder(id: String, folderId: String?, hlc: String): Int
+
+    /** A user's title (D-10): shown instead of Plaud's; sync updates `title` only, never this. */
+    @Query("UPDATE recording SET userTitle = :title, userTitleHlc = :hlc WHERE id = :id")
+    suspend fun setUserTitle(id: String, title: String, hlc: String): Int
+
+    /** "Use original title" (D-10): the user title goes; the HLC records when, so a later merge knows the clear is newer. */
+    @Query("UPDATE recording SET userTitle = NULL, userTitleHlc = :hlc WHERE id = :id")
+    suspend fun clearUserTitle(id: String, hlc: String): Int
+
     /** Folder mirror (D-23): a recording Plaud no longer files anywhere is unfiled, again only while the user never moved it. */
     @Query(
         """UPDATE recording SET folderId = NULL
@@ -153,6 +169,7 @@ interface RecordingDao {
     @Query(
         """SELECT r.id, r.title, r.userTitle, r.recordedAtMs, r.durationMs, r.sourceKind, r.folderId, r.remoteGoneAtMs,
              r.discoveredAtMs AS addedAtMs, r.audioSha256, b.ext, b.durationMs AS blobDurationMs, b.localLostAtMs, b.decodeStatus,
+             b.verifiedAtMs,
              j.state AS jobState, j.phase AS jobPhase, j.errorKind AS jobErrorKind, j.progressDone, j.progressTotal
            FROM recording r
            LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
@@ -182,6 +199,8 @@ data class LibraryRow(
     val blobDurationMs: Long?,
     val localLostAtMs: Long?,
     val decodeStatus: String?,
+    /** When the vault file last passed verification (the detail's "· verified {date}"), null before it is safe. */
+    val verifiedAtMs: Long?,
     val jobState: String?,
     val jobPhase: String?,
     val jobErrorKind: String?,

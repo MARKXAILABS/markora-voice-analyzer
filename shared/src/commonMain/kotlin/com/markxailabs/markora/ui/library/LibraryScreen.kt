@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.library.DayGroup
+import com.markxailabs.markora.library.FolderDeleted
+import com.markxailabs.markora.library.folderDeletedMessage
 import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.MonthGrid
 import com.markxailabs.markora.ui.Glyphs
@@ -109,6 +111,10 @@ class LibraryActions(
     val onToggleCalendar: () -> Unit = {},
     /** Calendar month navigation: -1 / +1, 0 = "Go to today". */
     val onCalendarMonth: (Int) -> Unit = {},
+    /** Opens the folder drawer (below 1200 dp); null hides the leading folder button (the column is permanent). */
+    val onFolders: (() -> Unit)? = null,
+    /** The folder-delete snackbar's "Undo". */
+    val onUndoFolderDelete: (FolderDeleted) -> Unit = {},
 ) {
     /** The act behind a banner button; null hides the button. */
     fun forAlert(a: AlertAction): (() -> Unit)? = when (a) {
@@ -170,6 +176,7 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     importNotices: Flow<ImportNotice> = emptyFlow(),
+    folderNotices: Flow<FolderDeleted> = emptyFlow(),
     listState: LazyListState = rememberLazyListState(),
     banners: @Composable () -> Unit = { AlertBanners(state.alerts, actions::forAlert, compact = compact) },
     syncStrip: @Composable () -> Unit = {
@@ -200,11 +207,20 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(folderNotices) {
+        folderNotices.collect { d ->
+            // Reversible delete: no dialog, an Undo snackbar with the long duration (UI-SPEC confirmations).
+            val result = snackbars.showSnackbar(folderDeletedMessage(d), actionLabel = "Undo", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) actions.onUndoFolderDelete(d)
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
             TopAppBar(
                 title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { actions.onFolders?.let { IconAction(Glyphs.Folder, "Folders", it) } },
                 actions = {
                     state.calendar?.let {
                         val open = if (compact) calendarSheet else state.calendarOpen

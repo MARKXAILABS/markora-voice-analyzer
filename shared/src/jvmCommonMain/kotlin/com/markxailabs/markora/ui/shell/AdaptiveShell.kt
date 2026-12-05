@@ -1,10 +1,25 @@
 package com.markxailabs.markora.ui.shell
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.markxailabs.markora.library.FolderFilter
+import com.markxailabs.markora.ui.library.FolderPane
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.WindowAdaptiveInfo
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
@@ -67,9 +82,15 @@ import kotlinx.coroutines.flow.emptyFlow
 
 const val LIST_PANE_TAG = "list-pane"
 const val DETAIL_PANE_TAG = "detail-pane"
+const val FOLDER_COLUMN_TAG = "folder-column"
 
 /** UI-SPEC assumption 5 / D-25: two panes from 600 dp (the Fold inner screen), one below. */
 fun isTwoPane(info: WindowAdaptiveInfo): Boolean = info.windowSizeClass.isWidthAtLeastBreakpoint(600)
+
+/** UI-SPEC assumption 6: the folder column is permanent from 1200 dp (a wide Mac window); a drawer below. */
+fun hasFolderColumn(info: WindowAdaptiveInfo): Boolean = info.windowSizeClass.isWidthAtLeastBreakpoint(1200)
+
+const val FOLDER_COLUMN_WIDTH_DP = 240
 
 /** System zone and locale, 12/24 h from the locale (UI-SPEC Row). Read once per composition of the shell. */
 object SystemDateText : DateText {
@@ -99,7 +120,8 @@ fun AdaptiveShell(
     settings: SettingsController,
     newPlayer: () -> Player,
     onImportRequest: () -> Unit = {},
-    windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfo(),
+    // V2 breakpoints: the default (V1) tops out at 840 dp, so the 1200 dp folder column would never appear.
+    windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfoV2(),
     openSettings: Flow<Unit> = emptyFlow(),
 ) {
     val nav = rememberNavController()
@@ -179,6 +201,15 @@ private fun LibraryPanes(
     // Counts come from the same Room Flow as the list (E2-loading): no separate query, no spinner.
     val grid = remember(rows, month, query.dayEpoch) { engine.monthGrid(month, engine.countsByDay(rows), query.dayEpoch) }
     val selected = rows.firstOrNull { it.id == selectedId }
+    val folders by library.folders.collectAsState()
+    val column = hasFolderColumn(info)
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val title = when (val f = query.folder) {
+        FolderFilter.All -> "All recordings"
+        FolderFilter.Unfiled -> "Unfiled"
+        is FolderFilter.Id -> folders.firstOrNull { it.id == f.id }?.name ?: "All recordings"
+    }
 
     val player = remember { newPlayer() }
     DisposableEffect(player) { onDispose { player.close() } }
@@ -219,78 +250,119 @@ private fun LibraryPanes(
     }
     val listState = rememberLazyListState()
 
-    ListDetailPaneScaffold(
-        directive = directive,
-        value = value,
-        listPane = {
-            AnimatedPane(Modifier.testTag(LIST_PANE_TAG)) {
-                LibraryScreen(
-                    state = LibraryUiState(
-                        rows = visible.rows,
-                        groups = visible.groups,
-                        totalCount = rows.size,
-                        safeCount = rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE },
-                        selectedId = if (twoPane) selectedId else null,
-                        syncing = syncing,
-                        empty = empty,
-                        lastSyncedAtMs = lastSynced,
-                        nowMs = System.currentTimeMillis(),
-                        alerts = alerts,
-                        query = query,
-                        calendar = grid,
-                        calendarOpen = calendarOpen,
-                    ),
-                    actions = LibraryActions(
-                        onOpen = library::select,
-                        onRetry = library::retryDownload,
-                        onImport = onImportRequest,
-                        onSyncNow = library::syncNow,
-                        // The empty state's "Connect Plaud" only while no account is connected (WINDOWS #9, Connect part).
-                        onConnectPlaud = if (account.plaud.state == AccountState.NOT_CONNECTED) settings::connectPlaud else null,
-                        onReconnectPlaud = settings::reconnectPlaud,
-                        onShowSyncDetails = onShowSyncDetails,
-                        onShowAffected = library::showAffected,
-                        onQuery = library::setQuery,
-                        onClearFilters = { library.setQuery(query.cleared()) },
-                        onToggleCalendar = library::toggleCalendar,
-                        onCalendarMonth = { d -> month = if (d == 0) YearMonth.from(engine.today()) else month.plusMonths(d.toLong()) },
-                    ),
-                    compact = !twoPane,
-                    importNotices = library.importResults,
-                    listState = listState,
-                )
-            }
-        },
-        detailPane = {
-            AnimatedPane(Modifier.testTag(DETAIL_PANE_TAG)) {
-                RecordingDetail(
-                    row = selected,
-                    player = shown,
-                    actions = DetailActions(
-                        onPlayPause = {
-                            val id = selected?.id
-                            when {
-                                id == null -> Unit
-                                id != loadedId -> {
-                                    loadedId = id
-                                    library.play(id, player)
+    val folderPane: @Composable (Modifier) -> Unit = { m ->
+        FolderPane(
+            folders = folders,
+            selected = query.folder,
+            onSelect = { f ->
+                library.setQuery(query.copy(folder = f))
+                scope.launch { drawer.close() }
+            },
+            onAdd = library::createFolder,
+            onRename = library::renameFolder,
+            onDelete = { id -> scope.launch { library.deleteFolder(id) } },
+            modifier = m,
+        )
+    }
+    val panes: @Composable () -> Unit = {
+        ListDetailPaneScaffold(
+            directive = directive,
+            value = value,
+            listPane = {
+                AnimatedPane(Modifier.testTag(LIST_PANE_TAG)) {
+                    LibraryScreen(
+                        state = LibraryUiState(
+                            rows = visible.rows,
+                            groups = visible.groups,
+                            totalCount = rows.size,
+                            safeCount = rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE },
+                            selectedId = if (twoPane) selectedId else null,
+                            syncing = syncing,
+                            empty = empty,
+                            lastSyncedAtMs = lastSynced,
+                            nowMs = System.currentTimeMillis(),
+                            alerts = alerts,
+                            title = title,
+                            query = query,
+                            calendar = grid,
+                            calendarOpen = calendarOpen,
+                        ),
+                        actions = LibraryActions(
+                            onOpen = library::select,
+                            onRetry = library::retryDownload,
+                            onImport = onImportRequest,
+                            onSyncNow = library::syncNow,
+                            // The empty state's "Connect Plaud" only while no account is connected (WINDOWS #9, Connect part).
+                            onConnectPlaud = if (account.plaud.state == AccountState.NOT_CONNECTED) settings::connectPlaud else null,
+                            onReconnectPlaud = settings::reconnectPlaud,
+                            onShowSyncDetails = onShowSyncDetails,
+                            onShowAffected = library::showAffected,
+                            onQuery = library::setQuery,
+                            onClearFilters = { library.setQuery(query.cleared()) },
+                            onToggleCalendar = library::toggleCalendar,
+                            onCalendarMonth = { d -> month = if (d == 0) YearMonth.from(engine.today()) else month.plusMonths(d.toLong()) },
+                            onFolders = if (column) null else ({ scope.launch { drawer.open() } }),
+                            onUndoFolderDelete = { token -> scope.launch { library.undoDeleteFolder(token) } },
+                        ),
+                        compact = !twoPane,
+                        importNotices = library.importResults,
+                        folderNotices = library.folderDeletes,
+                        listState = listState,
+                    )
+                }
+            },
+            detailPane = {
+                AnimatedPane(Modifier.testTag(DETAIL_PANE_TAG)) {
+                    RecordingDetail(
+                        row = selected,
+                        player = shown,
+                        actions = DetailActions(
+                            onPlayPause = {
+                                val id = selected?.id
+                                when {
+                                    id == null -> Unit
+                                    id != loadedId -> {
+                                        loadedId = id
+                                        library.play(id, player)
+                                    }
+                                    playerState.status == PlayerStatus.PLAYING -> player.pause()
+                                    else -> player.play()
                                 }
-                                playerState.status == PlayerStatus.PLAYING -> player.pause()
-                                else -> player.play()
-                            }
-                        },
-                        onSeek = player::seekTo,
-                        onSkip = player::skipBy,
-                        onSpeed = { speed ->
-                            player.setSpeed(speed)
-                            library.setPlaybackSpeed(speed)
-                        },
-                        onRetryDownload = library::retryDownload,
-                        onRetryPlayback = { selected?.id?.let { library.play(it, player) } },
-                    ),
-                    onBack = if (twoPane) null else ({ library.select(null) }),
-                )
+                            },
+                            onSeek = player::seekTo,
+                            onSkip = player::skipBy,
+                            onSpeed = { speed ->
+                                player.setSpeed(speed)
+                                library.setPlaybackSpeed(speed)
+                            },
+                            onRetryDownload = library::retryDownload,
+                            onRetryPlayback = { selected?.id?.let { library.play(it, player) } },
+                            onRename = { t -> selected?.id?.let { library.renameRecording(it, t) } },
+                            onUseOriginalTitle = { selected?.id?.let { library.useOriginalTitle(it) } },
+                            onMove = { folder -> selected?.id?.let { library.moveRecording(it, folder) } },
+                            onAddFolder = library::createFolder,
+                        ),
+                        onBack = if (twoPane) null else ({ library.select(null) }),
+                        folders = folders,
+                    )
+                }
+            },
+        )
+    }
+    if (column) {
+        Row {
+            Surface(Modifier.width(FOLDER_COLUMN_WIDTH_DP.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                folderPane(Modifier.fillMaxWidth().testTag(FOLDER_COLUMN_TAG))
             }
-        },
-    )
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            panes()
+        }
+    } else {
+        // Swipe only closes it: an edge swipe must not fight the list or system Back.
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = drawer.isOpen,
+            drawerContent = { ModalDrawerSheet { folderPane(Modifier) } },
+        ) { panes() }
+    }
 }

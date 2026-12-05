@@ -200,6 +200,7 @@ class PrivacyLogTest {
             surfaces += listOf(
                 lib.rows.value, lib.alerts.value, lib.syncing.value, lib.lastSyncedAtMs.value, lib.selected.value,
                 lib.empty.value, lib.plaudRegion.value, graph.settings.state.value, notices.toList(),
+                lib.visible.value, lib.query.value, lib.folders.value,
             ).map { it.toString() }
             assertEquals(2, lib.rows.value.size, "the Plaud recording and the import")
         } finally {

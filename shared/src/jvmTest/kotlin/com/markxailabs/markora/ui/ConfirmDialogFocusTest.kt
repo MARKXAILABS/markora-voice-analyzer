@@ -86,6 +86,8 @@ class ConfirmDialogFocusTest {
                 "AppTheme.kt" to 1, // ConfirmDialog itself
                 "SettingsScreen.kt" to 1, // the key entry dialog (a text field, not a confirm)
                 "LibraryScreen.kt" to 1, // the refused-files list (one Close button, not a confirm)
+                "FolderPane.kt" to 1, // NameDialog: New folder / Rename folder / Rename recording (a text field, not a confirm)
+                "RecordingDetail.kt" to 1, // Move to folder (a radio list, not a confirm; nothing is destroyed)
             ),
             grepCount("AlertDialog("),
         )

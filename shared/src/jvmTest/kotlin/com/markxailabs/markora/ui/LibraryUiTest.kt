@@ -1,7 +1,11 @@
 package com.markxailabs.markora.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +20,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -32,7 +41,43 @@ import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.app.AlertKind
+import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.LocalPrefs
+import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.FakeNet
+import com.markxailabs.markora.fakes.FakePlaud
+import com.markxailabs.markora.fakes.FakeS3
+import com.markxailabs.markora.fakes.JvmTestPlatform
+import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.library.FolderDeleted
+import com.markxailabs.markora.library.FolderFilter
+import com.markxailabs.markora.library.FolderResult
+import com.markxailabs.markora.library.folderDeletedMessage
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.ui.detail.DetailActions
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.ui.library.FOLDER_OVERFLOW_TAG
+import com.markxailabs.markora.ui.library.FOLDER_PANE_TAG
+import com.markxailabs.markora.ui.library.FolderPane
+import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.ui.shell.AdaptiveShell
+import com.markxailabs.markora.ui.shell.DETAIL_PANE_TAG
+import com.markxailabs.markora.ui.shell.FOLDER_COLUMN_TAG
+import com.markxailabs.markora.ui.shell.FOLDER_COLUMN_WIDTH_DP
+import com.markxailabs.markora.ui.shell.LIST_PANE_TAG
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.runBlocking
+import kotlin.math.abs
 import com.markxailabs.markora.library.DurationBand
 import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.library.LibraryQuery
@@ -265,5 +310,354 @@ class LibraryUiTest {
         onNodeWithText("Z–A").assertExists()
         onNodeWithText("Z–A").performClick()
         assertEquals(SortDir.DESC, q().dir)
+    }
+
+    // ---- E4 folders -----------------------------------------------------------------------------------------
+
+    private fun folder(id: String, name: String, count: Int = 0, kind: String = "USER") = FolderWithCount(id, name, kind, count)
+
+    private class FolderCalls {
+        val renamed = mutableListOf<Pair<String, String>>()
+        val deleted = mutableListOf<String>()
+        var selected: FolderFilter = FolderFilter.All
+    }
+
+    /** The drawer in a [width] column; add/rename answer the way LibraryController does for these names. */
+    private fun ComposeUiTest.pane(folders: List<FolderWithCount>, width: Int = 240, calls: FolderCalls = FolderCalls()): FolderCalls {
+        setContent {
+            AppTheme(darkTheme = false) {
+                Box(Modifier.requiredSize(width.dp, 800.dp)) { paneContent(folders, calls) }
+            }
+        }
+        return calls
+    }
+
+    @Composable
+    private fun paneContent(folders: List<FolderWithCount>, calls: FolderCalls, modifier: Modifier = Modifier) {
+        fun check(name: String, except: String?): FolderResult = when {
+            name.isBlank() -> FolderResult.EmptyName
+            folders.any { it.kind == "USER" && it.id != except && it.name.equals(name.trim(), ignoreCase = true) } -> FolderResult.DuplicateName
+            else -> FolderResult.Ok(except ?: "new")
+        }
+        FolderPane(
+            folders, calls.selected, onSelect = { calls.selected = it },
+            onAdd = { check(it, null) },
+            onRename = { id, n -> check(n, id).also { r -> if (r is FolderResult.Ok) calls.renamed += id to n } },
+            onDelete = { calls.deleted += it },
+            modifier = modifier,
+        )
+    }
+
+    private val FolderWithCount.kind get() = sourceKind
+
+    @Test
+    fun drawerEmpty() = runSkikoComposeUiTest(window, Density(1f)) {
+        pane(emptyList())
+        onNodeWithText("All recordings").assertExists()
+        onNodeWithText("Unfiled").assertExists()
+        onNodeWithText("Folders").assertExists() // the section header
+        onNodeWithText("Add folder").assertExists()
+        val acts = onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(FOLDER_PANE_TAG))).fetchSemanticsNodes()
+            .map { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString() ?: "?" }
+        assertEquals(listOf("All recordings", "Unfiled", "Add folder"), acts, "smart views and Add folder only")
+        onNode(hasText("All recordings") and isSelected()).assertExists()
+    }
+
+    @Test
+    fun drawerCounts() = runSkikoComposeUiTest(window, Density(1f)) {
+        pane(listOf(folder("e", "Empty one", 0), folder("p", "From Plaud", 3, kind = "PLAUD"), folder("t", "Trip", 12)))
+        // Each row is one merged node: its name and its trailing texts (exact matches, so "0" is the count).
+        fun item(name: String) = onNode(hasClickAction() and hasText(name))
+        item("Empty one").assert(hasText("0"))
+        item("Trip").assert(hasText("12"))
+        // Plaud folder: "Plaud" caption + mic glyph, its count, and no overflow (sync owns it).
+        item("From Plaud").assert(hasText("Plaud")).assert(hasText("3"))
+        assertEquals(1, onAllNodesWithTag(glyphTag(Glyphs.Mic), useUnmergedTree = true).fetchSemanticsNodes().size, "the mic glyph, on the Plaud row only")
+        val mic = onNodeWithTag(glyphTag(Glyphs.Mic), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val plaudRow = item("From Plaud").getUnclippedBoundsInRoot()
+        assertTrue(mic.top >= plaudRow.top && mic.bottom <= plaudRow.bottom, "the mic glyph sits in the Plaud row")
+        onNodeWithContentDescription("Options for From Plaud").assertDoesNotExist()
+        onNodeWithContentDescription("Options for Trip").assertExists()
+        assertEquals(2, onAllNodesWithTag(FOLDER_OVERFLOW_TAG, useUnmergedTree = true).fetchSemanticsNodes().size, "overflow on USER folders only")
+    }
+
+    /** E4-long-text: a 60-character name ellipsizes on one line in the 240 dp column and in the drawer sheet. */
+    @Test
+    fun longFolderName() = runSkikoComposeUiTest(window, Density(1f)) {
+        val long = "A very long folder name that keeps going well past sixty ch"
+        assertEquals(59, long.length)
+        val name = long + "s"
+        var inDrawer by mutableStateOf(false)
+        setContent {
+            AppTheme(darkTheme = false) {
+                if (inDrawer) {
+                    Box(Modifier.requiredSize(400.dp, 800.dp)) { ModalDrawerSheet { paneContent(listOf(folder("l", name, 7)), FolderCalls()) } }
+                } else {
+                    Box(Modifier.requiredSize(240.dp, 800.dp)) { paneContent(listOf(folder("l", name, 7)), FolderCalls()) }
+                }
+            }
+        }
+        for (where in listOf("column", "drawer")) {
+            if (where == "drawer") inDrawer = true
+            waitForIdle()
+            val l = onNode(hasText(name), useUnmergedTree = true).layout()
+            assertEquals(1, l.lineCount, "$where: one line")
+            assertTrue(l.isLineEllipsized(0), "$where: the name ellipsizes")
+            onNode(hasText("7") and hasAnyAncestor(hasTestTag(FOLDER_PANE_TAG)), useUnmergedTree = true).assertExists() // the count stays
+            val count = onNode(hasText("7") and hasAnyAncestor(hasTestTag(FOLDER_PANE_TAG)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val pane = onNodeWithTag(FOLDER_PANE_TAG).getUnclippedBoundsInRoot()
+            assertTrue(count.right <= pane.right, "$where: the count stays inside the pane (${count.right} vs ${pane.right})")
+        }
+    }
+
+    @Test
+    fun deleteUndoSnackbar() = runSkikoComposeUiTest(window, Density(1f)) {
+        val notices = MutableSharedFlow<FolderDeleted>(extraBufferCapacity = 1)
+        val undone = mutableListOf<FolderDeleted>()
+        val calls = FolderCalls()
+        setContent {
+            AppTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Row(Modifier.requiredSize(1000.dp, 800.dp)) {
+                        Box(Modifier.width(240.dp)) {
+                            FolderPane(
+                                listOf(folder("t", "Trip", 3)), FolderFilter.All, {}, { FolderResult.EmptyName }, { _, _ -> FolderResult.EmptyName },
+                                onDelete = { id ->
+                                    calls.deleted += id
+                                    notices.tryEmit(FolderDeleted(id, 3))
+                                },
+                            )
+                        }
+                        LibraryScreen(
+                            LibraryUiState(listOf(row("a"))),
+                            LibraryActions(onUndoFolderDelete = { undone += it }),
+                            folderNotices = notices,
+                        )
+                    }
+                }
+            }
+        }
+        onNodeWithContentDescription("Options for Trip").performClick()
+        onNodeWithText("Delete").performClick() // no confirm dialog: the act is reversible
+        assertEquals(listOf("t"), calls.deleted)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Folder deleted. 3 recordings moved to Unfiled.")).fetchSemanticsNodes().isNotEmpty() }
+        onNode(hasText("Undo") and hasClickAction()).performClick()
+        waitUntil(timeoutMillis = 5_000) { undone.isNotEmpty() }
+        assertEquals(listOf(FolderDeleted("t", 3)), undone)
+        assertEquals("Folder deleted. 1 recording moved to Unfiled.", folderDeletedMessage(FolderDeleted("x", 1)))
+    }
+
+    @Test
+    fun renameEmptyInline() = runSkikoComposeUiTest(window, Density(1f)) {
+        val calls = pane(listOf(folder("t", "Trip"), folder("o", "Other")))
+        onNodeWithContentDescription("Options for Trip").performClick()
+        onNodeWithText("Rename").performClick()
+        onNodeWithText("Keep name").assertExists()
+        val field = onNode(hasSetTextAction())
+        field.performTextClearance()
+        onNode(hasText("Rename folder") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("Enter a name.").assertExists()
+        onNode(hasText("Rename folder") and hasClickAction()).assertExists() // the dialog stays open
+        field.performTextInput("other")
+        onNodeWithText("Enter a name.").assertDoesNotExist() // typing clears the line
+        onNode(hasText("Rename folder") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("A folder with this name already exists.").assertExists()
+        assertTrue(calls.renamed.isEmpty())
+        field.performTextClearance()
+        field.performTextInput("Journeys")
+        onNode(hasText("Rename folder") and hasClickAction()).performClick()
+        waitForIdle()
+        assertEquals(listOf("t" to "Journeys"), calls.renamed)
+        onNodeWithText("Keep name").assertDoesNotExist() // closed
+        // New folder: same inline line on an empty name.
+        onNodeWithText("Add folder").performClick()
+        onNode(hasText("Create folder") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("Enter a name.").assertExists()
+        onNodeWithText("Don't create folder").performClick()
+        onNodeWithText("Don't create folder").assertDoesNotExist()
+    }
+
+    @Test
+    fun detailRenameMoveAndVerified() = runSkikoComposeUiTest(window, Density(1f)) {
+        val renamed = mutableListOf<String>()
+        val moved = mutableListOf<String?>()
+        var originals = 0
+        val verifiedAt = at(dec1, 40)
+        val r = row("a").copy(folderId = "gone", verifiedAtMs = verifiedAt, userTitled = true)
+        setContent {
+            AppTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Box(Modifier.requiredSize(700.dp, 800.dp)) {
+                        RecordingDetail(
+                            r, PlayerState(PlayerStatus.IDLE, 0, 60_000, 1.0f, null),
+                            DetailActions(
+                                onRename = { renamed += it },
+                                onUseOriginalTitle = { originals++ },
+                                onMove = { moved += it },
+                            ),
+                            folders = listOf(folder("f1", "Trip"), folder("f2", "Work")),
+                        )
+                    }
+                }
+            }
+        }
+        // WINDOWS #8: "Safe · verified {date, time}"; a soft-deleted folder reads Unfiled.
+        onNode(hasText("· verified ${SystemDateText.dateTime(verifiedAt)}"), useUnmergedTree = true).assertExists()
+        onNode(hasText("Unfiled"), useUnmergedTree = true).assertExists()
+
+        onNodeWithContentDescription("Recording options").performClick()
+        onNodeWithText("Rename").performClick()
+        onNodeWithText("Rename recording").assertExists()
+        onNodeWithText("Use original title").performClick()
+        waitForIdle()
+        assertEquals(1, originals)
+        onNodeWithText("Rename recording").assertDoesNotExist()
+
+        onNodeWithContentDescription("Recording options").performClick()
+        onNodeWithText("Rename").performClick()
+        val field = onNode(hasSetTextAction())
+        field.performTextClearance()
+        field.performTextInput("Board meeting")
+        onNodeWithText("Save title").performClick()
+        waitForIdle()
+        assertEquals(listOf("Board meeting"), renamed)
+
+        onNodeWithContentDescription("Recording options").performClick()
+        onNodeWithText("Move to folder…").performClick()
+        val options = onAllNodes(hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+            .fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString() }
+        assertEquals(listOf("Unfiled", "Trip", "Work"), options, "Unfiled first, then the live folders")
+        onNode(hasText("Unfiled") and isSelected()).assertExists() // its folder is gone, so it starts on Unfiled
+        onNode(hasText("Work") and hasClickAction()).performClick()
+        onNodeWithText("Add folder…").assertExists()
+        onNodeWithText("Move recording").performClick()
+        waitForIdle()
+        assertEquals(listOf<String?>("f2"), moved)
+    }
+
+    // ---- shell: folder column, Show affected, speed -----------------------------------------------------------
+
+    private class World(val graph: AppGraph, val scope: CoroutineScope, val platform: JvmTestPlatform)
+
+    private fun world(): World {
+        val clock = TestClock()
+        val bytes = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
+        val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
+        val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
+        plaud.recordings += FakePlaud.Rec("f1", "Shell recording", 1_763_990_000_000L, 5_006L)
+        val net = FakeNet(plaud, s3)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val platform = JvmTestPlatform(net, TOKEN, clock.now, grant = true)
+        val graph = AppGraph(platform, net.engine, scope, clock)
+        runBlocking { graph.wake(WakeReason.APP_OPEN) }
+        return World(graph, scope, platform)
+    }
+
+    private fun shell(width: Int, block: ComposeUiTest.(World) -> Unit) = runSkikoComposeUiTest(window, Density(1f)) {
+        val w = world()
+        try {
+            setContent {
+                AppTheme(darkTheme = false) {
+                    Box(Modifier.requiredSize(width.dp, 800.dp)) {
+                        AdaptiveShell(w.graph.library, w.graph.settings, w.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(width, 800))
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasClickAction() and hasContentDescription("Shell recording", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            block(w)
+        } finally {
+            w.scope.cancel()
+            w.graph.db.close()
+        }
+    }
+
+    /** UI-SPEC assumption 6: a permanent 240 dp folder column from 1200 dp; below, a drawer from the top bar button. */
+    @Test
+    fun columnAt1200() {
+        shell(1200) {
+            val col = onNodeWithTag(FOLDER_COLUMN_TAG).getUnclippedBoundsInRoot()
+            assertTrue(abs((col.right - col.left).value - FOLDER_COLUMN_WIDTH_DP) <= 1f, "the column is 240 dp, was ${col.right - col.left}")
+            onNodeWithContentDescription("Folders").assertDoesNotExist() // no drawer button beside a permanent column
+            val list = onNodeWithTag(LIST_PANE_TAG).getUnclippedBoundsInRoot()
+            assertTrue(list.left >= col.right, "the column sits between the rail and the list (${col.right} <= ${list.left})")
+            onNodeWithTag(DETAIL_PANE_TAG).assertExists()
+            onNodeWithText("Add folder").assertIsDisplayed()
+        }
+        shell(1000) {
+            onNodeWithTag(FOLDER_COLUMN_TAG).assertDoesNotExist()
+            onNodeWithText("Add folder").assertIsNotDisplayed()
+            onNodeWithContentDescription("Folders").performClick()
+            waitForIdle()
+            onNodeWithText("Add folder").assertIsDisplayed()
+            onNode(hasText("Unfiled") and hasClickAction()).performClick() // picking a view closes the drawer
+            waitForIdle()
+            onNodeWithText("Add folder").assertIsNotDisplayed()
+            assertEquals(FolderFilter.Unfiled, it.graph.library.query.value.folder)
+            onNode(hasText("Unfiled") and hasAnyAncestor(hasTestTag(LIST_PANE_TAG))).assertExists() // the top bar names the view
+        }
+    }
+
+    /** WINDOWS #15 and #9: "Show affected recordings" applies the Needs attention filter; the last speed survives a restart. */
+    @Test
+    fun showAffectedAndSpeedPersist() {
+        runSkikoComposeUiTest(window, Density(1f)) {
+            var affected = 0
+            setContent {
+                AppTheme(darkTheme = false) {
+                    CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                        Box(Modifier.requiredSize(1000.dp, 800.dp)) {
+                            LibraryScreen(
+                                LibraryUiState(listOf(row("a")), alerts = listOf(AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, 1))),
+                                LibraryActions(onShowAffected = { affected++ }),
+                            )
+                        }
+                    }
+                }
+            }
+            onNodeWithText("Show affected recordings").performClick()
+            assertEquals(1, affected)
+        }
+        val w = world()
+        try {
+            val lib = w.graph.library
+            lib.setQuery(LibraryQuery(sources = setOf(SourceKind.IMPORT), folder = FolderFilter.Unfiled, dayEpoch = 5, sort = SortKey.TITLE, dir = SortDir.ASC))
+            lib.showAffected()
+            assertEquals(
+                LibraryQuery(sort = SortKey.TITLE, dir = SortDir.ASC, states = setOf(StateFilter.NEEDS_ATTENTION)),
+                lib.query.value,
+                "every affected recording, nothing else hiding one; sort kept",
+            )
+            lib.setPlaybackSpeed(1.5f)
+            assertEquals(1.5f, LocalPrefs(w.platform.dataDir).playbackSpeed, "written to the per-device prefs")
+        } finally {
+            w.scope.cancel()
+            w.graph.db.close()
+        }
+        // A shell on a graph whose prefs hold 1.75x sets it on the fresh player before any load.
+        val w3 = world()
+        try {
+            w3.graph.library.setPlaybackSpeed(1.75f)
+            runSkikoComposeUiTest(window, Density(1f)) {
+                setContent {
+                    AppTheme(darkTheme = false) {
+                        Box(Modifier.requiredSize(1000.dp, 800.dp)) {
+                            AdaptiveShell(w3.graph.library, w3.graph.settings, w3.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(1000, 800))
+                        }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { w3.platform.players.isNotEmpty() && "setSpeed(1.75)" in w3.platform.players.single().calls }
+                assertEquals("setSpeed(1.75)", w3.platform.players.single().calls.first())
+            }
+        } finally {
+            w3.scope.cancel()
+            w3.graph.db.close()
+        }
+    }
+
+    private companion object {
+        const val TOKEN = "at_library_ui_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)
     }
 }

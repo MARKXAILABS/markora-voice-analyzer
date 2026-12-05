@@ -36,6 +36,7 @@ import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.ui.shell.AdaptiveShell
 import com.markxailabs.markora.ui.shell.DETAIL_PANE_TAG
+import com.markxailabs.markora.ui.shell.FOLDER_COLUMN_TAG
 import com.markxailabs.markora.ui.shell.LIST_PANE_TAG
 import com.markxailabs.markora.ui.shell.SystemDateText
 import kotlinx.coroutines.CoroutineScope
@@ -142,7 +143,15 @@ class AdaptiveShellUiTest {
         onNodeWithTag(LIST_PANE_TAG).assertExists()
         onNodeWithTag(DETAIL_PANE_TAG).assertExists()
         assertTrue(near(width(LIST_PANE_TAG), 360.dp), "list pane is 360 dp, was ${width(LIST_PANE_TAG)}")
-        assertTrue(width(DETAIL_PANE_TAG) > 600.dp, "the detail takes the rest, was ${width(DETAIL_PANE_TAG)}")
+        // From 1200 dp the permanent 240 dp folder column (UI-SPEC Shell, assumption 6, 02-13) sits before the list,
+        // so "the rest" is now the window minus rail, column and list: the detail runs from the list to the window edge.
+        val column = onNodeWithTag(FOLDER_COLUMN_TAG).getUnclippedBoundsInRoot()
+        val list = onNodeWithTag(LIST_PANE_TAG).getUnclippedBoundsInRoot()
+        val detail = onNodeWithTag(DETAIL_PANE_TAG).getUnclippedBoundsInRoot()
+        assertTrue(near(column.right - column.left, 240.dp), "folder column is 240 dp, was ${column.right - column.left}")
+        assertTrue(column.right <= list.left && list.right <= detail.left, "column, list, detail in that order")
+        assertTrue(near(detail.right, 1280.dp), "the detail takes the rest, up to the window edge (right = ${detail.right})")
+        assertTrue(width(DETAIL_PANE_TAG) > 500.dp, "the detail stays wide enough to read, was ${width(DETAIL_PANE_TAG)}")
     }
 
     /** SELECTED language on the destinations: filled glyph (+ weight 600) on the current one only. */

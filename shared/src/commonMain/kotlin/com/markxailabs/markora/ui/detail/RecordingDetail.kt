@@ -11,7 +11,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import com.markxailabs.markora.db.FolderWithCount
+import com.markxailabs.markora.library.FolderResult
+import com.markxailabs.markora.ui.QuietTextButton
+import com.markxailabs.markora.ui.library.NameDialog
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +78,13 @@ class DetailActions(
     val onSpeed: (Float) -> Unit = {},
     val onRetryDownload: (String) -> Unit = {},
     val onRetryPlayback: () -> Unit = {},
+    /** "Save title" (D-10); null hides the overflow menu (no act, no control). */
+    val onRename: (suspend (String) -> Unit)? = null,
+    val onUseOriginalTitle: suspend () -> Unit = {},
+    /** "Move recording": null = Unfiled (D-23). */
+    val onMove: suspend (String?) -> Unit = {},
+    /** Move to folder's "Add folder…"; returns the new folder for the radio list to select. */
+    val onAddFolder: suspend (String) -> FolderResult = { FolderResult.NotEditable },
 )
 
 /** The status card that replaces the player bar (UI-SPEC "Detail status card"); [action] is a label or null. */
@@ -129,7 +155,11 @@ fun RecordingDetail(
     actions: DetailActions,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    /** Live folders: the metadata's folder name and the Move to folder list. */
+    folders: List<FolderWithCount> = emptyList(),
 ) {
+    var renaming by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         if (row == null) {
             Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
@@ -138,16 +168,23 @@ fun RecordingDetail(
             return@Surface
         }
         Column(Modifier.fillMaxSize()) {
-            if (onBack != null) {
+            // UI-SPEC detail top bar: Back on compact only; the overflow (Rename, Move to folder…) at every width.
+            if (onBack != null || actions.onRename != null) {
                 TopAppBar(
                     title = {},
                     navigationIcon = {
-                        TooltipBox(
-                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                            tooltip = { PlainTooltip { Text("Back") } },
-                            state = rememberTooltipState(),
-                        ) {
-                            IconButton(onClick = onBack) { Icon(Glyphs.ArrowBack, contentDescription = "Back") }
+                        if (onBack != null) IconAction(Glyphs.ArrowBack, "Back", onBack)
+                    },
+                    actions = {
+                        if (actions.onRename != null) {
+                            Box {
+                                var menu by remember { mutableStateOf(false) }
+                                IconAction(Glyphs.MoreVert, "Recording options") { menu = true }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                                    DropdownMenuItem(text = { Text("Move to folder…") }, onClick = { menu = false; moving = true })
+                                }
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -165,7 +202,7 @@ fun RecordingDetail(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag(DETAIL_TITLE_TAG),
                     )
-                    Metadata(row)
+                    Metadata(row, folders)
                 }
             }
             val card = statusCardCopy(row, player)
@@ -178,10 +215,94 @@ fun RecordingDetail(
             }
         }
     }
+    val rename = actions.onRename
+    if (renaming && row != null && rename != null) {
+        NameDialog(
+            "Rename recording", "Title", row.title, "Save title", "Keep title",
+            onDismiss = { renaming = false },
+            extra = if (row.userTitled) {
+                {
+                    val scope = rememberCoroutineScope()
+                    QuietTextButton(onClick = { scope.launch { actions.onUseOriginalTitle(); renaming = false } }, label = "Use original title")
+                }
+            } else {
+                null
+            },
+        ) {
+            rename(it)
+            FolderResult.Ok(row.id)
+        }
+    }
+    if (moving && row != null) {
+        MoveDialog(row.folderId, folders, actions.onAddFolder, onDismiss = { moving = false }) { actions.onMove(it) }
+    }
+}
+
+/**
+ * UI-SPEC "Move to folder": a radio list ("Unfiled" first, then the live folders), "Add folder…", then "Leave in
+ * place" / "Move recording". A soft-deleted folder is not listed, so its recordings start on "Unfiled".
+ */
+@Composable
+private fun MoveDialog(
+    current: String?,
+    folders: List<FolderWithCount>,
+    onAddFolder: suspend (String) -> FolderResult,
+    onDismiss: () -> Unit,
+    onMove: suspend (String?) -> Unit,
+) {
+    var choice by remember { mutableStateOf(current?.takeIf { id -> folders.any { it.id == id } }) }
+    var adding by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move to folder") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                val options = listOf<Pair<String?, String>>(null to "Unfiled") + folders.map { it.id to it.name }
+                for ((id, name) in options) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(choice == id, role = Role.RadioButton) { choice = id },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == id, onClick = null)
+                        Text(
+                            name,
+                            Modifier.padding(start = Space.sm),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (choice == id) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+                QuietTextButton(onClick = { adding = true }, label = "Add folder…")
+            }
+        },
+        dismissButton = { QuietTextButton(onClick = onDismiss, label = "Leave in place") },
+        confirmButton = {
+            QuietTextButton(onClick = { scope.launch { onMove(choice); onDismiss() } }, label = "Move recording")
+        },
+    )
+    if (adding) {
+        NameDialog("New folder", "Folder name", "", "Create folder", "Don't create folder", onDismiss = { adding = false }) { name ->
+            onAddFolder(name).also { if (it is FolderResult.Ok) choice = it.id }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IconAction(glyph: ImageVector, label: String, onClick: () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick) { Icon(glyph, contentDescription = label) }
+    }
 }
 
 @Composable
-private fun Metadata(row: RecordingRowModel) {
+private fun Metadata(row: RecordingRowModel, folders: List<FolderWithCount>) {
     val c = MaterialTheme.colorScheme
     val label = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
     val dates = LocalDateText.current
@@ -189,9 +310,15 @@ private fun Metadata(row: RecordingRowModel) {
         Text(dates.dateTime(row.recordedAtMs), style = label, color = c.onSurfaceVariant)
         row.durationMs?.let { Text(formatDuration(it), style = label, color = c.onSurfaceVariant) }
         GlyphLine(row.source.glyph, sourceWord(row.source))
-        if (row.folderId == null) Text("Unfiled", style = label, color = c.onSurfaceVariant)
+        // A soft-deleted folder is not live, so its recordings read "Unfiled" (D-23).
+        GlyphLine(Glyphs.Folder, folders.firstOrNull { it.id == row.folderId }?.name ?: "Unfiled")
         // "Can't play here" is a playback fact, not a vault one: the detail still says Safe (UI-SPEC Vault State Contract).
-        VaultStateBadge(if (row.vaultState == VaultState.CANT_PLAY_HERE) VaultState.SAFE else row.vaultState, row.progressPct)
+        val safe = row.vaultState == VaultState.SAFE || row.vaultState == VaultState.CANT_PLAY_HERE
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+            VaultStateBadge(if (safe) VaultState.SAFE else row.vaultState, row.progressPct)
+            val verified = row.verifiedAtMs
+            if (safe && verified != null) Text("· verified ${dates.dateTime(verified)}", style = label, color = c.onSurfaceVariant)
+        }
         if (row.remoteGone) GlyphLine(Glyphs.CloudOff, "Removed from Plaud")
     }
 }

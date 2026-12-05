@@ -9,6 +9,7 @@ import com.markxailabs.markora.plaud.PlaudGrant
 import com.markxailabs.markora.plaud.PlaudOAuth
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.secrets.SecretKey
+import androidx.window.core.layout.computeWindowSizeClass
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
@@ -64,6 +65,7 @@ class JvmTestPlatform(
 
 /** An injected window (C-13): the shell's breakpoints read only this, so tests render any width. */
 fun adaptiveInfo(widthDp: Int, heightDp: Int) = androidx.compose.material3.adaptive.WindowAdaptiveInfo(
-    androidx.window.core.layout.WindowSizeClass.compute(widthDp.toFloat(), heightDp.toFloat()),
+    // The same V2 breakpoint set (600 / 840 / 1200 / 1600) AdaptiveShell's default currentWindowAdaptiveInfoV2() uses.
+    androidx.window.core.layout.WindowSizeClass.BREAKPOINTS_V2.computeWindowSizeClass(widthDp.toFloat(), heightDp.toFloat()),
     androidx.compose.material3.adaptive.Posture(),
 )

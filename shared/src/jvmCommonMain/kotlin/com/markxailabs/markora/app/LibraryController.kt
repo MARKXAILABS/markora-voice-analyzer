@@ -2,6 +2,8 @@ package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.core.Ids
+import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.db.LibraryRow
 import com.markxailabs.markora.db.PlaudCounts
 import com.markxailabs.markora.db.SyncStateEntity
@@ -12,7 +14,9 @@ import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.importer.sanitiseTitle
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.library.FolderDeleted
 import com.markxailabs.markora.library.FolderFilter
+import com.markxailabs.markora.library.FolderResult
 import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.LibraryView
@@ -86,8 +90,11 @@ class LibraryController(
     /** The sort and filters the user picked (D-24), loaded from and saved to LocalPrefs (per device, never synced). */
     val query: StateFlow<LibraryQuery> = _query.asStateFlow()
 
+    /** Live folders with their counts (D-23), for the drawer, the detail and Move to folder. */
+    val folders: StateFlow<List<FolderWithCount>> = db.folderDao().observeFolders().stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     /** Soft-deleted folder ids: their recordings show as Unfiled (D-23). */
-    private val deletedFolderIds = flowOf(emptySet<String>())
+    private val deletedFolderIds = db.folderDao().observeDeletedIds().map { it.toSet() }
 
     /** What the list pane shows: [rows] filtered, sorted and grouped by [query], in memory (D-24). */
     val visible: StateFlow<LibraryView> = combine(rows, deletedFolderIds, _query) { all, deleted, q -> engine.view(all, deleted, q) }
@@ -179,6 +186,66 @@ class LibraryController(
 
     /** The DOWNLOADS_NEED_ATTENTION banner's "Show affected": every recording that needs attention, nothing else hiding them. */
     fun showAffected() = setQuery(_query.value.cleared().copy(states = setOf(StateFilter.NEEDS_ATTENTION), folder = FolderFilter.All))
+
+    private val _folderDeletes = MutableSharedFlow<FolderDeleted>(extraBufferCapacity = 8)
+
+    /** One per folder delete: the Undo snackbar's message and token (UI-SPEC "Delete folder"). */
+    val folderDeletes: SharedFlow<FolderDeleted> = _folderDeletes.asSharedFlow()
+
+    /** "Create folder" (D-23): a flat USER folder; empty or duplicate names are refused for the dialog's inline copy. */
+    suspend fun createFolder(name: String): FolderResult {
+        val n = name.trim()
+        if (n.isEmpty()) return FolderResult.EmptyName
+        val dao = db.folderDao()
+        if (dao.liveUserNamed(n, null) != null) return FolderResult.DuplicateName
+        val id = Ids.newV7()
+        dao.insertUser(id, n, hlc(), clock.nowMs())
+        return FolderResult.Ok(id)
+    }
+
+    /** "Rename folder": USER folders only (Plaud folders are sync's, UI-SPEC assumption 8). */
+    suspend fun renameFolder(id: String, name: String): FolderResult {
+        val n = name.trim()
+        val dao = db.folderDao()
+        val f = dao.byId(id)
+        if (f == null || f.sourceKind != "USER" || f.deletedAtMs != null) return FolderResult.NotEditable
+        if (n.isEmpty()) return FolderResult.EmptyName
+        if (dao.liveUserNamed(n, id) != null) return FolderResult.DuplicateName
+        if (n != f.name) dao.rename(id, n, hlc())
+        return FolderResult.Ok(id)
+    }
+
+    /**
+     * "Delete" (D-23, T-02-13-2): a soft delete. The folder row and every recording's `folderId` stay, so its
+     * recordings show as Unfiled and [undoDeleteFolder] restores them; no recording, audio_blob or file is written.
+     * Posts the Undo token on [folderDeletes] and returns it; null when the folder is not a live USER folder.
+     */
+    suspend fun deleteFolder(id: String): FolderDeleted? {
+        val count = db.recordingDao().countInFolder(id)
+        if (db.folderDao().softDelete(id, clock.nowMs(), hlc()) == 0) return null
+        if (_query.value.folder == FolderFilter.Id(id)) setQuery(_query.value.copy(folder = FolderFilter.All))
+        return FolderDeleted(id, count).also { _folderDeletes.emit(it) }
+    }
+
+    suspend fun undoDeleteFolder(token: FolderDeleted) {
+        db.folderDao().undoDelete(token.folderId)
+    }
+
+    /** "Move recording" (D-23): [folderId] null = Unfiled. Stamped, so the folder mirror never moves it back. */
+    suspend fun moveRecording(id: String, folderId: String?) {
+        db.recordingDao().moveToFolder(id, folderId, hlc())
+    }
+
+    /** "Save title" (D-10): sync never overwrites it. An empty title means the original one. */
+    suspend fun renameRecording(id: String, title: String) {
+        val t = title.trim()
+        if (t.isEmpty()) useOriginalTitle(id) else db.recordingDao().setUserTitle(id, t, hlc())
+    }
+
+    /** "Use original title" (D-10). */
+    suspend fun useOriginalTitle(id: String) {
+        db.recordingDao().clearUserTitle(id, hlc())
+    }
 
     private val _calendarOpen = MutableStateFlow(prefs.calendarOpen)
 
@@ -299,6 +366,8 @@ class LibraryController(
             remoteGone = r.remoteGoneAtMs != null,
             folderId = r.folderId,
             addedAtMs = r.addedAtMs,
+            verifiedAtMs = if (safe) r.verifiedAtMs else null,
+            userTitled = r.userTitle != null,
         )
     }
 
