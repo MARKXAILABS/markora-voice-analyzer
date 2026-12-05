@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 13
+open_count: 16
 waived_count: 0
 fixed_count: 10
-total_count: 23
-last_updated: 2026-12-05T20:30:42.608Z
+total_count: 26
+last_updated: 2026-12-05T20:50:11.019Z
 ---
 
 # Broken Windows Ledger
@@ -38,6 +38,9 @@ last_updated: 2026-12-05T20:30:42.608Z
 | 21 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-15: Drive row status word 'Google Drive not connected' is not in the UI-SPEC contract (mirrors 'Plaud not connected'); the row also reuses 'Google Drive access removed' (banner headline) and 'Keychain locked' (key status word) as status words, and the inbox line waits for 02-17. Needs operator copy approval | open |  | 2026-12-05T20:30:42.356Z |  |
 | 22 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:30:42.481Z |  |
 | 23 | 02 | unrun-verify | .planning/phases/02-vault-and-import/evidence/raw/drive-spike.md |  | 02-15 Task 3: D-18 spike evidence gate not run; needs the operator's Google Cloud setup (drive.file only, In production) and scripts/gw :desktopApp:driveSpike with the real account (02-15-PARTIAL.md) | open |  | 2026-12-05T20:30:42.608Z |  |
+| 24 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:50:10.779Z |  |
+| 25 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-17-PLAN.md |  | 02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md) | open |  | 2026-12-05T20:50:10.899Z |  |
+| 26 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-17: a Drive file whose bytes changed in Drive is recorded under file:<sha256> (sourceKind DRIVE) because drive:<fileId> is held by the first version; cross-device identity of changed Drive files is a Phase 8 / council question (02-17-PARTIAL.md deviation 2) | open |  | 2026-12-05T20:50:11.019Z |  |
 
 ````json
 [
@@ -337,6 +340,45 @@ last_updated: 2026-12-05T20:30:42.608Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T20:30:42.608Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 24,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:50:10.779Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 25,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-17-PLAN.md",
+    "line": null,
+    "description": "02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:50:10.899Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 26,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt",
+    "line": null,
+    "description": "02-17: a Drive file whose bytes changed in Drive is recorded under file:<sha256> (sourceKind DRIVE) because drive:<fileId> is held by the first version; cross-device identity of changed Drive files is a Phase 8 / council question (02-17-PARTIAL.md deviation 2)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:50:11.019Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
