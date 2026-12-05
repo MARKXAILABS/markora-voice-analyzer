@@ -1,6 +1,7 @@
 package com.markxailabs.markora.auth
 
 import com.markxailabs.markora.AppConfig
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.fakes.FakeAuthBrowser
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
@@ -17,6 +18,7 @@ import com.markxailabs.markora.plaud.PlaudGrant
 import com.markxailabs.markora.plaud.PlaudMcpClient
 import com.markxailabs.markora.plaud.PlaudOAuth
 import com.markxailabs.markora.plaud.PlaudTokenManager
+import com.markxailabs.markora.plaud.RejectReason
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
 import io.ktor.http.Url
@@ -27,6 +29,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -127,5 +130,119 @@ class OAuthPkceFlowTest {
         val bearers = w.calls("/mcp").map { it.headers["Authorization"]?.single() }
         assertTrue(bearers.isNotEmpty())
         assertEquals(List(bearers.size) { "Bearer $issued" }, bearers)
+    }
+
+    // ---- Task 2: callback hardening (WR-07, RFC 8252). Every rejection: zero /token, pending consumed. ----
+
+    private suspend fun World.assertRejected(expected: RejectReason, result: PlaudConnectResult) {
+        assertEquals(PlaudConnectResult.Rejected(expected), result)
+        assertEquals(0, calls("/token").size, "a rejected callback must never reach /token")
+        assertEquals(SecretRead.Missing, store.get(SecretKey.OAUTH_PENDING_PLAUD), "pending is single use")
+        assertEquals(SecretRead.Missing, store.get(SecretKey.PLAUD_GRANT))
+    }
+
+    private fun sentState(browser: FakeAuthBrowser) = Url(browser.opened.last()).parameters["state"]!!
+
+    @Test
+    fun wrongState() = runBlocking {
+        val w = World()
+        val browser = FakeAuthBrowser { w.plaud.approve(it) + ("state" to "forged-state") }
+        w.assertRejected(RejectReason.STATE_MISMATCH, w.oauth(browser).connect())
+        // The genuine state cannot be replayed afterwards: the pending entry died with the forged callback.
+        val genuine = mapOf("code" to browser.callbacks.single()["code"]!!, "state" to sentState(browser))
+        w.assertRejected(RejectReason.UNSOLICITED, w.oauth(browser).handleCallback(genuine))
+    }
+
+    @Test
+    fun unsolicitedCallback() = runBlocking {
+        val w = World()
+        val oauth = w.oauth(FakeAuthBrowser { error("no browser in this test") })
+        w.assertRejected(RejectReason.UNSOLICITED, oauth.handleCallback(mapOf("code" to "code_x", "state" to "s")))
+        w.assertRejected(RejectReason.UNSOLICITED, oauth.handleCallback(emptyMap()))
+    }
+
+    @Test
+    fun expiredPending() = runBlocking {
+        val w = World()
+        val late = FakeAuthBrowser { url ->
+            w.clock.now += PlaudConstants.PENDING_TTL_MS + 1 // 600_001 ms in the browser
+            w.plaud.approve(url)
+        }
+        w.assertRejected(RejectReason.EXPIRED, w.oauth(late).connect())
+
+        // Boundary: exactly 10 minutes is still accepted.
+        val onTime = FakeAuthBrowser { url ->
+            w.clock.now += PlaudConstants.PENDING_TTL_MS
+            w.plaud.approve(url)
+        }
+        assertEquals(PlaudConnectResult.Connected, w.oauth(onTime).connect())
+    }
+
+    @Test
+    fun pendingSingleUse() = runBlocking {
+        val w = World()
+        val browser = FakeAuthBrowser { w.plaud.approve(it) }
+        val oauth = w.oauth(browser)
+        assertEquals(PlaudConnectResult.Connected, oauth.connect())
+        assertEquals(1, w.calls("/token").size)
+        val grantBefore = w.grant().accessToken
+
+        assertEquals(PlaudConnectResult.Rejected(RejectReason.UNSOLICITED), oauth.handleCallback(browser.callbacks.single()))
+        assertEquals(1, w.calls("/token").size, "a replayed callback must not reach /token")
+        assertEquals(grantBefore, w.grant().accessToken)
+    }
+
+    @Test
+    fun errorBeforeStateIgnored() = runBlocking {
+        val lines = CopyOnWriteArrayList<String>()
+        val saved = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            val w = World()
+            val forged = FakeAuthBrowser { mapOf("error" to "access_denied", "state" to "forged-state") }
+            w.assertRejected(RejectReason.STATE_MISMATCH, w.oauth(forged).connect())
+
+            // Only after the state matches is `error` read; and only then is a missing code noticed.
+            val denied = FakeAuthBrowser { url -> mapOf("error" to "access_denied", "state" to Url(url).parameters["state"]!!) }
+            w.assertRejected(RejectReason.AUTH_DENIED, w.oauth(denied).connect())
+            val noCode = FakeAuthBrowser { url -> mapOf("state" to Url(url).parameters["state"]!!) }
+            w.assertRejected(RejectReason.NO_CODE, w.oauth(noCode).connect())
+
+            assertTrue(lines.any { "connect=STATE_MISMATCH" in it } && lines.any { "connect=AUTH_DENIED" in it })
+            assertTrue(lines.none { "access_denied" in it }, "the provider's error value is never logged")
+        } finally {
+            AppLog.sink = saved
+        }
+    }
+
+    @Test
+    fun busyLoopbackPortRegistersFreshClient() = runBlocking {
+        val w = World()
+        val portA = "http://127.0.0.1:50101/callback"
+        val portB = "http://127.0.0.1:50102/callback"
+        val browser = FakeAuthBrowser(redirect = portA) { w.plaud.approve(it) }
+        val oauth = w.oauth(browser)
+
+        assertEquals(PlaudConnectResult.Connected, oauth.connect())
+        val first = w.grant()
+        assertEquals(portA, first.redirectUri)
+        assertEquals(1, w.calls("/register").size)
+
+        // Reconnect on the same port: the stored client is reused, no new registration.
+        assertEquals(PlaudConnectResult.Connected, oauth.connect())
+        assertEquals(1, w.calls("/register").size)
+        assertEquals(first.clientId, w.grant().clientId)
+
+        // The registered port is busy: the session offers another redirect → exactly one fresh DCR.
+        browser.redirect = portB
+        assertEquals(PlaudConnectResult.Connected, oauth.connect())
+        val reg = w.calls("/register")
+        assertEquals(2, reg.size)
+        assertEquals(listOf(portB), Json.parseToJsonElement(reg.last().body).jsonObject["redirect_uris"]!!.jsonArray.map { it.jsonPrimitive.content })
+        val second = w.grant()
+        assertTrue(second.clientId != first.clientId)
+        assertEquals(portB, second.redirectUri)
+        assertEquals(listOf(null, portA, portA), browser.preferred.toList())
+        assertEquals(3, browser.closed)
     }
 }
