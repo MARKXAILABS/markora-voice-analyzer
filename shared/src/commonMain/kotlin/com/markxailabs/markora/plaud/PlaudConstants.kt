@@ -13,7 +13,7 @@ object PlaudConstants {
     const val SCOPES = "files-all file-sources file-notes file-audio"
     const val MCP_PROTOCOL = "2025-06-18"
 
-    /** The exact redirect the server accepted with 201 (D-01); never `/oauth/plaud`. */
+    /** The exact redirect the server accepted with 201 (D-01); never the spine's rejected path (CONTEXT D-01). */
     const val ANDROID_REDIRECT = "com.markxailabs.markora:/oauth/callback"
     const val LIST_PAGE_SIZE = 100
     const val JSON_CAP_BYTES = 16 * 1024 * 1024
