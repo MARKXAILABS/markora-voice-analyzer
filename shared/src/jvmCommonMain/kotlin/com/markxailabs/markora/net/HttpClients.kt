@@ -7,9 +7,11 @@ import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.content.TextContent
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.URLProtocol
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
@@ -67,8 +69,17 @@ class HttpClients(engine: HttpClientEngine) {
             }
             if (a == Audience.GOOGLE_DRIVE) {
                 if (url.encodedPath.trimEnd('/').endsWith("/trash")) throw HttpGuardViolation("drive-trash")
-                val body = request.body
-                if (body is TextContent && TRASHED.containsMatchIn(body.text)) throw HttpGuardViolation("drive-trashed")
+                // The body as sent (after ContentNegotiation). Any form that could set `trashed` is read; a
+                // streamed JSON body cannot be read here, so it is refused rather than let through unchecked.
+                val text = when (val body = request.body) {
+                    is TextContent -> body.text
+                    is OutgoingContent.ByteArrayContent -> body.bytes().decodeToString()
+                    is OutgoingContent.NoContent -> ""
+                    else -> if (body is OutgoingContent && body.contentType?.match(ContentType.Application.Json) == true) {
+                        throw HttpGuardViolation("drive-body-uninspectable")
+                    } else ""
+                }
+                if (TRASHED.containsMatchIn(text)) throw HttpGuardViolation("drive-trashed")
             }
         }
     }
