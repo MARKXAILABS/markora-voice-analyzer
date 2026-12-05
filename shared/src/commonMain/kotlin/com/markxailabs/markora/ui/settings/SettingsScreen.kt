@@ -61,6 +61,9 @@ enum class AccountState { NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT }
 /** The Google Drive row (02-15, D-19, C-14); each state has its own glyph and word, never hue alone. */
 enum class DriveRowState { NOT_CONFIGURED, NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT, STORAGE_LOCKED }
 
+/** The Mac's watched Drive-for-desktop folder (DRIVE-BUILD: FALLBACK): [name] is its last path segment, null until chosen. */
+data class WatchedFolderRow(val name: String?)
+
 /** [maskedAccount] arrives already masked (e.g. "a•••@gmail.com"); [region] is display only (D-01). */
 data class AccountRow(val state: AccountState, val maskedAccount: String? = null, val region: String? = null)
 
@@ -102,6 +105,8 @@ data class SettingsUiState(
     /** Null while no Plaud account has ever synced on this device. */
     val syncDetails: SyncDetails? = null,
     val drive: DriveRowState = DriveRowState.NOT_CONFIGURED,
+    /** Null = this host has no watched folder (Android); the Mac always offers "Choose watched folder…". */
+    val watchedFolder: WatchedFolderRow? = null,
 )
 
 /** Every act the hosts wire (02-08 SettingsController). [onSaveKey] gets the pasted text; it never enters state. */
@@ -115,6 +120,8 @@ class SettingsActions(
     val onConnectDrive: () -> Unit = {},
     val onReconnectDrive: () -> Unit = {},
     val onDisconnectDrive: () -> Unit = {},
+    val onImportFromDrive: () -> Unit = {},
+    val onChooseWatchedFolder: () -> Unit = {},
 )
 
 const val SETTINGS_COLUMN_TAG = "settings-column"
@@ -222,7 +229,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
             Section("Accounts") {
                 PlaudRow(state.plaud, actions, onDisconnect = { confirmDisconnect = true })
                 state.syncDetails?.let { SyncDetailsBlock(it) }
-                DriveRow(state.drive, actions, onDisconnect = { confirmDriveDisconnect = true })
+                DriveRow(state.drive, state.watchedFolder, actions, onDisconnect = { confirmDriveDisconnect = true })
             }
             Section("Provider keys") {
                 for (row in state.keys) {
@@ -344,13 +351,14 @@ private fun PlaudRow(row: AccountRow, actions: SettingsActions, onDisconnect: ()
 }
 
 /**
- * UI-SPEC Settings item 2 (Google Drive): status glyph + word, then the act the state allows. The inbox line waits for
- * the D-18 spike (02-17 builds the shape it names). Not configured and Keychain locked offer no act: neither is fixable
- * from here.
+ * UI-SPEC Settings item 2 (Google Drive): status glyph + word, then the act the state allows. Not configured and Keychain
+ * locked offer no account act: neither is fixable from here. The inbox line is the D-18 spike's FALLBACK (02-17): "Import
+ * from Drive" (the Picker needs the grant, so only while connected) and, on the Mac, the watched Drive-for-desktop folder,
+ * which needs no grant. The read-only promise always shows.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DriveRow(state: DriveRowState, actions: SettingsActions, onDisconnect: () -> Unit) {
+private fun DriveRow(state: DriveRowState, watched: WatchedFolderRow?, actions: SettingsActions, onDisconnect: () -> Unit) {
     val (glyph, word) = when (state) {
         DriveRowState.NOT_CONFIGURED -> Glyphs.CloudOff to "Drive not configured for this build"
         DriveRowState.NOT_CONNECTED -> Glyphs.LinkOff to "Google Drive not connected"
@@ -371,7 +379,10 @@ private fun DriveRow(state: DriveRowState, actions: SettingsActions, onDisconnec
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             when (state) {
                 DriveRowState.NOT_CONNECTED -> QuietButton(onClick = actions.onConnectDrive, label = "Connect Google Drive")
-                DriveRowState.CONNECTED -> QuietButton(onClick = onDisconnect, label = "Disconnect Drive", destructive = true)
+                DriveRowState.CONNECTED -> {
+                    QuietButton(onClick = actions.onImportFromDrive, label = "Import from Drive")
+                    QuietButton(onClick = onDisconnect, label = "Disconnect Drive", destructive = true)
+                }
                 DriveRowState.NEEDS_RECONNECT -> {
                     QuietButton(onClick = actions.onReconnectDrive, label = "Reconnect Google Drive")
                     QuietButton(onClick = onDisconnect, label = "Disconnect Drive", destructive = true)
@@ -379,6 +390,11 @@ private fun DriveRow(state: DriveRowState, actions: SettingsActions, onDisconnec
                 DriveRowState.NOT_CONFIGURED, DriveRowState.STORAGE_LOCKED -> Unit
             }
         }
+        if (watched != null) {
+            watched.name?.let { Text("Watched folder: $it", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            QuietButton(onClick = actions.onChooseWatchedFolder, label = "Choose watched folder…")
+        }
+        Text("Files are only read. Nothing in your Drive is changed.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

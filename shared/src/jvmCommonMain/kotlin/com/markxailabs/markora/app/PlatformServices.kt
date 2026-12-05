@@ -27,6 +27,12 @@ interface PlatformServices {
     /** The device's one Drive grant (D-19, C-14): Mac LoopbackDriveAuth (02-15), Android 02-17; null = no Drive. */
     val driveAuth: DriveAuth? get() = null
 
+    /**
+     * The host's folder chooser for the watched Drive-for-desktop folder (DRIVE-BUILD: FALLBACK, C-14): the Mac's
+     * directory dialog, called on the UI thread from "Choose watched folder…"; null = no watched folder on this host.
+     */
+    val folderChooser: (() -> Path?)? get() = null
+
     /** The Mac host (any build, packaged or not): the background note and the KEYCHAIN_LOCKED alert key off it. */
     val isMac: Boolean get() = false
 }

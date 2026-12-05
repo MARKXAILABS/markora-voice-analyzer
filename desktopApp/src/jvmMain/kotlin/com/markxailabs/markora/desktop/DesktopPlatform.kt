@@ -21,8 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Frame
 import java.net.URI
 import java.nio.file.Path
+import java.nio.file.Paths
 
 /**
  * The Mac [PlatformServices] actual (C-02, D-12, D-26). [dataDir] is the one data root (ConsentMarker owns the
@@ -52,7 +55,25 @@ class DesktopPlatform(
 
     override fun newPlayer(): Player = DesktopPlayer()
 
+    /** "Choose watched folder…" (DRIVE-BUILD: FALLBACK): the native macOS dialog in folder mode; modal, on the UI thread. */
+    override val folderChooser: (() -> Path?) = ::chooseFolder
+
+    private fun chooseFolder(): Path? {
+        System.setProperty(FOLDER_DIALOG, "true")
+        try {
+            val dialog = FileDialog(null as Frame?, "Choose watched folder…", FileDialog.LOAD)
+            dialog.isVisible = true // returns once the user picks or cancels
+            val name = dialog.file ?: return null
+            return Paths.get(dialog.directory ?: return null, name)
+        } finally {
+            System.setProperty(FOLDER_DIALOG, "false") // File › Import… keeps picking files
+        }
+    }
+
     companion object {
+        /** Apple's AWT switch that turns FileDialog into a folder picker (read when the dialog opens). */
+        private const val FOLDER_DIALOG = "apple.awt.fileDialogForDirectories"
+
         /** jpackage's launcher sets this property; `gradle run` and tests do not. */
         fun isPackaged(): Boolean = System.getProperty("jpackage.app-path") != null
 

@@ -15,10 +15,11 @@ import java.io.StringReader
 import java.io.StringWriter
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
 import java.util.Properties
 
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
-enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, CALENDAR_OPEN }
+enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, CALENDAR_OPEN, WATCHED_FOLDER_PATH }
 
 /**
  * Per-device settings outside the DB (C-02): one `prefs.properties` in `dataDir`, rewritten whole with
@@ -77,6 +78,16 @@ class LocalPrefs(dataDir: Path) {
     var calendarOpen: Boolean
         get() = get(PrefKey.CALENDAR_OPEN) == "true"
         set(v) = set(PrefKey.CALENDAR_OPEN, v.toString())
+
+    /**
+     * DRIVE-BUILD: FALLBACK (C-14): the Mac's watched Drive-for-desktop folder, chosen in Settings; null until then.
+     * A local path on this device only; never logged and never shown beyond its last segment.
+     */
+    var watchedFolder: Path?
+        get() = get(PrefKey.WATCHED_FOLDER_PATH)?.let { runCatching { Paths.get(it) }.getOrNull() }
+        set(v) {
+            if (v != null) set(PrefKey.WATCHED_FOLDER_PATH, v.toString())
+        }
 
     @Serializable
     private data class Filters(

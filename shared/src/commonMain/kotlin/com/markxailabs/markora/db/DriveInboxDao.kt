@@ -37,6 +37,13 @@ interface DriveInboxDao {
     )
     suspend fun setState(driveFileId: String, state: String, reason: String?, recordingId: String?, atMs: Long): Int
 
+    /** Drive rows not yet settled (FALLBACK picks are never listed again, so the wake retries them); local keys excluded. */
+    @Query(
+        """SELECT driveFileId FROM drive_inbox_item WHERE state IN ('NEW', 'FETCHING', 'NEEDS_ATTENTION')
+             AND driveFileId NOT LIKE 'local:%' ORDER BY driveFileId""",
+    )
+    suspend fun pendingDriveIds(): List<String>
+
     @Query(
         """SELECT
              (SELECT COUNT(*) FROM drive_inbox_item WHERE state = 'IMPORTED') AS imported,

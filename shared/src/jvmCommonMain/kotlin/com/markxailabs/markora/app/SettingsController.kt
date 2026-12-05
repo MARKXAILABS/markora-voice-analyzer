@@ -5,6 +5,7 @@ import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.drive.DriveAuth
 import com.markxailabs.markora.drive.DriveAuthError
 import com.markxailabs.markora.drive.DriveAuthState
+import com.markxailabs.markora.drive.DriveInbox
 import com.markxailabs.markora.plaud.PlaudAuthState
 import com.markxailabs.markora.plaud.PlaudConnectResult
 import com.markxailabs.markora.plaud.PlaudOAuth
@@ -24,6 +25,7 @@ import com.markxailabs.markora.ui.settings.ProviderKeyRow
 import com.markxailabs.markora.ui.settings.SettingsActions
 import com.markxailabs.markora.ui.settings.SettingsUiState
 import com.markxailabs.markora.ui.settings.SyncDetails
+import com.markxailabs.markora.ui.settings.WatchedFolderRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.nio.file.Path
 
 /**
  * Settings' state holder (C-13): the provider key rows and their acts (save → test, test with its time,
@@ -60,6 +63,12 @@ class SettingsController(
     isMac: Boolean = false,
     /** The platform's Drive grant (D-19); null = this platform has no Drive yet → "Drive not configured". */
     private val driveAuth: DriveAuth? = null,
+    /** DRIVE-BUILD: FALLBACK (02-17): "Import from Drive" and the watched folder both land in this ledger. */
+    private val driveInbox: DriveInbox? = null,
+    private val prefs: LocalPrefs? = null,
+    /** The host's directory dialog (Mac); null = no watched folder on this host. */
+    private val folderChooser: (() -> Path?)? = null,
+    private val wake: suspend (WakeReason) -> Unit = {},
 ) {
     private val keys = MutableStateFlow(Provider.entries.map { ProviderKeyRow(it, null, KeyStatus(KeyStatusKind.NO_KEY)) })
 
@@ -80,15 +89,22 @@ class SettingsController(
 
     private val driveRow = driveAuth?.state?.map(::driveRowState) ?: flowOf(DriveRowState.NOT_CONFIGURED)
 
+    // Only the folder's last segment ever reaches state (a home-directory path is never shown or logged).
+    private val watched = MutableStateFlow(folderChooser?.let { WatchedFolderRow(prefs?.watchedFolder?.fileName?.toString()) })
+
     val state: StateFlow<SettingsUiState> = combine(
         combine(keys, plaudAuth.state, library.plaudRegion, ticks, syncDetails) { k, auth, region, _, sync ->
             SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs(), syncDetails = sync)
         },
         driveRow,
-    ) { s, drive -> s.copy(drive = drive) }.stateIn(
+        watched,
+    ) { s, drive, folder -> s.copy(drive = drive, watchedFolder = folder) }.stateIn(
         scope,
         SharingStarted.Eagerly,
-        SettingsUiState(AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs(), drive = driveRowState(driveAuth?.state?.value)),
+        SettingsUiState(
+            AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs(),
+            drive = driveRowState(driveAuth?.state?.value), watchedFolder = watched.value,
+        ),
     )
 
     val actions = SettingsActions(
@@ -101,11 +117,14 @@ class SettingsController(
         onConnectDrive = ::connectDrive,
         onReconnectDrive = ::reconnectDrive,
         onDisconnectDrive = ::disconnectDrive,
+        onImportFromDrive = ::importFromDrive,
+        onChooseWatchedFolder = ::chooseWatchedFolder,
     )
 
     // ponytail: single-flight by one Job; a second tap while the browser is open does nothing.
     @Volatile private var connecting: Job? = null
     @Volatile private var connectingDrive: Job? = null
+    @Volatile private var importingDrive: Job? = null
 
     init {
         scope.launch { Provider.entries.forEach { refresh(it) } }
@@ -197,6 +216,41 @@ class SettingsController(
                 AppLog.event("settings.drive", "disconnect" to "FAILED", "error" to e::class.simpleName)
             }
         }
+    }
+
+    /**
+     * "Import from Drive" (DRIVE-BUILD: FALLBACK, D-18): the Picker, then the picked files through the Drive ledger
+     * into the vault. Single-flight: a second tap while the Picker is open does nothing. Counts only in the log.
+     */
+    fun importFromDrive() {
+        val auth = driveAuth ?: return
+        val inbox = driveInbox ?: return
+        if (importingDrive?.isActive == true) return
+        importingDrive = scope.launch {
+            val outcome = try {
+                inbox.importPicked(auth).let { "OK imported=${it.imported} rejected=${it.rejected} attention=${it.needsAttention}" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DriveAuthError) {
+                e.reason
+            } catch (e: Exception) {
+                "FAILED " + e::class.simpleName
+            }
+            AppLog.event("settings.drive", "import" to outcome)
+        }
+    }
+
+    /**
+     * "Choose watched folder…" (Mac, DRIVE-BUILD: FALLBACK): the host's directory dialog runs on the calling (UI)
+     * thread; a chosen folder is kept in LocalPrefs and scanned at once by a wake, then on every wake (C-14).
+     */
+    fun chooseWatchedFolder() {
+        val choose = folderChooser ?: return
+        val dir = choose() ?: return
+        prefs?.watchedFolder = dir
+        watched.value = WatchedFolderRow(dir.fileName?.toString())
+        AppLog.event("settings.drive", "watchedFolder" to "SET")
+        scope.launch { wake(WakeReason.IMPORT) }
     }
 
     /** "Save and test key": stored only when it passes the save rule (the dialog already showed why not), then tested. */

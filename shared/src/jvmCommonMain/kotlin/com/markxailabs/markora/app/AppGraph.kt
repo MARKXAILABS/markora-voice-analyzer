@@ -6,6 +6,7 @@ import com.markxailabs.markora.core.Hlc
 import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
+import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.drive.DriveClient
 import com.markxailabs.markora.drive.DriveInbox
 import com.markxailabs.markora.importer.Importer
@@ -93,6 +94,10 @@ class AppGraph(
         providerKeys, keyTester, plaudOAuth, plaudAuth, library, platform.alertNotifier, scope, clock,
         isMac = platform.isMac,
         driveAuth = platform.driveAuth,
+        driveInbox = driveInbox,
+        prefs = prefs,
+        folderChooser = platform.folderChooser,
+        wake = ::wake,
     )
 
     private val wakeMutex = Mutex()
@@ -135,10 +140,27 @@ class AppGraph(
                 }
             }
             jobRunner.runDue()
+            driveInbox?.let { runDriveInbox(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             AppLog.event("wake", "reason" to reason, "error" to e::class.simpleName)
+        }
+    }
+
+    /**
+     * DRIVE-BUILD: FALLBACK (C-14) on every wake, after sync and the downloads: the watched Drive-for-desktop folder
+     * (when one is chosen) is scanned, and picked Drive files left unsettled are retried while Drive is connected.
+     * Per-file failures become NEEDS_ATTENTION rows inside the inbox; anything else is logged and never fails the wake.
+     */
+    private suspend fun runDriveInbox(inbox: DriveInbox) {
+        try {
+            prefs.watchedFolder?.let { inbox.scanLocalFolder(it) }
+            if (platform.driveAuth?.state?.value == DriveAuthState.Connected) inbox.retryPending()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.event("wake.drive", "error" to e::class.simpleName)
         }
     }
 

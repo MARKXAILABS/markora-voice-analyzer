@@ -159,10 +159,15 @@ fun main(args: Array<String>) {
                 }
             }
             if (graph != null) {
+                val settingsUi by graph.settings.state.collectAsState()
                 MenuBar {
                     Menu("File") {
                         Item("Import…", shortcut = KeyShortcut(Key.O, meta = true), onClick = openImport)
                         Item("Sync Now", shortcut = KeyShortcut(Key.R, meta = true), onClick = graph.library::syncNow)
+                        // UI-SPEC "Mac specifics" (DRIVE-BUILD: FALLBACK): only once a watched folder exists; opens it in Finder.
+                        if (settingsUi.watchedFolder?.name != null) {
+                            Item("Open Inbox Folder", onClick = { graph.prefs.watchedFolder?.let { openInFinder(it) } })
+                        }
                     }
                 }
             }
@@ -187,6 +192,15 @@ fun main(args: Array<String>) {
     }
     instance.close() // also keeps the lock reachable for the whole run
     exitProcess(0)
+}
+
+/** Finder shows the folder; a folder that is gone (Drive for desktop not running) is logged by class name only. */
+private fun openInFinder(dir: java.nio.file.Path) {
+    try {
+        Desktop.getDesktop().open(dir.toFile())
+    } catch (e: Exception) {
+        AppLog.event("menu.inbox", "open" to "FAILED", "error" to e::class.simpleName)
+    }
 }
 
 /** Drag-drop anywhere in the window (D-17): files go to [onDrop]; the full-window overlay shows while a drag is inside. */

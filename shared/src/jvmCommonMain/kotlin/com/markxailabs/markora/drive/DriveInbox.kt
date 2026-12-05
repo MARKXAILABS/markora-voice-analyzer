@@ -3,6 +3,7 @@ package com.markxailabs.markora.drive
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.db.DriveInboxDao
+import com.markxailabs.markora.db.DriveInboxItemEntity
 import com.markxailabs.markora.db.DriveInboxState
 import com.markxailabs.markora.importer.ImportOrigin
 import com.markxailabs.markora.importer.ImportOutcome
@@ -11,6 +12,16 @@ import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.importer.RefuseReason
 import com.markxailabs.markora.vault.RejectReason
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import java.security.MessageDigest
 
 /** What one inbox run did, as counts only (C-08). */
 data class InboxRunResult(val imported: Int, val rejected: Int, val needsAttention: Int, val skipped: Int)
@@ -22,7 +33,8 @@ data class InboxRunResult(val imported: Int, val rejected: Int, val needsAttenti
  * that local ledger: nothing is written back to Drive. A file already IMPORTED or REJECTED with the same MD5 is
  * never fetched again; a changed MD5 starts over; NEEDS_ATTENTION (network, disk) and an interrupted FETCHING
  * retry on the next run. Google-native files (Docs, Sheets, folders) are REJECTED NOT_AUDIO without a download.
- * Names and ids are never logged.
+ * Names and ids are never logged. raw/drive-spike.md chose DRIVE-BUILD: FALLBACK, so the callers are [importPicked]
+ * (Settings "Import from Drive"), [retryPending] and [scanLocalFolder] (the Mac's watched folder), both on every wake.
  */
 class DriveInbox(
     private val client: DriveClient,
@@ -31,25 +43,127 @@ class DriveInbox(
     private val clock: Clock,
 ) {
     suspend fun importFiles(files: List<DriveFile>): InboxRunResult {
+        val tally = Tally()
+        for (f in files) tally += ledger(f.id, f.md5Checksum, f.size) { fetch(f) }
+        return tally.done("drive.inbox", files.size)
+    }
+
+    /**
+     * DRIVE-BUILD: FALLBACK, "Import from Drive" on both platforms (D-18, C-14): the Google Picker inside the OAuth
+     * flow (files only, audio types), then each picked file's metadata through [importFiles]. A closed Picker
+     * returns no ids and nothing is asked of Drive's API.
+     */
+    suspend fun importPicked(auth: DriveAuth): InboxRunResult {
+        val ids = auth.pick(allowMultiple = true, allowFolders = false, mimeTypes = PICKER_AUDIO_TYPES)
+        return importIds(ids)
+    }
+
+    /**
+     * A picked file is never listed again, so a ledger row left NEW, FETCHING or NEEDS_ATTENTION (a network error,
+     * a full disk, a killed process) is retried from its id on every wake while Drive is connected.
+     */
+    suspend fun retryPending(): InboxRunResult = importIds(dao.pendingDriveIds())
+
+    /**
+     * Ids → metadata → [importFiles]. An id whose metadata cannot be read now (offline, gone from Drive) still gets
+     * a ledger row, NEEDS_ATTENTION, so [retryPending] tries it again on the next wake instead of losing the pick.
+     */
+    private suspend fun importIds(ids: List<String>): InboxRunResult {
+        var failed = 0
+        val metas = ids.mapNotNull { id ->
+            try {
+                client.getMeta(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed++
+                AppLog.event("drive.inbox", "meta" to "FAILED", "error" to e.javaClass.simpleName, "status" to (e as? DriveError)?.status)
+                val now = clock.nowMs()
+                dao.insertIgnore(DriveInboxItemEntity(id, null, null, now, null, DriveInboxState.NEEDS_ATTENTION.name, NETWORK, now))
+                null
+            }
+        }
+        val r = if (metas.isEmpty()) InboxRunResult(0, 0, 0, 0) else importFiles(metas)
+        return r.copy(needsAttention = r.needsAttention + failed)
+    }
+
+    /**
+     * DRIVE-BUILD: FALLBACK, the Mac's watched Drive-for-desktop folder (C-14): every regular file under [dir] that
+     * has been still for [SETTLE_MS] goes through the same ledger under `local:<sha256(relativePath|size|mtimeMs)>`
+     * and imports with [ImportOrigin.Local]; the source is only read. Symlinks are never followed, hidden files and
+     * folders (Drive for desktop's `.tmp.drivedownload` staging) are skipped, an unreadable subfolder is passed over.
+     */
+    suspend fun scanLocalFolder(dir: Path): InboxRunResult {
+        val now = clock.nowMs()
+        val files = withContext(Dispatchers.IO) { settledFiles(dir, now) }
+        val tally = Tally()
+        for (c in files) {
+            val src = ImportSource({ Files.newInputStream(c.path, LinkOption.NOFOLLOW_LINKS) }, c.path.fileName.toString(), c.size)
+            tally += ledger(c.key, null, c.size) { importLocal(c.key, src, c.size) }
+        }
+        return tally.done("drive.local", files.size)
+    }
+
+    private class Candidate(val path: Path, val key: String, val size: Long)
+
+    private fun settledFiles(dir: Path, now: Long): List<Candidate> {
+        val found = mutableListOf<Candidate>()
+        Files.walkFileTree(
+            dir,
+            object : SimpleFileVisitor<Path>() {
+                override fun preVisitDirectory(d: Path, attrs: BasicFileAttributes): FileVisitResult =
+                    if (d != dir && d.fileName.toString().startsWith(".")) FileVisitResult.SKIP_SUBTREE else FileVisitResult.CONTINUE
+
+                override fun visitFile(f: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    val mtime = attrs.lastModifiedTime().toMillis()
+                    // walkFileTree reads attributes without following links: a symlink is never a regular file here.
+                    if (attrs.isRegularFile && !f.fileName.toString().startsWith(".") && now - mtime >= SETTLE_MS) {
+                        val rel = dir.relativize(f).joinToString("/")
+                        val key = "local:" + MessageDigest.getInstance("SHA-256").digest("$rel|${attrs.size()}|$mtime".toByteArray()).toHexString()
+                        found += Candidate(f, key, attrs.size())
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun visitFileFailed(f: Path, e: IOException): FileVisitResult = FileVisitResult.CONTINUE
+            },
+        )
+        return found
+    }
+
+    /** One ledger pass for one key: an unchanged IMPORTED or REJECTED row is skipped (null), anything else runs [run]. */
+    private suspend fun ledger(key: String, md5: String?, size: Long?, run: suspend () -> End): End? {
+        val row = dao.byId(key)
+        if (row != null && row.md5 == md5 && row.state in DONE) return null
+        dao.upsertSeen(key, md5, size, clock.nowMs())
+        val end = run()
+        when (end) {
+            is End.Imported -> dao.setState(key, DriveInboxState.IMPORTED.name, null, end.recordingId, clock.nowMs())
+            is End.Rejected -> dao.setState(key, DriveInboxState.REJECTED.name, end.reason, null, clock.nowMs())
+            is End.Attention -> dao.setState(key, DriveInboxState.NEEDS_ATTENTION.name, end.reason, null, clock.nowMs())
+        }
+        return end
+    }
+
+    private class Tally {
         var imported = 0
         var rejected = 0
         var attention = 0
         var skipped = 0
-        for (f in files) {
-            val row = dao.byId(f.id)
-            if (row != null && row.md5 == f.md5Checksum && row.state in DONE) {
-                skipped++
-                continue
-            }
-            dao.upsertSeen(f.id, f.md5Checksum, f.size, clock.nowMs())
-            when (val end = fetch(f)) {
-                is End.Imported -> imported++.also { dao.setState(f.id, DriveInboxState.IMPORTED.name, null, end.recordingId, clock.nowMs()) }
-                is End.Rejected -> rejected++.also { dao.setState(f.id, DriveInboxState.REJECTED.name, end.reason, null, clock.nowMs()) }
-                is End.Attention -> attention++.also { dao.setState(f.id, DriveInboxState.NEEDS_ATTENTION.name, end.reason, null, clock.nowMs()) }
+
+        operator fun plusAssign(end: End?) {
+            when (end) {
+                null -> skipped++
+                is End.Imported -> imported++
+                is End.Rejected -> rejected++
+                is End.Attention -> attention++
             }
         }
-        AppLog.event("drive.inbox", "listed" to files.size, "imported" to imported, "rejected" to rejected, "attention" to attention, "skipped" to skipped)
-        return InboxRunResult(imported, rejected, attention, skipped)
+
+        fun done(event: String, listed: Int): InboxRunResult {
+            AppLog.event(event, "listed" to listed, "imported" to imported, "rejected" to rejected, "attention" to attention, "skipped" to skipped)
+            return InboxRunResult(imported, rejected, attention, skipped)
+        }
     }
 
     private sealed interface End {
@@ -74,18 +188,26 @@ class DriveInbox(
             AppLog.event("drive.inbox", "fetch" to "FAILED", "error" to e.javaClass.simpleName, "status" to (e as? DriveError)?.status)
             return End.Attention(NETWORK)
         }
-        return when (outcome) {
-            is ImportOutcome.Imported -> End.Imported(outcome.recordingId)
-            is ImportOutcome.AlreadyInLibrary -> End.Imported(outcome.recordingId) // same bytes as an earlier import (D-09)
-            is ImportOutcome.Refused -> when {
-                outcome.vaultReason == RejectReason.ETAG_MISMATCH -> End.Rejected(MD5_MISMATCH)
-                outcome.vaultReason != null -> End.Rejected(outcome.vaultReason.name)
-                // The stream broke mid-copy: a network failure, not a verdict on the file.
-                outcome.reason == RefuseReason.GRANT_LOST -> End.Attention(NETWORK)
-                // TOO_LARGE also means the disk refused the staging write; only a listed size over the cap is final.
-                outcome.reason == RefuseReason.TOO_LARGE && (f.size ?: 0) <= Importer.MAX_FILE_BYTES -> End.Attention(RefuseReason.TOO_LARGE.name)
-                else -> End.Rejected(outcome.reason.name)
-            }
+        return outcome.toEnd(f.size)
+    }
+
+    private suspend fun importLocal(key: String, src: ImportSource, size: Long): End {
+        if (size > Importer.MAX_FILE_BYTES) return End.Rejected(RefuseReason.TOO_LARGE.name) // never read
+        dao.setState(key, DriveInboxState.FETCHING.name, null, null, clock.nowMs())
+        return importer.import(listOf(src)).outcomes.single().toEnd(size)
+    }
+
+    private fun ImportOutcome.toEnd(listedSize: Long?): End = when (this) {
+        is ImportOutcome.Imported -> End.Imported(recordingId)
+        is ImportOutcome.AlreadyInLibrary -> End.Imported(recordingId) // same bytes as an earlier import (D-09)
+        is ImportOutcome.Refused -> when {
+            vaultReason == RejectReason.ETAG_MISMATCH -> End.Rejected(MD5_MISMATCH)
+            vaultReason != null -> End.Rejected(vaultReason.name)
+            // The stream broke mid-copy: a network failure (or a file moved away), not a verdict on the file.
+            reason == RefuseReason.GRANT_LOST -> End.Attention(NETWORK)
+            // TOO_LARGE also means the disk refused the staging write; only a listed size over the cap is final.
+            reason == RefuseReason.TOO_LARGE && (listedSize ?: 0) <= Importer.MAX_FILE_BYTES -> End.Attention(RefuseReason.TOO_LARGE.name)
+            else -> End.Rejected(reason.name)
         }
     }
 
@@ -93,6 +215,14 @@ class DriveInbox(
         const val MD5_MISMATCH = "MD5_MISMATCH"
         const val NETWORK = "NETWORK"
         private const val GOOGLE_NATIVE = "application/vnd.google-apps."
+
+        /** C-14 FALLBACK: a watched file modified in the last 60 s may still be arriving from Drive for desktop. */
+        const val SETTLE_MS = 60_000L
+
+        /** What the Picker offers (UI-SPEC drop line: m4a, mp3, wav, ogg, opus); the sniffer still decides (D-16). */
+        val PICKER_AUDIO_TYPES = listOf(
+            "audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/wav", "audio/x-wav", "audio/vnd.wave", "audio/ogg", "audio/opus", "application/ogg",
+        )
         private val DONE = setOf(DriveInboxState.IMPORTED.name, DriveInboxState.REJECTED.name)
     }
 }
