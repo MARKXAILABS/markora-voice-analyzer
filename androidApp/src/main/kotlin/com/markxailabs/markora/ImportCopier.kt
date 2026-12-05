@@ -20,6 +20,8 @@ fun safeExt(displayName: String?): String {
 /**
  * Streams [input] into `importDir/<sha256>.<ext>` while hashing it; never reads it whole into
  * memory. Identical content maps to the same file. The caller owns (and closes) [input].
+ * The temp file is fsynced before the rename, so a crash cannot leave a torn file under a hash name.
+ * An existing hash-named file is kept only if its size and hash still match; otherwise it is replaced.
  */
 fun copyAndHash(input: InputStream, importDir: File, ext: String): Imported {
     require(EXT.matches(ext)) { "unsafe extension" }
@@ -27,12 +29,24 @@ fun copyAndHash(input: InputStream, importDir: File, ext: String): Imported {
     val md = MessageDigest.getInstance("SHA-256")
     val tmp = File.createTempFile("import-", ".part", importDir)
     try {
-        val bytes = tmp.outputStream().use { DigestInputStream(input, md).copyTo(it) }
+        val bytes = tmp.outputStream().use { out -> DigestInputStream(input, md).copyTo(out).also { out.fd.sync() } }
         val sha = md.digest().toHexString()
         val target = File(importDir, "$sha.$ext")
-        if (!target.exists() && !tmp.renameTo(target)) throw IOException("rename to content name failed")
+        if (target.isFile && target.length() == bytes && sha256Of(target) == sha) return Imported(target, bytes, sha)
+        // ponytail: the directory entry is not fsynced; a crash right after the rename at worst loses the
+        // rename (the .part stays, the import is redone), never the content under a hash name.
+        if (!tmp.renameTo(target)) throw IOException("rename to content name failed")
         return Imported(target, bytes, sha)
     } finally {
         tmp.delete() // no-op after a successful rename
     }
+}
+
+private fun sha256Of(f: File): String {
+    val md = MessageDigest.getInstance("SHA-256")
+    f.inputStream().use { s ->
+        val buf = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) { val n = s.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+    }
+    return md.digest().toHexString()
 }

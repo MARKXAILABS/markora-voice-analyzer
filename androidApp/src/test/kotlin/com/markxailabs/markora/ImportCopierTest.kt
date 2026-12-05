@@ -32,6 +32,17 @@ class ImportCopierTest {
         assertEquals(1, dir.list()!!.size)
     }
 
+    @Test fun corruptExistingCopyIsReplaced() {
+        val abcSha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" // pragma: allowlist secret (FIPS 180-2 published vector)
+        for (stale in listOf("ab", "abd")) { // torn (short) and same-size wrong content
+            val dir = File(tmp.newFolder(), "import").also { it.mkdirs() }
+            File(dir, "$abcSha.mp3").writeText(stale)
+            val r = copyAndHash("abc".byteInputStream(), dir, "mp3")
+            assertEquals("abc", r.file.readText())
+            assertEquals(listOf(r.file.name), dir.list()!!.toList())
+        }
+    }
+
     @Test fun safeExtLowercases() = assertEquals("mp3", safeExt("Meeting.MP3"))
 
     @Test fun safeExtKeepsShortExtension() = assertEquals("opus", safeExt("x.opus"))

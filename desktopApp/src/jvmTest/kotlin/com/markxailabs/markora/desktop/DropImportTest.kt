@@ -43,6 +43,19 @@ class DropImportTest {
         assertEquals(1, dir.listDirectoryEntries().size)
     }
 
+    @Test
+    fun corruptExistingCopyIsReplaced() {
+        for (stale in listOf("ab", "abd")) { // torn (short) and same-size wrong content
+            val root = Files.createTempDirectory("drop-test")
+            val src = root.resolve("x.mp3").also { it.writeText("abc") }
+            val dir = Files.createDirectories(root.resolve("import"))
+            dir.resolve("$abcSha.mp3").writeText(stale)
+            val r = importFile(src, dir)
+            assertEquals("abc", r.file.readText())
+            assertEquals(listOf(r.file), dir.listDirectoryEntries())
+        }
+    }
+
     // safeExt rules identical to 01-06's ImportCopier
     @Test fun safeExtLowercases() = assertEquals("mp3", safeExt("Meeting.MP3"))
 
