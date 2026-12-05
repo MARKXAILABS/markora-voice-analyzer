@@ -6,6 +6,7 @@ import com.markxailabs.markora.core.Hlc
 import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
+import com.markxailabs.markora.drive.DriveClient
 import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.jobs.JobRunner
@@ -16,6 +17,7 @@ import com.markxailabs.markora.plaud.PlaudSource
 import com.markxailabs.markora.plaud.PlaudTokenManager
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
+import com.markxailabs.markora.secrets.SecretStore
 import com.markxailabs.markora.settings.KeyTestClient
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.sync.SyncEngine
@@ -25,6 +27,9 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -46,8 +51,15 @@ class AppGraph(
     val vault = VaultStore(platform.dataDir, clock)
     val http = HttpClients(engine)
     val prefs = LocalPrefs(platform.dataDir)
-    val plaudAuth = PlaudTokenManager(http, platform.secretStore, clock)
-    val plaudOAuth = PlaudOAuth(http, platform.secretStore, platform.authBrowser, plaudAuth, clock)
+
+    /** Every graph-owned secret read goes through this, so a locked keychain is seen wherever it happens (D-26). */
+    private val secrets = HealthTrackingSecretStore(platform.secretStore)
+
+    /** True while the last SecretStore read answered Unavailable (KEYCHAIN_LOCKED on the Mac). */
+    val secretsUnavailable: StateFlow<Boolean> = secrets.unavailable
+
+    val plaudAuth = PlaudTokenManager(http, secrets, clock)
+    val plaudOAuth = PlaudOAuth(http, secrets, platform.authBrowser, plaudAuth, clock)
     val plaudSource: PlaudSource = PlaudMcpClient(http, plaudAuth)
     val syncEngine = SyncEngine(db, plaudSource, clock)
     val jobRunner = JobRunner(
@@ -57,17 +69,26 @@ class AppGraph(
         freeBytes = vault::freeBytes,
     )
     val importer = Importer(vault, db, platform.decodeCheck, clock, scope)
-    val providerKeys = ProviderKeys(platform.secretStore)
+    val providerKeys = ProviderKeys(secrets)
     val keyTester = KeyTestClient(http)
+
+    /** GET-only Drive v3 over the platform's grant (C-14); null when the platform has no Drive. 02-17 consumes it. */
+    val driveClient: DriveClient? = platform.driveAuth?.let { DriveClient(http, it) }
     private val lastHlc = AtomicReference<String?>(null)
 
     /** The next HLC stamp for a user edit on this device (C-03): monotonic within the process, ordered by wall time across. */
     fun nextHlc(): String = lastHlc.updateAndGet { Hlc.next(it, clock.nowMs(), prefs.deviceId) }!!
 
-    val library = LibraryController(db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure, prefs, ::nextHlc)
+    val library = LibraryController(
+        db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure, prefs, ::nextHlc,
+        isMac = platform.isMac,
+        secretsUnavailable = secretsUnavailable,
+        driveState = platform.driveAuth?.state,
+    )
     val settings = SettingsController(
         providerKeys, keyTester, plaudOAuth, plaudAuth, library, platform.alertNotifier, scope, clock,
-        isMac = System.getProperty("os.name").orEmpty().startsWith("Mac"),
+        isMac = platform.isMac,
+        driveAuth = platform.driveAuth,
     )
 
     private val wakeMutex = Mutex()
@@ -101,7 +122,7 @@ class AppGraph(
                 started = true
                 AppLog.event("wake.start", "lost" to lost, "legacy" to adopted.outcomes.size)
             }
-            if (platform.secretStore.get(SecretKey.PLAUD_GRANT) is SecretRead.Present) {
+            if (secrets.get(SecretKey.PLAUD_GRANT) is SecretRead.Present) {
                 library.syncStarted()
                 try {
                     syncEngine.syncOnce() // every outcome lands in sync_state, which the library reads
@@ -122,4 +143,19 @@ class AppGraph(
         fun create(platform: PlatformServices, scope: CoroutineScope, clock: Clock = SystemClock): AppGraph =
             AppGraph(platform, OkHttp.create(), scope, clock)
     }
+}
+
+/**
+ * A pass-through [SecretStore] that remembers whether the last read could reach the store (D-26): Unavailable sets
+ * [unavailable]; Present, Missing or Corrupt (the store answered) clears it. Writes and removes pass through untouched.
+ */
+class HealthTrackingSecretStore(private val inner: SecretStore) : SecretStore {
+    private val _unavailable = MutableStateFlow(false)
+    val unavailable: StateFlow<Boolean> = _unavailable.asStateFlow()
+
+    override suspend fun get(key: SecretKey): SecretRead = inner.get(key).also { _unavailable.value = it is SecretRead.Unavailable }
+
+    override suspend fun put(key: SecretKey, value: String) = inner.put(key, value)
+
+    override suspend fun remove(key: SecretKey) = inner.remove(key)
 }

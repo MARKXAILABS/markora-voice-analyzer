@@ -2,6 +2,8 @@ package com.markxailabs.markora.desktop
 
 import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.drive.DriveAuthState
+import com.markxailabs.markora.drive.LoopbackDriveAuth
 import com.markxailabs.markora.importer.DecodeCheckResult
 import com.markxailabs.markora.plaud.PlaudAuthState
 import com.markxailabs.markora.secrets.Secret
@@ -50,6 +52,22 @@ class DesktopPlatformTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    /** C-14, D-19: the Mac host is a Mac; no client id → NotConfigured (row "Drive not configured"), an id → LoopbackDriveAuth. */
+    @Test
+    fun driveWiring() {
+        val dir = Files.createTempDirectory("mac-drive")
+        val none = DesktopPlatform(dataDir = dir, secretStore = MapStore(), openUrl = { error("no browser in tests") }, driveClientId = "", driveClientSecret = "")
+        assertTrue(none.isMac)
+        assertEquals(DriveAuthState.NotConfigured, none.driveAuth.state.value)
+        val store = MapStore()
+        val some = DesktopPlatform(dataDir = dir, secretStore = store, openUrl = { error("no browser in tests") }, driveClientId = "id.apps.googleusercontent.com", driveClientSecret = "x")
+        assertIs<LoopbackDriveAuth>(some.driveAuth)
+        assertEquals(DriveAuthState.Disconnected, some.driveAuth.state.value)
+        runBlocking { some.driveAuth.restore() }
+        assertTrue(SecretKey.DRIVE_GRANT in store.reads, "restore reads the Keychain entry DRIVE_GRANT only")
+        assertEquals(DriveAuthState.Disconnected, some.driveAuth.state.value)
     }
 
     @Test

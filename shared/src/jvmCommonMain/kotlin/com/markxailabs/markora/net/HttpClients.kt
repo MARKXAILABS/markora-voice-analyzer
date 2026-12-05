@@ -2,6 +2,7 @@ package com.markxailabs.markora.net
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -47,6 +48,12 @@ class HttpClients(engine: HttpClientEngine) {
     }
 
     companion object {
+        /**
+         * The production factory for a host-side service built before the graph (the Mac Drive grant, 02-15): the
+         * OkHttp engine stays inside :shared, as with `AppGraph.create` (C-02).
+         */
+        fun create(): HttpClients = HttpClients(OkHttp.create())
+
         private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
         private val TRASHED = Regex("\"trashed\"")
 

@@ -36,6 +36,7 @@ enum class AlertAction(val label: String) {
     SYNC_NOW("Sync now"),
     SHOW_SYNC_DETAILS("Show sync details"),
     SHOW_AFFECTED("Show affected recordings"),
+    RECONNECT_DRIVE("Reconnect Google Drive"),
 }
 
 /** One banner's fixed copy. [actionNeeded] picks `errorContainer` + `warning`, else `surfaceContainerHighest` + `info`. */
@@ -98,6 +99,17 @@ fun alertCopy(alert: AppAlert): AlertCopy {
             if (alert.count == 1) "1 recording needs attention" else "$n recordings need attention",
             "They aren't safe on this device yet.",
             listOf(AlertAction.SHOW_AFFECTED), actionNeeded = true,
+        )
+        // Unlocking happens outside the app: no act, and never worded as "missing" (D-26).
+        AlertKind.KEYCHAIN_LOCKED -> AlertCopy(
+            "Keychain locked",
+            "Unlock your Mac's keychain to sync and to test keys.",
+            emptyList(), actionNeeded = true,
+        )
+        AlertKind.DRIVE_ACCESS_REMOVED -> AlertCopy(
+            "Google Drive access removed",
+            "Drive imports are paused. Reconnect Google Drive to resume.",
+            listOf(AlertAction.RECONNECT_DRIVE), actionNeeded = true,
         )
     }
 }

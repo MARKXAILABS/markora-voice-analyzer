@@ -31,6 +31,7 @@ import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.LibraryEmpty
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.library.RefusedFile
+import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.vault.VaultState
 import com.markxailabs.markora.vault.VaultStore
 import com.markxailabs.markora.vault.deriveVaultState
@@ -81,6 +82,12 @@ class LibraryController(
     /** HLC stamps for user edits (C-03): AppGraph's `Hlc.next` over `LocalPrefs.deviceId`. */
     private val hlc: () -> String,
     val engine: LibraryEngine = LibraryEngine(clock),
+    /** The Mac host: a locked keychain raises KEYCHAIN_LOCKED only there (D-26). */
+    private val isMac: Boolean = false,
+    /** AppGraph's SecretStore health: true while the last read answered Unavailable. */
+    secretsUnavailable: StateFlow<Boolean> = MutableStateFlow(false),
+    /** The platform's Drive grant state; null when the platform has no Drive. */
+    driveState: StateFlow<DriveAuthState>? = null,
 ) {
     private val stored: StateFlow<List<LibraryRow>> =
         db.recordingDao().observeLibraryRows().stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -127,14 +134,24 @@ class LibraryController(
         syncAlerts(state, failure, counts?.inLibrary ?: 0)
     }
 
+    /** The platform's two lasting conditions (02-15): a locked Mac keychain, a Drive grant without drive.file. */
+    private val platformAlerts = combine(secretsUnavailable, driveState ?: flowOf(null)) { locked, drive ->
+        buildList {
+            if (isMac && locked) add(AppAlert(AlertKind.KEYCHAIN_LOCKED))
+            if (drive == DriveAuthState.NeedsReconnect) add(AppAlert(AlertKind.DRIVE_ACCESS_REMOVED))
+        }
+    }
+
     /**
-     * Every lasting alert (C-13), at most one per [AlertKind], in the UI-SPEC order: account/auth → API changed →
+     * Every lasting alert (C-13), at most one per [AlertKind], in the UI-SPEC order: account/auth (Plaud, a locked
+     * Mac keychain, Drive access removed) → API changed →
      * zero/drop → mismatch/incomplete → storage → needs attention. NEEDS_RECONNECT is only ever the one Settings
      * raises (02-20), never derived a second time here; the sync ones come from `sync_state`; storage and needs
      * attention from the same row Flow the list shows.
      */
-    val alerts: StateFlow<List<AppAlert>> = combine(raised, syncAlerts, stored, rows) { up, sync, raw, list ->
+    val alerts: StateFlow<List<AppAlert>> = combine(raised, syncAlerts, stored, rows, platformAlerts) { up, sync, raw, list, platform ->
         val derived = buildList {
+            addAll(platform)
             addAll(sync)
             val paused = raw.count { it.jobState == "BLOCKED" && it.jobErrorKind == "DISK_FULL" }
             if (paused > 0) add(AppAlert(AlertKind.STORAGE_FULL, paused))
@@ -390,7 +407,8 @@ class LibraryController(
 
         /** UI-SPEC Library list pane › Alert banners order; a kind not listed sorts last. */
         val ALERT_ORDER = listOf(
-            AlertKind.NEEDS_RECONNECT, AlertKind.DIFFERENT_ACCOUNT, AlertKind.API_CHANGED,
+            AlertKind.NEEDS_RECONNECT, AlertKind.DIFFERENT_ACCOUNT, AlertKind.KEYCHAIN_LOCKED, AlertKind.DRIVE_ACCESS_REMOVED,
+            AlertKind.API_CHANGED,
             AlertKind.ZERO_LIST, AlertKind.DROP_LIST, AlertKind.MISMATCH, AlertKind.INCOMPLETE,
             AlertKind.STORAGE_FULL, AlertKind.DOWNLOADS_NEED_ATTENTION,
         )

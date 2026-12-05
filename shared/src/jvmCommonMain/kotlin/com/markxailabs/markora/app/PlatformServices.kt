@@ -1,6 +1,7 @@
 package com.markxailabs.markora.app
 
 import com.markxailabs.markora.auth.AuthBrowser
+import com.markxailabs.markora.drive.DriveAuth
 import com.markxailabs.markora.importer.AudioDecodeCheck
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.secrets.SecretStore
@@ -22,4 +23,10 @@ interface PlatformServices {
 
     /** False on Android. */
     val isPackagedMac: Boolean
+
+    /** The device's one Drive grant (D-19, C-14): Mac LoopbackDriveAuth (02-15), Android 02-17; null = no Drive. */
+    val driveAuth: DriveAuth? get() = null
+
+    /** The Mac host (any build, packaged or not): the background note and the KEYCHAIN_LOCKED alert key off it. */
+    val isMac: Boolean get() = false
 }

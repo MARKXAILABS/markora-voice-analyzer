@@ -58,6 +58,9 @@ data class ProviderKeyRow(val provider: Provider, val last4: String?, val status
 
 enum class AccountState { NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT }
 
+/** The Google Drive row (02-15, D-19, C-14); each state has its own glyph and word, never hue alone. */
+enum class DriveRowState { NOT_CONFIGURED, NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT, STORAGE_LOCKED }
+
 /** [maskedAccount] arrives already masked (e.g. "a•••@gmail.com"); [region] is display only (D-01). */
 data class AccountRow(val state: AccountState, val maskedAccount: String? = null, val region: String? = null)
 
@@ -98,6 +101,7 @@ data class SettingsUiState(
     val nowMs: Long,
     /** Null while no Plaud account has ever synced on this device. */
     val syncDetails: SyncDetails? = null,
+    val drive: DriveRowState = DriveRowState.NOT_CONFIGURED,
 )
 
 /** Every act the hosts wire (02-08 SettingsController). [onSaveKey] gets the pasted text; it never enters state. */
@@ -108,10 +112,14 @@ class SettingsActions(
     val onTestKey: (Provider) -> Unit = {},
     val onSaveKey: (Provider, String) -> Unit = { _, _ -> },
     val onRemoveKey: (Provider) -> Unit = {},
+    val onConnectDrive: () -> Unit = {},
+    val onReconnectDrive: () -> Unit = {},
+    val onDisconnectDrive: () -> Unit = {},
 )
 
 const val SETTINGS_COLUMN_TAG = "settings-column"
 const val SYNC_DETAILS_TAG = "sync-details"
+const val DRIVE_ROW_TAG = "drive-row"
 
 /** UI-SPEC "Key status words"; TESTING is the in-flight word beside the spinner. */
 fun keyStatusWord(kind: KeyStatusKind, provider: Provider): String = when (kind) {
@@ -194,13 +202,14 @@ private val TESTED_KINDS = setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED, Key
 /**
  * Settings (UI-SPEC Layout › Settings, E7): one scrolling column, max 640 dp, centred; one card per
  * section. Stateless: only dialog visibility and the key being typed live here, so a pasted key never
- * reaches [SettingsUiState] (D-28). Sync details (02-10) sit under the Plaud row; Google Drive (02-15) joins later.
+ * reaches [SettingsUiState] (D-28). Sync details (02-10) sit under the Plaud row, then the Google Drive row (02-15).
  */
 @Composable
 fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: Modifier = Modifier) {
     var entryFor by remember { mutableStateOf<ProviderKeyRow?>(null) }
     var removeFor by remember { mutableStateOf<Provider?>(null) }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmDriveDisconnect by remember { mutableStateOf(false) }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -213,6 +222,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
             Section("Accounts") {
                 PlaudRow(state.plaud, actions, onDisconnect = { confirmDisconnect = true })
                 state.syncDetails?.let { SyncDetailsBlock(it) }
+                DriveRow(state.drive, actions, onDisconnect = { confirmDriveDisconnect = true })
             }
             Section("Provider keys") {
                 for (row in state.keys) {
@@ -263,6 +273,16 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
             confirmLabel = "Disconnect Plaud",
             onSafe = { confirmDisconnect = false },
             onConfirm = { confirmDisconnect = false; actions.onDisconnectPlaud() },
+        )
+    }
+    if (confirmDriveDisconnect) {
+        ConfirmDialog(
+            title = "Disconnect Google Drive?",
+            body = "Drive imports stop. Files already imported stay. Nothing in your Drive is changed.",
+            safeLabel = "Keep Drive connected",
+            confirmLabel = "Disconnect Drive",
+            onSafe = { confirmDriveDisconnect = false },
+            onConfirm = { confirmDriveDisconnect = false; actions.onDisconnectDrive() },
         )
     }
 }
@@ -319,6 +339,45 @@ private fun PlaudRow(row: AccountRow, actions: SettingsActions, onDisconnect: ()
         }
         if (row.state != AccountState.NOT_CONNECTED) {
             Text("Disconnecting keeps every recording and its audio.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/**
+ * UI-SPEC Settings item 2 (Google Drive): status glyph + word, then the act the state allows. The inbox line waits for
+ * the D-18 spike (02-17 builds the shape it names). Not configured and Keychain locked offer no act: neither is fixable
+ * from here.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DriveRow(state: DriveRowState, actions: SettingsActions, onDisconnect: () -> Unit) {
+    val (glyph, word) = when (state) {
+        DriveRowState.NOT_CONFIGURED -> Glyphs.CloudOff to "Drive not configured for this build"
+        DriveRowState.NOT_CONNECTED -> Glyphs.LinkOff to "Google Drive not connected"
+        DriveRowState.CONNECTED -> Glyphs.Link to "Connected"
+        DriveRowState.NEEDS_RECONNECT -> Glyphs.Warning to "Google Drive access removed"
+        DriveRowState.STORAGE_LOCKED -> Glyphs.Lock to "Keychain locked"
+    }
+    Column(Modifier.testTag(DRIVE_ROW_TAG), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text("Google Drive", style = MaterialTheme.typography.bodyLarge)
+        Row(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = word },
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(glyph, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp).testTag(glyphTag(glyph)))
+            Text(word, style = MaterialTheme.typography.bodyMedium)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            when (state) {
+                DriveRowState.NOT_CONNECTED -> QuietButton(onClick = actions.onConnectDrive, label = "Connect Google Drive")
+                DriveRowState.CONNECTED -> QuietButton(onClick = onDisconnect, label = "Disconnect Drive", destructive = true)
+                DriveRowState.NEEDS_RECONNECT -> {
+                    QuietButton(onClick = actions.onReconnectDrive, label = "Reconnect Google Drive")
+                    QuietButton(onClick = onDisconnect, label = "Disconnect Drive", destructive = true)
+                }
+                DriveRowState.NOT_CONFIGURED, DriveRowState.STORAGE_LOCKED -> Unit
+            }
         }
     }
 }

@@ -2,6 +2,9 @@ package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.drive.DriveAuth
+import com.markxailabs.markora.drive.DriveAuthError
+import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.plaud.PlaudAuthState
 import com.markxailabs.markora.plaud.PlaudConnectResult
 import com.markxailabs.markora.plaud.PlaudOAuth
@@ -14,6 +17,7 @@ import com.markxailabs.markora.settings.SaveResult
 import com.markxailabs.markora.settings.statusKind
 import com.markxailabs.markora.ui.settings.AccountRow
 import com.markxailabs.markora.ui.settings.AccountState
+import com.markxailabs.markora.ui.settings.DriveRowState
 import com.markxailabs.markora.ui.settings.KeyStatus
 import com.markxailabs.markora.ui.settings.KeyStatusKind
 import com.markxailabs.markora.ui.settings.ProviderKeyRow
@@ -29,6 +33,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,6 +45,8 @@ import kotlinx.coroutines.launch
  * account acts (connect, reconnect, disconnect) and auth-loss alerting (T-17): while Plaud reads NeedsReconnect
  * a lasting NEEDS_RECONNECT alert sits in [LibraryController.alerts] and on the platform's notifier; leaving
  * NeedsReconnect (a reconnect, or a disconnect) clears both. Disconnect touches no DAO and no vault method (D-02).
+ * The Google Drive row (02-15, D-19): connect / reconnect / disconnect over the platform's [DriveAuth]; its
+ * NeedsReconnect alert (DRIVE_ACCESS_REMOVED) is derived in [LibraryController.alerts] from the same state.
  */
 class SettingsController(
     private val providerKeys: ProviderKeys,
@@ -50,6 +58,8 @@ class SettingsController(
     private val scope: CoroutineScope,
     private val clock: Clock,
     isMac: Boolean = false,
+    /** The platform's Drive grant (D-19); null = this platform has no Drive yet → "Drive not configured". */
+    private val driveAuth: DriveAuth? = null,
 ) {
     private val keys = MutableStateFlow(Provider.entries.map { ProviderKeyRow(it, null, KeyStatus(KeyStatusKind.NO_KEY)) })
 
@@ -68,9 +78,18 @@ class SettingsController(
         }
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    val state: StateFlow<SettingsUiState> = combine(keys, plaudAuth.state, library.plaudRegion, ticks, syncDetails) { k, auth, region, _, sync ->
-        SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs(), syncDetails = sync)
-    }.stateIn(scope, SharingStarted.Eagerly, SettingsUiState(AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs()))
+    private val driveRow = driveAuth?.state?.map(::driveRowState) ?: flowOf(DriveRowState.NOT_CONFIGURED)
+
+    val state: StateFlow<SettingsUiState> = combine(
+        combine(keys, plaudAuth.state, library.plaudRegion, ticks, syncDetails) { k, auth, region, _, sync ->
+            SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs(), syncDetails = sync)
+        },
+        driveRow,
+    ) { s, drive -> s.copy(drive = drive) }.stateIn(
+        scope,
+        SharingStarted.Eagerly,
+        SettingsUiState(AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs(), drive = driveRowState(driveAuth?.state?.value)),
+    )
 
     val actions = SettingsActions(
         onConnectPlaud = ::connectPlaud,
@@ -79,13 +98,18 @@ class SettingsController(
         onTestKey = ::testKey,
         onSaveKey = ::saveKey,
         onRemoveKey = ::removeKey,
+        onConnectDrive = ::connectDrive,
+        onReconnectDrive = ::reconnectDrive,
+        onDisconnectDrive = ::disconnectDrive,
     )
 
     // ponytail: single-flight by one Job; a second tap while the browser is open does nothing.
     @Volatile private var connecting: Job? = null
+    @Volatile private var connectingDrive: Job? = null
 
     init {
         scope.launch { Provider.entries.forEach { refresh(it) } }
+        scope.launch { driveAuth?.restore() }
         scope.launch {
             var lost = false
             plaudAuth.state.collect { auth ->
@@ -139,6 +163,42 @@ class SettingsController(
         }
     }
 
+    /** "Connect Google Drive": the browser sign-in (D-19). The outcome shows through [DriveAuth.state]. */
+    fun connectDrive() {
+        val auth = driveAuth ?: return
+        if (connectingDrive?.isActive == true) return
+        connectingDrive = scope.launch {
+            val outcome = try {
+                auth.connect()
+                "CONNECTED"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DriveAuthError) {
+                e.reason
+            } catch (e: Exception) {
+                "FAILED " + e::class.simpleName
+            }
+            AppLog.event("settings.drive", "connect" to outcome)
+        }
+    }
+
+    /** "Reconnect Google Drive" (row or DRIVE_ACCESS_REMOVED banner): a fresh grant replaces the lost one. */
+    fun reconnectDrive() = connectDrive()
+
+    /** The confirmed button of "Disconnect Google Drive?": revoke + forget the grant. Nothing in Drive changes. */
+    fun disconnectDrive() {
+        val auth = driveAuth ?: return
+        scope.launch {
+            try {
+                auth.disconnect()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.event("settings.drive", "disconnect" to "FAILED", "error" to e::class.simpleName)
+            }
+        }
+    }
+
     /** "Save and test key": stored only when it passes the save rule (the dialog already showed why not), then tested. */
     fun saveKey(p: Provider, raw: String) {
         scope.launch {
@@ -179,6 +239,17 @@ class SettingsController(
 
     private fun setStatus(p: Provider, status: KeyStatus) {
         keys.update { rows -> rows.map { if (it.provider == p) it.copy(status = status) else it } }
+    }
+
+    internal companion object {
+        /** No DriveAuth (or no client id in this build) reads "Drive not configured"; a locked store, "Keychain locked". */
+        fun driveRowState(s: DriveAuthState?): DriveRowState = when (s) {
+            null, DriveAuthState.NotConfigured -> DriveRowState.NOT_CONFIGURED
+            DriveAuthState.Disconnected -> DriveRowState.NOT_CONNECTED
+            DriveAuthState.Connected -> DriveRowState.CONNECTED
+            DriveAuthState.NeedsReconnect -> DriveRowState.NEEDS_RECONNECT
+            DriveAuthState.Unavailable -> DriveRowState.STORAGE_LOCKED
+        }
     }
 
     // ponytail: no masked e-mail — get_current_user carries id + region only (C-06); the row shows the region.

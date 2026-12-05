@@ -101,6 +101,8 @@ class LibraryActions(
     val onFilters: (() -> Unit)? = null,
     val onConnectPlaud: (() -> Unit)? = null,
     val onReconnectPlaud: (() -> Unit)? = null,
+    /** "Reconnect Google Drive" on the DRIVE_ACCESS_REMOVED banner (02-15). */
+    val onReconnectDrive: (() -> Unit)? = null,
     val onClearFilters: (() -> Unit)? = null,
     val onShowSyncDetails: (() -> Unit)? = null,
     /** Applies the Needs attention filter (02-13). */
@@ -122,6 +124,7 @@ class LibraryActions(
         AlertAction.SYNC_NOW -> onSyncNow
         AlertAction.SHOW_SYNC_DETAILS -> onShowSyncDetails
         AlertAction.SHOW_AFFECTED -> onShowAffected
+        AlertAction.RECONNECT_DRIVE -> onReconnectDrive
     }
 }
 

@@ -295,6 +295,7 @@ private fun LibraryPanes(
                             // The empty state's "Connect Plaud" only while no account is connected (WINDOWS #9, Connect part).
                             onConnectPlaud = if (account.plaud.state == AccountState.NOT_CONNECTED) settings::connectPlaud else null,
                             onReconnectPlaud = settings::reconnectPlaud,
+                            onReconnectDrive = settings::reconnectDrive,
                             onShowSyncDetails = onShowSyncDetails,
                             onShowAffected = library::showAffected,
                             onQuery = library::setQuery,
