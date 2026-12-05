@@ -66,6 +66,21 @@ class ManifestContractTest {
         assertEquals("components with android:process", emptyList<String>(), withProcess)
     }
 
+    /** D-12, D-26, T-16: no Auto Backup, the extraction rules wired, and the vault kept on uninstall prompts. */
+    @Test
+    fun backupOff() {
+        assertEquals("allowBackup", "false", application.attr("allowBackup"))
+        assertEquals("dataExtractionRules", "@xml/data_extraction_rules", application.attr("dataExtractionRules"))
+        assertEquals("hasFragileUserData", "true", application.attr("hasFragileUserData"))
+    }
+
+    /** T-17: auth loss can reach the user outside the app. */
+    @Test
+    fun notificationsPermission() {
+        val perms = root.children("uses-permission").map { it.attr("name") }
+        assertTrue("POST_NOTIFICATIONS not declared: $perms", "android.permission.POST_NOTIFICATIONS" in perms)
+    }
+
     private companion object {
         const val ANDROID = "http://schemas.android.com/apk/res/android"
         const val PKG = "com.markxailabs.markora"
