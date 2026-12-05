@@ -161,7 +161,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(Space.md).testTag(SETTINGS_COLUMN_TAG),
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().testTag(SETTINGS_COLUMN_TAG).padding(Space.md),
             verticalArrangement = Arrangement.spacedBy(Space.xl),
         ) {
             Section("Accounts") { PlaudRow(state.plaud, actions, onDisconnect = { confirmDisconnect = true }) }

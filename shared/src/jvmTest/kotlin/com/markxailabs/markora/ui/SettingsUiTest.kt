@@ -1,15 +1,29 @@
 package com.markxailabs.markora.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.ui.settings.SETTINGS_COLUMN_TAG
+import com.markxailabs.markora.ui.settings.glyph
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -112,5 +126,128 @@ class SettingsUiTest {
         assertTrue("•••• c0de" in dump && "Works" in dump, "the dump reads the rendered tree")
         assertFalse(SENTINEL_KEY in dump, "the full key is in the semantics tree")
         assertFalse(SENTINEL_KEY in ui.toString(), "the full key is in the UI state")
+    }
+
+    private fun ComposeUiTest.show(ui: SettingsUiState, actions: SettingsActions = SettingsActions(), width: Dp? = null) = setContent {
+        AppTheme(darkTheme = false) {
+            if (width == null) SettingsScreen(ui, actions) else Box(Modifier.requiredSize(width, 900.dp).testTag("window")) { SettingsScreen(ui, actions) }
+        }
+    }
+
+    private fun ComposeUiTest.glyphShown(g: androidx.compose.ui.graphics.vector.ImageVector) =
+        assertTrue(onAllNodesWithTag(glyphTag(g), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(), "glyph ${g.name} not rendered")
+
+    private fun keyRow(p: Provider, kind: KeyStatusKind, atMs: Long? = clock.now - 120_000) =
+        ProviderKeyRow(p, if (kind == KeyStatusKind.NO_KEY || kind == KeyStatusKind.STORAGE_LOCKED) null else "c0de", KeyStatus(kind, atMs))
+
+    @Test
+    fun emptyStates() = runComposeUiTest {
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.NO_KEY, null), keyRow(Provider.ANTHROPIC, KeyStatusKind.NO_KEY, null), plaud = AccountRow(AccountState.NOT_CONNECTED)))
+        assertEquals(2, onAllNodesWithText("Add key").fetchSemanticsNodes().size)
+        assertEquals(2, onAllNodesWithText("No key").fetchSemanticsNodes().size)
+        onNodeWithText("Connect Plaud").assertExists()
+        onNodeWithText("Plaud not connected").assertExists()
+        glyphShown(Glyphs.KeyOff)
+        glyphShown(Glyphs.LinkOff)
+        for (absent in listOf("Test key", "Replace key", "Remove key", "Reconnect Plaud", "Disconnect Plaud", "••••")) {
+            onNode(hasText(absent, substring = true)).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun limitedKey() = runComposeUiTest {
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.LIMITED), keyRow(Provider.ANTHROPIC, KeyStatusKind.WORKS)))
+        onNodeWithText("Limited key").assertExists()
+        onNodeWithContentDescription("Limited key · tested 2 min ago").assertExists()
+        glyphShown(Glyphs.Rule)
+        onNodeWithTag(glyphTag(Glyphs.Info), useUnmergedTree = true).assertDoesNotExist()
+        assertTrue(Glyphs.Rule.pathNodes() != Glyphs.Info.pathNodes(), "Limited key must not share the info silhouette")
+        // Every key status that draws a glyph has its own silhouette (UI-SPEC Glyph Table).
+        val shapes = KeyStatusKind.entries.mapNotNull { it.glyph?.pathNodes() }
+        assertEquals(7, shapes.size)
+        assertEquals(7, shapes.toSet().size, "two key states share a silhouette")
+    }
+
+    @Test
+    fun rejectedAndUnreachable() = runComposeUiTest {
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.REJECTED), keyRow(Provider.ANTHROPIC, KeyStatusKind.UNREACHABLE)))
+        onNodeWithText("Rejected").assertExists()
+        glyphShown(Glyphs.Cancel)
+        onNodeWithText("Can't reach Anthropic").assertExists()
+        glyphShown(Glyphs.CloudOff)
+        assertEquals(2, onAllNodesWithText(" · tested 2 min ago").fetchSemanticsNodes().size)
+        assertEquals(2, onAllNodesWithText("Test key").fetchSemanticsNodes().size, "a failed key can be tested again")
+    }
+
+    @Test
+    fun storageLocked() = runComposeUiTest {
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.STORAGE_LOCKED, null), keyRow(Provider.ANTHROPIC, KeyStatusKind.STORAGE_LOCKED, null)))
+        assertEquals(2, onAllNodesWithText("Keychain locked").fetchSemanticsNodes().size)
+        glyphShown(Glyphs.Lock)
+        onNodeWithText("No key").assertDoesNotExist()
+        onNodeWithText("Add key").assertDoesNotExist()
+        onNodeWithTag(glyphTag(Glyphs.KeyOff), useUnmergedTree = true).assertDoesNotExist()
+        // The store's Unavailable read is what produces this row, never "no key".
+        val keys = ProviderKeys(object : com.markxailabs.markora.secrets.SecretStore {
+            override suspend fun get(key: com.markxailabs.markora.secrets.SecretKey) = com.markxailabs.markora.secrets.SecretRead.Unavailable
+            override suspend fun put(key: com.markxailabs.markora.secrets.SecretKey, value: String) = Unit
+            override suspend fun remove(key: com.markxailabs.markora.secrets.SecretKey) = Unit
+        })
+        assertEquals(KeyStatusKind.STORAGE_LOCKED, runBlocking { row(keys, Provider.DEEPGRAM) }.status.kind)
+    }
+
+    @Test
+    fun columnMaxWidth() = runComposeUiTest {
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS), keyRow(Provider.ANTHROPIC, KeyStatusKind.NO_KEY, null)), width = 1280.dp)
+        val wide = onNodeWithTag(SETTINGS_COLUMN_TAG).getUnclippedBoundsInRoot()
+        assertEquals(640.dp, wide.right - wide.left, "the column caps at 640 dp in a 1280 dp window")
+        val window = onNodeWithTag("window").getUnclippedBoundsInRoot()
+        assertEquals(1280.dp, window.right - window.left)
+        assertEquals(320.dp, wide.left - window.left, "and is centred")
+    }
+
+    @Test
+    fun longEmailEllipsizesAt400dp() = runComposeUiTest {
+        val email = "a${"x".repeat(80)}@example.com"
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS), plaud = AccountRow(AccountState.CONNECTED, email, "ap-southeast-1")), width = 400.dp)
+        val column = onNodeWithTag(SETTINGS_COLUMN_TAG).getUnclippedBoundsInRoot()
+        assertEquals(400.dp, column.right - column.left)
+        val node = onNode(hasText(email, substring = true), useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        assertTrue(layouts.single().isLineEllipsized(0), "the long e-mail must ellipsize on one line")
+        assertEquals(1, layouts.single().lineCount)
+        onNodeWithText("Connected").assertExists()
+    }
+
+    @Test
+    fun removeAsksFirst() = runComposeUiTest {
+        val removed = mutableListOf<Provider>()
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)), SettingsActions(onRemoveKey = { removed += it }))
+        onNodeWithText("Remove key").performClick()
+        onNodeWithText("Remove Deepgram key?").assertExists()
+        onNodeWithText("Keep key").performClick()
+        onNodeWithText("Remove Deepgram key?").assertDoesNotExist()
+        assertEquals(emptyList(), removed)
+        onNodeWithText("Remove key").performClick()
+        onAllNodesWithText("Remove key").fetchSemanticsNodes().also { assertEquals(2, it.size) }
+        onAllNodesWithText("Remove key")[1].performClick()
+        assertEquals(listOf(Provider.DEEPGRAM), removed)
+    }
+
+    @Test
+    fun keyEntryInlineErrors() = runComposeUiTest {
+        val saved = mutableListOf<String>()
+        show(state(keyRow(Provider.ANTHROPIC, KeyStatusKind.NO_KEY, null)), SettingsActions(onSaveKey = { _, raw -> saved += raw }))
+        onNodeWithText("Add key").performClick()
+        onNodeWithText("Stored only in your macOS Keychain. Never in the database or backups.").assertExists()
+        onNodeWithText("Save and test key").performClick()
+        onNodeWithText("Paste a key first.").assertExists()
+        onNode(hasSetTextAction()).performTextInput("sk ant split")
+        onNodeWithText("Save and test key").performClick()
+        onNodeWithText("Paste the key on its own, with no spaces or line breaks.").assertExists()
+        assertEquals(emptyList(), saved, "nothing is handed on until the key passes the save rule")
+        onNodeWithText("Don't add key").performClick()
+        onNodeWithText("Anthropic API key").assertDoesNotExist()
     }
 }
