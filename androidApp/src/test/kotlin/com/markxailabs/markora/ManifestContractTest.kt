@@ -1,0 +1,73 @@
+package com.markxailabs.markora
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * The merged debug manifest (what the APK ships, library components included) holds the host's contracts:
+ * the one Application class (C-02), the Plaud redirect filter (D-01), no activity recreation on fold (D-25), and
+ * one process (T-14). Gradle passes the path as `markora.mergedManifest` after `processDebugMainManifest`.
+ */
+class ManifestContractTest {
+    private val root: Element by lazy {
+        val path = System.getProperty("markora.mergedManifest").orEmpty()
+        val file = File(path)
+        check(path.isNotEmpty() && file.isFile) { "merged manifest absent at $path" }
+        DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(file).documentElement
+    }
+
+    private fun Element.attr(name: String): String = getAttributeNS(ANDROID, name)
+
+    private fun Element.children(tag: String): List<Element> {
+        val nodes = getElementsByTagName(tag)
+        return (0 until nodes.length).map { nodes.item(it) as Element }
+    }
+
+    private val application get() = root.children("application").single()
+
+    private val mainActivity: Element
+        get() = application.children("activity").single { it.attr("name") == "$PKG.MainActivity" }
+
+    @Test
+    fun applicationClass() {
+        assertEquals("$PKG.MarkoraApplication", application.attr("name"))
+    }
+
+    @Test
+    fun redirectFilter() {
+        val match = mainActivity.children("intent-filter").filter { f ->
+            f.children("action").any { it.attr("name") == "android.intent.action.VIEW" } &&
+                f.children("category").map { it.attr("name") }.containsAll(
+                    listOf("android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"),
+                ) &&
+                f.children("data").any { it.attr("scheme") == "com.markxailabs.markora" }
+        }
+        assertEquals("one VIEW+DEFAULT+BROWSABLE filter for scheme com.markxailabs.markora", 1, match.size)
+    }
+
+    @Test
+    fun configChanges() {
+        val declared = mainActivity.attr("configChanges").split('|').toSet()
+        for (c in listOf("screenSize", "smallestScreenSize", "screenLayout", "orientation", "density", "keyboardHidden")) {
+            assertTrue("configChanges lacks $c: $declared", c in declared)
+        }
+    }
+
+    @Test
+    fun singleProcess() {
+        val all = root.getElementsByTagName("*")
+        val withProcess = (0 until all.length).map { all.item(it) as Element }
+            .filter { it.hasAttributeNS(ANDROID, "process") }
+            .map { "${it.tagName} ${it.attr("name")}" }
+        assertEquals("components with android:process", emptyList<String>(), withProcess)
+    }
+
+    private companion object {
+        const val ANDROID = "http://schemas.android.com/apk/res/android"
+        const val PKG = "com.markxailabs.markora"
+    }
+}

@@ -39,6 +39,9 @@ dependencies {
     // D-20: service-owned ExoPlayer behind a MediaSession; the UI talks to it through a MediaController.
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+    // D-04/D-30: the periodic wake (WorkManager, no foreground service); D-01: the Plaud sign-in in Custom Tabs.
+    implementation(libs.work.runtime.ktx)
+    implementation(libs.androidx.browser)
 
     testImplementation(libs.junit)
 
@@ -51,6 +54,16 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.kotlinx.coroutines.test)
+}
+
+// T-14/T-16/D-25: ManifestContractTest reads the merged manifest the APK ships, never the source one.
+val mergedDebugManifest = layout.buildDirectory.file("intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml")
+tasks.withType<Test>().configureEach {
+    if (name == "testDebugUnitTest") {
+        dependsOn("processDebugMainManifest")
+        inputs.file(mergedDebugManifest).withPropertyName("mergedManifest")
+        systemProperty("markora.mergedManifest", mergedDebugManifest.get().asFile.path)
+    }
 }
 
 // D-30 default-deny licence gate: only these SPDX ids; anything else needs a reasoned single allowance.
