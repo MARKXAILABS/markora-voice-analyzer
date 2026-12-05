@@ -401,10 +401,12 @@ class Probe:
             srv.server_close()
         if not got:
             raise Outcome("INCONCLUSIVE", f"authorize: no callback within {CALLBACK_TIMEOUT} s")
-        if "error" in got:
-            raise Outcome("BLOCKED", "authorize: " + self.redactor.scrub(f"{got['error']} {got.get('error_description', '')}"))
+        # state first, error second (RFC 6749 4.1.2.1 puts state in error responses too): any page or local
+        # process can GET /callback?error=..., and an unchecked error would forge a BLOCKED verdict.
         if not secrets.compare_digest(got.get("state", "").encode(), state.encode()):
             raise Local("callback state mismatch; nothing was exchanged")
+        if "error" in got:
+            raise Outcome("BLOCKED", "authorize: " + self.redactor.scrub(f"{got['error']} {got.get('error_description', '')}"))
         return self.redactor.hold("code", got.get("code", "")), verifier
 
     def take_tokens(self, doc):
