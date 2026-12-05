@@ -42,6 +42,8 @@ dependencies {
     // D-04/D-30: the periodic wake (WorkManager, no foreground service); D-01: the Plaud sign-in in Custom Tabs.
     implementation(libs.work.runtime.ktx)
     implementation(libs.androidx.browser)
+    // D-19/C-14: Drive authorization (drive.file) and the native Picker through Play services AuthorizationClient.
+    implementation(libs.play.services.auth)
 
     testImplementation(libs.junit)
 
@@ -76,6 +78,9 @@ licensee {
     allow("BSD-2-Clause")
     allow("BSD-3-Clause")
     allow("ISC")
+    // Google Play services (play-services-auth and its gms/firebase closure) are under the Android SDK licence,
+    // which has no SPDX id; this is its one canonical URL (D-19, 02-17).
+    allowUrl("https://developer.android.com/studio/terms.html")
     // Reasoned single allowance: slf4j-api's POM names "MIT" but gives the URL opensource.org/license/mit,
     // which Licensee does not map to SPDX. Transitive via the Ktor client (02-01). Pinned to the version.
     allowDependency("org.slf4j", "slf4j-api", "2.0.20") {

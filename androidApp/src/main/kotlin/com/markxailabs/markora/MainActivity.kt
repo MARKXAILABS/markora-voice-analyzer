@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
@@ -22,6 +23,8 @@ import androidx.lifecycle.lifecycleScope
 import com.markxailabs.markora.app.WakeReason
 import com.markxailabs.markora.auth.CustomTabsAuthBrowser
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.drive.AndroidDriveAuth
+import com.markxailabs.markora.drive.DriveResolutionHost
 import com.markxailabs.markora.importer.AndroidImport
 import com.markxailabs.markora.importer.Capped
 import com.markxailabs.markora.importer.RefuseReason
@@ -38,7 +41,7 @@ import kotlin.time.Duration.Companion.minutes
 
 private const val TAG = "markora"
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), DriveResolutionHost {
     private val app get() = application as MainApplication
     private var accepted by mutableStateOf(false)
 
@@ -56,6 +59,16 @@ class MainActivity : ComponentActivity() {
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) importUris(AndroidImport.cap(uris))
     }
+
+    /**
+     * Google's consent / Picker screen for a Drive authorization (D-19, C-14). Registered here so a recreated
+     * activity still receives the reply; it goes straight back to the waiting [AndroidDriveAuth] call.
+     */
+    private val driveResolution = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        if (!AndroidDriveAuth.deliver(result)) AppLog.event("drive.auth", "resolution" to "NOT_WAITING")
+    }
+
+    override fun launchDriveResolution(request: IntentSenderRequest) = driveResolution.launch(request)
 
     /** A share that arrived before consent; nothing is read from it until onAccept (LEGAL-01). */
     private var pendingShare: Intent? = null
