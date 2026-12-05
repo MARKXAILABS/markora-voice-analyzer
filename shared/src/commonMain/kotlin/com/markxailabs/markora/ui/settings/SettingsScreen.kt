@@ -1,0 +1,355 @@
+package com.markxailabs.markora.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.AppConfig
+import com.markxailabs.markora.settings.Provider
+import com.markxailabs.markora.settings.ProviderKeys
+import com.markxailabs.markora.settings.SaveResult
+import com.markxailabs.markora.ui.Glyphs
+import com.markxailabs.markora.ui.QuietButton
+import com.markxailabs.markora.ui.QuietTextButton
+import com.markxailabs.markora.ui.Space
+import com.markxailabs.markora.ui.TabularNumbers
+
+enum class KeyStatusKind { NO_KEY, NOT_TESTED, TESTING, WORKS, LIMITED, REJECTED, UNREACHABLE, STORAGE_LOCKED }
+
+/** [atMs] is when the last test finished; null when never tested. */
+data class KeyStatus(val kind: KeyStatusKind, val atMs: Long? = null)
+
+/** [last4] null = no key stored; "" = a key too short to show any of it. The full key is never here (D-28). */
+data class ProviderKeyRow(val provider: Provider, val last4: String?, val status: KeyStatus)
+
+enum class AccountState { NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT }
+
+/** [maskedAccount] arrives already masked (e.g. "a•••@gmail.com"); [region] is display only (D-01). */
+data class AccountRow(val state: AccountState, val maskedAccount: String? = null, val region: String? = null)
+
+data class SettingsUiState(
+    val plaud: AccountRow,
+    val keys: List<ProviderKeyRow>,
+    val isMac: Boolean,
+    val nowMs: Long,
+)
+
+/** Every act the hosts wire (02-08 SettingsController). [onSaveKey] gets the pasted text; it never enters state. */
+class SettingsActions(
+    val onConnectPlaud: () -> Unit = {},
+    val onReconnectPlaud: () -> Unit = {},
+    val onDisconnectPlaud: () -> Unit = {},
+    val onTestKey: (Provider) -> Unit = {},
+    val onSaveKey: (Provider, String) -> Unit = { _, _ -> },
+    val onRemoveKey: (Provider) -> Unit = {},
+)
+
+const val SETTINGS_COLUMN_TAG = "settings-column"
+
+/** UI-SPEC "Key status words"; TESTING is the in-flight word beside the spinner. */
+fun keyStatusWord(kind: KeyStatusKind, provider: Provider): String = when (kind) {
+    KeyStatusKind.NO_KEY -> "No key"
+    KeyStatusKind.NOT_TESTED -> "Not tested"
+    KeyStatusKind.TESTING -> "Testing…"
+    KeyStatusKind.WORKS -> "Works"
+    KeyStatusKind.LIMITED -> "Limited key"
+    KeyStatusKind.REJECTED -> "Rejected"
+    KeyStatusKind.UNREACHABLE -> "Can't reach ${provider.label}"
+    KeyStatusKind.STORAGE_LOCKED -> "Keychain locked"
+}
+
+/** UI-SPEC Glyph Table; TESTING draws the 16 dp spinner instead. No two kinds share a silhouette. */
+val KeyStatusKind.glyph: ImageVector?
+    get() = when (this) {
+        KeyStatusKind.NO_KEY -> Glyphs.KeyOff
+        KeyStatusKind.NOT_TESTED -> Glyphs.DoNotDisturbOn
+        KeyStatusKind.TESTING -> null
+        KeyStatusKind.WORKS -> Glyphs.CheckCircle
+        KeyStatusKind.LIMITED -> Glyphs.Rule
+        KeyStatusKind.REJECTED -> Glyphs.Cancel
+        KeyStatusKind.UNREACHABLE -> Glyphs.CloudOff
+        KeyStatusKind.STORAGE_LOCKED -> Glyphs.Lock
+    }
+
+/** "just now", "2 min ago", "3 h ago", "4 d ago". */
+fun relativeTime(atMs: Long, nowMs: Long): String {
+    val s = ((nowMs - atMs) / 1000).coerceAtLeast(0)
+    return when {
+        s < 60 -> "just now"
+        s < 3_600 -> "${s / 60} min ago"
+        s < 86_400 -> "${s / 3_600} h ago"
+        else -> "${s / 86_400} d ago"
+    }
+}
+
+/** Test-only handle on a rendered glyph (unmerged tree): `glyph:<Symbols name>`. */
+internal fun glyphTag(g: ImageVector) = "glyph:${g.name}"
+
+/**
+ * Glyph + word + time at rest ("Works · tested 2 min ago"), never hue alone (D-28, measured-interface).
+ * Hue never ranks here: the glyph is `onSurfaceVariant`, the word full ink except the quiet resting norm.
+ */
+@Composable
+fun KeyStatusBadge(status: KeyStatus, provider: Provider, nowMs: Long, modifier: Modifier = Modifier) {
+    val word = keyStatusWord(status.kind, provider)
+    val tested = status.atMs != null && status.kind in TESTED_KINDS
+    val time = if (tested) " · tested ${relativeTime(status.atMs!!, nowMs)}" else ""
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier.semantics(mergeDescendants = true) { contentDescription = word + time },
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val g = status.kind.glyph
+        if (g == null) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(g, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp).testTag(glyphTag(g)))
+        }
+        val ink = if (status.kind == KeyStatusKind.WORKS) c.onSurfaceVariant else c.onSurface
+        Text(word, color = ink, style = MaterialTheme.typography.bodyMedium)
+        if (time.isNotEmpty()) Text(time, color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+    }
+}
+
+private val TESTED_KINDS = setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED, KeyStatusKind.REJECTED, KeyStatusKind.UNREACHABLE)
+
+/**
+ * Settings (UI-SPEC Layout › Settings, E7): one scrolling column, max 640 dp, centred; one card per
+ * section. Stateless: only dialog visibility and the key being typed live here, so a pasted key never
+ * reaches [SettingsUiState] (D-28). Sync details (02-10) and Google Drive (02-15) join later.
+ */
+@Composable
+fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: Modifier = Modifier) {
+    var entryFor by remember { mutableStateOf<ProviderKeyRow?>(null) }
+    var removeFor by remember { mutableStateOf<Provider?>(null) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(Space.md).testTag(SETTINGS_COLUMN_TAG),
+            verticalArrangement = Arrangement.spacedBy(Space.xl),
+        ) {
+            Section("Accounts") { PlaudRow(state.plaud, actions, onDisconnect = { confirmDisconnect = true }) }
+            Section("Provider keys") {
+                for (row in state.keys) {
+                    KeyRow(row, state.nowMs, actions, onEnter = { entryFor = row }, onRemove = { removeFor = row.provider })
+                }
+            }
+            Section("Background") {
+                Text(
+                    if (state.isMac) {
+                        "Closing the window keeps ${AppConfig.APP_NAME} syncing from the menu bar. " +
+                            "Quit stops syncing; Plaud keeps your audio until the next sync."
+                    } else {
+                        "Syncs every 30 minutes in the background."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
+    }
+
+    entryFor?.let { row ->
+        KeyEntryDialog(
+            provider = row.provider,
+            replacing = row.last4 != null,
+            isMac = state.isMac,
+            onDismiss = { entryFor = null },
+            onSave = { raw ->
+                entryFor = null
+                actions.onSaveKey(row.provider, raw)
+            },
+        )
+    }
+    removeFor?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removeFor = null },
+            title = { Text("Remove ${p.label} key?") },
+            text = { Text("Transcription with ${p.label} stops until you add a key again. The key is erased from this device.") },
+            dismissButton = { QuietTextButton(onClick = { removeFor = null }, label = "Keep key") },
+            confirmButton = {
+                QuietTextButton(onClick = { removeFor = null; actions.onRemoveKey(p) }, label = "Remove key", destructive = true)
+            },
+        )
+    }
+    if (confirmDisconnect) {
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = false },
+            title = { Text("Disconnect Plaud?") },
+            text = { Text("New recordings stop arriving. Every recording already here stays, with its audio. You can reconnect any time.") },
+            dismissButton = { QuietTextButton(onClick = { confirmDisconnect = false }, label = "Stay connected") },
+            confirmButton = {
+                QuietTextButton(
+                    onClick = { confirmDisconnect = false; actions.onDisconnectPlaud() },
+                    label = "Disconnect Plaud",
+                    destructive = true,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.padding(Space.md), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlaudRow(row: AccountRow, actions: SettingsActions, onDisconnect: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val (glyph, word) = when (row.state) {
+        AccountState.CONNECTED -> Glyphs.Link to "Connected"
+        AccountState.NOT_CONNECTED -> Glyphs.LinkOff to "Plaud not connected"
+        AccountState.NEEDS_RECONNECT -> Glyphs.Warning to "Plaud sign-in expired"
+    }
+    val detail = listOfNotNull(row.maskedAccount, row.region?.let { "Region $it" })
+        .takeIf { row.state != AccountState.NOT_CONNECTED && it.isNotEmpty() }
+        ?.joinToString(" · ", prefix = " · ")
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text("Plaud", style = MaterialTheme.typography.bodyLarge)
+        Row(
+            Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = word + (detail ?: "") },
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(glyph, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(16.dp).testTag(glyphTag(glyph)))
+            Text(word, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            if (detail != null) {
+                Text(
+                    detail,
+                    color = c.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            if (row.state == AccountState.NOT_CONNECTED) {
+                QuietButton(onClick = actions.onConnectPlaud, label = "Connect Plaud")
+            } else {
+                QuietButton(onClick = actions.onReconnectPlaud, label = "Reconnect Plaud")
+                QuietButton(onClick = onDisconnect, label = "Disconnect Plaud", destructive = true)
+            }
+        }
+        if (row.state != AccountState.NOT_CONNECTED) {
+            Text("Disconnecting keeps every recording and its audio.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeyRow(row: ProviderKeyRow, nowMs: Long, actions: SettingsActions, onEnter: () -> Unit, onRemove: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+        Text(row.provider.label, style = MaterialTheme.typography.bodyLarge)
+        if (row.last4 != null) {
+            Text(
+                if (row.last4.isEmpty()) "••••" else "•••• ${row.last4}",
+                style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
+            )
+        }
+        KeyStatusBadge(row.status, row.provider, nowMs)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+            when {
+                // Locked: nothing can be read or written until the keychain opens; the status says so.
+                row.status.kind == KeyStatusKind.STORAGE_LOCKED -> Unit
+                row.last4 == null -> QuietButton(onClick = onEnter, label = "Add key")
+                else -> {
+                    QuietButton(onClick = { actions.onTestKey(row.provider) }, label = "Test key")
+                    QuietButton(onClick = onEnter, label = "Replace key")
+                    QuietButton(onClick = onRemove, label = "Remove key", destructive = true)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Key entry (UI-SPEC): a masked field (paste allowed, reveal toggle, password keyboard with autocorrect off
+ * by default), and an inline error instead of a disabled Save. The text is cleared as soon as it is handed on.
+ */
+@Composable
+private fun KeyEntryDialog(provider: Provider, replacing: Boolean, isMac: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val field = rememberTextFieldState()
+    var error by remember { mutableStateOf<String?>(null) }
+    var reveal by remember { mutableStateOf(false) }
+    val helper = if (isMac) {
+        "Stored only in your macOS Keychain. Never in the database or backups."
+    } else {
+        "Stored only in Android Keystore. Never in the database or backups."
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${provider.label} API key") },
+        text = {
+            OutlinedSecureTextField(
+                state = field,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "${provider.label} API key" },
+                textObfuscationMode = if (reveal) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                trailingIcon = { QuietTextButton(onClick = { reveal = !reveal }, label = if (reveal) "Hide key" else "Show key") },
+                isError = error != null,
+                supportingText = { Text(error ?: helper) },
+            )
+        },
+        dismissButton = { QuietTextButton(onClick = onDismiss, label = if (replacing) "Keep current key" else "Don't add key") },
+        confirmButton = {
+            QuietTextButton(
+                onClick = {
+                    val raw = field.text.toString()
+                    when (ProviderKeys.check(raw)) {
+                        SaveResult.EMPTY -> error = "Paste a key first."
+                        SaveResult.MALFORMED -> error = "Paste the key on its own, with no spaces or line breaks."
+                        SaveResult.SAVED -> {
+                            field.clearText()
+                            onSave(raw)
+                        }
+                    }
+                },
+                label = "Save and test key",
+            )
+        },
+    )
+}
