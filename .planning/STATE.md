@@ -5,11 +5,11 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: "02-11 Tasks 1-2 done; Task 3 awaiting operator Mac run (resume: mac-run done)"
-last_updated: "2026-12-05T18:49:15.538Z"
+stopped_at: "02-11 Task 3 awaiting operator Mac run (resume: mac-run done); 02-12 Tasks 1-2 done, Task 3 awaiting operator Fold run (resume: fold connected, then fold-run done)"
+last_updated: "2026-12-05T19:09:42.167Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 3d791e54907650ddafa4f35260caade980d7ca0e
+state_head: 877dc12e07f77c1d738b47dc409c62ce1c706119
 progress:
   total_phases: 8
   completed_phases: 1
@@ -129,6 +129,7 @@ None yet.
 - [Phase 1]: Toolchain missing on this Mac (no JDK, no Android SDK packages); Phase 1 installs temurin@21, platforms;android-36, build-tools;36.0.0.
 - [Phase 2]: UNVERIFIED: the Drive inbox folder may not see user-uploaded files under `drive.file`; check before planning (Picker fallback).
 - 02-11 Task 3 (checkpoint:human-action): operator runs the packaged Mac app against the real Plaud account; steps in 02-11-PARTIAL.md; resume signal 'mac-run done'
+- 02-12 Task 3: operator's Galaxy Z Fold run (device suites via am instrument, real Plaud end to end, fold mid-playback, window widths) — see 02-12-PARTIAL.md
 
 ### Quick Tasks Completed
 
@@ -150,6 +151,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T18:49:15.361Z
-Stopped at: 02-11 Tasks 1-2 done; Task 3 awaiting operator Mac run (resume: mac-run done)
-Resume file: .planning/phases/02-vault-and-import/02-11-PARTIAL.md
+Last session: 2026-12-05T19:09:41.995Z
+Stopped at: 02-11 Task 3 awaiting operator Mac run (resume: mac-run done); 02-12 Tasks 1-2 done, Task 3 awaiting operator Fold run (resume: fold connected, then fold-run done)
+Resume file: .planning/phases/02-vault-and-import/02-12-PARTIAL.md
