@@ -1,14 +1,38 @@
 package com.markxailabs.markora.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -22,8 +46,10 @@ fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable ()
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
         typography = AppTypography,
-        content = content,
-    )
+    ) {
+        // 48 dp collars stay on for the Mac too (UI-SPEC Spacing); stated here so no screen drops it.
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp, content = content)
+    }
 }
 
 // UI-SPEC Color table: M3 baseline accent, neutral surfaces. Light inverts the container ramp so panels
@@ -110,4 +136,71 @@ object Space {
     val xl = 32.dp
     val xxl = 48.dp
     val xxxl = 64.dp
+}
+
+/**
+ * Every L3 act (UI-SPEC Emphasis Map): outlined, `onSurface` ink (`error` when destructive), never the M3
+ * default `primary` ink. The 1 dp `outline` border is its resting affordance channel (3:1 on every surface).
+ */
+@Composable
+fun QuietButton(
+    onClick: () -> Unit,
+    label: String,
+    glyph: ImageVector? = null,
+    destructive: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) c.error else c.onSurface),
+        border = BorderStroke(1.dp, c.outline),
+    ) {
+        if (glyph != null) {
+            Icon(glyph, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        }
+        Text(label)
+    }
+}
+
+/** Dialog actions only: `onSurface` ink (`error` for a destructive confirm). */
+@Composable
+fun QuietTextButton(onClick: () -> Unit, label: String, destructive: Boolean = false, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    TextButton(
+        onClick = onClick,
+        modifier = modifier,
+        colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) c.error else c.onSurface),
+    ) { Text(label) }
+}
+
+/**
+ * ACTIVE language (UI-SPEC State Languages): hover adds a 1 dp `outline` boundary, keyboard focus a 2 dp
+ * `primary` ring. The state-layer wash is the M3 indication on the same [interactionSource] (every M3
+ * clickable component already draws it), so this modifier adds only the boundary and never a second wash.
+ */
+@Composable
+fun Modifier.activeLanguage(interactionSource: InteractionSource, shape: Shape = RectangleShape): Modifier {
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
+    val c = MaterialTheme.colorScheme
+    return when {
+        focused -> border(2.dp, c.primary, shape)
+        hovered -> border(1.dp, c.outline, shape)
+        else -> this
+    }
+}
+
+/** SELECTED language: a 2 dp `primary` rail on the start edge. Pair with weight 600 (and a check where one exists). */
+@Composable
+fun Modifier.selectedRail(): Modifier {
+    val rail = MaterialTheme.colorScheme.primary
+    return drawWithContent {
+        drawContent()
+        val w = 2.dp.toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f
+        drawRect(rail, topLeft = Offset(x, 0f), size = Size(w, size.height))
+    }
 }
