@@ -18,7 +18,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 
 - [ ] **STT-01**: Each new recording is transcribed automatically by **Deepgram** (Nova-3, pre-recorded API, diarization included), through a crash-safe job queue that never pays twice for the same audio
 - [ ] **STT-02**: Transcripts carry speaker labels and word-level timestamps
-- [ ] **STT-03**: Speech in any language Deepgram supports is transcribed: the default is Nova-3 multilingual code-switching (`language=multi`, 55 languages, Hindi + English mixed), and the user can pin one language per recording or globally (any Nova-3 monolingual language, Nova-2 fallback). The default setting for Hinglish (`multi` vs `hi`) is chosen by measured word error rate on a golden set of the operator's own recordings
+- [x] **STT-03**: Speech in any language Deepgram supports is transcribed: the default is Nova-3 multilingual code-switching (`language=multi`, 55 languages, Hindi + English mixed), and the user can pin one language per recording or globally (any Nova-3 monolingual language, Nova-2 fallback). The default setting for Hinglish (`multi` vs `hi`) is chosen by measured word error rate on a golden set of the operator's own recordings
 - [ ] **STT-04**: User can rename a speaker and the name updates everywhere in that recording
 - [ ] **STT-05**: User can maintain a custom vocabulary (names, jargon) that is sent to Deepgram as key terms and used by an LLM correction pass
 - [ ] **STT-06**: User can re-transcribe with another Deepgram model or language setting without losing speaker names or manual edits
@@ -86,7 +86,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 - [ ] **UI-05**: The same features run in a native-feeling Android app and macOS app built from one shared codebase
 - [ ] **EXP-01**: User can export transcript (TXT/SRT/MD), summary (MD) and audio
 - [ ] **EXP-02**: User can share a summary or transcript to any app through the system share sheet
-- [ ] **LEGAL-01**: The app shows a recording-consent notice, and a `THIRD_PARTY.md` file records the origin and licence of every reused piece of code (no AGPL code)
+- [x] **LEGAL-01**: The app shows a recording-consent notice, and a `THIRD_PARTY.md` file records the origin and licence of every reused piece of code (no AGPL code)
 
 ## v2 Requirements
 
@@ -153,7 +153,7 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | SYNC-05 | Phase 2 | Pending |
 | STT-01 | Phase 3 | Pending |
 | STT-02 | Phase 3 | Pending |
-| STT-03 | Phase 1 | Pending |
+| STT-03 | Phase 1 | Complete |
 | STT-04 | Phase 3 | Pending |
 | STT-05 | Phase 4 | Pending |
 | STT-06 | Phase 3 | Pending |
@@ -197,9 +197,10 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | UI-05 | Phase 8 | Pending |
 | EXP-01 | Phase 5 | Pending |
 | EXP-02 | Phase 5 | Pending |
-| LEGAL-01 | Phase 1 | Pending |
+| LEGAL-01 | Phase 1 | Complete |
 
 **Coverage:**
+
 - v1 requirements: 51 total
 - Mapped to phases: 51
 - Unmapped: 0

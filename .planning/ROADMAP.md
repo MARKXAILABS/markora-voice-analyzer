@@ -24,7 +24,7 @@ Markora goes from "nothing proven" to the operator's daily Plaud companion on Ma
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Proof Gates and Scaffold** - Prove the ingest route, pick the STT provider on measured Hinglish accuracy, build both app targets
+- [x] **Phase 1: Proof Gates and Scaffold** - Prove the ingest route, pick the STT provider on measured Hinglish accuracy, build both app targets (completed 2026-12-05)
 - [ ] **Phase 2: Vault and Import** - Plaud recordings and imported files land in a checksum-verified vault and play on Mac and Android
 - [ ] **Phase 3: Transcription** - Automatic, crash-safe transcripts with speakers, word timestamps, editing and a synced player
 - [ ] **Phase 4: Summaries, Mind Maps and Cost Control** - Cited summaries, action items and mind maps inside an enforced Claude budget
@@ -236,7 +236,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Proof Gates and Scaffold | 16/16 | In Progress|  |
+| 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
 | 2. Vault and Import | 0/TBD | Not started | - |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
