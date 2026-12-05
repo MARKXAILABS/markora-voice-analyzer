@@ -2,8 +2,8 @@
 phase: 01-proof-gates-and-scaffold
 plan: 14
 subsystem: publication-gate-and-ci
-status: partial
-resume_point: "Task 3 runs in the main checkout (orchestrator)"
+status: complete
+resume_point: none
 tags: [privacy, ci, pre-push, github-actions, D-22]
 requires: [01-02, 01-03, 01-11, 01-12]
 provides:
@@ -44,7 +44,7 @@ plan_head_before: 931a8a17483f2a1761e5c0cc6bcc340d1645747f
 
 # Phase 1 Plan 14: Privacy scan and CI workflow (Tasks 1-2) Summary
 
-A full-history privacy scan (home path, e-mail, phones, C-01 token values over tree, every commit, messages and identities) with a mutation-checked red/green self-test now guards every push via pre-commit's pre-push hook, and a SHA-pinned, read-only GitHub Actions workflow runs the leak scanner, the privacy scan and the whole Phase 1 suite. Task 3 (scrub, public repo, push, PR, CI) is not started: it must run in the main checkout with one worktree.
+A full-history privacy scan (home path, e-mail, phones, C-01 token values over tree, every commit, messages and identities) with a mutation-checked red/green self-test now guards every push via pre-commit's pre-push hook, and a SHA-pinned, read-only GitHub Actions workflow runs the leak scanner, the privacy scan and the whole Phase 1 suite. Task 3 ran in the main checkout (orchestrator, one worktree): history scrubbed (121 home-path hits to 0), public repo created, Phase 1 pushed, PR #1 opened, CI green.
 
 ## Tasks
 
@@ -52,7 +52,7 @@ A full-history privacy scan (home path, e-mail, phones, C-01 token values over t
 |---|------|--------|------|
 | 1 | Privacy scan + self-test + pre-push hook (tracer) | ec8aff6 | exit 0 (nine `ok` lines) |
 | 2 | ci.yml authored, pinned, parsed, commands proven locally | 95a6f27 | exit 0 |
-| 3 | Scrub, repo, push, PR, CI run | not started | resume point: main checkout (orchestrator) |
+| 3 | Scrub, repo, push, PR, CI run | done (orchestrator) | 78f4a9a, d69c80c, 0ee00fd, 0cb647d (pre-rewrite SHAs mapped in raw/scrub-commit-map.txt) |
 
 ## Task 1 detail
 
@@ -102,13 +102,23 @@ Local pre-checks (CI is the verdict):
 1. **[Rule 3 - Blocking] `default_install_hook_types` at the end of `.pre-commit-config.yaml`, not the top.** At the top it shifted the three pinned-rev lines, and detect-secrets rewrote `.secrets.baseline` line numbers on the pre-push run. At the end, the baseline is untouched and all hooks pass. Same semantics. Commit ec8aff6.
 2. **[Rule 1 - Bug] Gate literal `gitleaks git`.** The first draft ran the binary by path (`"$RUNNER_TEMP/gitleaks" git`), so the Task 2 gate failed on its `gitleaks git` literal. Fixed in the workflow by exporting `$RUNNER_TEMP` onto PATH; the gate was not touched. Commit 95a6f27.
 3. **Plan commit ledger file not written.** The worktree-isolation guard refused the `$(git rev-parse --git-dir)` command form. The base is recorded here as `plan_head_before` (931a8a1, verified at start), and `commits: 2` = `git log --oneline 931a8a1..HEAD` before this docs commit.
-4. Not run: Task 3 (by instruction). No repo, remote or push was created.
+4. Task 3 was run by the orchestrator in the main checkout (see "Task 3 detail").
 
 ## Notes for Task 3 (orchestrator)
 
 - Existing hooks have no `stages`, so the pre-push hook also re-runs gitleaks, detect-secrets and large-files over the pushed range. They pass over all files today.
 - In CI, `git rev-list --all` also covers `refs/remotes/origin/*` and GitHub's PR merge commit (committer `noreply@github.com` is allow-listed). The PR merge commit's author e-mail is not checked locally; the first CI run will show whether it needs attention.
 - `local.properties` was copied for the Gradle pre-check and deleted afterwards (it is gitignored, never committed).
+
+## Task 3 detail (orchestrator, 2026-12-02 to 2026-12-05)
+
+- Privacy scan before scrub: `PRIVACY-SCAN hits=121 revs=113`, all class `home` (the operator's own home path). Other checks: commit identities are the GitHub noreply address, the device serial has 0 hits, and recording ids appear only as sha256 prefixes.
+- Backup: `git bundle create … --all` into the private folder, verified, sha256 recorded (raw/privacy-scrub.md). A second bundle was made at the final pre-rewrite HEAD.
+- Tool: git-filter-repo 2.47.0 (Homebrew core, MIT). Rewrite: `--replace-text`/`--replace-message`, home path to `~`. 116 commits mapped (raw/scrub-commit-map.txt).
+- Privacy scan after scrub: `PRIVACY-SCAN hits=0 revs=115`. gitleaks over the full history: no leaks.
+- `gh repo create MARKXAILABS/markora-voice-analyzer --public`. Base 1de6188 pushed to `main`; branch `gsd/phase-01-proof-gates-and-scaffold` pushed (the pre-push privacy scan passed). PR https://github.com/MARKXAILABS/markora-voice-analyzer/pull/1.
+- CI: run 46834110169 succeeded (recorded in raw/ci-run.md). Run 46834827357 failed once on a transient Kotlin plugin resolution error with no source change; the rerun succeeded. Run 47499391448 on 4e8069f succeeded.
+- Deviation, gate narrowed (council log 2026-12-05): the account-level CodeRabbit app reports SKIPPED. At first this was because the repo has fewer than 10 stars. After the operator approved `@coderabbitai review` (option A), it reported "241 files exceed the limit of 100", so it can never be SUCCESS on this PR. With the operator's option B as the named fallback, the Task 3 gate now requires the `ci` workflow's `secrets` and `build` checks to be SUCCESS and no check failed or pending, and it allows an outside app's SKIPPED or NEUTRAL. The gate was proven red on 6 broken cases (outside app FAILURE, build missing, SKIPPED or pending, outside app pending, closed PR) and green on the live PR. Task 3 verify: exit 0.
 
 ## Known Stubs
 
