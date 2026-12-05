@@ -1,5 +1,19 @@
 package com.markxailabs.markora.privacy
 
+import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.fakes.JvmTestPlatform
+import com.markxailabs.markora.importer.ImportSource
+import com.markxailabs.markora.plaud.PlaudAuthState
+import com.markxailabs.markora.ui.library.ImportNotice
+import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.FakeNet
@@ -46,8 +60,9 @@ import kotlin.test.assertTrue
 /**
  * T-12 / D-28 / C-08: sentinel key, token, title and presigned-URL values planted through the fakes appear
  * in no AppLog line, no thrown exception's toString, no result/outcome/UI-state toString, and (URL, key)
- * not in the DB file bytes. Scope: the key test and 02-01's single happy sync + download path; the S3
- * fault paths' log hygiene is 02-04's `DownloadJobTest.errorPathsLogNoUrl`.
+ * not in the DB file bytes. Scope: the key test, 02-01's single happy sync + download path and (02-20)
+ * [fullGraphSweep] over the whole assembled app; the S3 fault paths' log hygiene in depth is 02-04's
+ * `DownloadJobTest.errorPathsLogNoUrl`.
  */
 class PrivacyLogTest {
     private val logged = CopyOnWriteArrayList<String>()
@@ -134,6 +149,93 @@ class PrivacyLogTest {
         assertTrue(logged.isNotEmpty(), "the sync and download log something")
         assertClean("a log line", logged)
         assertClean("an outcome/throwable toString", surfaces)
+    }
+
+    /**
+     * T-12 over the assembled app (02-20): the whole AppGraph on the JVM test platform — connect through the
+     * browser, sync, a download whose first S3 GET is a 403, an import of a file named [SENTINEL_NAME], a key
+     * save + test with [SENTINEL_KEY], disconnect — leaves no sentinel in a log line, a throwable's toString,
+     * any controller state's toString, the DB bytes (bar the title, which is legitimate data), the prefs file
+     * or any other file under the data dirs except vault audio.
+     */
+    @Test
+    fun fullGraphSweep() {
+        val clock = TestClock()
+        val fixtures = Paths.get(System.getProperty("markora.fixtures"))
+        val s3 = FakeS3().apply {
+            put("/audio/f1.ogg", Files.readAllBytes(fixtures.resolve("opus.ogg")))
+            expire403 = 1
+        }
+        val plaud = FakePlaud(bearer = null, s3Host = s3.host) // only tokens minted by the OAuth flow work
+        plaud.recordings += FakePlaud.Rec("f1", SENTINEL_TITLE, 1_763_990_000_000L, 5_006L)
+        val net = FakeNet(plaud, s3)
+        val platform = JvmTestPlatform(net, bearer = "unused", nowMs = clock.now, grant = false)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(platform, net.engine, scope, clock)
+        val notices = CopyOnWriteArrayList<ImportNotice>()
+        scope.launch { graph.library.importResults.collect { notices += it } }
+        try {
+            graph.settings.connectPlaud()
+            eventually("connected") { graph.plaudAuth.state.value is PlaudAuthState.Connected }
+            recorded { graph.wake(WakeReason.SYNC_NOW) }
+            eventually("Plaud recording safe") { graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+            assertEquals(0, s3.expire403, "the 403 was served")
+            assertTrue(net.log.any { "X-Amz-Signature=SENTINEL" in "${it.path}?${it.query}" }, "the sentinel URL was fetched")
+
+            graph.library.import(listOf(ImportSource({ Files.newInputStream(fixtures.resolve("cbr.mp3")) }, SENTINEL_NAME)))
+            eventually("import notice") { notices.isNotEmpty() }
+            assertEquals(1, notices.single().imported)
+
+            graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+            eventually("key tested") {
+                graph.settings.state.value.keys.first { it.provider == Provider.DEEPGRAM }.status.atMs != null
+            }
+
+            graph.settings.disconnectPlaud()
+            eventually("disconnected") { graph.plaudAuth.state.value == PlaudAuthState.Disconnected }
+            assertEquals(1, net.log.count { it.path == "/revoke" })
+            eventually("settings row") { graph.settings.state.value.plaud.state == AccountState.NOT_CONNECTED }
+
+            val lib = graph.library
+            surfaces += listOf(
+                lib.rows.value, lib.alerts.value, lib.syncing.value, lib.lastSyncedAtMs.value, lib.selected.value,
+                lib.empty.value, lib.plaudRegion.value, graph.settings.state.value, notices.toList(),
+            ).map { it.toString() }
+            assertEquals(2, lib.rows.value.size, "the Plaud recording and the import")
+        } finally {
+            scope.cancel()
+            graph.db.close()
+        }
+
+        // The import's title is its sanitised name stem: legitimate in the DB, a file name anywhere else.
+        val nameStem = SENTINEL_NAME.substringBeforeLast('.')
+        val strict = ALL_SENTINELS + nameStem + "code_SENTINEL"
+        assertTrue(logged.isNotEmpty(), "the run logs something")
+        assertClean("a log line", logged, strict)
+        assertClean("a throwable/state toString", surfaces, strict)
+
+        val dbFiles = platform.dataDir.listDirectoryEntries("vault.db*")
+        val dbBytes = dbFiles.joinToString("\n") { String(Files.readAllBytes(it), Charsets.ISO_8859_1) }
+        assertTrue(SENTINEL_TITLE in dbBytes, "control: the scan reads real rows")
+        assertClean("the DB bytes", listOf(dbBytes), strict - SENTINEL_TITLE - nameStem + "X-Amz-Signature")
+
+        val prefs = platform.dataDir.resolve("prefs.properties")
+        assertTrue(Files.exists(prefs), "control: prefs were written")
+        val others = listOf(platform.dataDir, platform.noBackupDir).flatMap { root ->
+            Files.walk(root).use { paths ->
+                paths.filter { Files.isRegularFile(it) }
+                    .filter { "/vault/audio/" !in it.toString().replace('\\', '/') && !it.fileName.toString().startsWith("vault.db") }
+                    .toList()
+            }
+        }
+        assertTrue(prefs in others)
+        for (f in others) assertClean("data file ${root(platform, f)}", listOf(String(Files.readAllBytes(f), Charsets.ISO_8859_1)), strict)
+    }
+
+    private fun root(p: JvmTestPlatform, f: Path) = p.dataDir.relativize(f).toString().takeIf { f.startsWith(p.dataDir) } ?: "nobackup"
+
+    private fun eventually(what: String, check: () -> Boolean) = runBlocking {
+        withTimeoutOrNull(10_000) { while (!check()) delay(10) } ?: throw AssertionError("timed out waiting for: $what")
     }
 
     @Test
