@@ -64,10 +64,10 @@ fun copyAndHash(input: InputStream, importDir: File, ext: String): Imported {
         if (target.isFile && target.length() == bytes && sha256Of(target) == sha) return Imported(target, bytes, sha)
         // ponytail: the directory entry is not fsynced; a crash right after the rename at worst loses the
         // rename (the .part stays, the import is redone), never the content under a hash name.
-        if (!tmp.renameTo(target)) throw IOException("rename to content name failed")
+        if (!tmp.renameTo(target)) throw IOException("rename to content name failed") // no-delete-allow: legacy-import-copier
         return Imported(target, bytes, sha)
     } finally {
-        tmp.delete() // no-op after a successful rename
+        tmp.delete() // no-delete-allow: legacy-import-copier (no-op after a successful rename)
     }
 }
 

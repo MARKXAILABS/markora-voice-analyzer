@@ -22,4 +22,16 @@ val licenceHeaderScan = tasks.register<Exec>("licenceHeaderScan") {
     workingDir = layout.projectDirectory.asFile
     commandLine("bash", "scripts/licence-header-scan.sh")
 }
-tasks.named("check") { dependsOn(appNameScan, licenceHeaderScan) }
+
+// C-16 / D-14 layer 3: no delete, truncate, replace, trash or Plaud write form in main sources (exit 0/1/2).
+val noDeleteScan = tasks.register<Exec>("noDeleteScan") {
+    workingDir = layout.projectDirectory.asFile
+    commandLine("bash", "scripts/no-delete-scan.sh")
+}
+
+// D-14 layer 4: the scan's red/green self-test (every banned form planted must fail it).
+val noDeleteScanSelfTest = tasks.register<Exec>("noDeleteScanSelfTest") {
+    workingDir = layout.projectDirectory.asFile
+    commandLine("python3", "-I", "scripts/test_no_delete_scan.py")
+}
+tasks.named("check") { dependsOn(appNameScan, licenceHeaderScan, noDeleteScan, noDeleteScanSelfTest) }

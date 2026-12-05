@@ -42,7 +42,7 @@ fun importFile(src: Path, importDir: Path): Imported {
     val md = MessageDigest.getInstance("SHA-256")
     val tmp = Files.createTempFile(importDir, "import-", ".part")
     try {
-        val bytes = Files.newInputStream(src).use { DigestInputStream(it, md).use { d -> Files.copy(d, tmp, StandardCopyOption.REPLACE_EXISTING) } }
+        val bytes = Files.newInputStream(src).use { DigestInputStream(it, md).use { d -> Files.copy(d, tmp, StandardCopyOption.REPLACE_EXISTING) } } // no-delete-allow: legacy-drop-import
         FileChannel.open(tmp, StandardOpenOption.WRITE).use { it.force(true) }
         val sha = md.digest().toHexString()
         val target = importDir.resolve("$sha.${safeExt(src.fileName?.toString())}")
@@ -50,10 +50,10 @@ fun importFile(src: Path, importDir: Path): Imported {
         // ATOMIC_MOVE is rename(2) on macOS, which replaces a corrupt existing target in one step.
         // ponytail: the directory entry is not fsynced; a crash right after the move at worst loses the
         // move (the .part stays, the import is redone), never the content under a hash name.
-        if (!intact) Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE)
+        if (!intact) Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE) // no-delete-allow: legacy-drop-import
         return Imported(target, bytes, sha, Files.probeContentType(src) ?: "unknown")
     } finally {
-        Files.deleteIfExists(tmp) // no-op after a successful move
+        Files.deleteIfExists(tmp) // no-delete-allow: legacy-drop-import (no-op after a successful move)
     }
 }
 
