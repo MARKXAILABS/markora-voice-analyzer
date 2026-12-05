@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-06-PLAN.md
-last_updated: "2026-12-05T16:36:38.437Z"
+stopped_at: Completed 02-07-PLAN.md
+last_updated: "2026-12-05T16:50:58.012Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: dd36618cc18d32b643d917f3ea3cef7bfa32255a
+state_head: 81374ce1db60b66642734f2e4be80a930c62300d
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 22
+  completed_plans: 23
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 7 of 20
+Plan: 8 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -65,6 +65,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P04 | 19 min | 3 tasks | 24 files |
 | Phase 02 P05 | 22min | 3 tasks | 20 files |
 | Phase 02 P06 | 8min | 3 tasks | 9 files |
+| Phase 02 P07 | 35min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -100,6 +101,9 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-06: RefuseReason TOO_LARGE uses the UI-SPEC storage line (also disk-full staging writes); batch-cap copy flagged for 02-14
 - [Phase 02]: 02-06: AudioSniffer.STORED_EXTS is the single stored-ext list; VaultVerify page-checks any Ogg and names other formats by sniff (WINDOWS #1 fixed)
 - [Phase 02]: 02-06: ImportSource gains optional sizeBytes (provider size); import id file:<sha> + insertIgnore decides races; re-import of a lost blob restores it
+- [Phase 02]: 02-07: provider keys refuse internal whitespace or >512 chars before storage (SaveResult.MALFORMED); new inline copy awaits operator approval
+- [Phase 02]: 02-07: key test is prepareGet(constant URL).execute{status}; body never read; Anthropic GET /v1/models with no query
+- [Phase 02]: 02-07: SecretStore Unavailable always renders Keychain locked, Corrupt renders No key
 
 ### Pending Todos
 
@@ -133,6 +137,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T16:36:38.417Z
-Stopped at: Completed 02-06-PLAN.md
+Last session: 2026-12-05T16:50:57.992Z
+Stopped at: Completed 02-07-PLAN.md
 Resume file: None
