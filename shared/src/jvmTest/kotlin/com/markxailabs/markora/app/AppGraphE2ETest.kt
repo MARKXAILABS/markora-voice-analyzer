@@ -9,7 +9,9 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -21,6 +23,7 @@ import com.markxailabs.markora.fakes.FakeS3
 import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.plaud.PlaudAuthState
@@ -288,6 +291,38 @@ class AppGraphE2ETest {
             eventually("second fact") { facts().size == 2 }
             runBlocking { delay(100) }
             assertEquals(List(2) { "FACT PLAY started: source=PLAUD ext=ogg" }, facts())
+        } finally {
+            AppLog.sink = previous
+            w.close()
+        }
+    }
+
+    /**
+     * A file shared into a cold app (02-14): the Android host starts the import in onCreate, before the shell is on
+     * screen, so the batch's notice is posted while nothing collects it. It must still reach the snackbar once the
+     * library shows (UI-SPEC "Import (snackbars; one per batch)"), never vanish.
+     */
+    @Test
+    fun importNoticeWaitsForTheLibrary() = runComposeUiTest {
+        val w = world(grant = false)
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            val cbr = Paths.get(System.getProperty("markora.fixtures")).resolve("cbr.mp3")
+            w.graph.library.import(listOf(ImportSource({ Files.newInputStream(cbr) }, "cbr.mp3")))
+            // The batch line is written as the notice is built, the statement before it is posted.
+            eventually("batch notice built") { lines.any { it.contains("import.batch") } }
+            runBlocking { delay(200) }
+            setContent {
+                AppTheme(darkTheme = false) {
+                    Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                        AdaptiveShell(w.graph.library, w.graph.settings, w.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(400, 800))
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Imported \"cbr\".").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Show recording").assertExists()
         } finally {
             AppLog.sink = previous
             w.close()
