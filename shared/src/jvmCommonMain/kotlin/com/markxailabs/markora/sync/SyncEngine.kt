@@ -11,90 +11,153 @@ import com.markxailabs.markora.db.SyncStateEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.plaud.PlaudError
+import com.markxailabs.markora.plaud.PlaudListMeta
 import com.markxailabs.markora.plaud.PlaudPage
 import com.markxailabs.markora.plaud.PlaudSource
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicReference
 
-/** C-07 outcomes this plan produces; 02-10 adds the guard outcomes. */
-enum class SyncOutcome { OK, INCOMPLETE }
+/** C-07 / D-06 `sync_state.lastOutcome` values. */
+enum class SyncOutcome { OK, ZERO_ALERT, EMPTY_UNCONFIRMED, DROP_ALERT, MISMATCH, INCOMPLETE }
 
 /**
- * One Plaud sync (C-07 first bullet, D-05): bind the account, list page by page (never stopping at a known
- * item), and after EACH page upsert its items and enqueue a DOWNLOAD_AUDIO job for every not-safe recording.
- * No cursor is stored: a crash restarts at page 1. Only a complete list (last page without `next_cursor`)
- * writes the completion fields. Single-flight through one Mutex.
+ * Why the last attempt stopped before a complete list, held in memory: [page] is the page that failed (1 = before
+ * or at the first page). The kind is persisted as `lastErrorKind`; the page is not a v1 column, so after a restart it
+ * is unknown until the next attempt (which the app-open wake makes at once).
+ */
+data class SyncFailure(val errorKind: String, val page: Int)
+
+/**
+ * One Plaud sync (C-07, D-05, D-06): bind the account (a different Plaud account stops before any write), list
+ * page by page (never stopping at a known item), and after EACH page upsert its items and enqueue a DOWNLOAD_AUDIO
+ * job for every not-safe recording. No cursor is stored: a crash restarts at page 1. Only a complete list (last
+ * page without `next_cursor`) is authoritative: then [SyncGuards] decides, in one transaction with the
+ * `sync_state` write, whether the miss counters move. An interrupted list writes INCOMPLETE and marks nothing.
+ * Single-flight: a call made while one runs joins it and gets the same outcome (one list pass).
  */
 class SyncEngine(
     private val db: VaultDatabase,
     private val plaud: PlaudSource,
     private val clock: Clock,
 ) {
-    private val mutex = Mutex()
+    private val running = AtomicReference<CompletableDeferred<SyncOutcome>?>(null)
+    private val _lastFailure = MutableStateFlow<SyncFailure?>(null)
 
-    suspend fun syncOnce(): SyncOutcome = mutex.withLock {
+    /** The last attempt's failure, null after a complete list (in memory; see [SyncFailure]). */
+    val lastFailure: StateFlow<SyncFailure?> = _lastFailure.asStateFlow()
+
+    suspend fun syncOnce(): SyncOutcome {
+        val mine = CompletableDeferred<SyncOutcome>()
+        while (true) {
+            running.get()?.let { return it.await() }
+            if (running.compareAndSet(null, mine)) break
+        }
+        try {
+            return run().also { mine.complete(it) }
+        } catch (t: Throwable) {
+            mine.completeExceptionally(t)
+            throw t
+        } finally {
+            running.set(null)
+        }
+    }
+
+    private suspend fun run(): SyncOutcome {
+        val accounts = db.sourceAccountDao()
         val account = try {
             plaud.account()
         } catch (e: PlaudError) {
-            AppLog.event("sync", "outcome" to SyncOutcome.INCOMPLETE.name, "error" to errorKind(e))
-            return@withLock SyncOutcome.INCOMPLETE
+            // No account id yet: the failure lands on the connected Plaud account(s), if any, so it is visible.
+            return fail(accounts.activeByKind(SourceKind.PLAUD.name).map { it.id }, errorKind(e), page = 1)
         }
         val now = clock.nowMs()
-        val accounts = db.sourceAccountDao()
         val other = accounts.activeByKind(SourceKind.PLAUD.name).firstOrNull { it.externalUserId != account.externalUserId }
         if (other != null) {
-            writeState(other.id) { it.copy(lastErrorKind = "DIFFERENT_ACCOUNT") }
-            AppLog.event("sync", "outcome" to SyncOutcome.INCOMPLETE.name, "error" to "DIFFERENT_ACCOUNT")
-            return@withLock SyncOutcome.INCOMPLETE
+            // T-02-10-4: another account's recordings are never mixed in; nothing is listed or written.
+            writeState(other.id) { it.copy(lastErrorKind = DIFFERENT_ACCOUNT) }
+            _lastFailure.value = SyncFailure(DIFFERENT_ACCOUNT, 0)
+            AppLog.event("sync", "outcome" to SyncOutcome.INCOMPLETE.name, "error" to DIFFERENT_ACCOUNT)
+            return SyncOutcome.INCOMPLETE
         }
         val accountId = Ids.fromNaturalKey("plaud-account:${account.externalUserId}")
         accounts.insertIgnore(
             SourceAccountEntity(accountId, SourceKind.PLAUD.name, account.externalUserId, account.region, now, null),
         )
+        val known = db.recordingDao().knownPlaudIds(accountId).toSet() // before any page lands
         writeState(accountId) { it.copy(lastStartedAtMs = now) }
 
         var cursor: String? = null
-        var seen = 0
-        var meta: PlaudPage? = null
+        var pages = 0
+        val seen = LinkedHashSet<String>()
+        var firstMeta: PlaudListMeta? = null
+        var lastMeta: PlaudListMeta? = null
         try {
             do {
                 val page = plaud.listPage(cursor)
                 savePage(accountId, account.externalUserId, page)
-                seen += page.items.size
-                meta = page
+                pages++
+                page.items.mapTo(seen) { it.fileId }
+                if (firstMeta == null) firstMeta = page.meta
+                lastMeta = page.meta
                 if (page.nextCursor != null && page.nextCursor == cursor) throw PlaudError.ApiChanged("cursor-repeat")
                 cursor = page.nextCursor
             } while (cursor != null)
         } catch (e: PlaudError) {
-            writeState(accountId) { it.copy(lastErrorKind = errorKind(e)) }
-            AppLog.event("sync", "outcome" to SyncOutcome.INCOMPLETE.name, "error" to errorKind(e), "seen" to seen)
-            return@withLock SyncOutcome.INCOMPLETE
+            return fail(listOf(accountId), errorKind(e), page = pages + 1)
         }
 
-        val listMeta = checkNotNull(meta).meta // the loop ran at least once
-        val metaJson = JsonObject(
-            buildMap {
-                put("schema_version", JsonPrimitive(listMeta.schemaVersion))
-                listMeta.coverageJson?.let { put("coverage", Json.parseToJsonElement(it)) }
-                listMeta.sourcesJson?.let { put("sources", Json.parseToJsonElement(it)) }
-            },
-        ).toString()
-        val done = clock.nowMs()
-        writeState(accountId) {
-            it.copy(
-                lastCompletedAtMs = done,
-                lastOutcome = SyncOutcome.OK.name,
-                lastRemoteCount = seen,
-                maxRemoteCount = maxOf(it.maxRemoteCount ?: 0, seen),
-                lastListMetaJson = metaJson,
-                lastErrorKind = null,
-            )
+        val meta = checkNotNull(lastMeta) // the loop ran at least once
+        val remoteCount = firstMeta?.totalCount ?: meta.totalCount
+        val prior = db.syncStateDao().get(accountId)
+        val firstSync = (prior?.maxRemoteCount ?: 0) == 0
+        val decision = SyncGuards.evaluate(known, seen, firstSync, remoteCount)
+        val outcome = when (decision) {
+            is GuardDecision.ZeroAlert -> SyncOutcome.ZERO_ALERT
+            GuardDecision.EmptyUnconfirmed -> SyncOutcome.EMPTY_UNCONFIRMED
+            is GuardDecision.DropAlert -> SyncOutcome.DROP_ALERT
+            is GuardDecision.Apply -> if (decision.mismatch) SyncOutcome.MISMATCH else SyncOutcome.OK
         }
-        AppLog.event("sync", "outcome" to SyncOutcome.OK.name, "seen" to seen)
-        SyncOutcome.OK
+        val missing = when (decision) {
+            is GuardDecision.DropAlert -> decision.wouldGo
+            is GuardDecision.Apply -> decision.unseen.size
+            else -> 0
+        }
+        val listed = remoteCount ?: seen.size
+        val done = clock.nowMs()
+        db.withWriteTransaction {
+            if (decision is GuardDecision.Apply) {
+                val recordings = db.recordingDao()
+                if (decision.seen.isNotEmpty()) recordings.markSeen(accountId, decision.seen.toList())
+                if (decision.unseen.isNotEmpty()) recordings.markMissed(accountId, decision.unseen.toList(), done)
+            }
+            writeState(accountId) {
+                it.copy(
+                    lastCompletedAtMs = done,
+                    lastOutcome = outcome.name,
+                    lastRemoteCount = listed,
+                    maxRemoteCount = maxOf(it.maxRemoteCount ?: 0, listed),
+                    lastListMetaJson = metaJson(meta, seen.size, missing),
+                    lastErrorKind = null,
+                )
+            }
+        }
+        _lastFailure.value = null
+        AppLog.event("sync", "outcome" to outcome.name, "seen" to seen.size, "missing" to missing, "pages" to pages)
+        return outcome
+    }
+
+    /** An interrupted list (C-07): INCOMPLETE and the error kind; no guard runs and no row is marked. */
+    private suspend fun fail(accountIds: List<String>, kind: String, page: Int): SyncOutcome {
+        for (id in accountIds) writeState(id) { it.copy(lastOutcome = SyncOutcome.INCOMPLETE.name, lastErrorKind = kind) }
+        _lastFailure.value = SyncFailure(kind, page)
+        AppLog.event("sync", "outcome" to SyncOutcome.INCOMPLETE.name, "error" to kind, "page" to page)
+        return SyncOutcome.INCOMPLETE
     }
 
     /** One transaction per page: upsert Plaud fields (user fields never), then enqueue every not-safe recording. */
@@ -139,9 +202,27 @@ class SyncEngine(
 
     private fun errorKind(e: PlaudError): String = when (e) {
         is PlaudError.NeedsReconnect -> "AUTH"
-        is PlaudError.DifferentAccount -> "DIFFERENT_ACCOUNT"
+        is PlaudError.DifferentAccount -> DIFFERENT_ACCOUNT
         is PlaudError.ApiChanged -> "API_CHANGED"
         is PlaudError.Network, is PlaudError.NotReady -> "NETWORK"
         is PlaudError.RateLimited -> "RATE_LIMITED"
+    }
+
+    companion object {
+        const val DIFFERENT_ACCOUNT = "DIFFERENT_ACCOUNT"
+
+        /**
+         * `lastListMetaJson` (D-06): the raw `schema_version`, `coverage` and `sources` for the O-2 explanation, plus
+         * the app's own `seen` (items in the list) and `missing` (known recordings the list lacked) counts.
+         */
+        fun metaJson(meta: PlaudListMeta, seen: Int, missing: Int): String = JsonObject(
+            buildMap {
+                put("schema_version", JsonPrimitive(meta.schemaVersion))
+                meta.coverageJson?.let { put("coverage", Json.parseToJsonElement(it)) }
+                meta.sourcesJson?.let { put("sources", Json.parseToJsonElement(it)) }
+                put("seen", JsonPrimitive(seen))
+                put("missing", JsonPrimitive(missing))
+            },
+        ).toString()
     }
 }

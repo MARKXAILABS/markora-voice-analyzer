@@ -79,7 +79,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         PlaudPage(
             items = items,
             nextCursor = sc.opt("next_cursor")?.takeIf { it.isNotEmpty() },
-            meta = PlaudListMeta(schema, sc["coverage"]?.toString(), sc["sources"]?.toString()),
+            meta = PlaudListMeta(schema, sc["coverage"]?.toString(), sc["sources"]?.toString(), sc.optCount("total")),
         )
     }
 
@@ -235,6 +235,15 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         fun JsonObject.optLong(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 
         fun JsonObject.reqLong(key: String): Long = optLong(key) ?: throw PlaudError.ApiChanged("missing:$key")
+
+        /** An optional count: absent or null → null; present but not a non-negative integer → ApiChanged. */
+        fun JsonObject.optCount(key: String): Int? {
+            val p = this[key] ?: return null
+            if (p is JsonNull) return null
+            val n = (p as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            if (n == null || n < 0 || n > Int.MAX_VALUE) throw PlaudError.ApiChanged("type:$key")
+            return n.toInt()
+        }
 
         /** Epoch number (s or ms) or ISO-8601 → epoch ms; anything else → null (the URL is re-fetched per attempt anyway). */
         fun expiry(el: JsonElement?): Long? {

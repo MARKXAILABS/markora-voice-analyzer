@@ -3,6 +3,8 @@ package com.markxailabs.markora.app
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.db.LibraryRow
+import com.markxailabs.markora.db.PlaudCounts
+import com.markxailabs.markora.db.SyncStateEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.importer.ImportOutcome
@@ -12,6 +14,9 @@ import com.markxailabs.markora.importer.sanitiseTitle
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.sync.SyncEngine
+import com.markxailabs.markora.sync.SyncFailure
+import com.markxailabs.markora.sync.SyncOutcome
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.LibraryEmpty
 import com.markxailabs.markora.ui.library.RecordingRowModel
@@ -20,6 +25,7 @@ import com.markxailabs.markora.vault.VaultState
 import com.markxailabs.markora.vault.VaultStore
 import com.markxailabs.markora.vault.deriveVaultState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,17 +35,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The library's state holder (C-13, D-24, D-29): ONE Room Flow (recording ⋈ audio_blob ⋈ job) mapped through
  * [deriveVaultState] into row models, so every change in the DB reaches the screen with nothing cached beside
- * it. Built by [AppGraph]; it never owns a player engine — the shell hands one to [play].
+ * it. Built by [AppGraph]; it never owns a player engine — the shell hands one to [play]. [syncFailure] is the
+ * engine's in-memory failure (the stopped page is not a v1 column, C-07).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class LibraryController(
     private val db: VaultDatabase,
     private val vault: VaultStore,
@@ -47,6 +62,7 @@ class LibraryController(
     private val scope: CoroutineScope,
     private val clock: Clock,
     private val wake: suspend (WakeReason) -> Unit,
+    syncFailure: StateFlow<SyncFailure?> = MutableStateFlow(null),
 ) {
     private val stored: StateFlow<List<LibraryRow>> =
         db.recordingDao().observeLibraryRows().stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -59,10 +75,40 @@ class LibraryController(
     /** Lasting alerts raised by other controllers (NEEDS_RECONNECT from Settings, 02-20); one per kind. */
     private val raised = MutableStateFlow<List<AppAlert>>(emptyList())
 
-    /** Raised alerts first, then the ones derived from the rows; 02-10 merges the sync outcome alerts in. */
-    val alerts: StateFlow<List<AppAlert>> = combine(raised, rows) { up, list ->
-        val n = list.count { it.vaultState in ATTENTION }
-        if (n > 0) up + AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, n) else up
+    /** The connected Plaud account's id (the C-07 different-account rule keeps it to one). */
+    private val plaudAccountId = db.sourceAccountDao().observeActiveByKind(SourceKind.PLAUD.name)
+        .map { it.firstOrNull()?.id }
+        .distinctUntilChanged()
+
+    /** That account's `sync_state` row, live (C-07 writes it after every attempt). */
+    internal val syncState: StateFlow<SyncStateEntity?> = plaudAccountId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else db.syncStateDao().observe(id) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** That account's Sync details row counts, live (all DB queries, D-06). */
+    internal val plaudCounts: StateFlow<PlaudCounts?> = plaudAccountId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else db.recordingDao().observePlaudCounts(id) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val syncAlerts = combine(syncState, syncFailure, plaudCounts) { state, failure, counts ->
+        syncAlerts(state, failure, counts?.inLibrary ?: 0)
+    }
+
+    /**
+     * Every lasting alert (C-13), at most one per [AlertKind], in the UI-SPEC order: account/auth → API changed →
+     * zero/drop → mismatch/incomplete → storage → needs attention. NEEDS_RECONNECT is only ever the one Settings
+     * raises (02-20), never derived a second time here; the sync ones come from `sync_state`; storage and needs
+     * attention from the same row Flow the list shows.
+     */
+    val alerts: StateFlow<List<AppAlert>> = combine(raised, syncAlerts, stored, rows) { up, sync, raw, list ->
+        val derived = buildList {
+            addAll(sync)
+            val paused = raw.count { it.jobState == "BLOCKED" && it.jobErrorKind == "DISK_FULL" }
+            if (paused > 0) add(AppAlert(AlertKind.STORAGE_FULL, paused))
+            val n = list.count { it.vaultState in ATTENTION }
+            if (n > 0) add(AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, n))
+        }
+        (up + derived).distinctBy { it.kind }.sortedBy { a -> ALERT_ORDER.indexOf(a.kind).let { if (it < 0) Int.MAX_VALUE else it } }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** The connected Plaud account's region (display only, D-01): Settings' account row reads it. */
@@ -79,9 +125,17 @@ class LibraryController(
     private val _selected = MutableStateFlow<String?>(null)
     val selected: StateFlow<String?> = _selected.asStateFlow()
 
-    /** What an empty list says: "Bringing in your recordings" while the first sync runs. */
-    val empty: StateFlow<LibraryEmpty> = combine(rows, syncing) { r, s ->
-        if (r.isEmpty() && s) LibraryEmpty.FIRST_SYNC else LibraryEmpty.NO_RECORDINGS
+    /**
+     * What an empty list says: "Bringing in your recordings" while the first sync runs; "No recordings in your Plaud
+     * account" after a complete empty list with nothing known (EMPTY_UNCONFIRMED).
+     */
+    val empty: StateFlow<LibraryEmpty> = combine(rows, syncing, syncState) { r, s, st ->
+        when {
+            r.isNotEmpty() -> LibraryEmpty.NO_RECORDINGS
+            s -> LibraryEmpty.FIRST_SYNC
+            st?.lastOutcome == SyncOutcome.EMPTY_UNCONFIRMED.name -> LibraryEmpty.PLAUD_EMPTY
+            else -> LibraryEmpty.NO_RECORDINGS
+        }
     }.stateIn(scope, SharingStarted.Eagerly, LibraryEmpty.NO_RECORDINGS)
 
     private var playWatch: Job? = null
@@ -195,7 +249,40 @@ class LibraryController(
         )
     }
 
-    private companion object {
+    internal companion object {
         val ATTENTION = setOf(VaultState.NEEDS_ATTENTION, VaultState.DAMAGED, VaultState.MISSING)
+
+        /** UI-SPEC Library list pane › Alert banners order; a kind not listed sorts last. */
+        val ALERT_ORDER = listOf(
+            AlertKind.NEEDS_RECONNECT, AlertKind.DIFFERENT_ACCOUNT, AlertKind.API_CHANGED,
+            AlertKind.ZERO_LIST, AlertKind.DROP_LIST, AlertKind.MISMATCH, AlertKind.INCOMPLETE,
+            AlertKind.STORAGE_FULL, AlertKind.DOWNLOADS_NEED_ATTENTION,
+        )
+
+        /** Kinds whose own banner already explains a stopped list; INCOMPLETE stays quiet beside them. */
+        private val OWN_BANNER = setOf("AUTH", "API_CHANGED", SyncEngine.DIFFERENT_ACCOUNT)
+
+        /**
+         * The sync alerts one `sync_state` row (plus the engine's in-memory failure) implies (C-07, D-06). Counts are
+         * DB values: ZERO names the recordings still listed here, DROP the known ones the list lacked (stored in
+         * `lastListMetaJson.missing`), MISMATCH Plaud's total and the count here. Pure.
+         */
+        fun syncAlerts(state: SyncStateEntity?, failure: SyncFailure?, inLibrary: Int): List<AppAlert> = buildList {
+            val error = state?.lastErrorKind ?: failure?.errorKind
+            if (error == SyncEngine.DIFFERENT_ACCOUNT) add(AppAlert(AlertKind.DIFFERENT_ACCOUNT))
+            if (error == "API_CHANGED") add(AppAlert(AlertKind.API_CHANGED))
+            when (state?.lastOutcome ?: failure?.let { SyncOutcome.INCOMPLETE.name }) {
+                SyncOutcome.ZERO_ALERT.name -> add(AppAlert(AlertKind.ZERO_LIST, inLibrary))
+                SyncOutcome.DROP_ALERT.name -> add(AppAlert(AlertKind.DROP_LIST, missing(state?.lastListMetaJson)))
+                SyncOutcome.MISMATCH.name -> add(AppAlert(AlertKind.MISMATCH, state?.lastRemoteCount, inLibrary))
+                SyncOutcome.INCOMPLETE.name -> if (error !in OWN_BANNER && failure != null) add(AppAlert(AlertKind.INCOMPLETE, failure.page))
+            }
+        }
+
+        private fun missing(metaJson: String?): Int? = try {
+            metaJson?.let { Json.parseToJsonElement(it).jsonObject["missing"]?.jsonPrimitive?.intOrNull }
+        } catch (e: IllegalArgumentException) {
+            null
+        }
     }
 }

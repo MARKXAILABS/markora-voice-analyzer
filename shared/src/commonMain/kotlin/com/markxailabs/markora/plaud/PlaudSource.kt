@@ -18,8 +18,16 @@ data class PlaudAccount(val externalUserId: String, val region: String?)
 
 data class PlaudPage(val items: List<PlaudItem>, val nextCursor: String?, val meta: PlaudListMeta)
 
-/** Raw `schema_version`, `coverage` and `sources` of a page (stored per sync, D-06). */
-data class PlaudListMeta(val schemaVersion: String, val coverageJson: String?, val sourcesJson: String?)
+/**
+ * Raw `schema_version`, `coverage` and `sources` of a page (stored per sync, D-06). [totalCount] is the list's
+ * own `total` when Plaud reports one (optional; the MISMATCH check runs only then, C-07).
+ */
+data class PlaudListMeta(
+    val schemaVersion: String,
+    val coverageJson: String?,
+    val sourcesJson: String?,
+    val totalCount: Int? = null,
+)
 
 /** One listed recording. [metaJson] is the raw item with every `download_url` removed. */
 data class PlaudItem(

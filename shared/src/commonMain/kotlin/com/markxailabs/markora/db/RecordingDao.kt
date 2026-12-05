@@ -77,6 +77,55 @@ interface RecordingDao {
     )
     suspend fun safeRecordingIds(): List<String>
 
+    /** The `file_id`s of this account's Plaud rows still listed (not "no longer listed"): the guards' known set (C-07). */
+    @Query(
+        """SELECT sourceKey FROM recording
+           WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND remoteGoneAtMs IS NULL ORDER BY sourceKey""",
+    )
+    suspend fun knownPlaudIds(accountId: String): List<String>
+
+    /**
+     * Seen in a complete list (D-06): the miss counter goes back to 0 and "no longer listed" clears. Rows already
+     * at 0 and listed are left alone, so an unchanged recording is never rewritten. List counters only.
+     * ponytail: one IN list per call; fine at personal scale (bundled SQLite allows 32766 variables), chunk past that.
+     */
+    @Query(
+        """UPDATE recording SET missedListCount = 0, remoteGoneAtMs = NULL
+           WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND sourceKey IN (:fileIds)
+             AND (missedListCount <> 0 OR remoteGoneAtMs IS NOT NULL)""",
+    )
+    suspend fun markSeen(accountId: String, fileIds: List<String>): Int
+
+    /**
+     * Missing from a complete list that passed the guards (D-06 two-miss rule): one more miss; the second miss in
+     * a row sets `remoteGoneAtMs` ("no longer listed"). Audio, user fields and the row itself are never touched.
+     */
+    @Query(
+        """UPDATE recording SET missedListCount = missedListCount + 1,
+             remoteGoneAtMs = CASE WHEN missedListCount + 1 >= 2 AND remoteGoneAtMs IS NULL THEN :nowMs ELSE remoteGoneAtMs END
+           WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND sourceKey IN (:fileIds)""",
+    )
+    suspend fun markMissed(accountId: String, fileIds: List<String>, nowMs: Long): Int
+
+    /**
+     * Sync details counts (C-07, D-06), all queries over this account's Plaud rows: in library = still listed;
+     * safe = the derived predicate; no longer listed = `remoteGoneAtMs` set; duplicates hidden = `duplicateOfId` set.
+     * Plaud's own total is `sync_state.lastRemoteCount`. Re-emits whenever recording or audio_blob changes.
+     */
+    @Query(
+        """SELECT
+             (SELECT COUNT(*) FROM recording WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId
+                AND remoteGoneAtMs IS NULL) AS inLibrary,
+             (SELECT COUNT(*) FROM recording r JOIN audio_blob b ON b.sha256 = r.audioSha256
+                WHERE r.sourceKind = 'PLAUD' AND r.sourceAccountId = :accountId
+                  AND r.audioSha256 IS NOT NULL AND b.localLostAtMs IS NULL) AS safe,
+             (SELECT COUNT(*) FROM recording WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId
+                AND remoteGoneAtMs IS NOT NULL) AS noLongerListed,
+             (SELECT COUNT(*) FROM recording WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId
+                AND duplicateOfId IS NOT NULL) AS duplicatesHidden""",
+    )
+    fun observePlaudCounts(accountId: String): Flow<PlaudCounts>
+
     /**
      * The library (D-24, C-13): ONE query over recording ⋈ audio_blob (LEFT) ⋈ its DOWNLOAD_AUDIO job (LEFT;
      * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one). Duplicates (D-09) are hidden.
@@ -93,6 +142,9 @@ interface RecordingDao {
     )
     fun observeLibraryRows(): Flow<List<LibraryRow>>
 }
+
+/** The four row counts of Sync details (C-07); Plaud's own total comes from `sync_state`. */
+data class PlaudCounts(val inLibrary: Int, val safe: Int, val noLongerListed: Int, val duplicatesHidden: Int)
 
 /** One library row as stored; [LibraryController] turns it into the UI model. */
 data class LibraryRow(

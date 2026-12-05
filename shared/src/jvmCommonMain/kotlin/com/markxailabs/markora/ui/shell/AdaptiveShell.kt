@@ -52,6 +52,7 @@ import com.markxailabs.markora.ui.library.LibraryActions
 import com.markxailabs.markora.ui.library.LibraryScreen
 import com.markxailabs.markora.ui.library.LibraryUiState
 import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.settings.AccountState
 import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.glyphTag
 import java.time.Instant
@@ -122,11 +123,11 @@ fun AdaptiveShell(
             layoutType = if (twoPane) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
         ) {
             NavHost(nav, startDestination = LibraryRoute) {
-                composable<LibraryRoute> { LibraryPanes(library, newPlayer, onImportRequest, windowAdaptiveInfo) }
+                composable<LibraryRoute> { LibraryPanes(library, settings, newPlayer, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
                 composable<RecordingRoute> { e ->
                     val id = e.toRoute<RecordingRoute>().id
                     LaunchedEffect(id) { library.select(id) }
-                    LibraryPanes(library, newPlayer, onImportRequest, windowAdaptiveInfo)
+                    LibraryPanes(library, settings, newPlayer, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
                 }
                 composable<SettingsRoute> {
                     val state by settings.state.collectAsState()
@@ -143,8 +144,17 @@ private fun NavGlyph(g: androidx.compose.ui.graphics.vector.ImageVector) =
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun LibraryPanes(library: LibraryController, newPlayer: () -> Player, onImportRequest: () -> Unit, info: WindowAdaptiveInfo) {
+private fun LibraryPanes(
+    library: LibraryController,
+    settings: SettingsController,
+    newPlayer: () -> Player,
+    onImportRequest: () -> Unit,
+    info: WindowAdaptiveInfo,
+    onShowSyncDetails: () -> Unit,
+) {
     val rows by library.rows.collectAsState()
+    val alerts by library.alerts.collectAsState()
+    val account by settings.state.collectAsState()
     val selectedId by library.selected.collectAsState()
     val syncing by library.syncing.collectAsState()
     val empty by library.empty.collectAsState()
@@ -199,12 +209,17 @@ private fun LibraryPanes(library: LibraryController, newPlayer: () -> Player, on
                         empty = empty,
                         lastSyncedAtMs = lastSynced,
                         nowMs = System.currentTimeMillis(),
+                        alerts = alerts,
                     ),
                     actions = LibraryActions(
                         onOpen = library::select,
                         onRetry = library::retryDownload,
                         onImport = onImportRequest,
                         onSyncNow = library::syncNow,
+                        // The empty state's "Connect Plaud" only while no account is connected (WINDOWS #9, Connect part).
+                        onConnectPlaud = if (account.plaud.state == AccountState.NOT_CONNECTED) settings::connectPlaud else null,
+                        onReconnectPlaud = settings::reconnectPlaud,
+                        onShowSyncDetails = onShowSyncDetails,
                     ),
                     compact = !twoPane,
                     importNotices = library.importResults,

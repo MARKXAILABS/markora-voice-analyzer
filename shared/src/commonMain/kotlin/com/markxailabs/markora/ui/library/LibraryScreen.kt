@@ -50,7 +50,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.ui.Glyphs
+import com.markxailabs.markora.ui.alerts.AlertAction
+import com.markxailabs.markora.ui.alerts.AlertBanners
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.Space
@@ -72,6 +75,8 @@ data class LibraryUiState(
     val filterCount: Int = 0,
     val lastSyncedAtMs: Long? = null,
     val nowMs: Long = 0,
+    /** Lasting alerts, already ordered and one per kind (LibraryController.alerts, C-13). */
+    val alerts: List<AppAlert> = emptyList(),
 )
 
 /** A null act hides its control: a button is never drawn before the act behind it exists. */
@@ -84,7 +89,18 @@ class LibraryActions(
     val onConnectPlaud: (() -> Unit)? = null,
     val onReconnectPlaud: (() -> Unit)? = null,
     val onClearFilters: (() -> Unit)? = null,
-)
+    val onShowSyncDetails: (() -> Unit)? = null,
+    /** Applies the Needs attention filter (02-13); hidden until that filter exists. */
+    val onShowAffected: (() -> Unit)? = null,
+) {
+    /** The act behind a banner button; null hides the button. */
+    fun forAlert(a: AlertAction): (() -> Unit)? = when (a) {
+        AlertAction.RECONNECT_PLAUD -> onReconnectPlaud
+        AlertAction.SYNC_NOW -> onSyncNow
+        AlertAction.SHOW_SYNC_DETAILS -> onShowSyncDetails
+        AlertAction.SHOW_AFFECTED -> onShowAffected
+    }
+}
 
 /** One refused file: the sanitised name and its one line of copy (C-11). */
 data class RefusedFile(val name: String, val reason: String) {
@@ -128,7 +144,7 @@ const val LIBRARY_LIST_TAG = "library-list"
 
 /**
  * The library list pane (UI-SPEC Layout › Library list pane, D-24). Stateless. Top bar: title (ellipsizes
- * first), Filters, Import (always last, always with its word). Then the banner slot (02-10), the sync strip,
+ * first), Filters, Import (always last, always with its word). Then the alert banners (02-10), the sync strip,
  * and the lazy list or the empty-state copy. No L2 control in any state: every act is a QuietButton.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -140,7 +156,7 @@ fun LibraryScreen(
     compact: Boolean = false,
     importNotices: Flow<ImportNotice> = emptyFlow(),
     listState: LazyListState = rememberLazyListState(),
-    banners: @Composable () -> Unit = {},
+    banners: @Composable () -> Unit = { AlertBanners(state.alerts, actions::forAlert, compact = compact) },
     syncStrip: @Composable () -> Unit = { SyncStrip(state, actions.onSyncNow) },
 ) {
     val snackbars = remember { SnackbarHostState() }

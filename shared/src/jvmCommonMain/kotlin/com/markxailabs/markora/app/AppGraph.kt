@@ -58,7 +58,7 @@ class AppGraph(
     val importer = Importer(vault, db, platform.decodeCheck, clock, scope)
     val providerKeys = ProviderKeys(platform.secretStore)
     val keyTester = KeyTestClient(http)
-    val library = LibraryController(db, vault, importer, scope, clock, ::wake)
+    val library = LibraryController(db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure)
     val settings = SettingsController(
         providerKeys, keyTester, plaudOAuth, plaudAuth, library, platform.alertNotifier, scope, clock,
         isMac = System.getProperty("os.name").orEmpty().startsWith("Mac"),
@@ -99,7 +99,7 @@ class AppGraph(
                 library.syncStarted()
                 var completed: Long? = null
                 try {
-                    if (syncEngine.syncOnce() == SyncOutcome.OK) completed = clock.nowMs()
+                    if (syncEngine.syncOnce() != SyncOutcome.INCOMPLETE) completed = clock.nowMs() // a complete list
                 } finally {
                     library.syncFinished(completed)
                 }

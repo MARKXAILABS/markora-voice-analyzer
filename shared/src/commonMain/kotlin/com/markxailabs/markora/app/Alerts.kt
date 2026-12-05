@@ -9,7 +9,8 @@ enum class AlertKind {
     DOWNLOADS_NEED_ATTENTION,
 }
 
-data class AppAlert(val kind: AlertKind, val count: Int? = null)
+/** [count] is the number the banner names; [secondary] the second one where it names two (MISMATCH: "{p} … {l} here"). */
+data class AppAlert(val kind: AlertKind, val count: Int? = null, val secondary: Int? = null)
 
 /** The platform's out-of-app channel (Android notification, Mac tray item); the banner is the in-app one. */
 interface AlertNotifier {
