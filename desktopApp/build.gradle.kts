@@ -27,7 +27,7 @@ kotlin {
             implementation(libs.material3)
             implementation(libs.compose.ui)
             implementation(libs.kotlinx.coroutines.swing)
-            // D-21: AudioToolbox ExtAudioFile through JNA (dual LGPL-2.1/Apache-2.0; Apache-2.0 elected, M3)
+            // D-21: AudioToolbox ExtAudioFile through JNA (Apache-2.0 elected; THIRD_PARTY.md, M3)
             implementation(libs.jna)
             // red-proof canary for 01-11; never set in CI
             if (providers.gradleProperty("licenceCanary").orNull == "true") {
