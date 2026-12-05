@@ -182,6 +182,8 @@ class AppGraphE2ETest {
         val w = world { recordings += FakePlaud.Rec("f2", "Fixture recording two", 1_763_990_100_000L, 4_000L, downloadAvailable = false) }
         try {
             runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            // rows is stateIn(scope, Eagerly): it settles just after wake() returns, so wait for the snapshot.
+            eventually("two rows, one Safe") { w.graph.library.rows.value.let { r -> r.size == 2 && r.any { it.vaultState == VaultState.SAFE } } }
             val ids = w.graph.library.rows.value.map { it.id }
             assertEquals(2, ids.size)
             val before = runBlocking { ids.map { w.graph.db.recordingDao().getById(it) } }
@@ -262,6 +264,7 @@ class AppGraphE2ETest {
         AppLog.sink = { lines += it }
         try {
             runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            eventually("row Safe") { w.graph.library.rows.value.singleOrNull()?.vaultState == VaultState.SAFE }
             lines.clear() // the wake's own sync/download FACT lines (02-10 C-01 producers) are not this test's subject
             val id = w.graph.library.rows.value.single().id
             val player = FakePlayer()

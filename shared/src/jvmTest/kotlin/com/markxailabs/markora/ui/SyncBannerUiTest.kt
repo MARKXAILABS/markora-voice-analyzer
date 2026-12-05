@@ -107,6 +107,8 @@ class SyncBannerUiTest {
         val w = world(recordings = 10)
         try {
             runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            // rows is stateIn(scope, Eagerly): it settles just after wake() returns.
+            waitUntil(timeoutMillis = 5_000) { w.graph.library.rows.value.size == 10 }
             assertEquals(10, w.graph.library.rows.value.size)
             val listed = w.net.plaud.recordings.toList()
             w.net.plaud.recordings.clear()
