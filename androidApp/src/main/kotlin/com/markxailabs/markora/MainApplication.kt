@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.Log
 import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.work.WakeWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +32,7 @@ class MainApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.sink = { Log.i(TAG, it) } // C-01 Android sink: the Fold run captures `adb logcat -s markora:I`
+        WakeWorker.schedule(this) // D-04: the 30-minute wake (KEEP, so a restart never shifts it)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = track(activity)
             override fun onActivityStarted(activity: Activity) = Unit

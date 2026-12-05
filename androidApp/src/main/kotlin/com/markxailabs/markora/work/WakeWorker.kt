@@ -1,0 +1,67 @@
+package com.markxailabs.markora.work
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.markxailabs.markora.MainApplication
+import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * The Android background wake (D-04, D-30, C-05): WorkManager runs this every 30 minutes on any network and it only
+ * calls [com.markxailabs.markora.app.AppGraph.wake]; the job table is the scheduler of record. No foreground service:
+ * Range resume makes WorkManager's ~10-minute window harmless, so a pass stops at 9 minutes and the next one resumes.
+ * Before consent it opens nothing (D-26). WorkManager reschedules after a reboot by itself.
+ */
+class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext as MainApplication
+        if (app.consentAccepted) withTimeoutOrNull(9.minutes) { app.graph.wake(WakeReason.WORKER) }
+        return Result.success()
+    }
+
+    /** Only used where WorkManager runs work as a foreground service (expedited work before API 31). */
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val app = applicationContext as MainApplication
+        // ponytail: the library's current rows; a just-built graph may not have loaded them yet (n = 0).
+        val n = if (app.consentAccepted) app.graph.library.rows.value.count { it.vaultState in IN_FLIGHT } else 0
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW))
+        val notification = Notification.Builder(app, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(if (n == 1) "Downloading 1 recording" else "Downloading $n recordings")
+            .setOngoing(true)
+            .build()
+        return ForegroundInfo(NOTIFICATION_ID, notification)
+    }
+
+    companion object {
+        const val UNIQUE_NAME = "markora-wake"
+
+        /** UI-SPEC Copywriting Contract: the worker channel (older Android only). */
+        const val CHANNEL_NAME = "Downloads"
+        private const val CHANNEL_ID = "downloads"
+        private const val NOTIFICATION_ID = 1000 // clear of the alert ids (AlertKind ordinals)
+        private val IN_FLIGHT = setOf(VaultState.WAITING, VaultState.DOWNLOADING, VaultState.VERIFYING)
+
+        /** Every app start calls this; KEEP leaves an existing schedule (and its next run time) alone. */
+        fun schedule(ctx: Context) {
+            val request = PeriodicWorkRequestBuilder<WakeWorker>(30, TimeUnit.MINUTES)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+    }
+}
