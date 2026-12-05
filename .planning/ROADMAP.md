@@ -109,12 +109,12 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: 20 plans
+**Plans**: 1/20 plans executed
 
 Plans:
 **Wave 1**
 
-- [ ] 02-01-PLAN.md — Tracer spine on fakes: list → job → download → verified vault → safe; schema v1 export and freeze gate (W1)
+- [x] 02-01-PLAN.md — Tracer spine on fakes: list → job → download → verified vault → safe; schema v1 export and freeze gate (W1)
 - [ ] 02-02-PLAN.md — Shared visual language: AppTheme, glyphs, quiet buttons, state language (W1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -289,7 +289,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
-| 2. Vault and Import | 0/TBD | Not started | - |
+| 2. Vault and Import | 1/20 | In Progress|  |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |

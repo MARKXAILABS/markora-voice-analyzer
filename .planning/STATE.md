@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Phase 2 UI-SPEC approved
-last_updated: "2026-12-05T14:36:52.592Z"
+stopped_at: Completed 02-01-PLAN.md
+last_updated: "2026-12-05T15:03:34.268Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: e297c4a53e14dea972280ffa0457915fc731b882
+state_head: 05456395e654f27eb4c7b9b57df77c6e8099b93b
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 16
+  completed_plans: 17
 ---
 
 # Project State
@@ -29,8 +29,8 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 1 of 20
-Status: Executing Phase 02
+Plan: 2 of 20
+Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
 Progress: [█░░░░░░░░░] 13%
@@ -55,6 +55,11 @@ Progress: [█░░░░░░░░░] 13%
 - Trend: -
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 02 P01 | 23min | 3 tasks | 65 files |
 
 ## Accumulated Context
 
@@ -71,6 +76,10 @@ Recent decisions affecting current work:
 - [Phase 1]: STT default is Deepgram Nova-3 C2 (`language=multi`) with the codemix script policy; ~49.7K tokens per Hinglish hour; basis=public-set, re-scored on real Plaud recordings in Phase 3 (evidence/G2-stt.md).
 - [Phase 1]: Ingest route G1 GO: official Plaud MCP route with own DCR client (evidence/G1-ingest.md). API listed 9 recordings vs 10 in the app; Phase 2 SC-1 must reconcile.
 - [Roadmap]: MVP boundary is the end of Phase 5; Phase 6 opens only after 2 weeks of logged daily use. BLE and public launch are listed under ROADMAP "Later".
+- [Phase 02]: 02-01: jvmCommon wired with explicit dependsOn (A4); hierarchy group did not reach androidMain
+- [Phase 02]: 02-01: Expectation gains optional streamSha256 so commit checks read-back SHA == stream SHA (D-13)
+- [Phase 02]: 02-01: slf4j-api 2.0.20 allowed by a version-pinned Licensee allowDependency (MIT, unmapped URL)
+- [Phase 02]: 02-01: CI gate pending — phase PR full lane must run on a head containing 0545639
 
 ### Pending Todos
 
@@ -104,6 +113,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T11:15:22.807Z
-Stopped at: Phase 2 UI-SPEC approved
-Resume file: .planning/phases/02-vault-and-import/02-UI-SPEC.md
+Last session: 2026-12-05T15:03:34.249Z
+Stopped at: Completed 02-01-PLAN.md
+Resume file: None
