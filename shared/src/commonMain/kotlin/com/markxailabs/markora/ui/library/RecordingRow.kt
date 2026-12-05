@@ -52,7 +52,11 @@ data class RecordingRowModel(
     val progressPct: Int?,
     val remoteGone: Boolean,
     val folderId: String?,
-)
+) {
+    // T-12: state strings reach crash reports and logs; the title (user data) never does. Add new fields here too.
+    override fun toString() = "RecordingRowModel(id=$id, title=****, recordedAtMs=$recordedAtMs, durationMs=$durationMs, " +
+        "source=$source, vaultState=$vaultState, progressPct=$progressPct, remoteGone=$remoteGone, folderId=$folderId)"
+}
 
 /** Locale and time-zone aware date text (system 12/24 h). The shell provides the platform one (java.time). */
 interface DateText {

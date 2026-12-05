@@ -87,7 +87,9 @@ class LibraryActions(
 )
 
 /** One refused file: the sanitised name and its one line of copy (C-11). */
-data class RefusedFile(val name: String, val reason: String)
+data class RefusedFile(val name: String, val reason: String) {
+    override fun toString() = "RefusedFile(name=****, reason=$reason)" // T-12: never the file name
+}
 
 /** One import batch's result, as the snackbar reads it (E9: one snackbar per batch). */
 data class ImportNotice(
@@ -97,7 +99,11 @@ data class ImportNotice(
     val title: String?,
     val recordingId: String?,
     val refused: List<RefusedFile>,
-)
+) {
+    // T-12: never the title; the refused list prints through RefusedFile's own redacted toString.
+    override fun toString() = "ImportNotice(total=$total, imported=$imported, alreadyInLibrary=$alreadyInLibrary, " +
+        "title=${title?.let { "****" }}, recordingId=$recordingId, refused=$refused)"
+}
 
 /** UI-SPEC "Import (snackbars; one per batch)". */
 fun importMessage(n: ImportNotice): String {
