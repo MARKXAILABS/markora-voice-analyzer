@@ -3,7 +3,6 @@ package com.markxailabs.markora.ui.library
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +16,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,11 +52,10 @@ import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.alerts.AlertAction
 import com.markxailabs.markora.ui.alerts.AlertBanners
+import com.markxailabs.markora.ui.alerts.SyncStrip
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.Space
-import com.markxailabs.markora.ui.TabularNumbers
-import com.markxailabs.markora.ui.settings.relativeTime
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -138,8 +135,6 @@ fun importAction(n: ImportNotice): String? = when {
     else -> null
 }
 
-private fun plural(n: Int) = if (n == 1) "1 recording" else "$n recordings"
-
 const val LIBRARY_LIST_TAG = "library-list"
 
 /**
@@ -157,7 +152,10 @@ fun LibraryScreen(
     importNotices: Flow<ImportNotice> = emptyFlow(),
     listState: LazyListState = rememberLazyListState(),
     banners: @Composable () -> Unit = { AlertBanners(state.alerts, actions::forAlert, compact = compact) },
-    syncStrip: @Composable () -> Unit = { SyncStrip(state, actions.onSyncNow) },
+    syncStrip: @Composable () -> Unit = {
+        val safe = state.rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE }
+        SyncStrip(state.syncing, state.lastSyncedAtMs, state.nowMs, state.rows.size, safe, actions.onSyncNow)
+    },
 ) {
     val snackbars = remember { SnackbarHostState() }
     var refused by remember { mutableStateOf<List<RefusedFile>?>(null) }
@@ -255,38 +253,6 @@ private fun FiltersButton(count: Int, compact: Boolean, onClick: () -> Unit) {
         ) {
             IconButton(onClick = onClick) { Icon(Glyphs.FilterList, contentDescription = full) }
         }
-    }
-}
-
-/**
- * The minimal sync status strip (UI-SPEC "Sync status strip": Running and OK). 02-10's SyncStrip replaces it
- * through the [LibraryScreen] `syncStrip` slot with the offline / 429 / not-connected lines.
- */
-@Composable
-fun SyncStrip(state: LibraryUiState, onSyncNow: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    val label = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.sm),
-    ) {
-        if (state.syncing) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text("Syncing…", style = label, color = c.onSurfaceVariant)
-        } else if (state.lastSyncedAtMs != null) {
-            val safe = state.rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE }
-            Text(
-                "Synced ${relativeTime(state.lastSyncedAtMs, state.nowMs)} · ${plural(state.rows.size)} · $safe safe",
-                style = label,
-                color = c.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        QuietButton(onClick = onSyncNow, label = "Sync now")
     }
 }
 

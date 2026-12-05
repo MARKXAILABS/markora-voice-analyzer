@@ -18,7 +18,6 @@ import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.settings.KeyTestClient
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.sync.SyncEngine
-import com.markxailabs.markora.sync.SyncOutcome
 import com.markxailabs.markora.vault.DownloadJob
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.client.engine.HttpClientEngine
@@ -97,11 +96,10 @@ class AppGraph(
             }
             if (platform.secretStore.get(SecretKey.PLAUD_GRANT) is SecretRead.Present) {
                 library.syncStarted()
-                var completed: Long? = null
                 try {
-                    if (syncEngine.syncOnce() != SyncOutcome.INCOMPLETE) completed = clock.nowMs() // a complete list
+                    syncEngine.syncOnce() // every outcome lands in sync_state, which the library reads
                 } finally {
-                    library.syncFinished(completed)
+                    library.syncFinished()
                 }
             }
             jobRunner.runDue()

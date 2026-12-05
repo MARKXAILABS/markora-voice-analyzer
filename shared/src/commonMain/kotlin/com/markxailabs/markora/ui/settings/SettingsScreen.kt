@@ -46,6 +46,7 @@ import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
+import com.markxailabs.markora.ui.library.LocalDateText
 
 enum class KeyStatusKind { NO_KEY, NOT_TESTED, TESTING, WORKS, LIMITED, REJECTED, UNREACHABLE, STORAGE_LOCKED }
 
@@ -60,11 +61,43 @@ enum class AccountState { NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT }
 /** [maskedAccount] arrives already masked (e.g. "a•••@gmail.com"); [region] is display only (D-01). */
 data class AccountRow(val state: AccountState, val maskedAccount: String? = null, val region: String? = null)
 
+/**
+ * Sync details (C-13, D-06): every number is a DB query. [plaudTotal] is what the last complete list reported
+ * (null before one); [lastOutcome] the C-07 `sync_state.lastOutcome` name.
+ */
+data class SyncDetails(
+    val plaudTotal: Int?,
+    val inLibrary: Int,
+    val safe: Int,
+    val noLongerListed: Int,
+    val duplicatesHidden: Int,
+    val lastOutcome: String?,
+    val lastCompletedAtMs: Long?,
+)
+
+/** UI-SPEC Settings › Sync details: the last outcome as a word. */
+fun syncOutcomeWord(outcome: String?): String? = when (outcome) {
+    "OK" -> "OK"
+    "ZERO_ALERT" -> "Zero alert"
+    "EMPTY_UNCONFIRMED" -> "Unconfirmed empty"
+    "DROP_ALERT" -> "Drop alert"
+    "MISMATCH" -> "Count mismatch"
+    "INCOMPLETE" -> "Incomplete"
+    else -> null
+}
+
+/** The five counts as numerals, in the UI-SPEC order; a total not yet known reads "–". */
+fun syncCountsLine(d: SyncDetails): String =
+    "Plaud lists ${d.plaudTotal ?: "–"} · In library ${d.inLibrary} · Safe ${d.safe} · " +
+        "No longer listed ${d.noLongerListed} · Duplicates hidden ${d.duplicatesHidden}"
+
 data class SettingsUiState(
     val plaud: AccountRow,
     val keys: List<ProviderKeyRow>,
     val isMac: Boolean,
     val nowMs: Long,
+    /** Null while no Plaud account has ever synced on this device. */
+    val syncDetails: SyncDetails? = null,
 )
 
 /** Every act the hosts wire (02-08 SettingsController). [onSaveKey] gets the pasted text; it never enters state. */
@@ -78,6 +111,7 @@ class SettingsActions(
 )
 
 const val SETTINGS_COLUMN_TAG = "settings-column"
+const val SYNC_DETAILS_TAG = "sync-details"
 
 /** UI-SPEC "Key status words"; TESTING is the in-flight word beside the spinner. */
 fun keyStatusWord(kind: KeyStatusKind, provider: Provider): String = when (kind) {
@@ -160,7 +194,7 @@ private val TESTED_KINDS = setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED, Key
 /**
  * Settings (UI-SPEC Layout › Settings, E7): one scrolling column, max 640 dp, centred; one card per
  * section. Stateless: only dialog visibility and the key being typed live here, so a pasted key never
- * reaches [SettingsUiState] (D-28). Sync details (02-10) and Google Drive (02-15) join later.
+ * reaches [SettingsUiState] (D-28). Sync details (02-10) sit under the Plaud row; Google Drive (02-15) joins later.
  */
 @Composable
 fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: Modifier = Modifier) {
@@ -176,7 +210,10 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
             Modifier.widthIn(max = 640.dp).fillMaxWidth().testTag(SETTINGS_COLUMN_TAG).padding(Space.md),
             verticalArrangement = Arrangement.spacedBy(Space.xl),
         ) {
-            Section("Accounts") { PlaudRow(state.plaud, actions, onDisconnect = { confirmDisconnect = true }) }
+            Section("Accounts") {
+                PlaudRow(state.plaud, actions, onDisconnect = { confirmDisconnect = true })
+                state.syncDetails?.let { SyncDetailsBlock(it) }
+            }
             Section("Provider keys") {
                 for (row in state.keys) {
                     KeyRow(row, state.nowMs, actions, onEnter = { entryFor = row }, onRemove = { removeFor = row.provider })
@@ -283,6 +320,21 @@ private fun PlaudRow(row: AccountRow, actions: SettingsActions, onDisconnect: ()
         if (row.state != AccountState.NOT_CONNECTED) {
             Text("Disconnecting keeps every recording and its audio.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/** UI-SPEC Settings › Sync details: the five counts as numerals, the last complete list's time and the outcome word. */
+@Composable
+private fun SyncDetailsBlock(d: SyncDetails) {
+    val c = MaterialTheme.colorScheme
+    val label = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
+    Column(Modifier.fillMaxWidth().testTag(SYNC_DETAILS_TAG), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Text("Sync details", style = MaterialTheme.typography.bodyLarge)
+        Text(syncCountsLine(d), style = label)
+        d.lastCompletedAtMs?.let {
+            Text("Last complete list: ${LocalDateText.current.dateTime(it)}", style = label, color = c.onSurfaceVariant)
+        }
+        syncOutcomeWord(d.lastOutcome)?.let { Text("Last outcome: $it", style = label, color = c.onSurfaceVariant) }
     }
 }
 

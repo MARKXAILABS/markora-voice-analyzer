@@ -126,6 +126,152 @@ class SyncGuardTest {
         assertTrue(state.lastListMetaJson!!.contains("\"seen\":0"))
     }
 
+    /** D-06: a list that would mark 4 of 10 as missing (> max(3, 20 %)) changes nothing and records DROP_ALERT. */
+    @Test
+    fun dropAboveThreshold() = world {
+        seedSafe(10)
+        val before = snapshot()
+        plaud.recordings.retainAll { it.fileId in recs(6).map { r -> r.fileId } }
+
+        assertEquals(SyncOutcome.DROP_ALERT, sync.syncOnce())
+
+        assertEquals(before, snapshot(), "a drop list changed a row, a job, a blob or a vault file")
+        val state = assertNotNull(db.syncStateDao().get(accountId))
+        assertTrue(state.lastListMetaJson!!.contains("\"missing\":4"), "the would-go count is kept for the banner")
+        for (r in recs(10)) assertEquals(0, db.recordingDao().getById(id(r.fileId))!!.missedListCount)
+    }
+
+    /** D-06: exactly the limit (3 of 10) is applied: three first misses, nothing marked gone, audio untouched. */
+    @Test
+    fun dropAtThreshold() = world {
+        seedSafe(10)
+        val blobs = rows("audio_blob")
+        plaud.recordings.retainAll { it.fileId in recs(7).map { r -> r.fileId } }
+
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+
+        for (r in recs(10)) {
+            val rec = db.recordingDao().getById(id(r.fileId))!!
+            assertEquals(if (r.fileId in recs(7).map { it.fileId }) 0 else 1, rec.missedListCount, r.fileId)
+            assertNull(rec.remoteGoneAtMs, "one miss never marks a recording gone")
+        }
+        assertEquals(blobs, rows("audio_blob"))
+        assertEquals(10, db.recordingDao().safeRecordingIds().size)
+    }
+
+    /** D-06 two-miss rule: gone only after a second complete list without it; reappearing resets both fields. */
+    @Test
+    fun twoMissRule() = world {
+        seedSafe(5)
+        val f1 = id("f1")
+        val f1Rec = plaud.recordings.first { it.fileId == "f1" }
+        plaud.recordings.remove(f1Rec)
+
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        db.recordingDao().getById(f1)!!.let {
+            assertEquals(1, it.missedListCount)
+            assertNull(it.remoteGoneAtMs, "first miss: not gone")
+        }
+
+        clock.now += 60_000
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        db.recordingDao().getById(f1)!!.let {
+            assertEquals(2, it.missedListCount)
+            assertEquals(clock.now, it.remoteGoneAtMs, "second miss: no longer listed")
+            assertNotNull(it.audioSha256, "audio is kept")
+        }
+        assertTrue(f1 in db.recordingDao().safeRecordingIds(), "a gone recording stays safe and in the vault")
+        assertEquals(listOf("f2", "f3", "f4", "f5"), db.recordingDao().knownPlaudIds(accountId))
+
+        plaud.recordings.add(0, f1Rec)
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        db.recordingDao().getById(f1)!!.let {
+            assertEquals(0, it.missedListCount, "reappearing resets the miss counter")
+            assertNull(it.remoteGoneAtMs, "reappearing clears no longer listed")
+        }
+    }
+
+    /** D-06: the first-ever complete list returning zero is EMPTY_UNCONFIRMED (not an alert, not OK); no row. */
+    @Test
+    fun emptyFirstSync() = world {
+        assertEquals(SyncOutcome.EMPTY_UNCONFIRMED, sync.syncOnce())
+        assertEquals("EMPTY_UNCONFIRMED", outcome())
+        assertEquals(emptyList(), rows("recording"))
+        assertEquals(SyncOutcome.EMPTY_UNCONFIRMED, sync.syncOnce(), "still unconfirmed while Plaud has listed nothing")
+        plaud.recordings += recs(1)
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+    }
+
+    /** C-07: Plaud's own total (11) differs from the items returned (9): MISMATCH, and the list is still applied. */
+    @Test
+    fun mismatch() = world {
+        seedSafe(10)
+        plaud.recordings.removeAll { it.fileId == "f10" }
+        plaud.reportedTotal = 11
+
+        assertEquals(SyncOutcome.MISMATCH, sync.syncOnce())
+
+        val state = assertNotNull(db.syncStateDao().get(accountId))
+        assertEquals("MISMATCH", state.lastOutcome)
+        assertEquals(11, state.lastRemoteCount, "Plaud's total is what Sync details shows")
+        assertEquals(11, state.maxRemoteCount)
+        assertEquals(1, db.recordingDao().getById(id("f10"))!!.missedListCount, "the list was applied beside the alert")
+        assertEquals(0, db.recordingDao().getById(id("f1"))!!.missedListCount)
+
+        plaud.reportedTotal = 9
+        assertEquals(SyncOutcome.OK, sync.syncOnce(), "equal counts: no mismatch")
+    }
+
+    /** D-01, T-02-10-4: a different Plaud account blocks sync before any write; nothing is listed. */
+    @Test
+    fun differentAccount() = world {
+        seedSafe(3)
+        val before = snapshot()
+        val accountsBefore = rows("source_account")
+        val other = FakePlaud(bearer = TOKEN, s3Host = s3.host, userId = "u2").apply { recordings += recs(5, from = 20) }
+        val otherNet = FakeNet(other, s3)
+        val otherSync = SyncEngine(db, PlaudMcpClient(HttpClients(otherNet.engine), StaticPlaudAuth(TOKEN, "u2")), clock)
+
+        assertEquals(SyncOutcome.INCOMPLETE, otherSync.syncOnce())
+
+        assertEquals("DIFFERENT_ACCOUNT", db.syncStateDao().get(accountId)?.lastErrorKind)
+        assertEquals(before, snapshot(), "a row was written for the other account")
+        assertEquals(accountsBefore, rows("source_account"), "the other account was bound")
+        assertNull(db.syncStateDao().get(Ids.fromNaturalKey("plaud-account:u2")))
+        assertEquals(0, otherNet.log.count { it.body.contains("list_recordings") }, "the other account was listed")
+        assertEquals(SyncFailure("DIFFERENT_ACCOUNT", 0), otherSync.lastFailure.value)
+    }
+
+    /** D-06, D-14: across zero, drop, miss, gone, mismatch and reappear lists, no audio byte or blob row changes. */
+    @Test
+    fun audioNeverTouched() = world {
+        seedSafe(10)
+        val vault = vaultFiles()
+        val blobs = rows("audio_blob")
+        val shas = recs(10).associate { it.fileId to db.recordingDao().getById(id(it.fileId))!!.audioSha256 }
+        val all = plaud.recordings.toList()
+        suspend fun check(step: String) {
+            assertEquals(vault, vaultFiles(), "vault changed after $step")
+            assertEquals(blobs, rows("audio_blob"), "audio_blob changed after $step")
+            for ((f, sha) in shas) assertEquals(sha, db.recordingDao().getById(id(f))!!.audioSha256, "$f audio after $step")
+            assertEquals(10, rows("recording").size, "a row disappeared after $step")
+        }
+        fun list(vararg keep: Int) {
+            plaud.recordings.clear()
+            plaud.recordings += all.filter { r -> keep.any { "f$it" == r.fileId } }
+        }
+        list(); assertEquals(SyncOutcome.ZERO_ALERT, sync.syncOnce()); check("zero")
+        list(1, 2, 3, 4, 5); assertEquals(SyncOutcome.DROP_ALERT, sync.syncOnce()); check("drop")
+        list(1, 2, 3, 4, 5, 6, 7, 8); assertEquals(SyncOutcome.OK, sync.syncOnce()); check("first miss")
+        assertEquals(SyncOutcome.OK, sync.syncOnce()); check("second miss (gone)")
+        assertEquals((1..8).map { "f$it" }.sorted(), db.recordingDao().knownPlaudIds(accountId), "f9 and f10 are no longer listed")
+        plaud.reportedTotal = 12
+        assertEquals(SyncOutcome.MISMATCH, sync.syncOnce()); check("mismatch")
+        plaud.reportedTotal = null
+        list(1, 2, 3, 4, 5, 6, 7, 8, 9, 10); assertEquals(SyncOutcome.OK, sync.syncOnce()); check("reappear")
+        assertEquals(10, db.recordingDao().knownPlaudIds(accountId).size, "every recording is listed again")
+    }
+
     private companion object {
         const val TOKEN = "at_guard_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)
     }

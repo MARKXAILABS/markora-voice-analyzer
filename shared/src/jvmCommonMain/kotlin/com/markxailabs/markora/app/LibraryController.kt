@@ -119,8 +119,9 @@ class LibraryController(
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
 
-    private val _lastSyncedAtMs = MutableStateFlow<Long?>(null)
-    val lastSyncedAtMs: StateFlow<Long?> = _lastSyncedAtMs.asStateFlow()
+    /** The last COMPLETE list's time, from `sync_state` (survives a restart; C-07). */
+    val lastSyncedAtMs: StateFlow<Long?> = syncState.map { it?.lastCompletedAtMs }
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _selected = MutableStateFlow<String?>(null)
     val selected: StateFlow<String?> = _selected.asStateFlow()
@@ -198,9 +199,8 @@ class LibraryController(
         _syncing.value = true
     }
 
-    internal fun syncFinished(completedAtMs: Long?) {
+    internal fun syncFinished() {
         _syncing.value = false
-        if (completedAtMs != null) _lastSyncedAtMs.value = completedAtMs
     }
 
     private suspend fun notice(sources: List<ImportSource>, outcomes: List<ImportOutcome>): ImportNotice {

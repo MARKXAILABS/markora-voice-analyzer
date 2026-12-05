@@ -94,7 +94,15 @@ class DownloadJob(
         phase(job, "VERIFYING")
         val staging = vault.stagingFile(recordingId)
         val expect = Expectation(fetched.total, fetched.etag, rec.durationMs, SourceKind.PLAUD, fetched.sha256)
-        val committed = when (val r = vault.commit(staging, expect)) {
+        val result = vault.commit(staging, expect)
+        // C-01 `FACT O-5 etag_plain_md5`: only when a plain 32-hex ETag was actually compared with the bytes' MD5.
+        if (fetched.etag?.trim()?.trim('"')?.lowercase()?.matches(PLAIN_ETAG) == true) {
+            when {
+                result is CommitResult.Committed -> AppLog.fact("O-5 etag_plain_md5", "yes")
+                (result as CommitResult.Rejected).reason == RejectReason.ETAG_MISMATCH -> AppLog.fact("O-5 etag_plain_md5", "no")
+            }
+        }
+        val committed = when (val r = result) {
             is CommitResult.Rejected -> {
                 vault.quarantine(staging, r.reason)
                 db.jobDao().setRemoteRef(job.id, null, clock.nowMs())
@@ -193,6 +201,7 @@ class DownloadJob(
 
     private suspend fun receive(job: JobEntity, id: String, resp: HttpResponse, have: Long, etag: String?): Fetch {
         val status = resp.status.value
+        if (have > 0 && (status == 206 || status == 200)) AppLog.fact("O-5 range_status", status.toString()) // C-01, resumed GET
         val append: Boolean
         val total: Long
         val etagNow: String?
@@ -296,5 +305,6 @@ class DownloadJob(
         const val PROGRESS_EVERY = 256L * 1024
         val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         val UNSATISFIABLE = Regex("""bytes \*/(\d+)""")
+        val PLAIN_ETAG = Regex("[0-9a-f]{32}")
     }
 }

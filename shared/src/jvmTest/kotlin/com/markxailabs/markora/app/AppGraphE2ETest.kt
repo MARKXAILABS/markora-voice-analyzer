@@ -258,6 +258,7 @@ class AppGraphE2ETest {
         AppLog.sink = { lines += it }
         try {
             runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            lines.clear() // the wake's own sync/download FACT lines (02-10 C-01 producers) are not this test's subject
             val id = w.graph.library.rows.value.single().id
             val player = FakePlayer()
             fun facts() = lines.filter { it.startsWith("FACT ") }

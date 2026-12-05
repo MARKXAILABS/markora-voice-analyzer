@@ -10,6 +10,7 @@ import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SyncStateEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.plaud.PlaudError
 import com.markxailabs.markora.plaud.PlaudListMeta
 import com.markxailabs.markora.plaud.PlaudPage
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.atomic.AtomicReference
@@ -148,6 +151,10 @@ class SyncEngine(
             }
         }
         _lastFailure.value = null
+        // C-01 FACT producers: counts and key NAMES only, never a value, id or title.
+        AppLog.fact("O-2 list_total", seen.size.toString())
+        AppLog.fact("PAGE limit_accepted", PlaudConstants.LIST_PAGE_SIZE.toString()) // page 1 came back with no tool error
+        AppLog.fact("O-2 coverage", coverageKeys(meta))
         AppLog.event("sync", "outcome" to outcome.name, "seen" to seen.size, "missing" to missing, "pages" to pages)
         return outcome
     }
@@ -210,6 +217,20 @@ class SyncEngine(
 
     companion object {
         const val DIFFERENT_ACCOUNT = "DIFFERENT_ACCOUNT"
+
+        /**
+         * `FACT O-2 coverage` (C-01): the key names of the list's `coverage` and `sources` (an object's keys, or the
+         * keys of an array's objects), sorted and comma-joined; primitive values are never read. "none" when empty.
+         */
+        fun coverageKeys(meta: PlaudListMeta): String {
+            fun keys(el: JsonElement): List<String> = when (el) {
+                is JsonObject -> el.keys.toList()
+                is JsonArray -> el.flatMap { (it as? JsonObject)?.keys ?: emptySet() }
+                else -> emptyList()
+            }
+            val names = listOfNotNull(meta.coverageJson, meta.sourcesJson).flatMap { keys(Json.parseToJsonElement(it)) }
+            return names.distinct().sorted().joinToString(",").ifEmpty { "none" }
+        }
 
         /**
          * `lastListMetaJson` (D-06): the raw `schema_version`, `coverage` and `sources` for the O-2 explanation, plus

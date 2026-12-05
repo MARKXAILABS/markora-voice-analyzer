@@ -19,6 +19,7 @@ import com.markxailabs.markora.ui.settings.KeyStatusKind
 import com.markxailabs.markora.ui.settings.ProviderKeyRow
 import com.markxailabs.markora.ui.settings.SettingsActions
 import com.markxailabs.markora.ui.settings.SettingsUiState
+import com.markxailabs.markora.ui.settings.SyncDetails
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -60,8 +61,15 @@ class SettingsController(
         }
     }
 
-    val state: StateFlow<SettingsUiState> = combine(keys, plaudAuth.state, library.plaudRegion, ticks) { k, auth, region, _ ->
-        SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs())
+    /** Sync details (C-13, D-06): Plaud's total from the last complete list, the rest DB counts; null before any sync. */
+    val syncDetails: StateFlow<SyncDetails?> = combine(library.syncState, library.plaudCounts) { st, counts ->
+        counts?.let {
+            SyncDetails(st?.lastRemoteCount, it.inLibrary, it.safe, it.noLongerListed, it.duplicatesHidden, st?.lastOutcome, st?.lastCompletedAtMs)
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    val state: StateFlow<SettingsUiState> = combine(keys, plaudAuth.state, library.plaudRegion, ticks, syncDetails) { k, auth, region, _, sync ->
+        SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs(), syncDetails = sync)
     }.stateIn(scope, SharingStarted.Eagerly, SettingsUiState(AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs()))
 
     val actions = SettingsActions(

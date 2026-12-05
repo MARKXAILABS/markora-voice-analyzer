@@ -58,6 +58,21 @@ class FakePlaud(
 
     val recordings = mutableListOf<Rec>()
     var pageSize = 100
+
+    /** 02-10: the list's own `total` (absent when null): a value other than the items returned is a MISMATCH. */
+    @Volatile var reportedTotal: Int? = null
+
+    /** 02-10: every `list_recordings` call waits this long first (concurrency probes). */
+    @Volatile var listDelayMs = 0L
+
+    /** 02-10: a `list_recordings` call for this cursor drops the connection (a sync interrupted mid-list). */
+    @Volatile var failListAtCursor: String? = null
+
+    /**
+     * 02-10: `list_recordings` answers `isError: true` with this `structuredContent.error.code` and a raw message
+     * that carries [SENTINEL_KEY], so any path that shows or logs provider text is caught.
+     */
+    @Volatile var listToolError: String? = null
     private val session = "sess-7f1c"
 
     fun presignedUrl(fileId: String) =
@@ -88,7 +103,15 @@ class FakePlaud(
                 putJsonObject("capabilities") { }
                 putJsonObject("serverInfo") { put("name", "fake-plaud") }
             }
-            "tools/call" -> tool(msg["params"]!!.jsonObject)
+            "tools/call" -> {
+                val params = msg["params"]!!.jsonObject
+                if (params["name"]!!.jsonPrimitive.content == "list_recordings") {
+                    if (listDelayMs > 0) delay(listDelayMs)
+                    val cursor = params["arguments"]?.jsonObject?.get("cursor")?.jsonPrimitive?.content
+                    if (cursor != null && cursor == failListAtCursor) throw IOException("connection reset")
+                }
+                tool(params)
+            }
             else -> return respond("", HttpStatusCode.BadRequest)
         }
         val reply = buildJsonObject {
@@ -111,6 +134,18 @@ class FakePlaud(
                 put("region", "ap-southeast-1")
             }
             "list_recordings" -> {
+                listToolError?.let { code ->
+                    return buildJsonObject {
+                        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", "upstream said $SENTINEL_KEY") }) })
+                        put("isError", true)
+                        putJsonObject("structuredContent") {
+                            putJsonObject("error") {
+                                put("code", code)
+                                put("message", "rejected key $SENTINEL_KEY")
+                            }
+                        }
+                    }
+                }
                 val limit = args["limit"]!!.jsonPrimitive.int.coerceAtMost(pageSize)
                 val start = args["cursor"]?.jsonPrimitive?.content?.toInt() ?: 0
                 val page = recordings.drop(start).take(limit)
@@ -129,6 +164,7 @@ class FakePlaud(
                         })
                     })
                     if (next < recordings.size) put("next_cursor", next.toString())
+                    reportedTotal?.let { put("total", it) }
                     putJsonObject("coverage") { put("complete", next >= recordings.size) }
                     putJsonArray("sources") { add(JsonPrimitive("note")) }
                 }
@@ -172,6 +208,7 @@ class FakePlaud(
 
     companion object {
         const val HOST = "mcp.plaud.ai"
+        const val SENTINEL_KEY = com.markxailabs.markora.privacy.SENTINEL_KEY
     }
 }
 
