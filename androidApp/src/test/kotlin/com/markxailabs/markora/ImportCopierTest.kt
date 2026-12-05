@@ -7,6 +7,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 class ImportCopierTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -63,6 +68,26 @@ class ImportCopierTest {
         for (s in listOf("file", "FILE", "android.resource", "http", "CONTENT", "", null)) {
             assertFalse("scheme $s must be refused", isShareableScheme(s))
         }
+    }
+
+    @Test fun importStatusReportsSuccessAndFailure() = runBlocking {
+        val log = mutableListOf<String>()
+        val r = Imported(File("x"), 3, "ab")
+        val ok = importStatus("audio/mpeg", { log += "I $it" }, { log += "W $it" }) { "n.mp3" to r }
+        assertEquals("Imported n.mp3\n3 bytes\nSHA-256 ab", ok)
+        val bad = importStatus("audio/mpeg", { log += "I $it" }, { log += "W $it" }) { throw java.io.IOException() }
+        assertEquals("Import failed (IOException).", bad)
+        assertEquals(listOf("I IMPORT_OK mime=audio/mpeg bytes=3 sha256=ab", "W IMPORT_FAIL IOException"), log)
+    }
+
+    @Test fun cancelledImportIsRethrownNotLoggedAsFailure() = runBlocking {
+        val log = mutableListOf<String>()
+        var result: String? = null
+        val job = launch { result = importStatus("audio/mpeg", { log += it }, { log += it }) { awaitCancellation() } }
+        yield()
+        job.cancelAndJoin()
+        assertEquals(emptyList<String>(), log) // no false IMPORT_FAIL
+        assertEquals(null, result)
     }
 
     @Test fun copyRefusesUnsafeExtension() {
