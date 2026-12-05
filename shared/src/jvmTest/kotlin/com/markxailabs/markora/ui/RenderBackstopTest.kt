@@ -155,7 +155,8 @@ class RenderBackstopTest {
     /**
      * Line boxes are at least 1.2 x the font size (the 24sp/16sp and 28sp/22sp UI-SPEC pairs leave matra room):
      * the laid-out height per line and every baseline-to-baseline step. Skiko's getLineTop/getLineBottom read
-     * top == bottom (measured in this plan), so they are not used; the box height and baselines are.
+     * top == bottom (measured in this plan), so the box height, baselines and declared line height carry the checks;
+     * getLineBottom is only a secondary bound on an ellipsized last line.
      */
     private fun TextLayoutResult.roomyLines(what: String) {
         val font = layoutInput.style.fontSize.value // sp == px at density 1, font scale 1
@@ -164,7 +165,21 @@ class RenderBackstopTest {
             val step = getLineBaseline(i) - getLineBaseline(i - 1)
             assertTrue(step >= 1.2f * font, "$what: line $i is $step px below line ${i - 1} for a $font px font")
         }
-        assertFalse(didOverflowHeight, "$what: the last line box is clipped")
+        val last = lineCount - 1
+        val ellipsized = isLineEllipsized(last)
+        val facts = "$lineCount lines, ellipsized=$ellipsized, box ${size.height} px"
+        if (!ellipsized) {
+            assertFalse(didOverflowHeight, "$what: the last line box is clipped ($facts)")
+        } else {
+            // UI-SPEC E6 overflow: "up to 3 lines then ellipsis". maxLines truncation sets didOverflowHeight by design,
+            // so the contract here is that the LAST VISIBLE line box still fits inside the measured box (no cropped
+            // matras or descenders on line 3). Skiko's getLineBottom is unreliable (top == baseline, measured
+            // 2026-12-06: line 0 t=23 b=31 bl=23.5), so the declared line height bounds it as well.
+            val lineHeight = layoutInput.style.lineHeight.value // sp == px at density 1
+            assertTrue(lineHeight > 0f, "$what: the style declares no line height ($facts)")
+            assertTrue(lineCount * lineHeight <= size.height + 0.5f, "$what: line ${last + 1} box (${lineCount * lineHeight} px by line height) is clipped ($facts)")
+            assertTrue(getLineBottom(last) <= size.height + 0.5f, "$what: line ${last + 1} bottom ${getLineBottom(last)} px is outside the box ($facts)")
+        }
     }
 
     /**
