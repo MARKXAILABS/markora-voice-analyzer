@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-20-PLAN.md
-last_updated: "2026-12-05T17:53:03.771Z"
+stopped_at: Completed 02-10-PLAN.md
+last_updated: "2026-12-05T18:28:02.158Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 66d6a9edc7cc1a143dcba0a57c934ef512d074f0
+state_head: 1a67ca2da25708a6c2650f8439c456b4c9be5b6e
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 26
+  completed_plans: 27
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 11 of 20
+Plan: 12 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -69,6 +69,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P08 | 22min | 2 tasks | 27 files |
 | Phase 02 P09 | 15min | 2 tasks | 8 files |
 | Phase 02 P20 | 14min | 3 tasks | 20 files |
+| Phase 02 P10 | 26 min | 3 tasks | 26 files |
 
 ## Accumulated Context
 
@@ -113,6 +114,8 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-20: SettingsController takes plaudAuth as PlaudTokenManager (disconnect lives only there); same C-13 position
 - [Phase 02]: 02-20: destructive confirms go only through AppTheme.ConfirmDialog (safe button focused on open); ConfirmDialogFocusTest pins the census
 - [Phase 02]: 02-20: controller state types holding user data redact title/name in toString (T-12)
+- [Phase 02]: 02-10: sync guards decide on a pre-list known-set snapshot and apply in one write transaction; INCOMPLETE page held in memory (no v1 column)
+- [Phase 02]: 02-10: Plaud folder mirror runs only after an applied list; a user's move (folderHlc) always wins; mirror failure is non-fatal (lastErrorKind)
 
 ### Pending Todos
 
@@ -146,6 +149,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T17:53:03.750Z
-Stopped at: Completed 02-20-PLAN.md
+Last session: 2026-12-05T18:28:02.137Z
+Stopped at: Completed 02-10-PLAN.md
 Resume file: None

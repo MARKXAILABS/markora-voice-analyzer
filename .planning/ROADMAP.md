@@ -109,7 +109,7 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: 10/20 plans executed
+**Plans**: 11/20 plans executed
 
 Plans:
 **Wave 1**
@@ -136,7 +136,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 02-10-PLAN.md — Trustworthy sync: complete-list guards, lasting alerts, two-miss rule, MCP drift, folder mirror (W5)
+- [x] 02-10-PLAN.md — Trustworthy sync: complete-list guards, lasting alerts, two-miss rule, MCP drift, folder mirror (W5)
 - [ ] 02-11-PLAN.md — Mac host: Keychain, loopback sign-in, tray and timer, drag-drop/Cmd+O; real-account run (W5)
 - [ ] 02-12-PLAN.md — Android host: Keystore, Custom Tabs, backup exclusion, wake worker; real-account run on the Fold (W5)
 
@@ -289,7 +289,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
-| 2. Vault and Import | 10/20 | In Progress|  |
+| 2. Vault and Import | 11/20 | In Progress|  |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
