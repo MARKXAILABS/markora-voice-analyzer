@@ -29,18 +29,19 @@ enum class DecodePath { CONCENTUS_OPUS, AUDIOTOOLBOX }
 /**
  * Routing by the vault extension (C-11 ext) plus the codec inside an Ogg container: Opus and Vorbis are
  * both stored as `.ogg`, so `ogg`/`opus` files go to Concentus only when the first packet is `OpusHead`;
- * every other file (Vorbis included) goes to AudioToolbox. 02-11's decode check reuses this choice.
+ * every other file (Vorbis included) goes to AudioToolbox. [ext] defaults to the file name's extension; the
+ * decode check (02-11) passes the sniffed one, because a staging file is named `.part` (C-11).
  */
-fun decodePathFor(path: Path): DecodePath {
-    val ext = path.fileName.toString().substringAfterLast('.', "").lowercase()
-    return if ((ext == "ogg" || ext == "opus") && firstPacketIsOpusHead(path)) DecodePath.CONCENTUS_OPUS
+fun decodePathFor(path: Path, ext: String = extOf(path)): DecodePath =
+    if ((ext == "ogg" || ext == "opus") && firstPacketIsOpusHead(path)) DecodePath.CONCENTUS_OPUS
     else DecodePath.AUDIOTOOLBOX
+
+fun openDecoder(path: Path, ext: String = extOf(path)): PcmDecoder = when (decodePathFor(path, ext)) {
+    DecodePath.CONCENTUS_OPUS -> OpusDecoder(path)
+    DecodePath.AUDIOTOOLBOX -> AudioToolboxDecoder(path) // AudioFile detects the container from the bytes (a `.part` name too)
 }
 
-fun openDecoder(path: Path): PcmDecoder = when (decodePathFor(path)) {
-    DecodePath.CONCENTUS_OPUS -> OpusDecoder(path)
-    DecodePath.AUDIOTOOLBOX -> AudioToolboxDecoder(path)
-}
+private fun extOf(path: Path): String = path.fileName.toString().substringAfterLast('.', "").lowercase()
 
 /** True when the file starts with an Ogg page whose first packet begins with `OpusHead` (RFC 7845 §5.1). */
 private fun firstPacketIsOpusHead(path: Path): Boolean = RandomAccessFile(path.toFile(), "r").use { f ->

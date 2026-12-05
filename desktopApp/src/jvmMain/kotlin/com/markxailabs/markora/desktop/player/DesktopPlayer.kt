@@ -1,5 +1,6 @@
 package com.markxailabs.markora.desktop.player
 
+import com.markxailabs.markora.importer.AudioSniffer
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
@@ -290,8 +291,8 @@ class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataL
     companion object {
         const val MIN_SPEED = 0.75f
         const val MAX_SPEED = 2.0f
-        /** The vault's extensions (C-04 `VaultStore.EXTS`, C-11) plus `.opus`, which [decodePathFor] routes by codec. */
-        val SUPPORTED_EXTS: Set<String> = setOf("ogg", "mp3", "m4a", "wav", "opus")
+        /** The vault's extensions (C-11 `AudioSniffer.STORED_EXTS`, the single list) plus `.opus`, which [decodePathFor] routes by codec. */
+        val SUPPORTED_EXTS: Set<String> = AudioSniffer.STORED_EXTS + "opus"
         private val SEEKABLE = setOf(PlayerStatus.READY, PlayerStatus.PLAYING, PlayerStatus.PAUSED, PlayerStatus.ENDED)
         private const val IDLE_MS = 5L
         private const val JOIN_MS = 2000L

@@ -1,88 +1,82 @@
 package com.markxailabs.markora.desktop
 
-import androidx.compose.foundation.draganddrop.dragAndDropTarget
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draganddrop.DragAndDropEvent
-import androidx.compose.ui.draganddrop.DragAndDropTarget
-import androidx.compose.ui.draganddrop.DragData
-import androidx.compose.ui.draganddrop.dragData
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.markxailabs.markora.App
 import com.markxailabs.markora.AppConfig
 import com.markxailabs.markora.CONSENT_VERSION
+import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.desktop.player.main as audioCheck
+import com.markxailabs.markora.ui.shell.AdaptiveShell
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 fun main(args: Array<String>) {
     // D-21/D-32: the decode check through the packaged app's own launcher and runtime (jpackage strips bin/java).
     if (args.firstOrNull() == "--audio-check") return audioCheck(args.copyOfRange(1, args.size))
+    AppLog.sink = { System.err.println(it) } // C-01 Mac sink: the operator run captures stderr
     val dir = ConsentMarker.dataDir()
     val accepted = ConsentMarker.isAccepted(dir) // decided before the first composition (C-03)
     if (!accepted) println("markora CONSENT_SHOWN v$CONSENT_VERSION")
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     application {
         var consentAccepted by remember { mutableStateOf(accepted) }
-        var status by remember { mutableStateOf("") }
-        val canDrop by rememberUpdatedState(consentAccepted) // drops are refused until consent (D-26)
-        val scope = rememberCoroutineScope()
-        val dropTarget = remember {
-            object : DragAndDropTarget {
-                @OptIn(ExperimentalComposeUiApi::class) // only dragData() is experimental (C7)
-                override fun onDrop(event: DragAndDropEvent): Boolean {
-                    if (!canDrop) return false
-                    val uris = (event.dragData() as? DragData.FilesList)?.readFiles() ?: return false
-                    scope.launch {
-                        for (uri in uris) status = withContext(Dispatchers.IO) { importDropped(uri, dir.resolve("import")) }
-                    }
-                    return true
-                }
-            }
-        }
+        // ONE graph per process (C-02), built only once consent holds (D-26): nothing is opened before it.
+        val graph = remember(consentAccepted) { if (consentAccepted) AppGraph.create(DesktopPlatform(dir), appScope) else null }
+        LaunchedEffect(graph) { graph?.let { g -> appScope.launch { g.wake(WakeReason.APP_OPEN) } } }
+
         Window(onCloseRequest = ::exitApplication, title = AppConfig.APP_NAME) {
-            Box(Modifier.fillMaxSize().dragAndDropTarget(shouldStartDragAndDrop = { canDrop }, target = dropTarget)) {
-                App(
-                    consentAccepted = consentAccepted,
-                    onAccept = {
-                        ConsentMarker.accept(dir)
-                        consentAccepted = true
-                    },
-                    content = {
-                        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(AppConfig.APP_NAME, style = MaterialTheme.typography.headlineMedium)
-                            if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    },
-                )
-            }
+            WindowSizeFact()
+            App(
+                consentAccepted = consentAccepted,
+                onAccept = {
+                    ConsentMarker.accept(dir)
+                    consentAccepted = true
+                },
+                content = {
+                    graph?.let { g -> AdaptiveShell(g.library, g.settings, newPlayer = g.platform::newPlayer) }
+                },
+            )
         }
     }
 }
 
-/** Imports one dropped URI; logs the C-03 line (never the file name) and returns the status text. */
-private fun importDropped(uri: String, importDir: java.nio.file.Path): String = try {
-    val src = pathFromDropUri(uri)
-    val r = importFile(src, importDir)
-    println("markora IMPORT_OK mime=${r.mime} bytes=${r.bytes} sha256=${r.sha256}")
-    "Imported ${src.fileName}: ${r.bytes} bytes, SHA-256 ${r.sha256}"
-} catch (e: Exception) {
-    System.err.println("markora IMPORT_FAILED reason=${e.javaClass.simpleName}")
-    "Import failed (${e.javaClass.simpleName})"
+/** M3 width classes: the same 600 dp line the shell splits into two panes at (D-25). */
+internal fun windowClass(widthDp: Int): String = when {
+    widthDp < 600 -> "compact"
+    widthDp < 840 -> "medium"
+    else -> "expanded"
+}
+
+/** C-01 `FACT WINDOW mac`: at first composition and on each width-class change, measured from the window itself. */
+@Composable
+private fun WindowSizeFact() {
+    val info = LocalWindowInfo.current
+    val density = LocalDensity.current
+    LaunchedEffect(info, density) {
+        snapshotFlow { info.containerSize }
+            .filter { it.width > 0 && it.height > 0 }
+            .distinctUntilChangedBy { windowClass((it.width / density.density).toInt()) }
+            .collect {
+                val w = (it.width / density.density).toInt()
+                val h = (it.height / density.density).toInt()
+                AppLog.fact("WINDOW mac", "widthDp=$w heightDp=$h class=${windowClass(w)}")
+            }
+    }
 }
