@@ -210,19 +210,17 @@ def test_refs_lock_written_once():
     with tempfile.TemporaryDirectory() as d:
         Path(d, "refs").mkdir()
         Path(d, "coverage").mkdir()
-        Path(d, "refs/B.txt").write_text("S1: b\n")
-        Path(d, "refs/A.txt").write_text("S1: a\n")
-        Path(d, "coverage/Z.txt").write_text("S1: z\n")
-        paths = ["refs/B.txt", "coverage/Z.txt", "refs/A.txt"]
-        assert fp.write_lock(Path(d), paths) == "written"
+        texts = {"refs/B.txt": "S1: b\n", "coverage/Z.txt": "S1: z\n", "refs/A.txt": "S1: a\n"}
+        assert fp.write_lock(Path(d), texts) == "written"
         lines = Path(d, "refs.lock").read_text().splitlines()
         assert [ln.split("  ")[1] for ln in lines] == ["coverage/Z.txt", "refs/A.txt", "refs/B.txt"]
         assert lines[1] == hashlib.sha256(b"S1: a\n").hexdigest() + "  refs/A.txt"
-        assert fp.write_lock(Path(d), paths) == "verified"
-        Path(d, "refs/A.txt").write_text("S1: changed\n")
+        assert Path(d, "refs/A.txt").read_bytes() == b"S1: a\n"
+        assert fp.write_lock(Path(d), texts) == "verified"
         old = Path(d, "refs.lock").read_bytes()
-        expect_fail(3, fp.write_lock, Path(d), paths)
+        expect_fail(3, fp.write_lock, Path(d), dict(texts, **{"refs/A.txt": "S1: changed\n"}))
         assert Path(d, "refs.lock").read_bytes() == old
+        assert Path(d, "refs/A.txt").read_bytes() == b"S1: a\n"  # WR-10: the frozen reference survives
     ok("refs_lock_written_once")
 
 
@@ -424,6 +422,26 @@ def one_item(it, routes):
     m, _ = world()
     m["items"] = [it]
     return m, routes
+
+
+def test_converter_change_leaves_frozen_refs():
+    """WR-10: a re-run whose converter output differs fails before overwriting the locked references."""
+    with tempfile.TemporaryDirectory() as d:
+        m, R = world()
+        m["items"] = m["items"][:1]
+        mp, srv, g = setup(d, m, R)
+        assert run_fetch(g, mp, srv)[0] == 0
+        frozen = (g / "refs/HI-1.txt").read_bytes()
+        lock = (g / "refs.lock").read_bytes()
+        saved = fp.clean
+        fp.clean = lambda t: saved(t) + " changed"
+        try:
+            code, _, err = run_fetch(g, mp, raiser)
+        finally:
+            fp.clean = saved
+        assert code == 3 and "refs.lock differs" in err, (code, err)
+        assert (g / "refs/HI-1.txt").read_bytes() == frozen and (g / "refs.lock").read_bytes() == lock
+    ok("converter_change_leaves_frozen_refs")
 
 
 def test_route_single_file():
