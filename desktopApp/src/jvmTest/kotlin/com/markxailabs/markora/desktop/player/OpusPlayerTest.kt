@@ -24,6 +24,9 @@ class OpusPlayerTest {
         /** 30 min of seeded pink noise: non-periodic, so a seek's position can be checked by correlation. */
         val long30: Path by lazy { encode("long30.opus", "anoisesrc=d=1800:c=pink:r=48000:a=0.3:seed=7") }
 
+        /** 10 s of seeded pink noise for the malformed-packet check. */
+        val noise10: Path by lazy { encode("noise10.opus", "anoisesrc=d=10:c=pink:r=48000:a=0.3:seed=3") }
+
         private fun encode(name: String, source: String): Path {
             val out = dir.resolve(name)
             Tools.run("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source, "-ar", "48000", "-ac", "1",
@@ -124,6 +127,59 @@ class OpusPlayerTest {
             assertEquals(plain, p.stream(1.0f).sumOf { it.size.toLong() / p.channels })
         }
     }
+
+    @Test
+    fun malformedAndEmptyPacketsKeepTimelineAndDoNotAbort() {
+        // Rewrite one mid page (with a valid CRC): prepend an empty packet and a 1-byte code-3 packet
+        // (Concentus: OPUS_INVALID_PACKET), and replace its first packet with a code-1 packet of the same
+        // duration whose odd payload length cannot be split into two frames (decode throws).
+        val bad = dir.resolve("malformed.opus")
+        val bytes = Files.readAllBytes(noise10)
+        val (k, page, prevGranule, base) = OggOpusReader(noise10).use { r ->
+            val k = r.pages.size / 2
+            Quad(k, r.pages[k], r.pages[k - 1].granule, r.startGranule + r.preSkip)
+        }
+        assertTrue(page.headerType and 1 == 0 && page.lacing.last() < 255 && prevGranule >= 0, "page $k must hold whole packets")
+        val data = bytes.copyOfRange(page.dataOffset.toInt(), (page.dataOffset + page.lacing.sum()).toInt())
+        val packets = ArrayList<ByteArray>()
+        var off = 0
+        var size = 0
+        for (l in page.lacing) {
+            size += l
+            if (l < 255) { packets += data.copyOfRange(off, off + size); off += size; size = 0 }
+        }
+        val n0 = OggOpusReader.samplesIn(packets[0])
+        val toc = (if (n0 == 960) 30 else 29) shl 3 or 1 // CELT FB, two frames of n0/2 (10 ms or 5 ms)
+        val undecodable = byteArrayOf(toc.toByte(), 1, 2, 3)
+        assertEquals(n0, OggOpusReader.samplesIn(undecodable))
+        val code3 = byteArrayOf((packets[0][0].toInt() or 3).toByte())
+        assertEquals(0, OggOpusReader.samplesIn(code3))
+        val rebuilt = listOf(ByteArray(0), code3, undecodable) + packets.drop(1)
+        val lacing = rebuilt.flatMap { pk -> List(pk.size / 255) { 255 } + (pk.size % 255) }
+        val header = bytes.copyOfRange(page.offset.toInt(), page.offset.toInt() + 27)
+        header[26] = lacing.size.toByte()
+        header.fill(0, 22, 26)
+        val seg = ByteArray(lacing.size) { lacing[it].toByte() }
+        val body = rebuilt.fold(ByteArray(0)) { a, b -> a + b }
+        val crc = OggOpusReader.crc(OggOpusReader.crc(OggOpusReader.crc(0, header), seg), body)
+        for (i in 0..3) header[22 + i] = (crc ushr (8 * i)).toByte()
+        val pageEnd = (page.dataOffset + page.lacing.sum()).toInt()
+        Files.write(bad, bytes.copyOfRange(0, page.offset.toInt()) + header + seg + body + bytes.copyOfRange(pageEnd, bytes.size))
+
+        val full = OpusPlayer(noise10).use { it.decodeAll().samples }
+        OpusPlayer(bad).use { p ->
+            val stats = p.decodeAll() // threw OpusException before WR-06
+            assertFalse(stats.truncated)
+            assertEquals(full, stats.samples)
+            // A seek whose 80 ms pre-roll decodes through the damaged packets still lands on time.
+            val target = (prevGranule - base) / OpusPlayer.RATE.toDouble() + 0.05
+            val err = OpusCheck.measureSeek(p, noise10, target).errMs
+            assertNotNull(err, "seek to $target: no confident match")
+            assertTrue(err <= 60.0, "seek to $target landed $err ms off")
+        }
+    }
+
+    private data class Quad(val k: Int, val page: OggOpusReader.Page, val prevGranule: Long, val base: Long)
 
     @Test
     fun crcMismatchEndsIndexAsTruncation() {
