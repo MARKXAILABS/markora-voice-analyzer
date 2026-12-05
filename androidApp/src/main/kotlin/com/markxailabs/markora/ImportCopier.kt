@@ -18,6 +18,13 @@ fun safeExt(displayName: String?): String {
 }
 
 /**
+ * Share-target gate (WR-04): only `content://` is read. `ContentResolver.openInputStream` opens
+ * `file://` (and `android.resource://`) inside Markora's own process with Markora's permissions, so
+ * another app could otherwise make Markora copy its own private files. Exact match, as the resolver uses.
+ */
+fun isShareableScheme(scheme: String?): Boolean = scheme == "content"
+
+/**
  * Streams [input] into `importDir/<sha256>.<ext>` while hashing it; never reads it whole into
  * memory. Identical content maps to the same file. The caller owns (and closes) [input].
  * The temp file is fsynced before the rename, so a crash cannot leave a torn file under a hash name.

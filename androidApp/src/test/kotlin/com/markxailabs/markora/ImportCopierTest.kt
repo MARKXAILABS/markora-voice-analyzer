@@ -1,6 +1,7 @@
 package com.markxailabs.markora
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -56,6 +57,13 @@ class ImportCopierTest {
     @Test fun safeExtOfNullIsBin() = assertEquals("bin", safeExt(null))
 
     @Test fun safeExtOfTrailingDotIsBin() = assertEquals("bin", safeExt("name."))
+
+    @Test fun onlyContentSchemeIsShareable() {
+        assertTrue(isShareableScheme("content"))
+        for (s in listOf("file", "FILE", "android.resource", "http", "CONTENT", "", null)) {
+            assertFalse("scheme $s must be refused", isShareableScheme(s))
+        }
+    }
 
     @Test fun copyRefusesUnsafeExtension() {
         val thrown = runCatching { copyAndHash("x".byteInputStream(), importDir(), "../x") }.exceptionOrNull()

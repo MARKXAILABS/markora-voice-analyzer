@@ -74,6 +74,11 @@ class MainActivity : ComponentActivity() {
             status = "Nothing to import: the share had no file."
             return
         }
+        if (!isShareableScheme(uri.scheme)) {
+            Log.w(TAG, "IMPORT_REFUSED non-content URI")
+            status = "Not imported: only shared files (content://) are accepted."
+            return
+        }
         val mime = (share.type ?: contentResolver.getType(uri))?.takeIf { MIME.matches(it) } ?: "unknown"
         status = "Importing…"
         lifecycleScope.launch {
