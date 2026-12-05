@@ -10,6 +10,8 @@
 # SQL keywords match in any case, and `INSERT OR REPLACE` / `REPLACE INTO` are banned too: SQLite's REPLACE
 # deletes the conflicting row without firing DELETE triggers (recursive_triggers is off), so it would
 # bypass the no_delete_* triggers (C-03).
+# Any `Files.move` / Kotlin `moveTo` and any `overwrite = true` (copyTo/moveTo) is banned as well, so VaultFs
+# stays the only file that moves bytes (C-04) and nothing replaces an existing file through Kotlin's io API.
 #
 # A hit is allowed only by an inline `// no-delete-allow: <site-id>` marker on the hit line, where
 # scripts/no-delete-allowlist.txt registers `<site-id> <repo-relative path> <marker count>`.
@@ -36,6 +38,9 @@ hits=$(git grep --untracked -n -I -E \
   -e 'setLength\(' \
   -e 'REPLACE_EXISTING' \
   -e 'ATOMIC_MOVE' \
+  -e 'Files\.move\(' \
+  -e '\.moveTo\(' \
+  -e 'overwrite[[:space:]]*=[[:space:]]*true' \
   -e 'renameTo\(' \
   -e '@Delete([^A-Za-z]|$)' \
   -e '[Dd][Ee][Ll][Ee][Tt][Ee][[:space:]]+[Ff][Rr][Oo][Mm]' \
