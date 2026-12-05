@@ -12,6 +12,7 @@ import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.importer.ImportOutcome
 import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
+import com.markxailabs.markora.importer.RefuseReason
 import com.markxailabs.markora.importer.sanitiseTitle
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.library.FolderDeleted
@@ -287,11 +288,16 @@ class LibraryController(
         }
     }
 
-    /** Copies [sources] into the vault (C-11) and posts one [ImportNotice] for the batch (E9). */
-    fun import(sources: List<ImportSource>) {
+    /**
+     * Copies [sources] into the vault (C-11) and posts one [ImportNotice] for the batch (E9). [refused] are files the
+     * host turned away before opening them (an own-app URI, past the batch cap; 02-14): they count in the same
+     * notice, after the sources, with no name. Nothing to import and nothing refused posts nothing.
+     */
+    fun import(sources: List<ImportSource>, refused: List<RefuseReason> = emptyList()) {
+        if (sources.isEmpty() && refused.isEmpty()) return
         scope.launch {
             val result = importer.import(sources)
-            _importResults.trySend(notice(sources, result.outcomes))
+            _importResults.trySend(notice(sources, result.outcomes + refused.map { ImportOutcome.Refused(it) }))
         }
     }
 

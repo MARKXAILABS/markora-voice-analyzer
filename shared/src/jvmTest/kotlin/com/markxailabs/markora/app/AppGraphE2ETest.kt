@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
 import com.markxailabs.markora.fakes.FakePlayer
@@ -24,6 +25,7 @@ import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.adaptiveInfo
 import com.markxailabs.markora.importer.ImportSource
+import com.markxailabs.markora.importer.RefuseReason
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.plaud.PlaudAuthState
@@ -325,6 +327,32 @@ class AppGraphE2ETest {
             onNodeWithText("Show recording").assertExists()
         } finally {
             AppLog.sink = previous
+            w.close()
+        }
+    }
+
+    /**
+     * 02-14: a URI the Android host refuses before opening it (an own-app provider, D-17) is counted in the same
+     * batch snackbar as the files it imported, and its line is the UI-SPEC own-provider line.
+     */
+    @Test
+    fun hostRefusalJoinsTheBatchNotice() = runComposeUiTest {
+        val w = world(grant = false)
+        try {
+            setContent {
+                AppTheme(darkTheme = false) {
+                    Box(Modifier.requiredSize(400.dp, 800.dp)) {
+                        AdaptiveShell(w.graph.library, w.graph.settings, w.graph.platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(400, 800))
+                    }
+                }
+            }
+            val cbr = Paths.get(System.getProperty("markora.fixtures")).resolve("cbr.mp3")
+            w.graph.library.import(listOf(ImportSource({ Files.newInputStream(cbr) }, "cbr.mp3")), listOf(RefuseReason.OWN_APP_URI))
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Imported 1 of 2. 1 couldn't be imported.").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Show refused files").performClick()
+            onNodeWithText("This file can't be imported from here.").assertExists()
+            eventually("one imported row") { w.graph.library.rows.value.count { it.source == SourceKind.IMPORT } == 1 }
+        } finally {
             w.close()
         }
     }
