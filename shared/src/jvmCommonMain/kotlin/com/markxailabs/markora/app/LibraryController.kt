@@ -36,6 +36,9 @@ import com.markxailabs.markora.vault.deriveVaultState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,6 +52,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -171,8 +175,12 @@ class LibraryController(
 
     private var playWatch: Job? = null
 
-    private val _importResults = MutableSharedFlow<ImportNotice>(extraBufferCapacity = 8)
-    val importResults: SharedFlow<ImportNotice> = _importResults.asSharedFlow()
+    /**
+     * One notice per batch, delivered once. Buffered until the library collects it: a share into a cold app (02-14)
+     * or an import that ends while another screen is in front would otherwise post it to nobody. The 8 newest wait.
+     */
+    private val _importResults = Channel<ImportNotice>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val importResults: Flow<ImportNotice> = _importResults.receiveAsFlow()
 
     fun select(id: String?) {
         _selected.value = id
@@ -283,7 +291,7 @@ class LibraryController(
     fun import(sources: List<ImportSource>) {
         scope.launch {
             val result = importer.import(sources)
-            _importResults.emit(notice(sources, result.outcomes))
+            _importResults.trySend(notice(sources, result.outcomes))
         }
     }
 
