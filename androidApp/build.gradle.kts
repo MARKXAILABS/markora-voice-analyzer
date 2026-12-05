@@ -25,11 +25,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appName"] = appName
     }
+    // 02-09: the device suites (PlaybackServiceTest, AndroidDecodeCheckTest) read the C-15 fixtures as assets.
+    sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("fixtures/audio").path)
 }
 
 dependencies {
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
+    // D-20: service-owned ExoPlayer behind a MediaSession; the UI talks to it through a MediaController.
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
 
     testImplementation(libs.junit)
 
