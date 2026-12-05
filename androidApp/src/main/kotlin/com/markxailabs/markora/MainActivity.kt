@@ -93,9 +93,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         val marker = File(filesDir, "consent-v$CONSENT_VERSION")
         accepted = marker.exists() // decided before the first composition (C-03)
+        // Only a fresh launch can carry an unhandled redirect; a recreated activity's intent was already handled.
+        if (savedInstanceState == null && handleOAuthCallback(intent)) {
+            if (!isTaskRoot) {
+                // The redirect started a second copy above the sign-in tab: go back to the first one (CLEAR_TOP
+                // closes the tab above it) and leave. That copy asks for notifications (EXTRA_AFTER_SIGN_IN).
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(EXTRA_AFTER_SIGN_IN, true),
+                )
+                finish()
+                return
+            }
+            askForNotificationsOnceConnected()
+        }
+        enableEdgeToEdge()
         if (!accepted) Log.i(TAG, "CONSENT_SHOWN v$CONSENT_VERSION")
 
         // A recreation (fold/unfold, rotation) re-delivers the same intent: import it only once.
@@ -110,8 +125,6 @@ class MainActivity : ComponentActivity() {
             importPending()
             wake()
         }
-        // Only a fresh launch can carry an unhandled redirect; a recreated activity's intent was already handled.
-        if (savedInstanceState == null) handleOAuthCallback(intent)
 
         setContent {
             WindowFact()
@@ -149,7 +162,8 @@ class MainActivity : ComponentActivity() {
      * D-01 redirect `com.markxailabs.markora:/oauth/callback`. The path is checked here because a host-less
      * filter ignores path attributes; any app can fire the scheme, so PlaudOAuth checks `state` (single use,
      * 10 minutes, constant time) before anything else (T-02-12-1). A waiting sign-in gets the query; otherwise the
-     * process died while the tab was in front and the stored pending entry completes it here.
+     * process died while the tab was in front and the stored pending entry completes it here. Returns true for
+     * any redirect-shaped intent, handled or ignored.
      */
     private fun handleOAuthCallback(intent: Intent?): Boolean {
         val data = intent?.data ?: return false
@@ -174,7 +188,6 @@ class MainActivity : ComponentActivity() {
                 AppLog.event("auth.customtabs", "connect" to outcome)
             }
         }
-        askForNotificationsOnceConnected()
         return true
     }
 
@@ -190,7 +203,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (handleOAuthCallback(intent)) return // never kept as the activity's intent, so it is never replayed
+        // Neither is kept as the activity's intent, so a recreation never replays it.
+        if (handleOAuthCallback(intent) || intent.getBooleanExtra(EXTRA_AFTER_SIGN_IN, false)) {
+            askForNotificationsOnceConnected()
+            return
+        }
         setIntent(intent)
         if (!isShare(intent)) return
         pendingShare = intent
@@ -234,6 +251,7 @@ class MainActivity : ComponentActivity() {
         const val KEY_STATUS = "status"
         const val CALLBACK_SCHEME = "com.markxailabs.markora"
         const val CALLBACK_PATH = "/oauth/callback"
+        const val EXTRA_AFTER_SIGN_IN = "afterSignIn"
 
         // ponytail: an odd sender-supplied type is logged as "unknown" rather than escaped.
         val MIME = Regex("[A-Za-z0-9.+_-]{1,50}/[A-Za-z0-9.+*_-]{1,50}")

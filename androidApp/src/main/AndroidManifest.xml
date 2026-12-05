@@ -19,13 +19,12 @@
         android:label="${appName}"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <!-- D-25: a fold or unfold reflows Compose without recreating the activity. singleTask: the sign-in
-             redirect returns to this one instance (onNewIntent) and closes the Custom Tab above it. -->
+        <!-- D-25: a fold or unfold reflows Compose without recreating the activity. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|keyboardHidden"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
