@@ -13,12 +13,20 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
+import com.markxailabs.markora.fakes.FakePlayer
 import com.markxailabs.markora.fakes.FakeS3
 import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.plaud.PlaudAuthState
+import com.markxailabs.markora.plaud.PlaudConstants
+import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.ui.AppTheme
 import com.markxailabs.markora.ui.detail.STATUS_CARD_TAG
 import com.markxailabs.markora.ui.shell.AdaptiveShell
@@ -28,10 +36,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -45,17 +56,28 @@ class AppGraphE2ETest {
     private val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
     private val sha = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 
-    private class World(val platform: JvmTestPlatform, val graph: AppGraph, val scope: CoroutineScope, val net: FakeNet)
+    private class World(
+        val platform: JvmTestPlatform,
+        val graph: AppGraph,
+        val scope: CoroutineScope,
+        val net: FakeNet,
+        val clock: TestClock,
+    )
 
-    private fun world(grant: Boolean = true): World {
+    private fun world(grant: Boolean = true, extra: FakePlaud.() -> Unit = {}): World {
         val clock = TestClock()
         val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
         val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
         plaud.recordings += FakePlaud.Rec("f1", TITLE, 1_763_990_000_000L, 5_006L)
+        plaud.extra()
         val net = FakeNet(plaud, s3)
         val platform = JvmTestPlatform(net, TOKEN, clock.now, grant)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        return World(platform, AppGraph(platform, net.engine, scope, clock), scope, net)
+        return World(platform, AppGraph(platform, net.engine, scope, clock), scope, net, clock)
+    }
+
+    private fun eventually(what: String, check: () -> Boolean) = runBlocking {
+        withTimeoutOrNull(5_000) { while (!check()) delay(10) } ?: throw AssertionError("timed out waiting for: $what")
     }
 
     private fun World.close() {
@@ -144,6 +166,122 @@ class AppGraphE2ETest {
             val text = Files.readString(w.platform.dataDir.resolve("prefs.properties"))
             assertTrue(TOKEN !in text && "rt_" !in text, "prefs must never hold a secret")
         } finally {
+            w.close()
+        }
+    }
+
+    /**
+     * T-17: the seeded refresh token is refused (`invalid_grant`) once the access token runs out → a lasting
+     * NEEDS_RECONNECT alert + one notifier call; the waiting download parks as WAITING_REMOTE/AUTH and no
+     * recording row changes; a reconnect through the browser clears both the alert and the notification.
+     */
+    @Test
+    fun authLossIsVisible() {
+        val w = world { recordings += FakePlaud.Rec("f2", "Fixture recording two", 1_763_990_100_000L, 4_000L, downloadAvailable = false) }
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            val ids = w.graph.library.rows.value.map { it.id }
+            assertEquals(2, ids.size)
+            val before = runBlocking { ids.map { w.graph.db.recordingDao().getById(it) } }
+            val waiting = ids.single { w.graph.library.rows.value.first { r -> r.id == it }.vaultState != VaultState.SAFE }
+            assertEquals("REMOTE_NOT_READY", runBlocking { w.graph.db.jobDao().byDedupe("DOWNLOAD_AUDIO", waiting) }?.errorKind)
+            assertTrue(w.platform.alerts.isEmpty())
+
+            // The seeded install registered this client (DCR) before it held a grant.
+            w.net.plaud.auth.clients["client-test"] = listOf(PlaudConstants.ANDROID_REDIRECT)
+            // The access token runs out: the next call refreshes, and FakePlaud refuses the refresh token.
+            w.clock.now += 2 * 3_600_000L
+            runBlocking { w.graph.wake(WakeReason.TIMER) }
+
+            assertEquals(PlaudAuthState.NeedsReconnect, w.graph.plaudAuth.state.value)
+            eventually("NEEDS_RECONNECT alert") { AppAlert(AlertKind.NEEDS_RECONNECT, null) in w.graph.library.alerts.value }
+            eventually("notifier call") { "notify:NEEDS_RECONNECT:null" in w.platform.alerts }
+            assertEquals(1, w.platform.alerts.count { it == "notify:NEEDS_RECONNECT:null" })
+            assertEquals(1, w.net.log.count { it.path == "/token" }, "one refresh, refused")
+            val job = runBlocking { w.graph.db.jobDao().byDedupe("DOWNLOAD_AUDIO", waiting) }!!
+            assertEquals("WAITING_REMOTE", job.state)
+            assertEquals("AUTH", job.errorKind)
+            assertEquals(before, runBlocking { ids.map { w.graph.db.recordingDao().getById(it) } })
+            assertEquals(VaultState.WAITING_FOR_PLAUD, w.graph.library.rows.value.first { it.id == waiting }.vaultState)
+            assertEquals(com.markxailabs.markora.ui.settings.AccountState.NEEDS_RECONNECT, w.graph.settings.state.value.plaud.state)
+
+            w.graph.settings.connectPlaud()
+            eventually("alert cleared") { w.graph.library.alerts.value.none { it.kind == AlertKind.NEEDS_RECONNECT } }
+            eventually("notification cleared") { "clear:NEEDS_RECONNECT" in w.platform.alerts }
+            assertTrue(w.graph.plaudAuth.state.value is PlaudAuthState.Connected)
+            assertEquals(1, w.platform.alerts.count { it == "notify:NEEDS_RECONNECT:null" }, "no second notify")
+            eventually("account row connected") {
+                w.graph.settings.state.value.plaud.state == com.markxailabs.markora.ui.settings.AccountState.CONNECTED
+            }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** D-02, D-28: disconnect revokes and forgets the grant; the recording, its blob row and the vault file stay. */
+    @Test
+    fun disconnectKeepsRecordings() {
+        val w = world()
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            val row = w.graph.library.rows.value.single()
+            assertEquals(VaultState.SAFE, row.vaultState)
+            val recBefore = runBlocking { w.graph.db.recordingDao().getById(row.id) }!!
+            val blobBefore = runBlocking { w.graph.db.audioBlobDao().get(sha) }!!
+            val file = w.platform.dataDir.resolve("vault/audio/$sha.ogg")
+            assertEquals("ap-southeast-1", w.graph.settings.state.value.plaud.region)
+
+            w.graph.settings.disconnectPlaud()
+            eventually("grant removed") { runBlocking { w.platform.secretStore.get(SecretKey.PLAUD_GRANT) } == SecretRead.Missing }
+            eventually("Disconnected") { w.graph.plaudAuth.state.value == PlaudAuthState.Disconnected }
+
+            assertEquals(1, w.net.log.count { it.host == FakePlaud.HOST && it.path == "/revoke" })
+            assertEquals(recBefore, runBlocking { w.graph.db.recordingDao().getById(row.id) })
+            assertEquals(blobBefore, runBlocking { w.graph.db.audioBlobDao().get(sha) })
+            assertTrue(Files.readAllBytes(file).contentEquals(bytes))
+            assertEquals(sha, MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)).toHexString())
+            assertEquals(VaultState.SAFE, w.graph.library.rows.value.single().vaultState)
+            eventually("account row not connected") {
+                w.graph.settings.state.value.plaud.state == com.markxailabs.markora.ui.settings.AccountState.NOT_CONNECTED
+            }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** C-01: exactly one `FACT PLAY started` per load, once the player first reports PLAYING past 0. */
+    @Test
+    fun playFactEmitted() {
+        val w = world()
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            val id = w.graph.library.rows.value.single().id
+            val player = FakePlayer()
+            fun facts() = lines.filter { it.startsWith("FACT ") }
+
+            w.graph.library.play(id, player)
+            eventually("play called") { "play" in player.calls }
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 0, null, 1.0f, null)
+            runBlocking { delay(100) }
+            assertEquals(emptyList(), facts(), "position 0 is not yet playing")
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 250, null, 1.0f, null)
+            eventually("first fact") { facts().isNotEmpty() }
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 500, null, 1.0f, null)
+            runBlocking { delay(100) }
+            assertEquals(listOf("FACT PLAY started: source=PLAUD ext=ogg"), facts())
+
+            player.state.value = PlayerState(PlayerStatus.IDLE, 0, null, 1.0f, null) // a new load resets the engine
+            w.graph.library.play(id, player)
+            eventually("second load") { player.loads.size == 2 && player.calls.count { it == "play" } == 2 }
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 250, null, 1.0f, null)
+            eventually("second fact") { facts().size == 2 }
+            runBlocking { delay(100) }
+            assertEquals(List(2) { "FACT PLAY started: source=PLAUD ext=ogg" }, facts())
+        } finally {
+            AppLog.sink = previous
             w.close()
         }
     }

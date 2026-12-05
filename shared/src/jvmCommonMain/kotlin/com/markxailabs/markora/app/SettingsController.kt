@@ -1,9 +1,11 @@
 package com.markxailabs.markora.app
 
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
-import com.markxailabs.markora.plaud.PlaudAuth
 import com.markxailabs.markora.plaud.PlaudAuthState
+import com.markxailabs.markora.plaud.PlaudConnectResult
 import com.markxailabs.markora.plaud.PlaudOAuth
+import com.markxailabs.markora.plaud.PlaudTokenManager
 import com.markxailabs.markora.settings.KeyPresence
 import com.markxailabs.markora.settings.KeyTestClient
 import com.markxailabs.markora.settings.Provider
@@ -17,7 +19,9 @@ import com.markxailabs.markora.ui.settings.KeyStatusKind
 import com.markxailabs.markora.ui.settings.ProviderKeyRow
 import com.markxailabs.markora.ui.settings.SettingsActions
 import com.markxailabs.markora.ui.settings.SettingsUiState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,18 +33,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Settings' state holder (C-13). This plan: the provider key rows and their acts (save → test, test with its
- * time, replace, remove) over [ProviderKeys] and [KeyTestClient]; the key itself never enters state (D-28).
- * 02-20 adds the Plaud account acts and auth-loss alerting to this class ([plaudOAuth], [library] and
- * [alertNotifier] are wired now so that change touches no constructor).
+ * Settings' state holder (C-13): the provider key rows and their acts (save → test, test with its time,
+ * replace, remove) over [ProviderKeys] and [KeyTestClient]; the key itself never enters state (D-28). The Plaud
+ * account acts (connect, reconnect, disconnect) and auth-loss alerting (T-17): while Plaud reads NeedsReconnect
+ * a lasting NEEDS_RECONNECT alert sits in [LibraryController.alerts] and on the platform's notifier; leaving
+ * NeedsReconnect (a reconnect, or a disconnect) clears both. Disconnect touches no DAO and no vault method (D-02).
  */
 class SettingsController(
     private val providerKeys: ProviderKeys,
     private val keyTester: KeyTestClient,
-    @Suppress("unused") private val plaudOAuth: PlaudOAuth,
-    plaudAuth: PlaudAuth,
-    @Suppress("unused") private val library: LibraryController,
-    @Suppress("unused") private val alertNotifier: AlertNotifier,
+    private val plaudOAuth: PlaudOAuth,
+    private val plaudAuth: PlaudTokenManager, // the production PlaudAuth: disconnect lives on it (C-06)
+    private val library: LibraryController,
+    private val alertNotifier: AlertNotifier,
     private val scope: CoroutineScope,
     private val clock: Clock,
     isMac: Boolean = false,
@@ -55,18 +60,75 @@ class SettingsController(
         }
     }
 
-    val state: StateFlow<SettingsUiState> = combine(keys, plaudAuth.state, ticks) { k, auth, _ ->
-        SettingsUiState(plaud = accountRow(auth), keys = k, isMac = isMac, nowMs = clock.nowMs())
+    val state: StateFlow<SettingsUiState> = combine(keys, plaudAuth.state, library.plaudRegion, ticks) { k, auth, region, _ ->
+        SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs())
     }.stateIn(scope, SharingStarted.Eagerly, SettingsUiState(AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs()))
 
     val actions = SettingsActions(
+        onConnectPlaud = ::connectPlaud,
+        onReconnectPlaud = ::reconnectPlaud,
+        onDisconnectPlaud = ::disconnectPlaud,
         onTestKey = ::testKey,
         onSaveKey = ::saveKey,
         onRemoveKey = ::removeKey,
     )
 
+    // ponytail: single-flight by one Job; a second tap while the browser is open does nothing.
+    @Volatile private var connecting: Job? = null
+
     init {
         scope.launch { Provider.entries.forEach { refresh(it) } }
+        scope.launch {
+            var lost = false
+            plaudAuth.state.collect { auth ->
+                val now = auth == PlaudAuthState.NeedsReconnect
+                if (now && !lost) {
+                    library.raiseAlert(AppAlert(AlertKind.NEEDS_RECONNECT, null))
+                    alertNotifier.notify(AppAlert(AlertKind.NEEDS_RECONNECT, null))
+                } else if (!now && lost) {
+                    library.clearAlert(AlertKind.NEEDS_RECONNECT)
+                    alertNotifier.clear(AlertKind.NEEDS_RECONNECT)
+                }
+                lost = now
+            }
+        }
+    }
+
+    /** "Connect Plaud": the browser sign-in (D-01). The outcome shows through [PlaudTokenManager.state]. */
+    fun connectPlaud() {
+        if (connecting?.isActive == true) return
+        connecting = scope.launch {
+            val outcome = try {
+                when (val r = plaudOAuth.connect()) {
+                    PlaudConnectResult.Connected -> "CONNECTED"
+                    is PlaudConnectResult.Rejected -> r.reason.name
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "FAILED " + e::class.simpleName
+            }
+            AppLog.event("settings.plaud", "connect" to outcome)
+        }
+    }
+
+    /** "Reconnect Plaud": the same sign-in; a fresh grant replaces the lost one and clears the alert. */
+    fun reconnectPlaud() = connectPlaud()
+
+    /**
+     * The confirmed button of "Disconnect Plaud?" (never the first tap): revoke + forget the grant. Every
+     * recording, audio_blob row and vault file stays (D-02, D-28).
+     */
+    fun disconnectPlaud() {
+        scope.launch {
+            try {
+                plaudAuth.disconnect()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.event("settings.plaud", "disconnect" to "FAILED", "error" to e::class.simpleName)
+            }
+        }
     }
 
     /** "Save and test key": stored only when it passes the save rule (the dialog already showed why not), then tested. */
@@ -111,9 +173,10 @@ class SettingsController(
         keys.update { rows -> rows.map { if (it.provider == p) it.copy(status = status) else it } }
     }
 
-    private fun accountRow(auth: PlaudAuthState): AccountRow = when (auth) {
-        is PlaudAuthState.Connected -> AccountRow(AccountState.CONNECTED)
+    // ponytail: no masked e-mail — get_current_user carries id + region only (C-06); the row shows the region.
+    private fun accountRow(auth: PlaudAuthState, region: String?): AccountRow = when (auth) {
+        is PlaudAuthState.Connected -> AccountRow(AccountState.CONNECTED, region = region)
         PlaudAuthState.Disconnected -> AccountRow(AccountState.NOT_CONNECTED)
-        PlaudAuthState.NeedsReconnect -> AccountRow(AccountState.NEEDS_RECONNECT)
+        PlaudAuthState.NeedsReconnect -> AccountRow(AccountState.NEEDS_RECONNECT, region = region)
     }
 }

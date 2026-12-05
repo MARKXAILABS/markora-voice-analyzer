@@ -11,6 +11,7 @@ import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.importer.sanitiseTitle
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.player.Player
+import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.LibraryEmpty
 import com.markxailabs.markora.ui.library.RecordingRowModel
@@ -19,6 +20,7 @@ import com.markxailabs.markora.vault.VaultState
 import com.markxailabs.markora.vault.VaultStore
 import com.markxailabs.markora.vault.deriveVaultState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,8 +29,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -52,13 +56,19 @@ class LibraryController(
         .map { list -> list.map(::toModel).sortedWith(compareByDescending<RecordingRowModel> { it.recordedAtMs }.thenBy { it.id }) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Derived from the rows; 02-10 merges the sync outcome alerts in. */
-    val alerts: StateFlow<List<AppAlert>> = rows
-        .map { list ->
-            val n = list.count { it.vaultState in ATTENTION }
-            if (n > 0) listOf(AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, n)) else emptyList()
-        }
-        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    /** Lasting alerts raised by other controllers (NEEDS_RECONNECT from Settings, 02-20); one per kind. */
+    private val raised = MutableStateFlow<List<AppAlert>>(emptyList())
+
+    /** Raised alerts first, then the ones derived from the rows; 02-10 merges the sync outcome alerts in. */
+    val alerts: StateFlow<List<AppAlert>> = combine(raised, rows) { up, list ->
+        val n = list.count { it.vaultState in ATTENTION }
+        if (n > 0) up + AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, n) else up
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The connected Plaud account's region (display only, D-01): Settings' account row reads it. */
+    internal val plaudRegion: StateFlow<String?> = db.sourceAccountDao().observeActiveByKind(SourceKind.PLAUD.name)
+        .map { it.firstOrNull()?.region }
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
@@ -73,6 +83,8 @@ class LibraryController(
     val empty: StateFlow<LibraryEmpty> = combine(rows, syncing) { r, s ->
         if (r.isEmpty() && s) LibraryEmpty.FIRST_SYNC else LibraryEmpty.NO_RECORDINGS
     }.stateIn(scope, SharingStarted.Eagerly, LibraryEmpty.NO_RECORDINGS)
+
+    private var playWatch: Job? = null
 
     private val _importResults = MutableSharedFlow<ImportNotice>(extraBufferCapacity = 8)
     val importResults: SharedFlow<ImportNotice> = _importResults.asSharedFlow()
@@ -101,15 +113,31 @@ class LibraryController(
         }
     }
 
-    /** Loads the recording's vault file (hash-named, C-04) into [player] and starts it. Only safe audio has a file. */
+    /**
+     * Loads the recording's vault file (hash-named, C-04) into [player] and starts it. Only safe audio has a file.
+     * Once the player first reports PLAYING past position 0 after this load, writes `FACT PLAY started` (C-01):
+     * the source enum word and the extension only, never an id, title or path. A new load replaces the watcher.
+     */
     fun play(id: String, player: Player) {
         val row = stored.value.firstOrNull { it.id == id } ?: return
         val sha = row.audioSha256 ?: return
         val ext = row.ext ?: return
-        scope.launch {
+        val source = SourceKind.valueOf(row.sourceKind)
+        playWatch?.cancel()
+        playWatch = scope.launch {
             player.load(vault.pathFor(sha, ext).toString(), row.blobDurationMs ?: row.durationMs)
             player.play()
+            player.state.first { it.status == PlayerStatus.PLAYING && it.positionMs > 0 }
+            AppLog.fact("PLAY started", "source=$source ext=$ext")
         }
+    }
+
+    internal fun raiseAlert(alert: AppAlert) {
+        raised.update { list -> list.filterNot { it.kind == alert.kind } + alert }
+    }
+
+    internal fun clearAlert(kind: AlertKind) {
+        raised.update { list -> list.filterNot { it.kind == kind } }
     }
 
     internal fun syncStarted() {

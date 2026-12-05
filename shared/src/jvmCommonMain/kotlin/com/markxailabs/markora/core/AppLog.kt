@@ -16,4 +16,12 @@ object AppLog {
             for ((k, v) in fields) append(' ').append(k).append('=').append(v)
         })
     }
+
+    /**
+     * One measured fact for the evidence gates (C-01): the line `FACT <name>: <value>`. [value] follows the
+     * field rules above (counts, enum words, key or field NAMES only); captured from the host's sink, never typed.
+     */
+    fun fact(name: String, value: String) {
+        sink("FACT $name: $value")
+    }
 }
