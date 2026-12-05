@@ -1,6 +1,8 @@
 package com.markxailabs.markora.vault
 
 import com.markxailabs.markora.audio.OggOpusReader
+import com.markxailabs.markora.importer.AudioSniffer
+import com.markxailabs.markora.importer.Sniffed
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -55,8 +57,12 @@ object VaultVerify {
             MULTIPART_ETAG.matches(etag) -> warning = "etag-multipart" // O-5
         }
 
-        // ponytail: Ogg only until the 02-06 sniffer (C-11) supplies ext/mime for every stored format.
-        if (!read.head.startsWith(OGGS)) return VerifyResult.Fail(RejectReason.UNSUPPORTED_FORMAT)
+        // Any Ogg (Plaud audio, whatever its codec) is page-checked; every other stored format is named by the
+        // magic-byte sniff (C-11). Bytes that are neither are not stored.
+        if (!read.head.startsWith(OGGS)) {
+            val audio = AudioSniffer.sniff(path) as? Sniffed.Audio ?: return VerifyResult.Fail(RejectReason.UNSUPPORTED_FORMAT)
+            return VerifyResult.Ok(read.sha256, read.md5, read.size, audio.ext, audio.mime, null, tokens.joinToString("+"), warning)
+        }
         val scan = OggOpusReader.scanPages(path)
         if (scan.pages == 0 || scan.crcFailures > 0) return VerifyResult.Fail(RejectReason.OGG_CRC)
         if (!scan.lastPageEos) return VerifyResult.Fail(RejectReason.OGG_NO_EOS)

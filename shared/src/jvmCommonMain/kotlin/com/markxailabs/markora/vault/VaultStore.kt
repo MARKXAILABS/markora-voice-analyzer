@@ -6,6 +6,7 @@ import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.importer.AudioSniffer
 import com.markxailabs.markora.jobs.JobKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -88,7 +89,7 @@ open class VaultStore(
 
     fun pathFor(sha256: String, ext: String): Path {
         require(HEX64.matches(sha256)) { "not a sha256" }
-        require(ext in EXTS) { "unknown ext" }
+        require(ext in AudioSniffer.STORED_EXTS) { "unknown ext" }
         return audioDir.resolve("$sha256.$ext")
     }
 
@@ -192,6 +193,5 @@ open class VaultStore(
     private companion object {
         val SAFE_ID = Regex("[A-Za-z0-9._-]{1,80}")
         val HEX64 = Regex("[0-9a-f]{64}")
-        val EXTS = setOf("ogg", "mp3", "m4a", "wav")
     }
 }

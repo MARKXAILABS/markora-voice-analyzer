@@ -135,10 +135,23 @@ class VaultVerifyTest {
     }
 
     @Test
-    fun emptyAndNonOggFail() {
+    fun emptyAndNonAudioFail() {
         fail(VaultVerify.verify(file(ByteArray(0)), Expectation(null, null, null, SourceKind.IMPORT, null)), RejectReason.EMPTY)
+        val text = Files.readAllBytes(fixtures.resolve("text.mp3"))
+        fail(VaultVerify.verify(file(text), Expectation(null, null, null, SourceKind.IMPORT, null)), RejectReason.UNSUPPORTED_FORMAT)
+    }
+
+    /** C-04/C-11: a non-Ogg file is stored under the ext the magic-byte sniff names (02-06 closes the Ogg-only stub). */
+    @Test
+    fun nonOggStoredBySniff() {
         val mp3 = Files.readAllBytes(fixtures.resolve("cbr.mp3"))
-        fail(VaultVerify.verify(file(mp3), Expectation(null, null, null, SourceKind.IMPORT, null)), RejectReason.UNSUPPORTED_FORMAT)
+        val r = ok(VaultVerify.verify(file(mp3), Expectation(mp3.size.toLong(), null, null, SourceKind.IMPORT, sha(mp3))))
+        assertEquals("mp3", r.ext)
+        assertEquals("audio/mpeg", r.mime)
+        assertEquals("SHA+LEN", r.verifyMethod)
+        assertNull(r.durationMs, "the importer's decode check supplies a non-Ogg duration")
+        fail(VaultVerify.verify(file(mp3), Expectation(mp3.size.toLong() + 1, null, null, SourceKind.IMPORT, sha(mp3))), RejectReason.SIZE_MISMATCH)
+        fail(VaultVerify.verify(file(mp3), Expectation(null, null, null, SourceKind.IMPORT, sha(opus))), RejectReason.HASH_MISMATCH)
     }
 
     // ---- ported from desktopApp DropImportTest and androidApp ImportCopierTest (both twins of one rule set) ----
