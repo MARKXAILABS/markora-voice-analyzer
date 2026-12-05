@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-08-PLAN.md
-last_updated: "2026-12-05T17:19:17.656Z"
+stopped_at: Completed 02-09-PLAN.md
+last_updated: "2026-12-05T17:33:11.220Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 1e2f043a2acc8d5e7fce63671761b61e0b73b1b4
+state_head: bdcefea6fbd57cc8b7e88dff0a7ea3e8848af682
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 24
+  completed_plans: 25
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 9 of 20
+Plan: 10 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -67,6 +67,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P06 | 8min | 3 tasks | 9 files |
 | Phase 02 P07 | 35min | 3 tasks | 7 files |
 | Phase 02 P08 | 22min | 2 tasks | 27 files |
+| Phase 02 P09 | 15min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -107,6 +108,7 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-07: SecretStore Unavailable always renders Keychain locked, Corrupt renders No key
 - [Phase 02]: 02-08: KeyTestResult splits 429/5xx (RATE_LIMITED/PROVIDER_ERROR), both still statusKind UNREACHABLE; KeyStatus carries the result for the Test line (WINDOWS #4 fixed)
 - [Phase 02]: 02-08: LibraryController.importResults emits commonMain ImportNotice and play(id, player); the shell owns the one Player
+- [Phase 02]: 02-09: Android playback is service-owned (Media3 MediaSessionService + ExoPlayer); AndroidPlayer(context) is a disposable MediaController, AndroidDecodeCheck() is headless MediaExtractor+MediaCodec; codec routing proven on device via trackMime/lastMime
 
 ### Pending Todos
 
@@ -140,6 +142,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T17:19:17.635Z
-Stopped at: Completed 02-08-PLAN.md
+Last session: 2026-12-05T17:33:11.199Z
+Stopped at: Completed 02-09-PLAN.md
 Resume file: None
