@@ -20,8 +20,8 @@ fun safeExt(displayName: String?): String {
 
 /**
  * Share-target gate (WR-04): only `content://` is read. `ContentResolver.openInputStream` opens
- * `file://` (and `android.resource://`) inside Markora's own process with Markora's permissions, so
- * another app could otherwise make Markora copy its own private files. Exact match, as the resolver uses.
+ * `file://` (and `android.resource://`) inside this app's own process with its permissions, so
+ * another app could otherwise make this app copy its own private files. Exact match, as the resolver uses.
  */
 fun isShareableScheme(scheme: String?): Boolean = scheme == "content"
 
