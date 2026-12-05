@@ -54,6 +54,7 @@ import com.markxailabs.markora.app.SettingsController
 import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.ui.settings.DRIVE_ROW_TAG
 import com.markxailabs.markora.ui.settings.DriveRowState
+import com.markxailabs.markora.ui.settings.WatchedFolderRow
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -363,5 +364,46 @@ class SettingsUiTest {
         waitForIdle()
         onNodeWithText(note).assertDoesNotExist()
         onNodeWithText("Syncs every 30 minutes in the background.").assertExists()
+    }
+
+    /** DRIVE-BUILD: FALLBACK (raw/drive-spike.md; UI-SPEC Settings item 2, D-18, D-28). */
+    @Test
+    fun driveInboxLine() = runComposeUiTest {
+        val readOnly = "Files are only read. Nothing in your Drive is changed."
+        var imports = 0
+        var chooses = 0
+        var ui by mutableStateOf(
+            state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)).copy(drive = DriveRowState.CONNECTED, watchedFolder = WatchedFolderRow("Plaud exports")),
+        )
+        setContent {
+            AppTheme(darkTheme = false) {
+                SettingsScreen(ui, SettingsActions(onImportFromDrive = { imports++ }, onChooseWatchedFolder = { chooses++ }))
+            }
+        }
+        onNode(hasText(readOnly) and inDrive).assertExists()
+        onNode(hasText("Import from Drive") and hasClickAction() and inDrive).performClick()
+        assertEquals(1, imports)
+        onNode(hasText("Watched folder: Plaud exports") and inDrive).assertExists()
+        onNode(hasText("Choose watched folder…") and hasClickAction() and inDrive).performClick()
+        assertEquals(1, chooses)
+
+        // The Mac before a folder is chosen: only the chooser.
+        ui = ui.copy(watchedFolder = WatchedFolderRow(null))
+        waitForIdle()
+        onNode(hasText("Watched folder:", substring = true) and inDrive).assertDoesNotExist()
+        onNode(hasText("Choose watched folder…") and hasClickAction() and inDrive).assertExists()
+
+        // Android: the Picker and the promise, no watched folder.
+        ui = ui.copy(isMac = false, watchedFolder = null)
+        waitForIdle()
+        onNode(hasText("Choose watched folder…") and inDrive).assertDoesNotExist()
+        onNode(hasText("Import from Drive") and hasClickAction() and inDrive).assertExists()
+        onNode(hasText(readOnly) and inDrive).assertExists()
+
+        // Without a grant the Picker is not offered; the promise still holds.
+        ui = ui.copy(drive = DriveRowState.NOT_CONNECTED)
+        waitForIdle()
+        onNode(hasText("Import from Drive") and inDrive).assertDoesNotExist()
+        onNode(hasText(readOnly) and inDrive).assertExists()
     }
 }

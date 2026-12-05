@@ -23,6 +23,7 @@ import com.markxailabs.markora.importer.RefuseReason
 import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.privacy.SENTINEL_NAME
 import com.markxailabs.markora.vault.VaultStore
+import io.ktor.http.Url
 import io.ktor.http.parseQueryString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +32,8 @@ import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.attribute.FileTime
+import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.exists
@@ -72,8 +75,9 @@ class DriveInboxTest {
         val drive = FakeDrive()
         val net = FakeNet(FakePlaud(s3Host = s3.host), s3, drive)
         val http = HttpClients(net.engine)
+        val browser = FakeAuthBrowser(redirect = "http://127.0.0.1:53682/callback") { drive.approve(it) }
         val auth = LoopbackDriveAuth(
-            FakeAuthBrowser(redirect = "http://127.0.0.1:53682/callback") { drive.approve(it) },
+            browser,
             InMemorySecretStore(),
             http,
             drive.clientId,
@@ -289,5 +293,79 @@ class DriveInboxTest {
         } finally {
             AppLog.sink = saved
         }
+    }
+
+    // ---- DRIVE-BUILD: FALLBACK (raw/drive-spike.md; D-18, C-14) ----
+
+    @Test
+    fun pickerImport() = world {
+        drive.addFile("pk1", "Picked one.ogg", listOf("anywhere"), fixture("opus.ogg"), "audio/ogg")
+        drive.addFile("pk2", "Picked two.mp3", listOf("anywhere"), fixture("cbr.mp3"))
+        drive.pickedIds = listOf("pk1", "pk2")
+        drive.mediaFailures.set(1) // pk1's media fails once
+        val opened = browser.opened.size
+
+        assertEquals(InboxRunResult(1, 0, 1, 0), inbox.importPicked(auth))
+        assertEquals(opened + 1, browser.opened.size, "one Picker round trip")
+        val p = Url(browser.opened.last()).parameters
+        assertEquals("true", p["trigger_onepick"])
+        assertEquals("true", p["allow_multiple"])
+        assertNull(p["allow_folder_selection"], "files only: a picked folder grants nothing to import")
+        assertTrue(p["mimetypes"].orEmpty().split(',').containsAll(listOf("audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav")))
+        assertEquals(DriveInboxState.IMPORTED.name, dao.byId("pk2")?.state)
+        assertEquals(Ids.fromNaturalKey("drive:pk2"), dao.byId("pk2")?.recordingId)
+        assertEquals(DriveInboxState.NEEDS_ATTENTION.name, dao.byId("pk1")?.state)
+
+        // A picked file is never listed again, so the wake retries it from the ledger without a second pick.
+        assertEquals(InboxRunResult(1, 0, 0, 0), inbox.retryPending())
+        assertEquals(opened + 1, browser.opened.size, "the retry opens no browser")
+        assertEquals(DriveInboxState.IMPORTED.name, dao.byId("pk1")?.state)
+        assertEquals(SourceKind.DRIVE.name, db.recordingDao().getById(Ids.fromNaturalKey("drive:pk1"))?.sourceKind)
+        assertEquals(2, recordings())
+        assertEquals(InboxRunResult(0, 0, 0, 0), inbox.retryPending(), "nothing left to retry")
+
+        // The user closes the Picker without choosing: nothing is asked of Drive's API.
+        drive.pickedIds = emptyList()
+        val calls = api().size
+        assertEquals(InboxRunResult(0, 0, 0, 0), inbox.importPicked(auth))
+        assertEquals(calls, api().size)
+        assertEquals(3, media().size)
+    }
+
+    @Test
+    fun watchedLocalFolder() = world {
+        val dir = createTempDirectory("watched")
+        val settledAt = clock.nowMs() - 120_000
+        fun put(rel: String, bytes: ByteArray, mtimeMs: Long): Path = dir.resolve(rel).also {
+            Files.createDirectories(it.parent)
+            Files.write(it, bytes)
+            Files.setLastModifiedTime(it, FileTime.fromMillis(mtimeMs))
+        }
+        val settledBytes = fixture("cbr.mp3")
+        val settled = put("Recordings/settled.mp3", settledBytes, settledAt)
+        put("fresh.ogg", fixture("opus.ogg"), clock.nowMs() - 10_000) // modified 10 s ago: Drive for desktop may still be writing it
+        Files.createSymbolicLink(dir.resolve("link.mp3"), settled) // a symlink is never followed
+        put(".tmp.drivedownload/partial.mp3", fixture("vbr-id3.mp3"), settledAt) // Drive for desktop's hidden staging
+
+        assertEquals(InboxRunResult(1, 0, 0, 0), inbox.scanLocalFolder(dir))
+        val material = "Recordings/settled.mp3|${settledBytes.size}|$settledAt"
+        val key = "local:" + MessageDigest.getInstance("SHA-256").digest(material.toByteArray()).toHexString()
+        val row = assertNotNull(dao.byId(key), "ledger key local:<sha256(relativePath|size|mtimeMs)>")
+        assertEquals(DriveInboxState.IMPORTED.name, row.state)
+        val sha = MessageDigest.getInstance("SHA-256").digest(settledBytes).toHexString()
+        assertEquals(Ids.fromNaturalKey("file:$sha"), row.recordingId, "imported with ImportOrigin.Local")
+        val rec = assertNotNull(db.recordingDao().getById(row.recordingId!!))
+        assertEquals(SourceKind.IMPORT.name, rec.sourceKind)
+        assertEquals("settled", rec.title)
+        assertEquals(1, recordings())
+
+        assertEquals(InboxRunResult(0, 0, 0, 1), inbox.scanLocalFolder(dir), "a second scan imports nothing")
+        assertEquals(1, recordings())
+
+        clock.now += 60_000 // the fresh file has now been still for 70 s
+        assertEquals(InboxRunResult(1, 0, 0, 1), inbox.scanLocalFolder(dir))
+        assertEquals(2, recordings())
+        assertTrue(Files.exists(settled), "the source is copied, never moved")
+        assertEquals(0, api().count { it.path.startsWith(FakeDrive.FILES_PATH) }, "a local folder scan asks Drive for nothing")
     }
 }

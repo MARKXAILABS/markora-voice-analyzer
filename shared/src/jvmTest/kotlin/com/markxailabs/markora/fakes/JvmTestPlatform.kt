@@ -4,6 +4,7 @@ import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AlertNotifier
 import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.app.PlatformServices
+import com.markxailabs.markora.drive.DriveAuth
 import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.plaud.PlaudGrant
 import com.markxailabs.markora.plaud.PlaudOAuth
@@ -25,7 +26,11 @@ class JvmTestPlatform(
     bearer: String,
     nowMs: Long,
     grant: Boolean = true,
+    override val driveAuth: DriveAuth? = null,
+    /** What the host's folder chooser returns (the Mac's "Choose watched folder…"); null = no chooser. */
+    chosenFolder: Path? = null,
 ) : PlatformServices {
+    override val folderChooser: (() -> Path?)? = chosenFolder?.let { dir -> { dir } }
     override val dataDir: Path = createTempDirectory("markora-data")
     override val noBackupDir: Path = createTempDirectory("markora-nobackup")
     override val secretStore = InMemorySecretStore()

@@ -16,6 +16,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.core.AppLog
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.markxailabs.markora.core.Ids
+import com.markxailabs.markora.db.DriveInboxState
+import com.markxailabs.markora.drive.LoopbackDriveAuth
+import com.markxailabs.markora.fakes.FakeAuthBrowser
+import com.markxailabs.markora.fakes.InMemorySecretStore
+import com.markxailabs.markora.net.HttpClients
+import com.markxailabs.markora.ui.settings.SettingsScreen
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import java.nio.file.attribute.FileTime
+import kotlin.io.path.createTempDirectory
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
@@ -354,6 +367,64 @@ class AppGraphE2ETest {
             eventually("one imported row") { w.graph.library.rows.value.count { it.source == SourceKind.IMPORT } == 1 }
         } finally {
             w.close()
+        }
+    }
+
+    /**
+     * 02-17 Task 2 (DRIVE-BUILD: FALLBACK) closes the verifier's "DriveInbox is built but nothing calls it": the real
+     * Settings buttons reach it through the graph. "Import from Drive" → Picker → the ledger and a DRIVE recording;
+     * "Choose watched folder…" → the host chooser → LocalPrefs → the next wake scans the folder into the vault.
+     */
+    @Test
+    fun driveFallbackWiring() = runComposeUiTest {
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val net = FakeNet(FakePlaud(bearer = TOKEN, s3Host = s3.host), s3)
+        val auth = LoopbackDriveAuth(
+            FakeAuthBrowser(redirect = "http://127.0.0.1:53682/callback") { net.drive.approve(it) },
+            InMemorySecretStore(),
+            HttpClients(net.engine),
+            net.drive.clientId,
+            net.drive.clientSecret,
+            clock,
+        )
+        val watched = createTempDirectory("drive-for-desktop").resolve("Plaud exports").also { Files.createDirectories(it) }
+        val platform = JvmTestPlatform(net, TOKEN, clock.now, grant = false, driveAuth = auth, chosenFolder = watched)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(platform, net.engine, scope, clock)
+        try {
+            runBlocking { auth.connect() }
+            net.drive.addFile("pk1", "Picked.ogg", listOf("anywhere"), bytes, "audio/ogg")
+            net.drive.pickedIds = listOf("pk1")
+            setContent {
+                AppTheme(darkTheme = false) {
+                    val ui by graph.settings.state.collectAsState()
+                    SettingsScreen(ui, graph.settings.actions)
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Import from Drive") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasText("Import from Drive") and hasClickAction()).performClick()
+            eventually("the picked file imported") { runBlocking { graph.db.driveInboxDao().byId("pk1")?.state } == DriveInboxState.IMPORTED.name }
+            val rec = runBlocking { graph.db.recordingDao().getById(Ids.fromNaturalKey("drive:pk1")) }
+            assertEquals(SourceKind.DRIVE.name, rec?.sourceKind)
+            assertEquals(sha, rec?.audioSha256)
+
+            val mp3 = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("cbr.mp3"))
+            val mp3Sha = MessageDigest.getInstance("SHA-256").digest(mp3).toHexString()
+            watched.resolve("note.mp3").also {
+                Files.write(it, mp3)
+                Files.setLastModifiedTime(it, FileTime.fromMillis(clock.now - 120_000))
+            }
+            onNodeWithText("Choose watched folder…").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Watched folder: Plaud exports").fetchSemanticsNodes().isNotEmpty() }
+            eventually("the watched file imported on the wake") {
+                runBlocking { graph.db.recordingDao().getById(Ids.fromNaturalKey("file:$mp3Sha")) } != null
+            }
+            assertEquals(watched, LocalPrefs(platform.dataDir).watchedFolder, "kept per device in LocalPrefs")
+            assertEquals(0, net.log.count { it.method != "GET" && it.method != "POST" }, "Drive and Plaud stay read-only")
+        } finally {
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            graph.db.close()
         }
     }
 
