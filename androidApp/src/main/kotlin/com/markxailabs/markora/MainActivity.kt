@@ -74,7 +74,7 @@ private fun displayName(resolver: ContentResolver, uri: Uri): String? =
     }
 
 class MainActivity : ComponentActivity() {
-    private val app get() = application as MarkoraApplication
+    private val app get() = application as MainApplication
     private var accepted by mutableStateOf(false)
 
     /** Set when this activity went to the background while a Custom Tabs sign-in was waiting for its redirect. */

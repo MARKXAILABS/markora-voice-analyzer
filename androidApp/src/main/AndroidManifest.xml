@@ -12,7 +12,7 @@
 
     <!-- T-14: one process. No component anywhere (ManifestContractTest reads the merged manifest) sets android:process. -->
     <application
-        android:name=".MarkoraApplication"
+        android:name=".MainApplication"
         android:allowBackup="false"
         android:label="${appName}"
         android:supportsRtl="true"

@@ -18,7 +18,7 @@ import java.lang.ref.WeakReference
  * one job runner and one token mutex. Nothing touches the graph before consent (D-26, LEGAL-01): MainActivity reads
  * it only after the consent gate.
  */
-class MarkoraApplication : Application() {
+class MainApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val graph: AppGraph by lazy { AppGraph.create(AndroidPlatform(this) { current?.get() }, appScope) }

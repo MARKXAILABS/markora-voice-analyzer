@@ -34,7 +34,7 @@ class ManifestContractTest {
 
     @Test
     fun applicationClass() {
-        assertEquals("$PKG.MarkoraApplication", application.attr("name"))
+        assertEquals("$PKG.MainApplication", application.attr("name"))
     }
 
     @Test
