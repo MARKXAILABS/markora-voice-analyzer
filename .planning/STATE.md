@@ -5,11 +5,11 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-14-PLAN.md
-last_updated: "2026-12-05T20:05:25.220Z"
+stopped_at: 02-16 blocked on 02-11/02-12 device runs (02-16-PARTIAL.md)
+last_updated: "2026-12-05T20:08:43.018Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 82532948f241f87d7febcb7cf2f5e7136964feaf
+state_head: 1e1493354b6293607b0fd220364fd0dea9f73ae2
 progress:
   total_phases: 8
   completed_phases: 1
@@ -136,6 +136,7 @@ None yet.
 - [Phase 2]: UNVERIFIED: the Drive inbox folder may not see user-uploaded files under `drive.file`; check before planning (Picker fallback).
 - 02-11 Task 3 (checkpoint:human-action): operator runs the packaged Mac app against the real Plaud account; steps in 02-11-PARTIAL.md; resume signal 'mac-run done'
 - 02-12 Task 3: operator's Galaxy Z Fold run (device suites via am instrument, real Plaud end to end, fold mid-playback, window widths) — see 02-12-PARTIAL.md
+- 02-16 blocked: Task 1 precondition (SC-1 FACT lines blocks from 02-11/02-12 runs) unmet, then Task 2 operator same-session SC-1 run; see 02-16-PARTIAL.md, resume 'sc1 done'
 
 ### Quick Tasks Completed
 
@@ -157,6 +158,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T20:05:25.195Z
-Stopped at: Completed 02-14-PLAN.md
-Resume file: None
+Last session: 2026-12-05T20:08:42.995Z
+Stopped at: 02-16 blocked on 02-11/02-12 device runs (02-16-PARTIAL.md)
+Resume file: .planning/phases/02-vault-and-import/02-16-PARTIAL.md
