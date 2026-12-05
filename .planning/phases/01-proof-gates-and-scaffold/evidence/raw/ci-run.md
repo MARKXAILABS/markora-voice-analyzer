@@ -11,3 +11,16 @@ JOB success build
 ```
 exit=0
 
+### main CI on the merge commit
+- utc: 2026-12-05T08:54:23Z
+- git: 3371f1f
+
+$ gh run view 47501139293 --repo MARKXAILABS/markora-voice-analyzer --json conclusion,headSha,event,jobs --jq "RUN \(.conclusion) head=\(.headSha) event=\(.event)", (.jobs[] | "JOB \(.conclusion) \(.name)")
+
+```text
+RUN success head=3371f1fdcb9a0e9925c90dc331337dc81549f643 event=push
+JOB success secrets
+JOB success build
+```
+exit=0
+
