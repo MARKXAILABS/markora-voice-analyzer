@@ -36,6 +36,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test) // 02-11 MacChromeTest timer (virtual time)
         }
     }
 }
