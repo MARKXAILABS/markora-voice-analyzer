@@ -158,8 +158,13 @@ class OggOpusReader(path: Path) : Closeable {
         /** Opus caps a packet at 120 ms of 1275-byte frames; anything past this is corrupt input. */
         private const val MAX_PACKET = 1 shl 17
 
+        /**
+         * Samples per channel at 48 kHz that [packet] puts on the timeline. 0 for an empty packet and for
+         * one Concentus rejects (it returns negative error codes, e.g. a short code-3 packet or one over
+         * 120 ms): such packets are skipped everywhere, so seek arithmetic and decoding agree (WR-06).
+         */
         fun samplesIn(packet: ByteArray): Int =
-            if (packet.isEmpty()) 0 else OpusPacketInfo.getNumSamples(packet, 0, packet.size, 48000)
+            if (packet.isEmpty()) 0 else OpusPacketInfo.getNumSamples(packet, 0, packet.size, 48000).coerceAtLeast(0)
 
         private val CRC_TABLE = IntArray(256) { i ->
             var r = i shl 24

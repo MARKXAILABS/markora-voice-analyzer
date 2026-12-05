@@ -1,5 +1,7 @@
 package com.markxailabs.markora
 
+import android.app.Application
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -9,19 +11,56 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 
+private const val TAG = "markora"
+private const val IMPORTING = "Importing…"
+
+/**
+ * Owns the import job and its status (WR-05). A fold/unfold or rotation recreates the activity but
+ * keeps this ViewModel, so the copy is not cancelled mid-way and its result still reaches the screen.
+ */
+class ImportViewModel(app: Application) : AndroidViewModel(app) {
+    var status by mutableStateOf("")
+
+    fun start(uri: Uri, mime: String) {
+        val ctx = getApplication<Application>()
+        status = IMPORTING
+        viewModelScope.launch {
+            status = importStatus(mime, ok = { Log.i(TAG, it) }, fail = { Log.w(TAG, it) }) {
+                withContext(Dispatchers.IO) {
+                    val name = displayName(ctx.contentResolver, uri)
+                    val input = ctx.contentResolver.openInputStream(uri) ?: throw FileNotFoundException()
+                    name to input.use { copyAndHash(it, File(ctx.filesDir, "import"), safeExt(name)) }
+                }
+            }
+        }
+    }
+}
+
+/** Untrusted: used only for [safeExt] and the on-screen status. */
+private fun displayName(resolver: ContentResolver, uri: Uri): String? =
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+    }
+
 class MainActivity : ComponentActivity() {
     private var accepted by mutableStateOf(false)
-    private var status by mutableStateOf("")
+    private val imports: ImportViewModel by viewModels()
+    private var status: String
+        get() = imports.status
+        set(v) { imports.status = v }
 
     /** A share that arrived before consent; nothing is read from it until onAccept (LEGAL-01). */
     private var pendingShare: Intent? = null
@@ -34,7 +73,12 @@ class MainActivity : ComponentActivity() {
         if (!accepted) Log.i(TAG, "CONSENT_SHOWN v$CONSENT_VERSION")
 
         // A recreation (fold/unfold, rotation) re-delivers the same intent: import it only once.
-        status = savedInstanceState?.getString(KEY_STATUS).orEmpty()
+        // The ViewModel keeps the live status across a recreation; the saved copy only matters after
+        // process death, when an import that was running can no longer finish.
+        if (status.isEmpty()) {
+            val saved = savedInstanceState?.getString(KEY_STATUS).orEmpty()
+            status = if (saved == IMPORTING) "Import interrupted: share the file again." else saved
+        }
         if (savedInstanceState?.getBoolean(KEY_HANDLED) != true) pendingShare = intent.takeIf(::isShare)
         if (accepted) importPending()
 
@@ -74,23 +118,13 @@ class MainActivity : ComponentActivity() {
             status = "Nothing to import: the share had no file."
             return
         }
-        val mime = (share.type ?: contentResolver.getType(uri))?.takeIf { MIME.matches(it) } ?: "unknown"
-        status = "Importing…"
-        lifecycleScope.launch {
-            status = try {
-                val (name, r) = withContext(Dispatchers.IO) {
-                    val name = displayName(uri)
-                    val input = contentResolver.openInputStream(uri) ?: throw FileNotFoundException()
-                    name to input.use { copyAndHash(it, File(filesDir, "import"), safeExt(name)) }
-                }
-                // C-03: mime, bytes and sha256 only; never the display name (recording titles).
-                Log.i(TAG, "IMPORT_OK mime=$mime bytes=${r.bytes} sha256=${r.sha256}")
-                "Imported ${name ?: "(unnamed file)"}\n${r.bytes} bytes\nSHA-256 ${r.sha256}"
-            } catch (e: Exception) {
-                Log.w(TAG, "IMPORT_FAIL ${e.javaClass.simpleName}")
-                "Import failed (${e.javaClass.simpleName})."
-            }
+        if (!isShareableScheme(uri.scheme)) {
+            Log.w(TAG, "IMPORT_REFUSED non-content URI")
+            status = "Not imported: only shared files (content://) are accepted."
+            return
         }
+        val mime = (share.type ?: contentResolver.getType(uri))?.takeIf { MIME.matches(it) } ?: "unknown"
+        imports.start(uri, mime)
     }
 
     private fun streamUri(intent: Intent): Uri? =
@@ -101,15 +135,7 @@ class MainActivity : ComponentActivity() {
             intent.getParcelableExtra(Intent.EXTRA_STREAM)
         }
 
-    /** Untrusted: used only for [safeExt] and the on-screen status. */
-    private fun displayName(uri: Uri): String? =
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (i >= 0 && c.moveToFirst()) c.getString(i) else null
-        }
-
     private companion object {
-        const val TAG = "markora"
         const val KEY_HANDLED = "shareHandled"
         const val KEY_STATUS = "status"
 

@@ -102,6 +102,9 @@ class Fake:
                           and q.get("scope", "").split() == probe.SCOPES.split() and q.get("resource") == b + "/mcp")
                     if not ok:
                         return h.reply(400, {"error": "invalid_request"})
+                    if fake.knobs.get("authorize_error"):  # "real" echoes state; "forged" omits it
+                        err = {"error": "access_denied"} | ({"state": q["state"]} if fake.knobs["authorize_error"] == "real" else {})
+                        return h.reply(302, headers={"Location": q["redirect_uri"] + "?" + urllib.parse.urlencode(err)})
                     code = fake.keep(secrets.token_urlsafe(24))
                     fake.codes[code] = (q["client_id"], q["redirect_uri"], q["code_challenge"])
                     loc = q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": q["state"]})
@@ -348,6 +351,26 @@ def fake_blocked_403():
     assert p.returncode == 10, f"exit {p.returncode}: {p.stderr.strip()[-300:]}"
     assert text and "ROUTE-VERDICT official: BLOCKED" in text and "HTTP 403" in text and "registration_forbidden" in text
     assert "FACT cond.client_id_issued: false" in text
+    assert_no_secrets(fake, text, p.stdout, p.stderr)
+
+
+@test
+def authorize_error_needs_state():
+    """WR-07: an error callback without the probe's state must not become a BLOCKED verdict."""
+    fake = Fake(AUDIO, authorize_error="forged")
+    try:
+        p, text, _ = run_probe(fake, "forged-error")
+    finally:
+        fake.close()
+    assert p.returncode == 2 and "callback state mismatch" in p.stderr, f"exit {p.returncode}: {p.stderr.strip()[-300:]}"
+    assert not text or "ROUTE-VERDICT" not in text, "a forged error callback wrote a verdict"
+    fake = Fake(AUDIO, authorize_error="real")
+    try:
+        p, text, _ = run_probe(fake, "real-error")
+    finally:
+        fake.close()
+    assert p.returncode == 10, f"exit {p.returncode}: {p.stderr.strip()[-300:]}"
+    assert text and "ROUTE-VERDICT official: BLOCKED" in text and "access_denied" in text
     assert_no_secrets(fake, text, p.stdout, p.stderr)
 
 

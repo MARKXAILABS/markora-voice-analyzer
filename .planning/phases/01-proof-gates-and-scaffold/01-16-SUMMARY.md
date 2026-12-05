@@ -3,15 +3,14 @@ phase: 01-proof-gates-and-scaffold
 plan: 16
 subsystem: phase close (evidence roll-up, validation contract, licence record)
 tags: [SC-1, SC-2, SC-3, SC-4, SC-5, STT-03, LEGAL-01, D-27, D-28, D-31]
-status: partial
-resume_point: "Task 2 (orchestrator)"
+status: complete
 requires: [01-10, 01-12, 01-14, 01-15]
 provides:
   - "evidence/README.md: SC-1..SC-5 mapped to G1..G5, verdict cells copied by script from a captured 'gate verdicts' block"
   - "evidence/README.md: Phase-1 keys: kept (operator, D-31) and the D-27 nothing-deleted note"
   - "01-VALIDATION.md: 40-row per-task map, Wave 0 closed, nyquist_compliant: true, wave_0_complete: true"
   - "THIRD_PARTY.md: records that no MIT source was ported in Phase 1"
-affects: [01-16 Task 2 (orchestrator: push, CI, merge, main CI evidence), /gsd-verify-work for Phase 1]
+affects: [/gsd-verify-work for Phase 1, Phase 2 planning (WIP cap freed)]
 key-files:
   created:
     - .planning/phases/01-proof-gates-and-scaffold/01-16-SUMMARY.md
@@ -19,6 +18,7 @@ key-files:
     - .planning/phases/01-proof-gates-and-scaffold/evidence/README.md
     - .planning/phases/01-proof-gates-and-scaffold/01-VALIDATION.md
     - THIRD_PARTY.md
+    - .planning/phases/01-proof-gates-and-scaffold/evidence/raw/ci-run.md
 decisions:
   - "G1 line 1 unchanged: G1 has ROUTE-VERDICT official: WORKS, so the plan's rule keeps VERDICT: GO"
   - "THIRD_PARTY.md gets no section-1 row (01-12 ported no MIT source); the stale sentence promising OpenPlod/plaude-archiver rows is replaced with that fact"
@@ -27,21 +27,21 @@ decisions:
 plan_head_before: 77da079810b8e9ab87db595ed3df5e20a2a621ba
 actuals:
   tokens: 11415
-  tasks: 1
+  tasks: 2
   commits: 1
-completed: null
+completed: 2026-12-05
 ---
 
-# Phase 1 Plan 16: Final gate roll-up, validation contract and licence record (Task 1 of 2) Summary
+# Phase 1 Plan 16: Final gate roll-up, validation contract and licence record Summary
 
-The evidence README now maps SC-1..SC-5 to one verdict each, copied by script from a captured read of each gate file's line 1 (GO, GO, GO, NO-GO, GO). It also records `Phase-1 keys: kept` and the D-27 note. 01-VALIDATION.md has a 40-row per-task map, with each verify block copied verbatim from its plan, and it meets the plan's Nyquist rule. Task 2 (push, CI, merge, main CI evidence) is still open and belongs to the orchestrator.
+The evidence README now maps SC-1..SC-5 to one verdict each, copied by script from a captured read of each gate file's line 1 (GO, GO, GO, NO-GO, GO). It also records `Phase-1 keys: kept` and the D-27 note. 01-VALIDATION.md has a 40-row per-task map, with each verify block copied verbatim from its plan, and it meets the plan's Nyquist rule. Task 2 is done: PR #1 merged as 3371f1f, local main fast-forwarded, and main CI on the merge commit (run 47501139293) is green and recorded.
 
 ## Tasks
 
 | Task | Name | Commit | Result |
 |---|---|---|---|
 | 1 (tracer) | Final G1 verdict, README roll-up, THIRD_PARTY rows and VALIDATION map | `604e74b` | Verify extracted from the plan by script and run verbatim: `T1_VERIFY_EXIT=0`, before and after the commit |
-| 2 (auto) | Push, green CI, merge, fast-forward, and main CI evidence | not run | Orchestrator's task; this agent pushed, merged and ran no gh write commands |
+| 2 (auto) | Push, green CI, merge, fast-forward, and main CI evidence | this commit | Orchestrator. PR CI green (run 46834110169 on 0ee00fd, recorded earlier), `gh pr merge --merge` → 3371f1f, `git merge --ff-only origin/main`, main push run 47501139293 success (secrets, build) recorded in `evidence/raw/ci-run.md` by the C-08 command. Task 2 verify run verbatim: `TASK2-VERIFY-EXIT=0` |
 
 ## Task 1 detail
 
@@ -73,13 +73,13 @@ The evidence README now maps SC-1..SC-5 to one verdict each, copied by script fr
 
 None.
 
+## Task 2 detail
+
+- No force push and no hook bypass. The merge is a merge commit, so local main fast-forwarded cleanly.
+- Before the merge, the 01-14 PR-check gate was narrowed past CodeRabbit's 100-file skip (operator option B; see 01-14-SUMMARY "Task 3 detail").
+- Main CI: `RUN success head=3371f1fdcb9a0e9925c90dc331337dc81549f643 event=push`, `JOB success secrets`, `JOB success build`.
+- Per the plan, this evidence commit stays local and reaches the remote with the next phase's PR.
+
 ## Next
 
-Task 2 (orchestrator): fast-forward push to `gsd/phase-01-proof-gates-and-scaffold`, green PR CI, `gh pr merge --merge`, `git merge --ff-only origin/main`, then main CI on the merge commit recorded in `evidence/raw/ci-run.md` with Task 2's verify. Afterwards set this SUMMARY's `status: complete` and `completed:`.
-
-STATE.md and ROADMAP.md were not advanced, because the plan is partial. The orchestrator updates them after Task 2.
-
-## Self-Check: PASSED
-
-- FOUND: 01-16-SUMMARY.md, evidence/README.md, 01-VALIDATION.md, THIRD_PARTY.md
-- FOUND: commit 604e74b
+Phase close steps: code review, verification, security, then mark phase 1 done in ROADMAP. After that, Phase 2 can be planned (WIP cap).

@@ -425,12 +425,17 @@ def process(it, golden, tmp):
 
 # ---------------------------------------------------------------- golden dir
 
-def write_lock(golden, paths):
-    text = "".join(f"{sha((golden / p).read_bytes())}  {p}\n" for p in sorted(paths))
+def write_lock(golden, texts):
+    """D-08: compares the new reference texts ({relative path: text}) with refs.lock BEFORE writing any
+    of them, so a converter change can never overwrite the frozen references (WR-10)."""
+    data = {p: t.encode("utf-8") for p, t in texts.items()}
+    text = "".join(f"{sha(data[p])}  {p}\n" for p in sorted(data))
     lock = golden / "refs.lock"
+    if lock.exists() and lock.read_text(encoding="utf-8") != text:
+        raise Fail(3, "refs.lock differs from the new references; references and lock left untouched")
+    for p, b in data.items():
+        (golden / p).write_bytes(b)
     if lock.exists():
-        if lock.read_text(encoding="utf-8") != text:
-            raise Fail(3, "refs.lock differs from the references; left untouched")
         return "verified"
     lock.write_text(text, encoding="utf-8")
     return "written"
@@ -460,7 +465,7 @@ def run(golden, manifest):
     raw.mkdir(mode=0o700, exist_ok=True)
     raw.chmod(0o700)
     STATE["bytes"] = 0
-    clips, cov, refs, src_lines, long_, fallback = [], [], [], [], None, 0
+    clips, cov, refs, src_lines, long_, fallback = [], [], {}, [], None, 0
     multi = set(m["deepgram_languages"]["multi"])
     for it in m["items"]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -472,8 +477,7 @@ def run(golden, manifest):
         rel = out.relative_to(golden).as_posix()
         if role != "long":
             ref = Path("coverage" if role == "coverage" else "refs", f"{iid}.txt").as_posix()
-            (golden / ref).write_text("".join(ln + "\n" for ln in lines), encoding="utf-8")
-            refs.append(ref)
+            refs[ref] = "".join(ln + "\n" for ln in lines)  # written by write_lock after the lock check
         if role == "clip":
             clips.append({"id": iid, "file": rel, "class": it["class"], "speakers": it["speakers"], "source": source})
         elif role == "long":
@@ -491,6 +495,7 @@ def run(golden, manifest):
         src_lines.append(f"## {iid}\n\n- dataset: {it['dataset']}\n- licence: {it['licence']}\n"
                          f"- attribution: {it['attribution']}\n- urls: {' '.join(it['urls'])}\n"
                          f"- select: {where(it)}\n- audio sha256 ({route}): {digest}\n")
+    lock_status = write_lock(golden, refs)
     unt = untested(m, [c["lang"] for c in cov])
     g = {"convention": "codemix-v1", "basis": "public-set", "clips": clips}
     if long_:
@@ -498,7 +503,7 @@ def run(golden, manifest):
     if cov:
         g["coverage"] = {"languages_pinned_utc": m["deepgram_languages"]["pinned_utc"], "untested": unt, "items": cov}
     (golden / "golden.json").write_text(json.dumps(g, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"REFS-LOCK {write_lock(golden, refs)} {len(refs)}")
+    print(f"REFS-LOCK {lock_status} {len(refs)}")
     (golden / "SOURCES.md").write_text("# Sources\n\n" + "\n".join(src_lines), encoding="utf-8")
     print(f"FETCH-SUMMARY items={len(m['items'])} clips={len(clips)} coverage={len(cov)} untested={len(unt)} "
           f"downloaded_mb={math.ceil(STATE['bytes'] / 1e6)} ami_fallback={fallback}")

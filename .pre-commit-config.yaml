@@ -30,7 +30,8 @@ repos:
         name: no-audio
         entry: "audio never enters git (D-31)"
         language: fail
-        files: \.(opus|ogg|mp3|m4a|wav|flac|aac|aif|aiff)$
+        # Case-insensitive (REC.MP3 via git add -f); same extension list as .gitignore.
+        files: (?i)\.(opus|ogg|oga|mp3|m4a|mp4|wav|flac|aac|aif|aiff|webm|amr|3gp|caf|wma)$
         exclude: ^fixtures/
       - id: privacy-scan
         name: privacy-scan

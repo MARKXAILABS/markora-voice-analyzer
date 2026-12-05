@@ -1,6 +1,7 @@
 package com.markxailabs.markora.desktop.player
 
 import org.concentus.OpusDecoder
+import org.concentus.OpusException
 import sonic.Sonic
 import java.io.Closeable
 import java.nio.file.Path
@@ -79,11 +80,21 @@ class OpusPlayer(path: Path) : Closeable {
         return if (j < 0) -1 else reader.pages[j].granule
     }
 
-    /** Next chunk of interleaved PCM from the cursor, or null at the end of the stream. */
+    /**
+     * Next chunk of interleaved PCM from the cursor, or null at the end of the stream. Never throws for a
+     * malformed packet (WR-06): an empty or unparseable one is skipped (0 samples, as in [position]); one
+     * that parses but fails to decode is concealed (PLC) for exactly its own duration.
+     */
     fun read(): ShortArray? {
         while (packets.hasNext()) {
             val pk = packets.next()
-            val n = decoder.decode(pk.data, 0, pk.data.size, frame, 0, MAX_FRAME, false)
+            val n = OggOpusReader.samplesIn(pk.data)
+            if (n == 0) continue
+            try {
+                decoder.decode(pk.data, 0, pk.data.size, frame, 0, n, false)
+            } catch (e: OpusException) {
+                conceal(n)
+            }
             val from = maxOf(pos, emitFrom)
             val to = minOf(pos + n, end)
             val start = pos
@@ -92,6 +103,14 @@ class OpusPlayer(path: Path) : Closeable {
             if (pos >= end) return null
         }
         return null
+    }
+
+    private fun conceal(n: Int) {
+        try {
+            decoder.decode(null, 0, 0, frame, 0, n, false)
+        } catch (e: OpusException) {
+            frame.fill(0, 0, n * channels) // silence if even PLC fails
+        }
     }
 
     /**

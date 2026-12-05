@@ -39,6 +39,12 @@ jobs:
         run: scripts/privacy-scan.sh
       - name: privacy scan self-test
         run: python3 -I scripts/test_privacy_scan.py
+      - name: SDK spike runner self-test (no key in argv or output)
+        run: python3 -I scripts/test_run_sdk_spike.py
+      - name: licence header scan self-test
+        run: python3 -I scripts/test_licence_header_scan.py
+      - name: ignore rules and no-audio hook self-test
+        run: python3 -I scripts/test_ignore_rules.py
 
   build:
     runs-on: ubuntu-latest

@@ -24,7 +24,14 @@ PHONE_IN = "+91 " + "98765" + " 43210"
 PHONE_BARE = "98765" + "43210"
 PHONE_INTL = "+44 " + "20" + "7946" + "0958"
 TOKEN = "sk-" + "ant-" + "Ab1_" * 6
-PLANTED = [NAME, HOME_PATH, EMAIL, PHONE_IN, PHONE_BARE, PHONE_INTL.replace(" ", ""), "7946" + "0958", TOKEN]
+PHONE_TRUNK0 = "0" + PHONE_BARE
+PHONE_91 = "91" + PHONE_BARE
+PHONE_334 = "987 " + "654 " + "3210"
+PHONE_US = "(415) " + "555-" + "0123"
+HOME_LOWER = "/users/" + NAME
+HOME_WIN = "C:\\Users\\" + NAME
+PLANTED = [NAME, HOME_PATH, EMAIL, PHONE_IN, PHONE_BARE, PHONE_INTL.replace(" ", ""), "7946" + "0958", TOKEN,
+           PHONE_334, "555-" + "0123"]
 
 
 def git(d, *args, email=OK_ID):
@@ -105,7 +112,10 @@ def email_rules():
 
 
 def phone_rules():
-    for value, cls in [(PHONE_IN, "phone-in"), ("call " + PHONE_BARE + " now", "phone-in"), (PHONE_INTL, "phone-intl")]:
+    for value, cls in [(PHONE_IN, "phone-in"), ("call " + PHONE_BARE + " now", "phone-in"), (PHONE_INTL, "phone-intl"),
+                       ("call " + PHONE_TRUNK0, "phone-in"), (PHONE_91, "phone-in"), ("tel " + PHONE_334, "phone-in"),
+                       (PHONE_US + " office", "phone-intl"), ("cd " + HOME_LOWER + "/x", "home"),
+                       ("dir " + HOME_WIN + "\\Desktop", "home")]:
         d = repo()
         r = commit(d, {"p.txt": "x\n" + value + "\n"})
         expect(d, 1, f"HIT {cls} {r[:12]}:p.txt:2")
@@ -124,6 +134,37 @@ def token_value_shapes():
              "grep -qE 'Bearer |eyJ[A-Za-z0-9_-]{8,}\\.|X-Amz-|Signature=|sk-ant-|Token [A-Za-z0-9]{20,}'\n")
     commit(d, {"c01.md": names})
     expect(d, 0, "PRIVACY-SCAN hits=0 revs=1")
+
+
+def binary_blob_scanned():
+    d = repo()
+    with open(os.path.join(d, "shot.png"), "wb") as f:
+        f.write(b"\x89PNG\x00\x01 exif " + HOME_PATH.encode() + b" \x00 " + EMAIL.encode() + b"\n")
+    r = commit(d, {})
+    out = expect(d, 1, "PRIVACY-SCAN hits=4 revs=1")
+    for cls in ("home", "email"):
+        assert f"HIT {cls} {r[:12]}:shot.png:1" in out and f"HIT {cls} worktree:shot.png:1" in out, (cls, out)
+    twin = repo()  # clean binary: still scanned, nothing planted
+    with open(os.path.join(twin, "shot.png"), "wb") as f:
+        f.write(b"\x89PNG\x00\x01 exif /Users/Shared \x00\n")
+    commit(twin, {})
+    expect(twin, 0, "PRIVACY-SCAN hits=0 revs=1")
+
+
+def annotated_tag_scanned():
+    d = repo()
+    commit(d, {"a.txt": "a\n"})
+    git(d, "tag", "-a", "v1", "-m", "release\n\nsee " + HOME_PATH + "/proj")
+    tag = subprocess.run(["git", "rev-parse", "v1"], cwd=d, env=ENV, check=True,
+                         capture_output=True, text=True).stdout.strip()
+    expect(d, 1, f"HIT home {tag[:12]}:tag:8", "PRIVACY-SCAN hits=1 revs=1")
+    d = repo()
+    commit(d, {"a.txt": "a\n"})
+    git(d, "tag", "-a", "v1", "-m", "release")
+    git(d, "tag", "-a", "v2", "-m", "release", email=EMAIL)  # tagger identity is part of the tag object
+    tag = subprocess.run(["git", "rev-parse", "v2"], cwd=d, env=ENV, check=True,
+                         capture_output=True, text=True).stdout.strip()
+    expect(d, 1, f"HIT email {tag[:12]}:tag:4", "PRIVACY-SCAN hits=1 revs=1")
 
 
 def allowed_forms_pass():
@@ -155,7 +196,7 @@ def usage_exit_2():
 
 def main():
     for t in (clean_repo_passes, home_in_past_commit_fails, home_in_message_fails, email_rules, phone_rules,
-              token_value_shapes, allowed_forms_pass, no_match_text_in_output, usage_exit_2):
+              token_value_shapes, binary_blob_scanned, annotated_tag_scanned, allowed_forms_pass, no_match_text_in_output, usage_exit_2):
         try:
             t()
         except AssertionError as e:
