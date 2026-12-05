@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 6
+open_count: 12
 waived_count: 0
 fixed_count: 5
-total_count: 11
-last_updated: 2026-12-05T17:53:58.889Z
+total_count: 17
+last_updated: 2026-12-05T18:26:07.929Z
 ---
 
 # Broken Windows Ledger
@@ -26,6 +26,12 @@ last_updated: 2026-12-05T17:53:58.889Z
 | 9 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt |  | 02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20 | open |  | 2026-12-05T17:18:02.163Z |  |
 | 10 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-20: Plaud account row shows Connected · Region but no masked e-mail: C-06 get_current_user carries id + region only, so there is no e-mail to mask; needs a Plaud field or a UI-SPEC change | open |  | 2026-12-05T17:51:02.056Z |  |
 | 11 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor) | open |  | 2026-12-05T17:53:58.889Z |  |
+| 12 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt |  | 02-10: DIFFERENT_ACCOUNT banner says 'another Plaud account' without the UI-SPEC masked e-mail (same root as #10: get_current_user has no e-mail) | open |  | 2026-12-05T18:26:07.364Z |  |
+| 13 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt |  | 02-10: INCOMPLETE banner's page number is held in memory only (no sync_state column in the frozen v1 schema); after a restart the INCOMPLETE banner is not shown until the next sync | open |  | 2026-12-05T18:26:07.476Z |  |
+| 14 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt |  | 02-10: sync strip Offline / Rate limited (429) / Not connected lines from UI-SPEC not built; strip shows syncing or 'Synced {rel} · n recordings · s safe' only | open |  | 2026-12-05T18:26:07.588Z |  |
+| 15 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-10: DOWNLOADS_NEED_ATTENTION banner's 'Show affected' act is not wired by any host (onShowAffected null, act hidden) until the 02-13 Filters work | open |  | 2026-12-05T18:26:07.699Z |  |
+| 16 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-10: Sync details block is always shown under the Plaud row instead of an expandable section (UI-SPEC 'Sync details'); needs operator OK or a follow-up | open |  | 2026-12-05T18:26:07.816Z |  |
+| 17 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green | open |  | 2026-12-05T18:26:07.929Z |  |
 
 ````json
 [
@@ -169,6 +175,84 @@ last_updated: 2026-12-05T17:53:58.889Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T17:53:58.889Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 12,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt",
+    "line": null,
+    "description": "02-10: DIFFERENT_ACCOUNT banner says 'another Plaud account' without the UI-SPEC masked e-mail (same root as #10: get_current_user has no e-mail)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.364Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 13,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt",
+    "line": null,
+    "description": "02-10: INCOMPLETE banner's page number is held in memory only (no sync_state column in the frozen v1 schema); after a restart the INCOMPLETE banner is not shown until the next sync",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.476Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 14,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt",
+    "line": null,
+    "description": "02-10: sync strip Offline / Rate limited (429) / Not connected lines from UI-SPEC not built; strip shows syncing or 'Synced {rel} · n recordings · s safe' only",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.588Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 15,
+    "kind": "stub",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt",
+    "line": null,
+    "description": "02-10: DOWNLOADS_NEED_ATTENTION banner's 'Show affected' act is not wired by any host (onShowAffected null, act hidden) until the 02-13 Filters work",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.699Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 16,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt",
+    "line": null,
+    "description": "02-10: Sync details block is always shown under the Plaud row instead of an expandable section (UI-SPEC 'Sync details'); needs operator OK or a follow-up",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.816Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 17,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T18:26:07.929Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
