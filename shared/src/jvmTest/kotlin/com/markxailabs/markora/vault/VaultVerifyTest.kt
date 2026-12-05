@@ -152,6 +152,12 @@ class VaultVerifyTest {
         assertNull(r.durationMs, "the importer's decode check supplies a non-Ogg duration")
         fail(VaultVerify.verify(file(mp3), Expectation(mp3.size.toLong() + 1, null, null, SourceKind.IMPORT, sha(mp3))), RejectReason.SIZE_MISMATCH)
         fail(VaultVerify.verify(file(mp3), Expectation(null, null, null, SourceKind.IMPORT, sha(opus))), RejectReason.HASH_MISMATCH)
+        for ((name, ext) in listOf("aac.m4a" to "m4a", "s16.wav" to "wav", "f32.wav" to "wav", "vbr-id3.mp3" to "mp3")) {
+            val b = Files.readAllBytes(fixtures.resolve(name))
+            assertEquals(ext, ok(VaultVerify.verify(file(b), Expectation(null, null, null, SourceKind.IMPORT, sha(b)))).ext, name)
+        }
+        val flac = Files.readAllBytes(fixtures.resolve("native.flac"))
+        fail(VaultVerify.verify(file(flac), Expectation(null, null, null, SourceKind.IMPORT, null)), RejectReason.UNSUPPORTED_FORMAT)
     }
 
     // ---- ported from desktopApp DropImportTest and androidApp ImportCopierTest (both twins of one rule set) ----

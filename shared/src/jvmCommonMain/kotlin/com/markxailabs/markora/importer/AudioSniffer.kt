@@ -41,9 +41,47 @@ object AudioSniffer {
 
     private fun sniff(head: ByteArray, size: Long, at: (Long) -> ByteArray?): Sniffed? {
         if (size == 0L || head.isEmpty()) return null
-        if (head.ascii(0, "OggS")) return ogg(head)
-        if (head.ascii(0, "ID3")) return id3(head, size, at)
-        if (mpegFrame(head, 0)) return MP3
+        return when {
+            head.ascii(0, "OggS") -> ogg(head)
+            head.ascii(0, "ID3") -> id3(head, size, at)
+            head.ascii(0, "fLaC") -> Sniffed.Unsupported(UnsupportedKind.FLAC)
+            adts(head) -> Sniffed.Unsupported(UnsupportedKind.ADTS)
+            mpegFrame(head, 0) -> MP3
+            head.ascii(4, "ftyp") -> mp4(head)
+            (head.ascii(0, "RIFF") || head.ascii(0, "RF64")) && head.ascii(8, "WAVE") -> wav(head)
+            else -> null
+        }
+    }
+
+    /** ADTS AAC: the same 12 sync bits as MPEG audio but layer bits `00` (reserved in MPEG audio). */
+    private fun adts(b: ByteArray): Boolean =
+        b.size >= 2 && b[0].toInt() and 0xff == 0xff && b[1].toInt() and 0xf6 == 0xf0
+
+    /** ISO BMFF: an `ftyp` box whose major or a compatible brand is audio-capable (C-11). */
+    private fun mp4(head: ByteArray): Sniffed? {
+        val boxSize = minOf(head.u32be(0), head.size.toLong()).toInt()
+        if (boxSize < 16) return null
+        val brands = (listOf(8) + (16 until boxSize - 3 step 4)).map { String(head, it, 4, Charsets.ISO_8859_1) }
+        return if (brands.any { it in MP4_AUDIO_BRANDS }) M4A else null
+    }
+
+    /** RIFF/RF64 WAVE: walk the chunks to `fmt `; PCM (1), IEEE float (3), or EXTENSIBLE wrapping either. */
+    private fun wav(head: ByteArray): Sniffed? {
+        var off = 12
+        while (off + 8 <= head.size) {
+            val len = head.u32le(off + 4)
+            if (head.ascii(off, "fmt ")) {
+                if (len < 16 || off + 10 > head.size) return null
+                var tag = head.u16le(off + 8)
+                if (tag == 0xfffe) {
+                    if (len < 40 || off + 34 > head.size) return null
+                    tag = head.u16le(off + 32) // SubFormat GUID's first two bytes
+                }
+                return if (tag == 1 || tag == 3) WAV else Sniffed.Unsupported(UnsupportedKind.WAV_CODEC)
+            }
+            off += 8 + len.toInt() + (len and 1).toInt()
+            if (off < 0) return null
+        }
         return null
     }
 
@@ -54,6 +92,7 @@ object AudioSniffer {
         return when {
             head.ascii(packet, "OpusHead") -> OGG
             head.size > packet && head[packet].toInt() == 1 && head.ascii(packet + 1, "vorbis") -> OGG
+            head.size > packet -> Sniffed.Unsupported(UnsupportedKind.OGG_CODEC) // Ogg FLAC, Speex, ...
             else -> null
         }
     }
@@ -89,6 +128,13 @@ object AudioSniffer {
     private fun ByteArray.ascii(off: Int, s: String): Boolean =
         off >= 0 && size >= off + s.length && s.indices.all { this[off + it] == s[it].code.toByte() }
 
+    private fun ByteArray.u16le(off: Int): Int = (this[off].toInt() and 0xff) or ((this[off + 1].toInt() and 0xff) shl 8)
+
+    private fun ByteArray.u32le(off: Int): Long = (0..3).fold(0L) { acc, i -> acc or ((this[off + i].toLong() and 0xff) shl (8 * i)) }
+
+    private fun ByteArray.u32be(off: Int): Long =
+        if (size < off + 4) 0 else (0..3).fold(0L) { acc, i -> (acc shl 8) or (this[off + i].toLong() and 0xff) }
+
     private fun ByteArray.slice(off: Long, n: Int): ByteArray? =
         if (off < 0 || off + n > size) null else copyOfRange(off.toInt(), off.toInt() + n)
 
@@ -100,4 +146,7 @@ object AudioSniffer {
 
     private val OGG = Sniffed.Audio("ogg", "audio/ogg")
     private val MP3 = Sniffed.Audio("mp3", "audio/mpeg")
+    private val M4A = Sniffed.Audio("m4a", "audio/mp4")
+    private val WAV = Sniffed.Audio("wav", "audio/wav")
+    private val MP4_AUDIO_BRANDS = setOf("M4A ", "M4B ", "mp42", "mp41", "isom")
 }
