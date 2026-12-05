@@ -33,14 +33,34 @@ import java.security.MessageDigest
  * `OpenableColumns.SIZE`, `Files.size`), if anything: over the cap refuses without opening; the copy enforces
  * the cap again, so a lying size changes nothing.
  */
-class ImportSource(val open: () -> InputStream, val displayName: String?, val sizeBytes: Long? = null) {
+class ImportSource(
+    val open: () -> InputStream,
+    val displayName: String?,
+    val sizeBytes: Long? = null,
+    val origin: ImportOrigin = ImportOrigin.Local,
+) {
     override fun toString() = "ImportSource(****)" // never the display name (C-08)
+}
+
+/**
+ * Where the bytes came from (C-11, 02-17). [Local]: a file the user handed over (share, SAF, drag-drop, Cmd+O).
+ * [Drive]: a Drive file the inbox fetched; its [md5] (Drive's `md5Checksum`) and [sizeBytes] are checked in the
+ * vault verify pass, and the recording is `sourceKind = DRIVE` with id `drive:<fileId>` (D-09).
+ */
+sealed interface ImportOrigin {
+    data object Local : ImportOrigin
+
+    data class Drive(val fileId: String, val md5: String?, val sizeBytes: Long?) : ImportOrigin {
+        override fun toString() = "Drive(****)" // the id is user data (C-08)
+    }
 }
 
 sealed interface ImportOutcome {
     data class Imported(val recordingId: String) : ImportOutcome
     data class AlreadyInLibrary(val recordingId: String) : ImportOutcome
-    data class Refused(val reason: RefuseReason) : ImportOutcome
+
+    /** [vaultReason] is set when the vault verify pass rejected the staged copy (e.g. ETAG_MISMATCH = Drive MD5). */
+    data class Refused(val reason: RefuseReason, val vaultReason: RejectReason? = null) : ImportOutcome
 }
 
 /** One outcome per source, in source order. */
@@ -206,12 +226,20 @@ class Importer(
                 is DecodeCheckResult.Unplayable -> return refuse(RefuseReason.DECODE_FAILED, bytes)
                 is DecodeCheckResult.Playable -> d
             }
-            val expect = Expectation(bytes, null, null, SourceKind.IMPORT, digest)
+            val origin = src.origin
+            val expect = when (origin) {
+                ImportOrigin.Local -> Expectation(bytes, null, null, SourceKind.IMPORT, digest)
+                // Drive's md5Checksum rides the ETag check (a plain 32-hex value must equal the MD5, C-04).
+                is ImportOrigin.Drive -> Expectation(origin.sizeBytes ?: bytes, origin.md5, null, SourceKind.DRIVE, digest)
+            }
             val committed = when (val r = vault.commit(staging, expect)) {
-                is CommitResult.Rejected -> return refuse(r.reason.toRefuse(), bytes)
+                is CommitResult.Rejected -> {
+                    if (origin is ImportOrigin.Drive) vault.quarantine(staging, r.reason) // C-04: the bad copy is kept, not discarded
+                    return refuse(r.reason.toRefuse(), bytes, vaultReason = r.reason)
+                }
                 is CommitResult.Committed -> r
             }
-            val outcome = record(committed, playable.durationMs, sanitiseTitle(src.displayName))
+            val outcome = record(committed, playable.durationMs, sanitiseTitle(src.displayName), origin)
             AppLog.event("import", "outcome" to outcome::class.simpleName, "bytes" to bytes, "sha256" to committed.sha256.take(12))
             return outcome
         } finally {
@@ -225,8 +253,11 @@ class Importer(
      * inserted, Unfiled, safe at once. Its id is `file:<sha>`, so a racing second import of the same bytes
      * hits the primary key and reads AlreadyInLibrary too.
      */
-    private suspend fun record(c: CommitResult.Committed, decodedMs: Long?, title: String): ImportOutcome {
-        val recId = Ids.fromNaturalKey("file:${c.sha256}")
+    private suspend fun record(c: CommitResult.Committed, decodedMs: Long?, title: String, origin: ImportOrigin): ImportOutcome {
+        val recId = when (origin) {
+            ImportOrigin.Local -> Ids.fromNaturalKey("file:${c.sha256}")
+            is ImportOrigin.Drive -> Ids.fromNaturalKey("drive:${origin.fileId}")
+        }
         val now = clock.nowMs()
         return db.withWriteTransaction {
             val blobs = db.audioBlobDao()
@@ -252,12 +283,34 @@ class Importer(
             val outcome = if (holder != null) {
                 ImportOutcome.AlreadyInLibrary(holder)
             } else {
-                val inserted = recordings.insertIgnore(importRecording(recId, c, decodedMs, title, now)) != -1L
-                if (inserted) ImportOutcome.Imported(recId) else ImportOutcome.AlreadyInLibrary(recId)
+                insertRecording(recId, c, decodedMs, title, now, origin)
             }
             vault.step(CommitStep.DB_COMMIT)
             outcome
         }
+    }
+
+    /**
+     * Inserts the recording under [recId]; a row already there with these bytes reads AlreadyInLibrary (a racing
+     * second import). A Drive file whose bytes changed in Drive (new `md5Checksum`) finds `drive:<fileId>` held by
+     * the earlier version: different hashes are never merged (D-09) and a recording's audio never changes
+     * (C-03 trigger), so the new version becomes its own recording, keyed by its content (`file:<sha256>`), with
+     * `sourceKind = DRIVE`. Nothing is silently dropped.
+     */
+    private suspend fun insertRecording(
+        recId: String,
+        c: CommitResult.Committed,
+        decodedMs: Long?,
+        title: String,
+        now: Long,
+        origin: ImportOrigin,
+    ): ImportOutcome {
+        val recordings = db.recordingDao()
+        if (recordings.insertIgnore(importRecording(recId, c, decodedMs, title, now, origin)) != -1L) return ImportOutcome.Imported(recId)
+        if (origin is ImportOrigin.Local || recordings.getById(recId)?.audioSha256 == c.sha256) return ImportOutcome.AlreadyInLibrary(recId)
+        val versionId = Ids.fromNaturalKey("file:${c.sha256}") // ponytail: Phase 8 decides cross-device identity of changed Drive files
+        val inserted = recordings.insertIgnore(importRecording(versionId, c, decodedMs, title, now, origin)) != -1L
+        return if (inserted) ImportOutcome.Imported(versionId) else ImportOutcome.AlreadyInLibrary(versionId)
     }
 
     /** The blob's first recording when it really holds these bytes (C-11), else the earliest one that does. */
@@ -267,12 +320,12 @@ class Importer(
         return db.recordingDao().firstByAudio(sha256)?.id
     }
 
-    private fun importRecording(id: String, c: CommitResult.Committed, decodedMs: Long?, title: String, now: Long) =
+    private fun importRecording(id: String, c: CommitResult.Committed, decodedMs: Long?, title: String, now: Long, origin: ImportOrigin) =
         RecordingEntity(
             id = id,
-            sourceKind = SourceKind.IMPORT.name,
+            sourceKind = if (origin is ImportOrigin.Drive) SourceKind.DRIVE.name else SourceKind.IMPORT.name,
             sourceAccountId = null,
-            sourceKey = c.sha256,
+            sourceKey = if (origin is ImportOrigin.Drive) origin.fileId else c.sha256,
             title = title,
             userTitle = null,
             userTitleHlc = null,
@@ -293,9 +346,12 @@ class Importer(
         )
 
     /** Logs the reason word, the byte count and at most the exception's class name (C-08), never a name or message. */
-    private fun refuse(reason: RefuseReason, bytes: Long, e: Exception? = null): ImportOutcome.Refused {
-        AppLog.event("import", "outcome" to "Refused", "reason" to reason.name, "bytes" to bytes, "error" to e?.javaClass?.simpleName)
-        return ImportOutcome.Refused(reason)
+    private fun refuse(reason: RefuseReason, bytes: Long, e: Exception? = null, vaultReason: RejectReason? = null): ImportOutcome.Refused {
+        AppLog.event(
+            "import", "outcome" to "Refused", "reason" to reason.name, "bytes" to bytes,
+            "error" to e?.javaClass?.simpleName, "vault" to vaultReason?.name,
+        )
+        return ImportOutcome.Refused(reason, vaultReason)
     }
 
     private fun RejectReason.toRefuse(): RefuseReason = when (this) {

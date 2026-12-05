@@ -27,6 +27,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 
@@ -84,7 +85,26 @@ class DriveClient(private val http: HttpClients, private val auth: DriveAuth) {
     }
 
     /** Streams the file's bytes into [sink] (`alt=media`), hashing as it goes; the caller compares Drive's MD5. */
-    suspend fun download(id: String, sink: OutputStream): DownloadResult {
+    suspend fun download(id: String, sink: OutputStream): DownloadResult = openMedia(id) { input ->
+        val md5 = MessageDigest.getInstance("MD5")
+        var total = 0L
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            md5.update(buf, 0, n)
+            sink.write(buf, 0, n)
+            total += n
+        }
+        DownloadResult(total, md5.digest().toHexString())
+    }
+
+    /**
+     * `files.get?alt=media` as a stream: [block] reads the body while the response is open (Ktor streams only
+     * inside `execute`), on [Dispatchers.IO]. A non-2xx status throws [DriveError] before [block] runs; a body cut
+     * short throws `IOException` from the stream.
+     */
+    suspend fun <T> openMedia(id: String, block: suspend (InputStream) -> T): T {
         val url = "$FILES/${requireDriveId(id)}"
         val token = auth.bearer()
         return client.prepareGet(url) {
@@ -95,22 +115,9 @@ class DriveClient(private val http: HttpClients, private val auth: DriveAuth) {
                 AppLog.event("drive.client", "download" to resp.status.value)
                 throw DriveError(resp.status.value, "download")
             }
-            val md5 = MessageDigest.getInstance("MD5")
-            var total = 0L
-            withContext(Dispatchers.IO) {
-                resp.bodyAsChannel().toInputStream().use { input ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        md5.update(buf, 0, n)
-                        sink.write(buf, 0, n)
-                        total += n
-                    }
-                }
-            }
-            AppLog.event("drive.client", "download" to "OK", "bytes" to total)
-            DownloadResult(total, md5.digest().toHexString())
+            val result = withContext(Dispatchers.IO) { resp.bodyAsChannel().toInputStream().use { block(it) } }
+            AppLog.event("drive.client", "download" to "OK")
+            result
         }
     }
 

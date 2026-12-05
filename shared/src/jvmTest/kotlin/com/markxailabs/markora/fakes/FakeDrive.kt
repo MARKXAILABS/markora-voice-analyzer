@@ -31,14 +31,22 @@ import java.util.concurrent.atomic.AtomicInteger
  * `pageToken`), get (metadata or `alt=media`) and create; every Drive call needs a live bearer. Knobs:
  * [grantedScope] (what the token reply says was granted), [refreshError] (an RFC 6749 error for refreshes),
  * [pageSize] (caps the page), [pickedIds] (the Picker's `picked_file_ids`), [tokenDelayMs] (widens races),
- * [issueAccess]/[issueRefresh] (token values, e.g. sentinels). [events] records `token:<grant>` and `revoke`.
+ * [issueAccess]/[issueRefresh] (token values, e.g. sentinels), [mediaFailures] (one-shot 500s on media). [events] records `token:<grant>` and `revoke`.
  */
 class FakeDrive(
     val clientId: String = "fake-client.apps.googleusercontent.com",
     val clientSecret: String = "fake-desktop-client-value", // pragma: allowlist secret gitleaks:allow
 ) {
-    class FakeFile(val id: String, val name: String, val mimeType: String, val parents: List<String>, val bytes: ByteArray?) {
-        val md5: String? get() = bytes?.let { MessageDigest.getInstance("MD5").digest(it).toHexString() }
+    /** [listedMd5] overrides the `md5Checksum` Drive reports (a corrupted or swapped file, 02-17). */
+    class FakeFile(
+        val id: String,
+        val name: String,
+        val mimeType: String,
+        val parents: List<String>,
+        val bytes: ByteArray?,
+        val listedMd5: String? = null,
+    ) {
+        val md5: String? get() = listedMd5 ?: bytes?.let { MessageDigest.getInstance("MD5").digest(it).toHexString() }
     }
 
     private class Pending(val challenge: String, val redirect: String)
@@ -49,6 +57,9 @@ class FakeDrive(
     @Volatile var pickedIds: List<String> = emptyList()
     @Volatile var tokenDelayMs = 0L
     @Volatile var accessTtlSec = 3600L
+
+    /** Media (`alt=media`) requests left to fail with a 500 before serving again (02-17 network fault). */
+    val mediaFailures = AtomicInteger()
     var issueAccess: (Int) -> String = { "at_drive_$it" }
     var issueRefresh: (Int) -> String = { "rt_drive_$it" }
 
@@ -60,8 +71,14 @@ class FakeDrive(
     private val liveRefresh = ConcurrentHashMap.newKeySet<String>()
     private val seq = AtomicInteger()
 
-    fun addFile(id: String, name: String, parents: List<String>, bytes: ByteArray?, mimeType: String = "audio/mpeg"): FakeFile =
-        FakeFile(id, name, mimeType, parents, bytes).also { files[id] = it }
+    fun addFile(
+        id: String,
+        name: String,
+        parents: List<String>,
+        bytes: ByteArray?,
+        mimeType: String = "audio/mpeg",
+        listedMd5: String? = null,
+    ): FakeFile = FakeFile(id, name, mimeType, parents, bytes, listedMd5).also { files[id] = it }
 
     /** Google's consent page (and the Picker when `trigger_onepick=true`): returns the redirect's query. */
     fun approve(authorizeUrl: String): Map<String, String> {
@@ -143,6 +160,7 @@ class FakeDrive(
             r.method == "GET" && r.path.startsWith("$FILES_PATH/") -> {
                 val f = files[r.path.removePrefix("$FILES_PATH/")] ?: return respond("", HttpStatusCode.NotFound)
                 if (q["alt"] == "media") {
+                    if (mediaFailures.getAndUpdate { maxOf(0, it - 1) } > 0) return respond("", HttpStatusCode.InternalServerError)
                     val bytes = f.bytes ?: return respond("", HttpStatusCode.Forbidden)
                     respond(ByteReadChannel(bytes), HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, bytes.size.toString()))
                 } else {

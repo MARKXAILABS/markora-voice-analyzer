@@ -7,6 +7,7 @@ import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.drive.DriveClient
+import com.markxailabs.markora.drive.DriveInbox
 import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.jobs.JobRunner
@@ -72,8 +73,11 @@ class AppGraph(
     val providerKeys = ProviderKeys(secrets)
     val keyTester = KeyTestClient(http)
 
-    /** GET-only Drive v3 over the platform's grant (C-14); null when the platform has no Drive. 02-17 consumes it. */
+    /** GET-only Drive v3 over the platform's grant (C-14); null when the platform has no Drive. */
     val driveClient: DriveClient? = platform.driveAuth?.let { DriveClient(http, it) }
+
+    /** The ledger-driven Drive import (C-14, 02-17), shared by every DRIVE-BUILD variant; null without Drive. */
+    val driveInbox: DriveInbox? = driveClient?.let { DriveInbox(it, importer, db.driveInboxDao(), clock) }
     private val lastHlc = AtomicReference<String?>(null)
 
     /** The next HLC stamp for a user edit on this device (C-03): monotonic within the process, ordered by wall time across. */
