@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: "02-11 Task 3 awaiting operator Mac run (resume: mac-run done); 02-12 Tasks 1-2 done, Task 3 awaiting operator Fold run (resume: fold connected, then fold-run done)"
-last_updated: "2026-12-05T19:09:42.167Z"
+stopped_at: Completed 02-13-PLAN.md
+last_updated: "2026-12-05T19:44:14.830Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 877dc12e07f77c1d738b47dc409c62ce1c706119
+state_head: f53567b6d6d75d3c98ccf2f6edd8b49bccd0f54b
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 27
+  completed_plans: 28
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 12 of 20
+Plan: 13 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -70,6 +70,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P09 | 15min | 2 tasks | 8 files |
 | Phase 02 P20 | 14min | 3 tasks | 20 files |
 | Phase 02 P10 | 26 min | 3 tasks | 26 files |
+| Phase 02 P13 | 32min | 3 tasks | 23 files |
 
 ## Accumulated Context
 
@@ -116,6 +117,8 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-20: controller state types holding user data redact title/name in toString (T-12)
 - [Phase 02]: 02-10: sync guards decide on a pre-list known-set snapshot and apply in one write transaction; INCOMPLETE page held in memory (no v1 column)
 - [Phase 02]: 02-10: Plaud folder mirror runs only after an applied list; a user's move (folderHlc) always wins; mirror failure is non-fatal (lastErrorKind)
+- [Phase 02]: 02-13: folder column uses M3 adaptive V2 window size classes (V1 has no 1200dp class)
+- [Phase 02]: 02-13: a soft-deleted folder's recordings read as Unfiled; folderId is never rewritten, Undo is one UPDATE
 
 ### Pending Todos
 
@@ -151,6 +154,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T19:09:41.995Z
-Stopped at: 02-11 Task 3 awaiting operator Mac run (resume: mac-run done); 02-12 Tasks 1-2 done, Task 3 awaiting operator Fold run (resume: fold connected, then fold-run done)
-Resume file: .planning/phases/02-vault-and-import/02-12-PARTIAL.md
+Last session: 2026-12-05T19:44:14.808Z
+Stopped at: Completed 02-13-PLAN.md
+Resume file: None

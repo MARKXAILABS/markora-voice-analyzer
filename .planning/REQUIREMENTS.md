@@ -81,7 +81,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 ### Interface and platforms
 
 - [ ] **UI-01**: Audio player synced to the transcript (tap a word to seek, current line highlighted, speed control, skip silence)
-- [ ] **UI-02**: Library with folders, a timeline/calendar view, sort and filter
+- [x] **UI-02**: Library with folders, a timeline/calendar view, sort and filter
 - [ ] **UI-03**: Each recording shows its processing state (queued, transcribing, summarising, failed with retry)
 - [ ] **UI-05**: The same features run in a native-feeling Android app and macOS app built from one shared codebase
 - [ ] **EXP-01**: User can export transcript (TXT/SRT/MD), summary (MD) and audio
@@ -192,7 +192,7 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | SET-03 | Phase 4 | Pending |
 | SET-05 | Phase 4 | Pending |
 | UI-01 | Phase 3 | Pending |
-| UI-02 | Phase 2 | Pending |
+| UI-02 | Phase 2 | Complete |
 | UI-03 | Phase 3 | Pending |
 | UI-05 | Phase 8 | Pending |
 | EXP-01 | Phase 5 | Pending |
