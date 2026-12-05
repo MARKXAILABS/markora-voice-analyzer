@@ -231,7 +231,6 @@ class LibraryQueryTest {
         assertEquals(listOf("late"), ids(engine().apply(rows, emptySet(), LibraryQuery(dayEpoch = day))))
         // Same instants, UTC: 23:59:59.999 IST is 18:29:59.999 UTC, so both are 20 Nov there.
         assertEquals(listOf("early", "late"), ids(engine(ZoneId.of("UTC")).apply(rows, emptySet(), LibraryQuery(dayEpoch = day))))
-        assertEquals("20 Nov 2026", engine().chipDay(day))
     }
 
     @Test

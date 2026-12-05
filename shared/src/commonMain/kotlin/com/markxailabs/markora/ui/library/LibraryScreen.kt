@@ -19,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.library.DayGroup
+import com.markxailabs.markora.library.LibraryQuery
+import com.markxailabs.markora.library.MonthGrid
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.alerts.AlertAction
 import com.markxailabs.markora.ui.alerts.AlertBanners
@@ -68,7 +71,6 @@ data class LibraryUiState(
     val syncing: Boolean = false,
     val empty: LibraryEmpty = LibraryEmpty.NO_RECORDINGS,
     val title: String = "All recordings",
-    val filterCount: Int = 0,
     val lastSyncedAtMs: Long? = null,
     val nowMs: Long = 0,
     /** Lasting alerts, already ordered and one per kind (LibraryController.alerts, C-13). */
@@ -78,6 +80,14 @@ data class LibraryUiState(
     /** The whole library, for the sync strip: filters narrow the list, never the counts (C-07). */
     val totalCount: Int = rows.size,
     val safeCount: Int = rows.count { it.vaultState == VaultState.SAFE || it.vaultState == VaultState.CANT_PLAY_HERE },
+    /** The sort and filters in force (D-24): the active-filter chips and the filters surface read it. */
+    val query: LibraryQuery = LibraryQuery(),
+    /** "Filters · {n}". */
+    val filterCount: Int = query.activeCount,
+    /** The calendar month shown (precomputed by LibraryEngine.monthGrid); null hides the calendar toggle. */
+    val calendar: MonthGrid? = null,
+    /** Medium/expanded: the inline calendar is expanded (kept per device). Compact uses a sheet instead. */
+    val calendarOpen: Boolean = false,
 )
 
 /** A null act hides its control: a button is never drawn before the act behind it exists. */
@@ -91,8 +101,14 @@ class LibraryActions(
     val onReconnectPlaud: (() -> Unit)? = null,
     val onClearFilters: (() -> Unit)? = null,
     val onShowSyncDetails: (() -> Unit)? = null,
-    /** Applies the Needs attention filter (02-13); hidden until that filter exists. */
+    /** Applies the Needs attention filter (02-13). */
     val onShowAffected: (() -> Unit)? = null,
+    /** Applies a sort/filter choice (D-24); non-null shows the Filters button and the active-filter chips act. */
+    val onQuery: ((LibraryQuery) -> Unit)? = null,
+    /** Expands or collapses the inline calendar (medium/expanded). */
+    val onToggleCalendar: () -> Unit = {},
+    /** Calendar month navigation: -1 / +1, 0 = "Go to today". */
+    val onCalendarMonth: (Int) -> Unit = {},
 ) {
     /** The act behind a banner button; null hides the button. */
     fun forAlert(a: AlertAction): (() -> Unit)? = when (a) {
@@ -162,6 +178,14 @@ fun LibraryScreen(
 ) {
     val snackbars = remember { SnackbarHostState() }
     var refused by remember { mutableStateOf<List<RefusedFile>?>(null) }
+    var filtersOpen by remember { mutableStateOf(false) }
+    var calendarSheet by remember { mutableStateOf(false) }
+    val onQuery = actions.onQuery
+    val dates = LocalDateText.current
+    val pickDay: (Long) -> Unit = { epoch ->
+        onQuery?.invoke(state.query.copy(dayEpoch = epoch))
+        calendarSheet = false
+    }
     LaunchedEffect(importNotices) {
         importNotices.collect { n ->
             val action = importAction(n)
@@ -182,7 +206,23 @@ fun LibraryScreen(
             TopAppBar(
                 title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
-                    actions.onFilters?.let { FiltersButton(state.filterCount, compact, it) }
+                    state.calendar?.let {
+                        val open = if (compact) calendarSheet else state.calendarOpen
+                        IconAction(Glyphs.CalendarMonth, if (open) "Hide calendar" else "Show calendar") {
+                            if (compact) calendarSheet = !calendarSheet else actions.onToggleCalendar()
+                        }
+                    }
+                    if (actions.onFilters != null || onQuery != null) {
+                        Box {
+                            FiltersButton(state.filterCount, compact) {
+                                actions.onFilters?.invoke()
+                                if (onQuery != null) filtersOpen = true
+                            }
+                            if (onQuery != null && !compact) {
+                                FilterSheet(state.query, onQuery, open = filtersOpen, onDismiss = { filtersOpen = false }, compact = false)
+                            }
+                        }
+                    }
                     Spacer(Modifier.size(Space.sm))
                     QuietButton(onClick = actions.onImport, label = "Import", glyph = Glyphs.FileOpen)
                     Spacer(Modifier.size(Space.sm))
@@ -199,12 +239,23 @@ fun LibraryScreen(
         Column(Modifier.padding(padding).fillMaxSize()) {
             banners()
             syncStrip()
+            if (!compact && state.calendarOpen) state.calendar?.let { CalendarMonth(it, pickDay, actions.onCalendarMonth) }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (onQuery != null) ActiveFilters(state.query, dates::day, onQuery)
             if (state.rows.isEmpty()) {
                 EmptyState(state.empty, actions)
             } else {
                 Timeline(state.groups, state.rows, state.selectedId, actions.onOpen, actions.onRetry, listState = listState)
             }
+        }
+    }
+
+    if (compact && onQuery != null) {
+        FilterSheet(state.query, onQuery, open = filtersOpen, onDismiss = { filtersOpen = false }, compact = true)
+    }
+    if (compact && calendarSheet) {
+        state.calendar?.let { grid ->
+            ModalBottomSheet(onDismissRequest = { calendarSheet = false }) { CalendarMonth(grid, pickDay, actions.onCalendarMonth) }
         }
     }
 
@@ -224,6 +275,19 @@ fun LibraryScreen(
             },
             confirmButton = { QuietTextButton(onClick = { refused = null }, label = "Close list") },
         )
+    }
+}
+
+/** An icon-only top bar act: tooltip + content description (UI-SPEC Component Inventory, IconButton). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IconAction(glyph: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick) { Icon(glyph, contentDescription = label) }
     }
 }
 

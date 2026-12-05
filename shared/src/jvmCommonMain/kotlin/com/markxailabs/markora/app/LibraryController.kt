@@ -12,9 +12,11 @@ import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.importer.sanitiseTitle
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.LibraryView
+import com.markxailabs.markora.library.StateFilter
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.sync.SyncEngine
@@ -173,6 +175,29 @@ class LibraryController(
     fun setQuery(q: LibraryQuery) {
         _query.value = q
         prefs.libraryQuery = q
+    }
+
+    /** The DOWNLOADS_NEED_ATTENTION banner's "Show affected": every recording that needs attention, nothing else hiding them. */
+    fun showAffected() = setQuery(_query.value.cleared().copy(states = setOf(StateFilter.NEEDS_ATTENTION), folder = FolderFilter.All))
+
+    private val _calendarOpen = MutableStateFlow(prefs.calendarOpen)
+
+    /** The inline calendar is expanded (medium/expanded widths), kept per device. */
+    val calendarOpen: StateFlow<Boolean> = _calendarOpen.asStateFlow()
+
+    fun toggleCalendar() {
+        _calendarOpen.update { !it }
+        prefs.calendarOpen = _calendarOpen.value
+    }
+
+    private val _speed = MutableStateFlow(prefs.playbackSpeed)
+
+    /** The last playback speed, kept per device (UI-SPEC assumption 12). */
+    val playbackSpeed: StateFlow<Float> = _speed.asStateFlow()
+
+    fun setPlaybackSpeed(speed: Float) {
+        _speed.value = speed
+        prefs.playbackSpeed = speed
     }
 
     fun syncNow() {

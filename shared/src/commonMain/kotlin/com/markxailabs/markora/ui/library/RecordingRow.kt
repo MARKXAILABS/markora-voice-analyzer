@@ -67,6 +67,9 @@ interface DateText {
 
     /** "Mon 1 Dec 2026, 14:32". */
     fun dateTime(ms: Long): String
+
+    /** A local calendar day (`LocalDate.toEpochDay`) as the active-filter chip shows it: "1 Dec 2026". */
+    fun day(epochDay: Long): String
 }
 
 val LocalDateText = staticCompositionLocalOf<DateText> { error("DateText not provided: wrap the screen in AdaptiveShell or provide one") }

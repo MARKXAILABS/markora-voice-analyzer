@@ -96,9 +96,6 @@ class LibraryEngine(
         )
     }
 
-    /** The active-filter chip's day text: "1 Dec 2026". */
-    fun chipDay(epochDay: Long): String = DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(LocalDate.ofEpochDay(epochDay))
-
     private fun DayOfWeek.initial(): String = getDisplayName(TextStyle.NARROW_STANDALONE, locale)
 
     private fun dayLabel(d: LocalDate, today: LocalDate): String = when (d) {

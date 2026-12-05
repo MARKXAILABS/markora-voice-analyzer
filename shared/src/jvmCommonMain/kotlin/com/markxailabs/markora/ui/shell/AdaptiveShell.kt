@@ -57,6 +57,8 @@ import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.vault.VaultState
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -74,9 +76,11 @@ object SystemDateText : DateText {
     private fun zone() = ZoneId.systemDefault()
     private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     private val date = DateTimeFormatter.ofPattern("EEE d MMM yyyy")
+    private val chipDay = DateTimeFormatter.ofPattern("d MMM yyyy")
 
     override fun time(ms: Long): String = time.format(Instant.ofEpochMilli(ms).atZone(zone()))
     override fun dateTime(ms: Long): String = Instant.ofEpochMilli(ms).atZone(zone()).let { "${date.format(it)}, ${time.format(it)}" }
+    override fun day(epochDay: Long): String = chipDay.format(LocalDate.ofEpochDay(epochDay))
 }
 
 /**
@@ -167,11 +171,22 @@ private fun LibraryPanes(
     val syncing by library.syncing.collectAsState()
     val empty by library.empty.collectAsState()
     val lastSynced by library.lastSyncedAtMs.collectAsState()
+    val query by library.query.collectAsState()
+    val calendarOpen by library.calendarOpen.collectAsState()
     val twoPane = isTwoPane(info)
+    val engine = library.engine
+    var month by remember { mutableStateOf(YearMonth.from(engine.today())) }
+    // Counts come from the same Room Flow as the list (E2-loading): no separate query, no spinner.
+    val grid = remember(rows, month, query.dayEpoch) { engine.monthGrid(month, engine.countsByDay(rows), query.dayEpoch) }
     val selected = rows.firstOrNull { it.id == selectedId }
 
     val player = remember { newPlayer() }
     DisposableEffect(player) { onDispose { player.close() } }
+    // The last speed survives a restart (UI-SPEC assumption 12); both engines keep it across loads.
+    LaunchedEffect(player) {
+        val saved = library.playbackSpeed.value
+        if (player.state.value.speed != saved) player.setSpeed(saved)
+    }
     val playerState by player.state.collectAsState()
     var loadedId by remember { mutableStateOf<String?>(null) }
     // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
@@ -221,6 +236,9 @@ private fun LibraryPanes(
                         lastSyncedAtMs = lastSynced,
                         nowMs = System.currentTimeMillis(),
                         alerts = alerts,
+                        query = query,
+                        calendar = grid,
+                        calendarOpen = calendarOpen,
                     ),
                     actions = LibraryActions(
                         onOpen = library::select,
@@ -231,6 +249,11 @@ private fun LibraryPanes(
                         onConnectPlaud = if (account.plaud.state == AccountState.NOT_CONNECTED) settings::connectPlaud else null,
                         onReconnectPlaud = settings::reconnectPlaud,
                         onShowSyncDetails = onShowSyncDetails,
+                        onShowAffected = library::showAffected,
+                        onQuery = library::setQuery,
+                        onClearFilters = { library.setQuery(query.cleared()) },
+                        onToggleCalendar = library::toggleCalendar,
+                        onCalendarMonth = { d -> month = if (d == 0) YearMonth.from(engine.today()) else month.plusMonths(d.toLong()) },
                     ),
                     compact = !twoPane,
                     importNotices = library.importResults,
@@ -258,7 +281,10 @@ private fun LibraryPanes(
                         },
                         onSeek = player::seekTo,
                         onSkip = player::skipBy,
-                        onSpeed = player::setSpeed,
+                        onSpeed = { speed ->
+                            player.setSpeed(speed)
+                            library.setPlaybackSpeed(speed)
+                        },
                         onRetryDownload = library::retryDownload,
                         onRetryPlayback = { selected?.id?.let { library.play(it, player) } },
                     ),

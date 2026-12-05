@@ -18,7 +18,7 @@ import java.nio.file.Path
 import java.util.Properties
 
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
-enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED }
+enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, CALENDAR_OPEN }
 
 /**
  * Per-device settings outside the DB (C-02): one `prefs.properties` in `dataDir`, rewritten whole with
@@ -72,6 +72,11 @@ class LocalPrefs(dataDir: Path) {
     var playbackSpeed: Float
         get() = get(PrefKey.PLAYBACK_SPEED)?.toFloatOrNull()?.takeIf { it in 0.75f..2.0f } ?: 1.0f
         set(v) = set(PrefKey.PLAYBACK_SPEED, v.toString())
+
+    /** The inline calendar's expanded state (UI-SPEC Library list pane item 4: "the collapsed state persists per device"). */
+    var calendarOpen: Boolean
+        get() = get(PrefKey.CALENDAR_OPEN) == "true"
+        set(v) = set(PrefKey.CALENDAR_OPEN, v.toString())
 
     @Serializable
     private data class Filters(
