@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # D-22 publication gate: scripts/privacy-scan.sh (no arguments, run inside the repo).
-# Scans the tracked working tree, the tree of every commit in `git rev-list --all`, and every commit's
-# message and author/committer identity for: the operator home path, e-mail addresses outside the
+# Scans the tracked working tree, the tree of every commit in `git rev-list --all` (binary blobs
+# included, read as text), every commit's message and author/committer identity, and every annotated
+# tag object (tagger line and message) for: the operator home path, e-mail addresses outside the
 # allow-list, Indian and international phone numbers, and value-bearing C-01 token shapes.
-# Prints only `HIT <class> <rev12|worktree>:<path|message|identity>:<line>` and a final
+# Prints only `HIT <class> <rev12|worktree>:<path|message|identity|tag>:<line>` and a final
 # `PRIVACY-SCAN hits=<n> revs=<n>`; never the matched text.
 # Exit: 0 clean, 1 any hit, 2 usage / not a git repo / git error.
 # ponytail: re-greps every commit's full tree (fine at this repo's size); switch to scanning
-# `git log -p --all` diffs if it gets slow. Paths containing `:` are not supported.
+# `git log -p --all` diffs if it gets slow. Paths containing `:` are not supported. UTF-16 text
+# (NUL between every ASCII byte) is not matched; add an iconv pass if such files ever get committed.
 set -uo pipefail
 
 die() { echo "privacy-scan: $*" >&2; exit 2; }
@@ -18,7 +20,7 @@ cd "$(git rev-parse --show-toplevel)" || die "cannot enter the repo root"
 
 CLASSES="home email phone-in phone-intl token"
 
-# Sets P to the -e arguments of one class (POSIX ERE).
+# Sets P to the -e arguments of one class (ERE syntax that PCRE reads the same way).
 patterns() {
   case $1 in
     home) P=(-e '/Users/[A-Za-z0-9._-]+') ;;
@@ -60,7 +62,9 @@ scan_tree() { # [rev]
   [ -n "$rev" ] && label=${rev:0:12}
   for c in $CLASSES; do
     patterns "$c"
-    out=$(git grep -I -n -o -E "${P[@]}" ${rev:+"$rev"} --); rc=$?
+    # -a reads binary blobs as text; -P because POSIX regexec stops at the first NUL byte. LC_ALL=C keeps
+    # PCRE out of UTF mode (binary data is not valid UTF-8). A git without PCRE exits 128: fail closed.
+    out=$(LC_ALL=C git grep -a -n -o -P "${P[@]}" ${rev:+"$rev"} --); rc=$?
     [ "$rc" -le 1 ] || die "git grep failed (class $c, $label)"
     [ -n "$out" ] || continue
     [ -n "$rev" ] && out=$(printf '%s\n' "$out" | cut -c "$((${#rev} + 2))-")
@@ -88,6 +92,12 @@ for rev in $revs; do
   ident=$(git log -1 --format='%an <%ae>%n%cn <%ce>' "$rev") || die "git log failed ($rev)"
   scan_text "$rev" message "$msg"
   scan_text "$rev" identity "$ident"
+done
+# Annotated tags are separate objects that rev-list never yields: scan the raw tag object.
+tags=$(git for-each-ref --format='%(objecttype) %(objectname)' refs/tags) || die "git for-each-ref failed"
+for tag in $(printf '%s\n' "$tags" | awk '$1 == "tag" { print $2 }'); do
+  body=$(git cat-file -p "$tag") || die "git cat-file failed ($tag)"
+  scan_text "$tag" tag "$body"
 done
 
 cat "$hits"

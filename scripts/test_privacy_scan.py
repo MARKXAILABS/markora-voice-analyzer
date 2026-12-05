@@ -126,6 +126,37 @@ def token_value_shapes():
     expect(d, 0, "PRIVACY-SCAN hits=0 revs=1")
 
 
+def binary_blob_scanned():
+    d = repo()
+    with open(os.path.join(d, "shot.png"), "wb") as f:
+        f.write(b"\x89PNG\x00\x01 exif " + HOME_PATH.encode() + b" \x00 " + EMAIL.encode() + b"\n")
+    r = commit(d, {})
+    out = expect(d, 1, "PRIVACY-SCAN hits=4 revs=1")
+    for cls in ("home", "email"):
+        assert f"HIT {cls} {r[:12]}:shot.png:1" in out and f"HIT {cls} worktree:shot.png:1" in out, (cls, out)
+    twin = repo()  # clean binary: still scanned, nothing planted
+    with open(os.path.join(twin, "shot.png"), "wb") as f:
+        f.write(b"\x89PNG\x00\x01 exif /Users/Shared \x00\n")
+    commit(twin, {})
+    expect(twin, 0, "PRIVACY-SCAN hits=0 revs=1")
+
+
+def annotated_tag_scanned():
+    d = repo()
+    commit(d, {"a.txt": "a\n"})
+    git(d, "tag", "-a", "v1", "-m", "release\n\nsee " + HOME_PATH + "/proj")
+    tag = subprocess.run(["git", "rev-parse", "v1"], cwd=d, env=ENV, check=True,
+                         capture_output=True, text=True).stdout.strip()
+    expect(d, 1, f"HIT home {tag[:12]}:tag:8", "PRIVACY-SCAN hits=1 revs=1")
+    d = repo()
+    commit(d, {"a.txt": "a\n"})
+    git(d, "tag", "-a", "v1", "-m", "release")
+    git(d, "tag", "-a", "v2", "-m", "release", email=EMAIL)  # tagger identity is part of the tag object
+    tag = subprocess.run(["git", "rev-parse", "v2"], cwd=d, env=ENV, check=True,
+                         capture_output=True, text=True).stdout.strip()
+    expect(d, 1, f"HIT email {tag[:12]}:tag:4", "PRIVACY-SCAN hits=1 revs=1")
+
+
 def allowed_forms_pass():
     d = repo()
     commit(d, {"a.md": "/Users/<name>/x\n/Users/Shared/y\n~/Markora-private/phase1/\n"},
@@ -155,7 +186,7 @@ def usage_exit_2():
 
 def main():
     for t in (clean_repo_passes, home_in_past_commit_fails, home_in_message_fails, email_rules, phone_rules,
-              token_value_shapes, allowed_forms_pass, no_match_text_in_output, usage_exit_2):
+              token_value_shapes, binary_blob_scanned, annotated_tag_scanned, allowed_forms_pass, no_match_text_in_output, usage_exit_2):
         try:
             t()
         except AssertionError as e:
