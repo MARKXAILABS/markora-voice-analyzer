@@ -62,6 +62,9 @@ tasks.withType<Test>().configureEach {
     if (name == "testDebugUnitTest") {
         dependsOn("processDebugMainManifest")
         inputs.file(mergedDebugManifest).withPropertyName("mergedManifest")
+        // BackupRulesTest reads the source rules file at run time: declared, so an edit to it re-runs the test
+        // instead of replaying a cached pass.
+        inputs.file("src/main/res/xml/data_extraction_rules.xml").withPropertyName("dataExtractionRules")
         systemProperty("markora.mergedManifest", mergedDebugManifest.get().asFile.path)
     }
 }
