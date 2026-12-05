@@ -1,5 +1,6 @@
 package com.markxailabs.markora.desktop.player
 
+import com.markxailabs.markora.audio.OggOpusReader
 import org.concentus.OpusDecoder
 import org.concentus.OpusException
 import sonic.Sonic

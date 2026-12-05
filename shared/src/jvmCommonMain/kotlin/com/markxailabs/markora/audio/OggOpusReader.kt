@@ -1,6 +1,5 @@
-package com.markxailabs.markora.desktop.player
+package com.markxailabs.markora.audio
 
-import org.concentus.OpusPacketInfo
 import java.io.Closeable
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -160,11 +159,38 @@ class OggOpusReader(path: Path) : Closeable {
 
         /**
          * Samples per channel at 48 kHz that [packet] puts on the timeline. 0 for an empty packet and for
-         * one Concentus rejects (it returns negative error codes, e.g. a short code-3 packet or one over
-         * 120 ms): such packets are skipped everywhere, so seek arithmetic and decoding agree (WR-06).
+         * an invalid one (a short code-3 packet, zero frames, or over 120 ms): such packets are skipped
+         * everywhere, so seek arithmetic and decoding agree (WR-06).
          */
-        fun samplesIn(packet: ByteArray): Int =
-            if (packet.isEmpty()) 0 else OpusPacketInfo.getNumSamples(packet, 0, packet.size, 48000).coerceAtLeast(0)
+        fun samplesIn(packet: ByteArray): Int = opusPacketSamples(packet)
+
+        /**
+         * RFC 6716 §3.1 TOC count, so jvmCommon references no decoder engine (C-02; Concentus stays in
+         * desktopApp, and OpusTocParityTest proves equality with its `OpusPacketInfo.getNumSamples` for
+         * every header). Frame length: SILK configs 0-11 = 10/20/40/60 ms by `config % 4`, Hybrid 12-15 =
+         * 10/20 ms by `config % 2`, CELT 16-31 = 2.5/5/10/20 ms by `config % 4`; 48 samples per ms.
+         * Frame count: code 0 → 1, codes 1 and 2 → 2, code 3 → `packet[1] and 0x3F`.
+         */
+        fun opusPacketSamples(packet: ByteArray): Int {
+            if (packet.isEmpty()) return 0
+            val toc = packet[0].toInt() and 0xff
+            val config = toc ushr 3
+            val frameSamples = when {
+                config < 12 -> intArrayOf(480, 960, 1920, 2880)[config % 4]
+                config < 16 -> intArrayOf(480, 960)[config % 2]
+                else -> intArrayOf(120, 240, 480, 960)[config % 4]
+            }
+            val frames = when (toc and 0x03) {
+                0 -> 1
+                1, 2 -> 2
+                else -> if (packet.size < 2) return 0 else packet[1].toInt() and 0x3f
+            }
+            val total = frames * frameSamples
+            return if (frames == 0 || total > MAX_PACKET_SAMPLES) 0 else total
+        }
+
+        /** 120 ms at 48 kHz: the most audio one Opus packet may carry. */
+        private const val MAX_PACKET_SAMPLES = 5760
 
         private val CRC_TABLE = IntArray(256) { i ->
             var r = i shl 24

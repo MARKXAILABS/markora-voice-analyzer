@@ -38,6 +38,12 @@ kotlin {
     }
 }
 
+// C-15: tests locate the committed synthetic fixtures through this property.
+val fixturesDir: String = rootProject.file("fixtures/audio").absolutePath
+tasks.withType<Test>().configureEach {
+    systemProperty("markora.fixtures", fixturesDir)
+}
+
 // D-25 player check on any Ogg/Opus file (01-15 runs it on a real Plaud file):
 // scripts/gw :desktopApp:opusCheck -Pfile=<path> [-Pspeed=1.5] [-Pplay=true] [-Pseconds=30]
 tasks.register<JavaExec>("opusCheck") {
