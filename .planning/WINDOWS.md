@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 5
+open_count: 6
 waived_count: 0
 fixed_count: 5
-total_count: 10
-last_updated: 2026-12-05T17:51:02.056Z
+total_count: 11
+last_updated: 2026-12-05T17:53:58.889Z
 ---
 
 # Broken Windows Ledger
@@ -25,6 +25,7 @@ last_updated: 2026-12-05T17:51:02.056Z
 | 8 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt |  | 02-08: detail metadata lacks the UI-SPEC '· verified {date}' suffix (no verifiedAt on LibraryRow yet) | open |  | 2026-12-05T17:18:02.047Z |  |
 | 9 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt |  | 02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20 | open |  | 2026-12-05T17:18:02.163Z |  |
 | 10 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-20: Plaud account row shows Connected · Region but no masked e-mail: C-06 get_current_user carries id + region only, so there is no e-mail to mask; needs a Plaud field or a UI-SPEC change | open |  | 2026-12-05T17:51:02.056Z |  |
+| 11 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor) | open |  | 2026-12-05T17:53:58.889Z |  |
 
 ````json
 [
@@ -155,6 +156,19 @@ last_updated: 2026-12-05T17:51:02.056Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T17:51:02.056Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 11,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-20 done_requires_ci_gate: full CI lane not yet run on a head containing 02-20 (branch not pushed by the executor)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:53:58.889Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
