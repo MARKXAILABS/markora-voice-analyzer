@@ -1,4 +1,4 @@
-VERDICT: PENDING — S3 player and S4 import run in 01-15
+VERDICT: NO-GO — S1 anthropic-sdk-android (structured output throws NoSuchMethodError on ART); S2, S3 and S4 are GO
 
 # G4 spikes (SC-4, D-23, D-24): S1 Anthropic SDK on Android, S2 FTS5 trigram on the device
 
@@ -582,3 +582,153 @@ ec458957b5eebae486550409ef58cbb80716667871ffee0f98b186880cc6c1ff  -
 ```
 exit=0
 
+
+## S4 import on both platforms (01-15 Task 3)
+
+### Android IMPORT_OK lines from logcat (operator shares: direct Plaud-app share, markora-synthetic.mp3 and markora-plaud.mp3 from My Files)
+- utc: 2026-12-05T08:27:06Z
+- git: 9c3bc95-dirty
+
+$ bash -c set -o pipefail; "$ADB" logcat -d -s markora:I | grep IMPORT_OK | sed -E "s/^.* I markora[^:]*: //"
+
+```text
+IMPORT_OK mime=audio/mpeg bytes=511388 sha256=a8f72b832276833b95d28b930fdb9484a6805b18730201800fca4206ef4d4dae
+IMPORT_OK mime=audio/mpeg bytes=160539 sha256=ec458957b5eebae486550409ef58cbb80716667871ffee0f98b186880cc6c1ff
+IMPORT_OK mime=audio/mpeg bytes=519632 sha256=f75b65903a785584f4a804bea9c9ef26affbca786ea8b6eb60d7f8c68971b4e2
+```
+exit=0
+
+### on-device sha256 of markora-synthetic.mp3
+- utc: 2026-12-05T08:27:06Z
+- git: 9c3bc95-dirty
+
+$ /opt/homebrew/share/android-commandlinetools/platform-tools/adb shell sha256sum < /sdcard/Download/markora-synthetic.mp3
+
+```text
+ec458957b5eebae486550409ef58cbb80716667871ffee0f98b186880cc6c1ff  -
+```
+exit=0
+
+### which file the plan's newest-non-synthetic selector picks in /sdcard/Download (staged neutral name)
+- utc: 2026-12-05T08:27:06Z
+- git: 9c3bc95-dirty
+
+$ /opt/homebrew/share/android-commandlinetools/platform-tools/adb shell ls -t /sdcard/Download/*.mp3 | grep -v markora-synthetic | head -n 1
+
+```text
+/sdcard/Download/markora-plaud.mp3
+```
+exit=0
+
+### on-device sha256 of the newest non-synthetic MP3 in /sdcard/Download (plan step 1 command)
+- utc: 2026-12-05T08:27:07Z
+- git: 9c3bc95-dirty
+
+$ /opt/homebrew/share/android-commandlinetools/platform-tools/adb shell f=$(ls -t /sdcard/Download/*.mp3 | grep -v markora-synthetic | head -n 1); sha256sum < "$f"
+
+```text
+f75b65903a785584f4a804bea9c9ef26affbca786ea8b6eb60d7f8c68971b4e2  -
+```
+exit=0
+
+### Mac desktop IMPORT_OK lines from desktop-run.log (operator drops of plaud-export.mp3 and synthetic.mp3)
+- utc: 2026-12-05T08:27:07Z
+- git: 9c3bc95-dirty
+
+$ bash -c set -o pipefail; grep IMPORT_OK ~/Markora-private/phase1/import/desktop-run.log
+
+```text
+markora IMPORT_OK mime=audio/mpeg bytes=519632 sha256=f75b65903a785584f4a804bea9c9ef26affbca786ea8b6eb60d7f8c68971b4e2
+markora IMPORT_OK mime=audio/mpeg bytes=160539 sha256=ec458957b5eebae486550409ef58cbb80716667871ffee0f98b186880cc6c1ff
+```
+exit=0
+
+### Mac sha256 of plaud-export.mp3 (stdin)
+- utc: 2026-12-05T08:27:07Z
+- git: 9c3bc95-dirty
+
+$ bash -c shasum -a 256 < ~/Markora-private/phase1/import/plaud-export.mp3
+
+```text
+f75b65903a785584f4a804bea9c9ef26affbca786ea8b6eb60d7f8c68971b4e2  -
+```
+exit=0
+
+### Mac sha256 of synthetic.mp3 (stdin)
+- utc: 2026-12-05T08:27:07Z
+- git: 9c3bc95-dirty
+
+$ bash -c shasum -a 256 < ~/Markora-private/phase1/import/synthetic.mp3
+
+```text
+ec458957b5eebae486550409ef58cbb80716667871ffee0f98b186880cc6c1ff  -
+```
+exit=0
+
+### ffprobe of plaud-export.mp3 (format and duration only; no tags)
+- utc: 2026-12-05T08:27:07Z
+- git: 9c3bc95-dirty
+
+$ ffprobe -v error -show_entries stream=codec_name:format=format_name,duration -of default=nw=1 ~/Markora-private/phase1/import/plaud-export.mp3
+
+```text
+codec_name=mp3
+format_name=mp3
+duration=73.080000
+```
+exit=0
+
+
+### Direct Plaud-app share: stored copy checked (deviation, see below)
+
+### pull the app's stored copy of the direct Plaud-app share (named by its sha256) to private storage
+- utc: 2026-12-05T08:27:13Z
+- git: 9c3bc95-dirty
+
+$ bash -c set -o pipefail; "$ADB" exec-out run-as com.markxailabs.markora cat files/import/a8f72b832276833b95d28b930fdb9484a6805b18730201800fca4206ef4d4dae.mp3 > ~/Markora-private/phase1/import/direct-share-stored.mp3 && wc -c < ~/Markora-private/phase1/import/direct-share-stored.mp3
+
+```text
+  511388
+```
+exit=0
+
+### Mac sha256 of that stored copy (stdin)
+- utc: 2026-12-05T08:27:13Z
+- git: 9c3bc95-dirty
+
+$ bash -c shasum -a 256 < ~/Markora-private/phase1/import/direct-share-stored.mp3
+
+```text
+a8f72b832276833b95d28b930fdb9484a6805b18730201800fca4206ef4d4dae  -
+```
+exit=0
+
+### ffprobe of the stored direct-share copy (format and duration only; no tags)
+- utc: 2026-12-05T08:27:13Z
+- git: 9c3bc95-dirty
+
+$ ffprobe -v error -show_entries stream=codec_name:format=format_name,duration -of default=nw=1 ~/Markora-private/phase1/import/direct-share-stored.mp3
+
+```text
+codec_name=mp3
+format_name=mp3
+duration=73.080000
+```
+exit=0
+
+
+## S3 and S4 verdicts (01-15)
+
+Deviation (operator's Plaud app, council log 2026-12-05T08:20Z, inline tier): the Plaud app has no "save to phone" option, its shared export stays in its private storage, and two exports of one recording are not byte-identical (519,632 B and 511,388 B). The plan's "export again and compare" therefore has no independent source copy for the direct share. The source for the byte-exact plaud checks is a real Plaud-produced MP3 from the Plaud app's external cache (mp3, 73.08 s, sha256 f75b6590...), staged on the Mac as plaud-export.mp3 and on the phone as Download/markora-plaud.mp3 (the plan's newest-non-synthetic selector picks it, captured above) and shared to the app from My Files. The direct Plaud-app share is recorded on its own line: it proves the share sheet reaches the app and the MIME Plaud sends; its stored copy is a complete 73.08 s MP3 whose sha256 equals the IMPORT_OK line, but no source hash exists, so it is never counted as sha_match=yes.
+
+IMPORT-CHECK android synthetic sha_match=yes mime=audio/mpeg
+IMPORT-CHECK android plaud sha_match=yes mime=audio/mpeg
+IMPORT-CHECK desktop synthetic sha_match=yes mime=audio/mpeg
+IMPORT-CHECK desktop plaud sha_match=yes mime=audio/mpeg
+IMPORT-CHECK android plaud-app-direct-share sha_match=unverifiable mime=audio/mpeg — reached the app via the Plaud share sheet; 511388 B, sha256 a8f72b83... equals the app's stored copy (mp3, 73.08 s); no independent source copy exists (deviation above)
+
+ATTESTED ear_check_1_5x: ok — operator, 2026-12-05, 30 s of the G1 Plaud Opus file at 1.5x through SourceDataLine: speech clear, pitch normal, no stutter
+MEASUREMENT UNAVAILABLE — OPUS-PLAY underruns count: the operator's -Pplay=true run output was not captured; live playback rests on the attested ear check plus the 499.977x throughput proxy
+
+SPIKE S3 opus-player: GO — synthetic GO (raw/S-opus-synthetic.md); real G1 Plaud Ogg/Opus file (3399.5 s, sha256 matches G1) decodes to the end (delta -0.020 s), 10 seeks within 0.008 ms of target in under 1 ms (D-25: ±60 ms, <300 ms), 1.5x samples_ratio 0.6666, 499.977x real time (>= 2x); operator ear check at 1.5x ok
+SPIKE S4 import: GO — all four IMPORT-CHECK lines sha_match=yes (synthetic and a real Plaud-produced MP3, Android share from My Files and Mac drag); the Plaud app's own share reaches the app with mime=audio/mpeg (its source hash unverifiable, see deviation)
