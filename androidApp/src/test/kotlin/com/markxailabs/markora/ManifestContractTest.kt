@@ -81,6 +81,22 @@ class ManifestContractTest {
         assertTrue("POST_NOTIFICATIONS not declared: $perms", "android.permission.POST_NOTIFICATIONS" in perms)
     }
 
+    /** D-17: one file or several can be shared in, Ogg included; no filter takes every type. */
+    @Test
+    fun shareFilters() {
+        val filters = mainActivity.children("intent-filter")
+        for (action in listOf("android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE")) {
+            val match = filters.filter { f -> f.children("action").any { it.attr("name") == action } }
+            assertEquals("one $action filter", 1, match.size)
+            val f = match.single()
+            assertTrue("$action lacks DEFAULT", f.children("category").any { it.attr("name") == "android.intent.category.DEFAULT" })
+            assertEquals("$action mime types", setOf("audio/*", "application/ogg"), f.children("data").map { it.attr("mimeType") }.toSet())
+        }
+        val all = root.getElementsByTagName("data")
+        val wildcard = (0 until all.length).map { all.item(it) as Element }.filter { it.attr("mimeType") == "*/*" }
+        assertEquals("filters accepting */*", 0, wildcard.size)
+    }
+
     private companion object {
         const val ANDROID = "http://schemas.android.com/apk/res/android"
         const val PKG = "com.markxailabs.markora"
