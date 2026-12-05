@@ -27,6 +27,8 @@ kotlin {
             implementation(libs.material3)
             implementation(libs.compose.ui)
             implementation(libs.kotlinx.coroutines.swing)
+            // D-21: AudioToolbox ExtAudioFile through JNA (dual LGPL-2.1/Apache-2.0; Apache-2.0 elected, M3)
+            implementation(libs.jna)
             // red-proof canary for 01-11; never set in CI
             if (providers.gradleProperty("licenceCanary").orNull == "true") {
                 implementation("com.itextpdf:kernel:9.8.1")
@@ -44,22 +46,20 @@ tasks.withType<Test>().configureEach {
     systemProperty("markora.fixtures", fixturesDir)
 }
 
-// D-25 player check on any Ogg/Opus file (01-15 runs it on a real Plaud file):
-// scripts/gw :desktopApp:opusCheck -Pfile=<path> [-Pspeed=1.5] [-Pplay=true] [-Pseconds=30]
-tasks.register<JavaExec>("opusCheck") {
+// D-21/D-32 decode check on any vault format, routed like the player (Concentus for Ogg/Opus, AudioToolbox
+// otherwise). No ffmpeg: it runs inside the packaged runtime too (raw/packaged-mac.md).
+// scripts/gw :desktopApp:audioCheck -Pfile=<path>
+tasks.register<JavaExec>("audioCheck") {
     group = "verification"
-    description = "Decode, seek, 1.5x and throughput checks on -Pfile (prints OPUS-* lines)"
+    description = "Decode to the end and seek to 0/25/50/75/95 % of -Pfile (prints one AUDIOCHECK line)"
     val main = kotlin.jvm().compilations.getByName("main")
     classpath = files(main.output.allOutputs, main.runtimeDependencyFiles)
-    mainClass.set("com.markxailabs.markora.desktop.player.OpusCheckKt")
+    mainClass.set("com.markxailabs.markora.desktop.player.AudioCheckKt")
     val root = rootDir
     val file = providers.gradleProperty("file")
-    val speed = providers.gradleProperty("speed").orElse("1.5")
-    val play = providers.gradleProperty("play").orElse("false")
-    val seconds = providers.gradleProperty("seconds").orElse("30")
     argumentProviders.add(CommandLineArgumentProvider {
-        val f = file.orNull ?: throw GradleException("opusCheck needs -Pfile=<path to an Ogg/Opus file>")
-        listOf(root.resolve(f).absolutePath, speed.get(), play.get(), seconds.get())
+        val f = file.orNull ?: throw GradleException("audioCheck needs -Pfile=<path to an audio file>")
+        listOf(root.resolve(f).absolutePath)
     })
 }
 
@@ -68,6 +68,8 @@ compose.desktop.application {
     nativeDistributions {
         targetFormats(TargetFormat.Dmg)
         packageName = appName
+        // jlink image: JNA needs jdk.unsupported; jdk.httpserver is the 02-11 OAuth loopback (D-01).
+        modules("java.desktop", "java.logging", "java.naming", "jdk.httpserver", "jdk.unsupported")
         macOS { bundleID = "com.markxailabs.markora" }
     }
 }

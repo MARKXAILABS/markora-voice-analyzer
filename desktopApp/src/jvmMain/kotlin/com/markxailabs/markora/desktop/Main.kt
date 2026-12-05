@@ -20,11 +20,14 @@ import androidx.compose.ui.window.application
 import com.markxailabs.markora.App
 import com.markxailabs.markora.AppConfig
 import com.markxailabs.markora.CONSENT_VERSION
+import com.markxailabs.markora.desktop.player.main as audioCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-fun main() {
+fun main(args: Array<String>) {
+    // D-21/D-32: the decode check through the packaged app's own launcher and runtime (jpackage strips bin/java).
+    if (args.firstOrNull() == "--audio-check") return audioCheck(args.copyOfRange(1, args.size))
     val dir = ConsentMarker.dataDir()
     val accepted = ConsentMarker.isAccepted(dir) // decided before the first composition (C-03)
     if (!accepted) println("markora CONSENT_SHOWN v$CONSENT_VERSION")

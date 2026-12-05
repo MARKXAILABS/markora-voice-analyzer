@@ -2,74 +2,15 @@ package com.markxailabs.markora.desktop.player
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.Paths
-import java.security.DigestInputStream
-import java.security.MessageDigest
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
-import kotlin.system.exitProcess
 
-private fun f3(x: Double) = "%.3f".format(Locale.ROOT, x)
-
-/**
- * `:desktopApp:opusCheck -Pfile=<path> [-Pspeed=1.5] [-Pplay=true] [-Pseconds=30]` (01-15 runs it on a
- * real Plaud file). Prints hashes and numbers only, never the file name (T-08-04).
- * Args: <file> <speed> <play> <seconds>. `samples_ratio` is output/input samples (expect 1/speed);
- * speed and throughput are measured on the first 60 s; `freq_hz` is n/a unless the audio is a steady tone.
- */
-fun main(args: Array<String>) {
-    require(args.size == 4) { "usage: OpusCheck <file> <speed> <play> <seconds>" }
-    val file = Paths.get(args[0])
-    val speed = args[1].toFloat()
-    val play = args[2].toBooleanStrict()
-    val seconds = args[3].toDouble()
-
-    val md = MessageDigest.getInstance("SHA-256")
-    Files.newInputStream(file).use { DigestInputStream(it, md).use { d -> d.transferTo(java.io.OutputStream.nullOutputStream()) } }
-    val sha = md.digest().joinToString("") { "%02x".format(it) }
-    val ffprobe = runCatching { Tools.ffprobeDuration(file) }.getOrNull()
-    val ffprobeS = ffprobe?.let(::f3) ?: "n/a"
-
-    val player = runCatching { OpusPlayer(file) }.getOrElse {
-        println("OPUS-CHECK file_sha256=$sha codec_ok=false decoded_s=n/a ffprobe_s=$ffprobeS delta_s=n/a")
-        System.err.println("open failed: ${it.javaClass.simpleName}")
-        exitProcess(1)
-    }
-    player.use { p ->
-        val stats = runCatching { p.decodeAll() }
-        val decoded = stats.getOrNull()?.seconds
-        val ok = stats.getOrNull()?.truncated == false
-        val delta = if (decoded != null && ffprobe != null) f3(decoded - ffprobe) else "n/a"
-        println("OPUS-CHECK file_sha256=$sha codec_ok=$ok decoded_s=${decoded?.let(::f3) ?: "n/a"} ffprobe_s=$ffprobeS delta_s=$delta")
-        if (stats.isFailure) exitProcess(1)
-
-        val d = p.durationSeconds
-        val targets = listOf(
-            0.0, 1.5, d * 0.1 + 0.013, d * 0.25 + 0.37, d * 0.333, d * 0.5 + 0.021,
-            d * 0.66 + 0.5, d * 0.9 + 0.777, d - 2.0, d - 1.0,
-        ).map { it.coerceIn(0.0, maxOf(0.0, d - 0.2)) }
-        for (t in targets) {
-            val r = OpusCheck.measureSeek(p, file, t)
-            println("OPUS-SEEK target=${f3(r.target)} got=${f3(r.got)} err_ms=${r.errMs?.let(::f3) ?: "n/a"} took_ms=${f3(r.tookMs)}")
-        }
-
-        val s = OpusCheck.measureSpeed(p, speed, inputSeconds = 60.0)
-        println("OPUS-SPEED speed=$speed freq_hz=${s.freqHz?.let(::f3) ?: "n/a"} samples_ratio=${"%.4f".format(Locale.ROOT, s.ratio)}")
-        println("OPUS-THROUGHPUT x_realtime=${f3(s.xRealtime)}")
-
-        if (play) {
-            p.seekTo(0.0)
-            val ps = p.play(speed, seconds).get()
-            println("OPUS-PLAY seconds=${f3(ps.seconds)} wall_s=${f3(ps.wallS)} underruns=${ps.underruns}")
-        }
-    }
-}
+// Test-only since 02-05 (D-32): these measures use ffmpeg as the independent reference, and no shipping
+// class shells out to ffmpeg. Moved unchanged from jvmMain OpusCheck.kt; AudioCheck.kt is the CLI now.
 
 /**
- * D-25 player GO measurements, shared by OpusPlayerTest and the `:desktopApp:opusCheck` CLI.
+ * D-25 player GO measurements used by OpusPlayerTest.
  * Seek accuracy is judged against ffmpeg's own decode of the same file (an independent decoder), not
  * against the position the player reports about itself.
  */

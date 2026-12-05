@@ -4,7 +4,6 @@ import com.markxailabs.markora.audio.OggOpusReader
 import org.concentus.OpusDecoder
 import org.concentus.OpusException
 import sonic.Sonic
-import java.io.Closeable
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import javax.sound.sampled.AudioFormat
@@ -18,11 +17,12 @@ import kotlin.math.roundToLong
  * Timeline: output sample 0 is the first sample after the pre-skip; the last is trimmed to the final
  * granule (RFC 7845 end trimming). PCM is 48 kHz, 16-bit, interleaved.
  */
-class OpusPlayer(path: Path) : Closeable {
+class OpusPlayer(path: Path) : PcmDecoder {
     data class DecodeStats(val samples: Long, val seconds: Double, val truncated: Boolean)
 
     private val reader = OggOpusReader(path)
-    val channels: Int get() = reader.channels
+    override val sampleRate: Int get() = RATE
+    override val channels: Int get() = reader.channels
 
     /** Granule of output sample 0. */
     private val base = reader.startGranule + reader.preSkip
@@ -30,6 +30,7 @@ class OpusPlayer(path: Path) : Closeable {
 
     /** Samples per channel on the output timeline. */
     val totalSamples: Long = maxOf(0L, end - base)
+    override val totalFrames: Long get() = totalSamples
     val durationSeconds: Double get() = totalSamples / RATE.toDouble()
 
     private var packets: Iterator<OggOpusReader.Packet> = emptyList<OggOpusReader.Packet>().iterator()
@@ -86,7 +87,7 @@ class OpusPlayer(path: Path) : Closeable {
      * malformed packet (WR-06): an empty or unparseable one is skipped (0 samples, as in [position]); one
      * that parses but fails to decode is concealed (PLC) for exactly its own duration.
      */
-    fun read(): ShortArray? {
+    override fun read(): ShortArray? {
         while (packets.hasNext()) {
             val pk = packets.next()
             val n = OggOpusReader.samplesIn(pk.data)
@@ -121,6 +122,8 @@ class OpusPlayer(path: Path) : Closeable {
      */
     fun seekTo(seconds: Double): Double =
         (position(base + (seconds * RATE).roundToLong()) - base) / RATE.toDouble()
+
+    override fun seekToFrame(frame: Long): Long = position(base + frame) - base
 
     /**
      * PCM from the cursor time-stretched by Sonic at [speed] with pitch kept (pitch 1.0), as interleaved
