@@ -37,7 +37,8 @@ object SyncGuards {
         if (seenIds.isEmpty()) {
             return when {
                 knownIds.isNotEmpty() -> GuardDecision.ZeroAlert(knownIds.size)
-                firstSync -> GuardDecision.EmptyUnconfirmed
+                // Plaud's own total above zero contradicts an empty list: that is a MISMATCH alert, never "empty".
+                firstSync && (remoteCount == null || remoteCount == 0) -> GuardDecision.EmptyUnconfirmed
                 else -> GuardDecision.Apply(emptySet(), emptySet(), mismatch = remoteCount != null && remoteCount != 0)
             }
         }
