@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-05-PLAN.md
-last_updated: "2026-12-05T16:20:49.334Z"
+stopped_at: Completed 02-06-PLAN.md
+last_updated: "2026-12-05T16:36:38.437Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 2823ee0e90b4ef935b1b7633fee442eb4b004e03
+state_head: dd36618cc18d32b643d917f3ea3cef7bfa32255a
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 21
+  completed_plans: 22
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 6 of 20
+Plan: 7 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -64,6 +64,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P03 | 11 min | 3 tasks | 8 files |
 | Phase 02 P04 | 19 min | 3 tasks | 24 files |
 | Phase 02 P05 | 22min | 3 tasks | 20 files |
+| Phase 02 P06 | 8min | 3 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -96,6 +97,9 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-04: a lost recording is never rebound to different bytes (Failed VERIFY_FAILED)
 - [Phase 02]: 02-05: D-21 packaged spike GO 8/8; Ogg routes by codec (OpusHead to Concentus, Vorbis and all others to AudioToolbox via JNA)
 - [Phase 02]: 02-05: packaging must use a Temurin JDK; a Homebrew-JDK jlink image links /opt/homebrew dylibs
+- [Phase 02]: 02-06: RefuseReason TOO_LARGE uses the UI-SPEC storage line (also disk-full staging writes); batch-cap copy flagged for 02-14
+- [Phase 02]: 02-06: AudioSniffer.STORED_EXTS is the single stored-ext list; VaultVerify page-checks any Ogg and names other formats by sniff (WINDOWS #1 fixed)
+- [Phase 02]: 02-06: ImportSource gains optional sizeBytes (provider size); import id file:<sha> + insertIgnore decides races; re-import of a lost blob restores it
 
 ### Pending Todos
 
@@ -129,6 +133,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T16:20:49.314Z
-Stopped at: Completed 02-05-PLAN.md
+Last session: 2026-12-05T16:36:38.417Z
+Stopped at: Completed 02-06-PLAN.md
 Resume file: None
