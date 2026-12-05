@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 11
+open_count: 10
 waived_count: 0
-fixed_count: 6
+fixed_count: 7
 total_count: 17
-last_updated: 2026-12-05T18:28:41.117Z
+last_updated: 2026-12-05T18:50:55.204Z
 ---
 
 # Broken Windows Ledger
@@ -31,7 +31,7 @@ last_updated: 2026-12-05T18:28:41.117Z
 | 14 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt |  | 02-10: sync strip Offline / Rate limited (429) / Not connected lines from UI-SPEC not built; strip shows syncing or 'Synced {rel} · n recordings · s safe' only | open |  | 2026-12-05T18:26:07.588Z |  |
 | 15 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-10: DOWNLOADS_NEED_ATTENTION banner's 'Show affected' act is not wired by any host (onShowAffected null, act hidden) until the 02-13 Filters work | open |  | 2026-12-05T18:26:07.699Z |  |
 | 16 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-10: Sync details block is always shown under the Plaud row instead of an expandable section (UI-SPEC 'Sync details'); needs operator OK or a follow-up | open |  | 2026-12-05T18:26:07.816Z |  |
-| 17 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green | open |  | 2026-12-05T18:26:07.929Z |  |
+| 17 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green | fixed |  | 2026-12-05T18:26:07.929Z | 2026-12-05T18:50:55.204Z |
 
 ````json
 [
@@ -250,10 +250,10 @@ last_updated: 2026-12-05T18:28:41.117Z
     "file": ".github/workflows/ci.yml",
     "line": null,
     "description": "02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T18:26:07.929Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T18:50:55.204Z",
     "milestone": "v1.0"
   }
 ]
