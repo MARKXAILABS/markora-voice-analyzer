@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-01-PLAN.md
-last_updated: "2026-12-05T15:03:34.268Z"
+stopped_at: Completed 02-02-PLAN.md
+last_updated: "2026-12-05T15:13:35.159Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 05456395e654f27eb4c7b9b57df77c6e8099b93b
+state_head: fa82b9ca604c82ee7d100133ed7b77d3167ffb4b
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 17
+  completed_plans: 18
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 2 of 20
+Plan: 3 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -60,6 +60,7 @@ Progress: [█░░░░░░░░░] 13%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 02 P01 | 23min | 3 tasks | 65 files |
+| Phase 02 P02 | 20 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -80,6 +81,8 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-01: Expectation gains optional streamSha256 so commit checks read-back SHA == stream SHA (D-13)
 - [Phase 02]: 02-01: slf4j-api 2.0.20 allowed by a version-pinned Licensee allowDependency (MIT, unmapped URL)
 - [Phase 02]: 02-01: CI gate pending — phase PR full lane must run on a head containing 0545639
+- [Phase 02]: 02-02: activeLanguage draws only the boundary; the hover/focus wash is the M3 indication on the same interactionSource (no double wash)
+- [Phase 02]: 02-02: deriveVaultState maps RUNNING+RESOLVING/unset to Downloading and RUNNING+COMMITTING to Verifying; DONE/unknown job = no job
 
 ### Pending Todos
 
@@ -113,6 +116,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T15:03:34.249Z
-Stopped at: Completed 02-01-PLAN.md
+Last session: 2026-12-05T15:13:35.140Z
+Stopped at: Completed 02-02-PLAN.md
 Resume file: None
