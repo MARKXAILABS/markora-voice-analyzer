@@ -35,7 +35,7 @@ import java.security.MessageDigest
  *
  * - Resume: a partial plus the ETag in `job.remoteRef` → `Range: bytes=<size>-` + `If-Match`; 206 appends,
  *   200 (range ignored) discards and writes fresh, 412 (object changed) or 416 discards, clears the ETag
- *   and restarts from zero.
+ *   and restarts from zero; a 416 saying the partial is already whole goes straight to verify.
  * - 403 (URL expired) re-resolves up to twice inside the attempt, then `Retry(URL_EXPIRED)` not counted.
  * - Disk full (pre-flight or a write that fails with no space) → `Blocked(DISK_FULL)`, partial kept.
  * - Upload unfinished or account needing reconnect → `WaitRemote` (never fails, T-17).
@@ -53,7 +53,10 @@ class DownloadJob(
     override suspend fun run(job: JobEntity): JobOutcome {
         val recordingId = job.recordingId ?: return JobOutcome.Failed(JobErrorKind.API_CHANGED)
         val rec = db.recordingDao().getById(recordingId) ?: return JobOutcome.Failed(JobErrorKind.API_CHANGED)
-        rec.audioSha256?.let { return JobOutcome.Done(it) }
+        rec.audioSha256?.let { sha ->
+            // Safe (C-04): stored and not marked lost. A lost file (startup check) is downloaded again.
+            if (db.audioBlobDao().get(sha)?.localLostAtMs == null) return JobOutcome.Done(sha)
+        }
 
         phase(job, "RESOLVING")
         var url = when (val r = resolve(rec.sourceKey)) {
@@ -103,7 +106,7 @@ class DownloadJob(
 
         phase(job, "COMMITTING")
         val now = clock.nowMs()
-        db.withWriteTransaction {
+        val bound = db.withWriteTransaction {
             db.audioBlobDao().insertIgnore(
                 AudioBlobEntity(
                     sha256 = committed.sha256,
@@ -120,10 +123,18 @@ class DownloadJob(
                     localLostAtMs = null,
                 ),
             )
+            db.audioBlobDao().markRestored(committed.sha256, now) // a lost file came back byte-identical
+            // ponytail: two identical recordings committing concurrently may mark the later-discovered one as
+            // the original; sequential runs (the normal case) always mark the later one as the duplicate.
             val first = db.recordingDao().firstByAudio(committed.sha256)
-            db.recordingDao().setAudio(recordingId, committed.sha256)
-            if (first != null && first.id != recordingId) db.recordingDao().setDuplicateOf(recordingId, first.id) // D-09
+            val set = db.recordingDao().setAudio(recordingId, committed.sha256)
+            if (set == 1 && first != null && first.id != recordingId) db.recordingDao().setDuplicateOf(recordingId, first.id) // D-09
+            vault.step(CommitStep.DB_COMMIT)
+            set == 1
         }
+        // The recording already holds OTHER bytes (lost, and Plaud now serves different ones): never rebound
+        // (recording_never_unsafe); the new bytes stay in the vault and the row reads Damaged.
+        if (!bound) return JobOutcome.Failed(JobErrorKind.VERIFY_FAILED)
         return JobOutcome.Done(committed.sha256)
     }
 
@@ -199,6 +210,13 @@ class DownloadJob(
                 etagNow = resp.headers[HttpHeaders.ETag]
             }
             status == 403 -> return Fetch.Expired
+            status == 416 && have > 0 && etag != null &&
+                UNSATISFIABLE.matchEntire(resp.headers[HttpHeaders.ContentRange].orEmpty())?.groupValues?.get(1)?.toLong() == have -> {
+                // The partial is already whole (a crash between download and commit): verify it, no re-download.
+                val sha = MessageDigest.getInstance("SHA-256")
+                rehash(vault.stagingFile(id), sha)
+                return Fetch.Complete(have, etag, sha.digest().toHexString())
+            }
             status == 412 || status == 416 || status == 206 -> return Fetch.Restart
             status >= 500 -> return Fetch.Stop(JobOutcome.Retry(JobErrorKind.HTTP_5XX), status)
             else -> return Fetch.Stop(JobOutcome.Retry(JobErrorKind.HTTP_4XX), status)
@@ -277,5 +295,6 @@ class DownloadJob(
         const val BUFFER = 1 shl 16
         const val PROGRESS_EVERY = 256L * 1024
         val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
+        val UNSATISFIABLE = Regex("""bytes \*/(\d+)""")
     }
 }

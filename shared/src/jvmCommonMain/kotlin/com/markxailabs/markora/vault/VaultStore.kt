@@ -1,16 +1,18 @@
 package com.markxailabs.markora.vault
 
+import androidx.room3.withWriteTransaction
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.jobs.JobKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
-import java.security.MessageDigest
 
 /** What the caller knows about the bytes before commit (C-04). Null = not known, not checked. */
 data class Expectation(
@@ -47,9 +49,21 @@ enum class RejectReason {
     ETAG_MISMATCH,
     UNSUPPORTED_FORMAT,
 
-    /** A file already sits at the content name but its size or hash differs: never overwritten (02-04 quarantines). */
+    /** A file already sits at the content name but its size or hash differs: it is quarantined, never overwritten. */
     TARGET_DAMAGED,
+
+    /** An Ogg page failed its CRC, was cut short, or non-page bytes follow the last page. */
+    OGG_CRC,
+
+    /** The Ogg stream does not end with an end-of-stream page (truncated at a page boundary). */
+    OGG_NO_EOS,
+
+    /** The measured Opus duration is off the API duration by more than `max(1 s, 0.5 %)` (D-13). */
+    DURATION_MISMATCH,
 }
+
+/** The commit steps in D-07 order; [VaultStore]'s `onStep` hook runs before each (crash injection in tests). */
+enum class CommitStep { FSYNC_FILE, VERIFY, MOVE, FSYNC_DIR, DB_COMMIT }
 
 /**
  * The vault (C-04, D-07, D-12): `<dataDir>/vault/audio/<sha256>.<ext>` (computed, never stored) and
@@ -57,7 +71,11 @@ enum class RejectReason {
  * overwrites a committed file; a bad file is moved whole into `<dataDir>/vault/quarantine/`, and the only
  * delete is [discardStaging]. `open` only so tests can fail the disk ([openStaging], [freeBytes]).
  */
-open class VaultStore(dataDir: Path, private val clock: Clock = SystemClock) {
+open class VaultStore(
+    dataDir: Path,
+    private val clock: Clock = SystemClock,
+    private val onStep: (CommitStep) -> Unit = {},
+) {
     private val audioDir: Path = dataDir.resolve("vault").resolve("audio")
     private val stagingDir: Path = dataDir.resolve("vault").resolve("staging")
     private val quarantineDir: Path = dataDir.resolve("vault").resolve("quarantine")
@@ -75,54 +93,64 @@ open class VaultStore(dataDir: Path, private val clock: Clock = SystemClock) {
     }
 
     /**
-     * Commit order (D-07): (1) fsync staging; (2) verify in one read-back pass (SHA-256 + MD5 together);
-     * (3) atomic move to the content name, or reuse an identical existing file; (4) read-only + directory
-     * fsync. Step (5), the single Room transaction, belongs to the caller. A crash between any two steps
-     * leaves the recording not-safe, never falsely safe. A rejected staging file is left in place.
+     * Commit order (D-07): (1) fsync staging; (2) [VaultVerify] (one read-back pass, SHA-256 + MD5 together,
+     * plus the Ogg page walk); (3) atomic move to the content name, or reuse an identical existing file; a
+     * file at that name with a different size or hash is quarantined first, never overwritten; (4) read-only
+     * + directory fsync. Step (5), the single Room transaction, belongs to the caller, who calls
+     * [step]`(DB_COMMIT)` inside it. A crash between any two steps leaves the recording not-safe, never
+     * falsely safe. A rejected staging file is left in place for the caller to [quarantine].
      */
     suspend fun commit(staging: Path, expect: Expectation): CommitResult = withContext(Dispatchers.IO) {
+        onStep(CommitStep.FSYNC_FILE)
         VaultFs.fsyncFile(staging)
-        val read = readBack(staging)
-        val tokens = ArrayList<String>()
-        var warning: String? = null
+        onStep(CommitStep.VERIFY)
+        val ok = when (val v = VaultVerify.verify(staging, expect)) {
+            is VerifyResult.Fail -> return@withContext CommitResult.Rejected(v.reason)
+            is VerifyResult.Ok -> v
+        }
 
-        if (read.size == 0L) return@withContext CommitResult.Rejected(RejectReason.EMPTY)
-        if (expect.streamSha256 != null) {
-            if (!expect.streamSha256.equals(read.sha256, ignoreCase = true)) {
-                return@withContext CommitResult.Rejected(RejectReason.HASH_MISMATCH)
-            }
-            tokens += "SHA"
-        }
-        if (expect.expectedSize != null) {
-            if (expect.expectedSize != read.size) return@withContext CommitResult.Rejected(RejectReason.SIZE_MISMATCH)
-            tokens += "LEN"
-        }
-        val etag = expect.etag?.trim()?.trim('"')?.lowercase()
-        when {
-            etag == null -> Unit
-            MD5.matches(etag) -> {
-                if (etag != read.md5) return@withContext CommitResult.Rejected(RejectReason.ETAG_MISMATCH)
-                tokens += "ETAG"
-            }
-            MULTIPART_ETAG.matches(etag) -> warning = "etag-multipart" // O-5
-        }
-        // ponytail: Ogg only until the 02-06 sniffer (C-11) supplies ext/mime for every stored format.
-        val (ext, mime) = if (read.head.startsWith(OGGS)) "ogg" to "audio/ogg"
-        else return@withContext CommitResult.Rejected(RejectReason.UNSUPPORTED_FORMAT)
-
-        val target = pathFor(read.sha256, ext)
+        val target = pathFor(ok.sha256, ok.ext)
         Files.createDirectories(audioDir)
-        if (Files.exists(target)) {
-            if (Files.size(target) != read.size || readBack(target).sha256 != read.sha256) {
-                return@withContext CommitResult.Rejected(RejectReason.TARGET_DAMAGED)
-            }
+        onStep(CommitStep.MOVE)
+        if (Files.exists(target) && Files.size(target) == ok.sizeBytes && VaultVerify.readBack(target).sha256 == ok.sha256) {
             VaultFs.discardStaging(stagingDir, staging) // identical bytes are stored once (D-09)
         } else {
+            if (Files.exists(target)) quarantine(target, RejectReason.TARGET_DAMAGED) // D-14 layer 1: never overwrite
             VaultFs.commitMove(staging, target)
         }
         VaultFs.makeReadOnly(target)
+        onStep(CommitStep.FSYNC_DIR)
         VaultFs.fsyncDir(audioDir)
-        CommitResult.Committed(read.sha256, read.md5, read.size, ext, mime, null, tokens.joinToString("+"), warning)
+        CommitResult.Committed(ok.sha256, ok.md5, ok.sizeBytes, ok.ext, ok.mime, ok.durationMs, ok.verifyMethod, ok.verifyWarning)
+    }
+
+    /** The caller's hook for steps it owns (DB_COMMIT runs inside its Room transaction). */
+    fun step(s: CommitStep) = onStep(s)
+
+    /**
+     * D-13 startup check: every blob not already marked lost whose file is missing or has the wrong size is
+     * demoted (`localLostAtMs = now`, derived state MISSING) and its Plaud recordings are re-queued, so the
+     * next run downloads them again (a re-download of the same bytes calls `markRestored`). Returns the count.
+     * ponytail: size only, no re-hash (a full read of the library on every start); a same-size bit flip is
+     * caught when the file is next read or re-verified.
+     */
+    suspend fun startupCheck(db: VaultDatabase): Int = withContext(Dispatchers.IO) {
+        var lost = 0
+        for (blob in db.audioBlobDao().allPresent()) {
+            val file = pathFor(blob.sha256, blob.ext)
+            if (Files.isRegularFile(file) && Files.size(file) == blob.sizeBytes) continue
+            val now = clock.nowMs()
+            db.withWriteTransaction {
+                if (db.audioBlobDao().markLost(blob.sha256, now) == 1) {
+                    lost++
+                    for (id in db.recordingDao().plaudIdsByAudio(blob.sha256)) {
+                        db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, now)
+                    }
+                }
+            }
+            AppLog.event("vault.lost", "sha256" to blob.sha256.take(12))
+        }
+        lost
     }
 
     /** Removes `staging/<id>.part` only (marker `staging-discard` in VaultFs). */
@@ -161,42 +189,9 @@ open class VaultStore(dataDir: Path, private val clock: Clock = SystemClock) {
         return target
     }
 
-    private class ReadBack(val size: Long, val sha256: String, val md5: String, val head: ByteArray)
-
-    private fun readBack(file: Path): ReadBack {
-        val sha = MessageDigest.getInstance("SHA-256")
-        val md5 = MessageDigest.getInstance("MD5")
-        val head = ByteArray(HEAD)
-        var headLen = 0
-        var size = 0L
-        Files.newInputStream(file).use { input ->
-            val buf = ByteArray(1 shl 16)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                sha.update(buf, 0, n)
-                md5.update(buf, 0, n)
-                if (headLen < HEAD) {
-                    val k = minOf(n, HEAD - headLen)
-                    System.arraycopy(buf, 0, head, headLen, k)
-                    headLen += k
-                }
-                size += n
-            }
-        }
-        return ReadBack(size, sha.digest().toHexString(), md5.digest().toHexString(), head.copyOf(headLen))
-    }
-
-    private fun ByteArray.startsWith(prefix: ByteArray) =
-        size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
-
     private companion object {
-        const val HEAD = 64
-        val OGGS = "OggS".toByteArray(Charsets.US_ASCII)
         val SAFE_ID = Regex("[A-Za-z0-9._-]{1,80}")
         val HEX64 = Regex("[0-9a-f]{64}")
-        val MD5 = Regex("[0-9a-f]{32}")
-        val MULTIPART_ETAG = Regex("[0-9a-f]{32}-[0-9]+")
         val EXTS = setOf("ogg", "mp3", "m4a", "wav")
     }
 }

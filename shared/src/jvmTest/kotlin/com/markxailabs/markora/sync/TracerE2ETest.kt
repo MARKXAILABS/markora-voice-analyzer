@@ -93,7 +93,7 @@ class TracerE2ETest {
             assertEquals("DONE", w.db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, recordingId)?.state)
             val blob = assertNotNull(w.db.audioBlobDao().get(fixtureSha))
             assertEquals(bytes.size.toLong(), blob.sizeBytes)
-            assertEquals("SHA+LEN+ETAG", blob.verifyMethod)
+            assertEquals("SHA+LEN+ETAG+OGGCRC+DUR", blob.verifyMethod) // C-04: every D-13 check ran (02-04)
         } finally {
             w.db.close()
         }

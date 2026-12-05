@@ -153,7 +153,55 @@ class OggOpusReader(path: Path) : Closeable {
 
     override fun close() = file.close()
 
+    /**
+     * Result of [scanPages]: [pages] whose CRC passed, [crcFailures] pages that failed their CRC or were cut
+     * short (plus 1 for bytes after the last good page that are not a page), whether the last page carries
+     * end-of-stream, and the first packet's magic (`OpusHead`, `\u0001vorbis`, …, up to 8 bytes as Latin-1).
+     */
+    data class OggPageScan(val pages: Int, val crcFailures: Int, val lastPageEos: Boolean, val firstPacketMagic: String?) {
+        val intact: Boolean get() = pages > 0 && crcFailures == 0 && lastPageEos
+    }
+
     companion object {
+        /**
+         * Codec-agnostic Ogg page walk (C-04, D-13): checks every page's CRC and whether the stream ends with an
+         * EOS page; reads no codec header, so Vorbis (or any other Ogg codec) is checked like Opus. A page that
+         * fails its CRC is counted and skipped by its declared length; a cut page or non-page bytes end the walk.
+         */
+        fun scanPages(path: Path): OggPageScan = RandomAccessFile(path.toFile(), "r").use { f ->
+            val len = f.length()
+            var pos = 0L
+            var pages = 0
+            var failures = 0
+            var lastEos = false
+            var magic: String? = null
+            val header = ByteArray(27)
+            while (pos < len) {
+                if (len - pos < 27) { failures++; lastEos = false; break }
+                f.seek(pos)
+                f.readFully(header)
+                if (header[0] != 'O'.code.toByte() || header[1] != 'g'.code.toByte() ||
+                    header[2] != 'g'.code.toByte() || header[3] != 'S'.code.toByte()
+                ) { failures++; lastEos = false; break }
+                val nSeg = header[26].toInt() and 0xff
+                if (len - pos < 27L + nSeg) { failures++; lastEos = false; break }
+                val segTable = ByteArray(nSeg)
+                f.readFully(segTable)
+                val dataLen = segTable.sumOf { it.toInt() and 0xff }
+                if (len - pos < 27L + nSeg + dataLen) { failures++; lastEos = false; break }
+                val data = ByteArray(dataLen)
+                f.readFully(data)
+                val stored = le32(header, 22)
+                header[22] = 0; header[23] = 0; header[24] = 0; header[25] = 0
+                val ok = crc(crc(crc(0, header), segTable), data) == stored
+                if (ok) pages++ else failures++
+                if (pages + failures == 1 && ok) magic = String(data, 0, minOf(8, data.size), Charsets.ISO_8859_1) // first page only
+                lastEos = ok && (header[5].toInt() and 0x04) != 0
+                pos += 27L + nSeg + dataLen
+            }
+            OggPageScan(pages, failures, lastEos, magic)
+        }
+
         /** Opus caps a packet at 120 ms of 1275-byte frames; anything past this is corrupt input. */
         private const val MAX_PACKET = 1 shl 17
 

@@ -20,7 +20,8 @@ interface JobDao {
     /**
      * C-05: one row per (kind, recording) via `dedupeKey = recordingId` (insert IGNORE). An existing
      * FAILED/BLOCKED row of a recording that is not safe returns to QUEUED with attempt 0, so every
-     * sync re-queues anything not safe (D-07).
+     * sync re-queues anything not safe (D-07). A DONE row whose recording is no longer safe (its file was
+     * found missing by the startup check, D-13) is re-queued the same way.
      */
     @OptIn(ExperimentalUuidApi::class)
     @Transaction
@@ -53,7 +54,7 @@ interface JobDao {
     @Query(
         """UPDATE job SET state = 'QUEUED', attempt = 0, nextRunAtMs = :nowMs, errorKind = NULL,
            errorDetail = NULL, updatedAtMs = :nowMs
-           WHERE kind = :kind AND dedupeKey = :recordingId AND state IN ('FAILED', 'BLOCKED')
+           WHERE kind = :kind AND dedupeKey = :recordingId AND state IN ('FAILED', 'BLOCKED', 'DONE')
              AND recordingId IN (
                SELECT r.id FROM recording r LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
                WHERE NOT (r.audioSha256 IS NOT NULL AND b.localLostAtMs IS NULL))""",

@@ -55,6 +55,10 @@ interface RecordingDao {
     @Query("UPDATE recording SET duplicateOfId = :otherId WHERE id = :id AND id <> :otherId")
     suspend fun setDuplicateOf(id: String, otherId: String): Int
 
+    /** Plaud recordings holding [sha256]: the ones a lost file can be downloaded again for (D-13). */
+    @Query("SELECT id FROM recording WHERE audioSha256 = :sha256 AND sourceKind = 'PLAUD' ORDER BY id")
+    suspend fun plaudIdsByAudio(sha256: String): List<String>
+
     @Query("SELECT COUNT(*) FROM recording WHERE audioSha256 = :sha256")
     suspend fun countByAudio(sha256: String): Int
 
