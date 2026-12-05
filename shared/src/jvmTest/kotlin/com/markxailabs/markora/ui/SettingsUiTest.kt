@@ -49,6 +49,15 @@ import com.markxailabs.markora.ui.settings.SettingsActions
 import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.SettingsUiState
 import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.AppConfig
+import com.markxailabs.markora.app.SettingsController
+import com.markxailabs.markora.drive.DriveAuthState
+import com.markxailabs.markora.ui.settings.DRIVE_ROW_TAG
+import com.markxailabs.markora.ui.settings.DriveRowState
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -272,5 +281,87 @@ class SettingsUiTest {
             onNodeWithText(line).assertExists()
             for (other in cases.values - line) onNodeWithText(other).assertDoesNotExist()
         }
+    }
+
+    // ---- Google Drive row (02-15: D-18, D-19, C-14, UI-SPEC Settings item 2 + "Disconnect Google Drive") ----
+
+    private val inDrive = hasAnyAncestor(hasTestTag(DRIVE_ROW_TAG))
+
+    private fun ComposeUiTest.driveGlyph(g: androidx.compose.ui.graphics.vector.ImageVector) =
+        onNode(hasTestTag(glyphTag(g)) and inDrive, useUnmergedTree = true).assertExists()
+
+    @Test
+    fun driveNotConfigured() = runComposeUiTest {
+        // No client id in this build (C-14), and a platform without DriveAuth, both read as not configured.
+        assertEquals(DriveRowState.NOT_CONFIGURED, SettingsController.driveRowState(null))
+        assertEquals(DriveRowState.NOT_CONFIGURED, SettingsController.driveRowState(DriveAuthState.NotConfigured))
+        assertEquals(DriveRowState.NOT_CONNECTED, SettingsController.driveRowState(DriveAuthState.Disconnected))
+        assertEquals(DriveRowState.CONNECTED, SettingsController.driveRowState(DriveAuthState.Connected))
+        assertEquals(DriveRowState.NEEDS_RECONNECT, SettingsController.driveRowState(DriveAuthState.NeedsReconnect))
+        assertEquals(DriveRowState.STORAGE_LOCKED, SettingsController.driveRowState(DriveAuthState.Unavailable))
+
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)).copy(drive = DriveRowState.NOT_CONFIGURED))
+        onNode(hasText("Drive not configured for this build") and inDrive).assertExists()
+        driveGlyph(Glyphs.CloudOff)
+        assertEquals(0, onAllNodes(hasClickAction() and inDrive).fetchSemanticsNodes().size, "no button")
+    }
+
+    @Test
+    fun driveConnect() = runComposeUiTest {
+        var taps = 0
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)).copy(drive = DriveRowState.NOT_CONNECTED), SettingsActions(onConnectDrive = { taps++ }))
+        onNode(hasText("Google Drive not connected") and inDrive).assertExists()
+        driveGlyph(Glyphs.LinkOff)
+        onNode(hasText("Disconnect Drive") and inDrive).assertDoesNotExist()
+        onNode(hasText("Connect Google Drive") and hasClickAction() and inDrive).performClick()
+        assertEquals(1, taps)
+    }
+
+    @Test
+    fun driveConnected() = runComposeUiTest {
+        var disconnects = 0
+        show(
+            state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS), plaud = AccountRow(AccountState.NOT_CONNECTED)).copy(drive = DriveRowState.CONNECTED),
+            SettingsActions(onDisconnectDrive = { disconnects++ }),
+        )
+        driveGlyph(Glyphs.Link)
+        onNode(hasText("Connected") and inDrive).assertExists()
+        onNode(hasText("Connect Google Drive") and inDrive).assertDoesNotExist()
+
+        onNode(hasText("Disconnect Drive") and hasClickAction() and inDrive).performClick()
+        onNodeWithText("Disconnect Google Drive?").assertExists()
+        onNodeWithText("Drive imports stop. Files already imported stay. Nothing in your Drive is changed.").assertExists()
+        waitForIdle()
+        onNodeWithText("Keep Drive connected").assertIsFocused()
+        onNodeWithText("Keep Drive connected").performClick()
+        onNodeWithText("Disconnect Google Drive?").assertDoesNotExist()
+        assertEquals(0, disconnects, "the first tap only asks")
+
+        onNode(hasText("Disconnect Drive") and hasClickAction() and inDrive).performClick()
+        onAllNodesWithText("Disconnect Drive").let { it[it.fetchSemanticsNodes().size - 1] }.performClick()
+        assertEquals(1, disconnects)
+    }
+
+    @Test
+    fun driveReconnect() = runComposeUiTest {
+        var reconnects = 0
+        show(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)).copy(drive = DriveRowState.NEEDS_RECONNECT), SettingsActions(onReconnectDrive = { reconnects++ }))
+        onNode(hasText("Google Drive access removed") and inDrive).assertExists()
+        driveGlyph(Glyphs.Warning)
+        onNode(hasText("Reconnect Google Drive") and hasClickAction() and inDrive).performClick()
+        assertEquals(1, reconnects)
+        onNode(hasText("Connect Google Drive") and inDrive).assertDoesNotExist()
+    }
+
+    @Test
+    fun macBackgroundNote() = runComposeUiTest {
+        val note = "Closing the window keeps ${AppConfig.APP_NAME} syncing from the menu bar. Quit stops syncing; Plaud keeps your audio until the next sync."
+        var ui by mutableStateOf(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)))
+        setContent { AppTheme(darkTheme = false) { SettingsScreen(ui, SettingsActions()) } }
+        onNodeWithText(note).assertExists()
+        ui = ui.copy(isMac = false)
+        waitForIdle()
+        onNodeWithText(note).assertDoesNotExist()
+        onNodeWithText("Syncs every 30 minutes in the background.").assertExists()
     }
 }

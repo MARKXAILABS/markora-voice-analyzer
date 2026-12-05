@@ -18,6 +18,7 @@ import com.markxailabs.markora.ui.settings.ProviderKeyRow
 import com.markxailabs.markora.ui.settings.SettingsActions
 import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.SettingsUiState
+import com.markxailabs.markora.ui.settings.DriveRowState
 import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,6 +38,7 @@ class ConfirmDialogFocusTest {
     private val confirms = listOf(
         Confirm("Remove key", "Remove Deepgram key?", "Keep key", "Remove key"),
         Confirm("Disconnect Plaud", "Disconnect Plaud?", "Stay connected", "Disconnect Plaud"),
+        Confirm("Disconnect Drive", "Disconnect Google Drive?", "Keep Drive connected", "Disconnect Drive"),
     )
 
     private fun ComposeUiTest.showSettings() = setContent {
@@ -47,6 +49,7 @@ class ConfirmDialogFocusTest {
                     keys = listOf(ProviderKeyRow(Provider.DEEPGRAM, "c0de", KeyStatus(KeyStatusKind.WORKS, clock.now))),
                     isMac = true,
                     nowMs = clock.now,
+                    drive = DriveRowState.CONNECTED,
                 ),
                 SettingsActions(),
             )

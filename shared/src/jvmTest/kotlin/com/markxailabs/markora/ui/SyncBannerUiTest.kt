@@ -16,7 +16,18 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.PlatformServices
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.drive.DRIVE_FILE_SCOPE
+import com.markxailabs.markora.drive.DriveAuth
+import com.markxailabs.markora.drive.DriveAuthState
+import com.markxailabs.markora.drive.LoopbackDriveAuth
+import com.markxailabs.markora.fakes.FakeAuthBrowser
+import com.markxailabs.markora.fakes.FakeDrive
+import com.markxailabs.markora.net.HttpClients
+import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.secrets.SecretRead
+import com.markxailabs.markora.secrets.SecretStore
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
 import com.markxailabs.markora.fakes.FakeS3
@@ -71,16 +82,27 @@ class SyncBannerUiTest {
         }
     }
 
-    private fun world(recordings: Int): World {
-        val clock = TestClock()
+    /** [host] lets a test present the JVM platform as a Mac, with a lockable store or a Drive grant (C-02). */
+    private fun world(
+        recordings: Int,
+        clock: TestClock = TestClock(),
+        net: FakeNet? = null,
+        host: (JvmTestPlatform) -> PlatformServices = { it },
+    ): World {
         val s3 = FakeS3()
         val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
         // Uploads unfinished: the jobs wait on Plaud, so no audio is fetched and every row stays a plain Plaud row.
         repeat(recordings) { plaud.recordings += FakePlaud.Rec("f$it", "Recording $it", 1_763_000_000_000L + it, 4_000L, downloadAvailable = false) }
-        val net = FakeNet(plaud, s3)
-        val platform = JvmTestPlatform(net, TOKEN, clock.now)
+        val n = net ?: FakeNet(plaud, s3)
+        val platform = JvmTestPlatform(n, TOKEN, clock.now)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        return World(platform, AppGraph(platform, net.engine, scope, clock), scope, net, clock)
+        return World(platform, AppGraph(host(platform), n.engine, scope, clock), scope, n, clock)
+    }
+
+    /** A SecretStore whose reads answer Unavailable while [locked] (a locked Mac keychain, D-26). */
+    private class LockableStore(private val inner: SecretStore) : SecretStore by inner {
+        @Volatile var locked = false
+        override suspend fun get(key: SecretKey): SecretRead = if (locked) SecretRead.Unavailable else inner.get(key)
     }
 
     private fun ComposeUiTest.shell(w: World, widthDp: Int = 1000) = setContent {
@@ -177,6 +199,8 @@ class SyncBannerUiTest {
         Expect(AppAlert(AlertKind.INCOMPLETE, 2), "Sync stopped on page 2", "nothing was marked missing. It retries in 30 minutes.", listOf("Sync now"), false),
         Expect(AppAlert(AlertKind.STORAGE_FULL, 3), "Storage full: 3 downloads paused", "partial downloads are kept.", emptyList(), true),
         Expect(AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, 2), "2 recordings need attention", "They aren't safe on this device yet.", listOf("Show affected recordings"), true),
+        Expect(AppAlert(AlertKind.KEYCHAIN_LOCKED), "Keychain locked", "Unlock your Mac's keychain to sync and to test keys.", emptyList(), true),
+        Expect(AppAlert(AlertKind.DRIVE_ACCESS_REMOVED), "Google Drive access removed", "Drive imports are paused. Reconnect Google Drive to resume.", listOf("Reconnect Google Drive"), true),
     )
 
     private fun ComposeUiTest.banner(alerts: List<AppAlert>, widthDp: Int = 1000, wired: Boolean = true, alertState: MutableState<List<AppAlert>>? = null) {
@@ -207,6 +231,109 @@ class SyncBannerUiTest {
             val buttons = onAllNodes(hasClickAction() and inBanner).fetchSemanticsNodes()
                 .map { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } }
             assertEquals(e.actions, buttons, "${e.alert.kind}: actions")
+        }
+    }
+
+    /** D-26, T-17: a locked Mac keychain is its own lasting banner, never "missing", with no act (unlocking is outside the app). */
+    @Test
+    fun keychainLockedBanner() = runComposeUiTest {
+        banner(listOf(AppAlert(AlertKind.KEYCHAIN_LOCKED)))
+        assertEquals(1, banners().fetchSemanticsNodes().size)
+        onNode(hasText("Keychain locked") and inBanner).assertExists()
+        onNode(hasText("Unlock your Mac's keychain to sync and to test keys.") and inBanner).assertExists()
+        onNode(hasTestTag(glyphTag(Glyphs.Warning)) and inBanner, useUnmergedTree = true).assertExists()
+        assertEquals(0, onAllNodes(hasClickAction() and inBanner).fetchSemanticsNodes().size, "no action")
+        onNode(hasText("missing", substring = true, ignoreCase = true) and inBanner).assertDoesNotExist()
+    }
+
+    /**
+     * D-19 through the real app: a connected Mac Drive grant whose refresh comes back without drive.file (the user
+     * unticked the box) → LoopbackDriveAuth NeedsReconnect → LibraryController DRIVE_ACCESS_REMOVED → the banner with
+     * "Reconnect Google Drive"; tapping it runs the browser sign-in again and the banner goes away.
+     */
+    @Test
+    fun driveAccessRemovedBanner() = runComposeUiTest {
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val drive = FakeDrive()
+        val net = FakeNet(FakePlaud(bearer = TOKEN, s3Host = s3.host), s3, drive)
+        var driveAuth: LoopbackDriveAuth? = null
+        val w = world(recordings = 0, clock = clock, net = net) { base ->
+            val auth = LoopbackDriveAuth(
+                FakeAuthBrowser(redirect = "http://127.0.0.1:53682/callback") { drive.approve(it) },
+                base.secretStore, HttpClients(net.engine), drive.clientId, drive.clientSecret, clock,
+            ).also { driveAuth = it }
+            object : PlatformServices by base {
+                override val driveAuth: DriveAuth = auth
+                override val isMac = true
+            }
+        }
+        try {
+            val auth = driveAuth!!
+            runBlocking { auth.connect() }
+            assertEquals(DriveAuthState.Connected, auth.state.value)
+            assertTrue(w.graph.driveClient != null, "a Drive client exists when the platform has DriveAuth")
+            drive.grantedScope = "openid" // the drive.file box unticked on Google's side
+            clock.now += 2 * 3_600_000L
+            runCatching { runBlocking { auth.bearer() } }
+            assertEquals(DriveAuthState.NeedsReconnect, auth.state.value)
+            shell(w)
+
+            waitForText("Google Drive access removed")
+            onNode(hasText("Drive imports are paused.", substring = true) and inBanner).assertExists()
+            assertEquals(1, w.graph.library.alerts.value.count { it.kind == AlertKind.DRIVE_ACCESS_REMOVED }, "one alert per kind")
+
+            drive.grantedScope = DRIVE_FILE_SCOPE
+            onNode(hasText("Reconnect Google Drive") and hasClickAction() and inBanner).performClick()
+            waitForText("Google Drive access removed", present = false)
+            assertEquals(DriveAuthState.Connected, auth.state.value)
+        } finally {
+            w.close()
+        }
+    }
+
+    /**
+     * AppGraph's SecretStore health decorator: a read answering Unavailable on a Mac raises KEYCHAIN_LOCKED (and the
+     * banner), the next Present read clears it; on a non-Mac platform the same reads never raise it.
+     */
+    @Test
+    fun secretsHealthFlag() = runComposeUiTest {
+        var store: LockableStore? = null
+        val mac = world(recordings = 0) { base ->
+            val s = LockableStore(base.secretStore).also { store = it }
+            object : PlatformServices by base {
+                override val secretStore: SecretStore = s
+                override val isMac = true
+            }
+        }
+        var other: LockableStore? = null
+        val android = world(recordings = 0) { base ->
+            val s = LockableStore(base.secretStore).also { other = it }
+            object : PlatformServices by base {
+                override val secretStore: SecretStore = s
+            }
+        }
+        try {
+            store!!.locked = true
+            other!!.locked = true
+            runBlocking { mac.graph.wake(WakeReason.APP_OPEN) }
+            runBlocking { android.graph.wake(WakeReason.APP_OPEN) }
+            assertTrue(mac.graph.secretsUnavailable.value)
+            shell(mac)
+            waitForText("Keychain locked")
+            assertTrue(mac.graph.library.alerts.value.any { it.kind == AlertKind.KEYCHAIN_LOCKED })
+
+            store!!.locked = false
+            runBlocking { mac.graph.wake(WakeReason.SYNC_NOW) }
+            waitForText("Keychain locked", present = false)
+            assertFalse(mac.graph.secretsUnavailable.value)
+
+            assertTrue(android.graph.secretsUnavailable.value, "the flag itself is platform-neutral")
+            waitForIdle()
+            assertTrue(android.graph.library.alerts.value.none { it.kind == AlertKind.KEYCHAIN_LOCKED }, "never raised off the Mac")
+        } finally {
+            mac.close()
+            android.close()
         }
     }
 
