@@ -29,11 +29,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- D-26: share target for audio files. -->
+            <!-- D-17: share target for one audio file or several (Ogg/Opus is often sent as application/ogg). Never */*. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
             </intent-filter>
             <!-- D-01: the Plaud sign-in redirect com.markxailabs.markora:/oauth/callback. Host-less, so the path is
                  checked in MainActivity; any app can fire it, and PlaudOAuth checks state first (T-02-12-1). -->

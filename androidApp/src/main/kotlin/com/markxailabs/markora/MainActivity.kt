@@ -49,6 +49,14 @@ class MainActivity : ComponentActivity() {
         Log.i(TAG, "NOTIFICATIONS granted=$granted")
     }
 
+    /**
+     * The toolbar Import button (C-13): the SAF picker, several files, audio only. It lists the Google Drive documents
+     * provider with no OAuth (D-18 fallback leg). The grants are transient, so the picked files are copied at once.
+     */
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) importUris(AndroidImport.cap(uris))
+    }
+
     /** A share that arrived before consent; nothing is read from it until onAccept (LEGAL-01). */
     private var pendingShare: Intent? = null
 
@@ -93,7 +101,11 @@ class MainActivity : ComponentActivity() {
                     wake()
                 },
                 // C-13: the graph is read only here, behind the consent gate (D-26).
-                content = { app.graph.let { g -> AdaptiveShell(g.library, g.settings, newPlayer = g.platform::newPlayer) } },
+                content = {
+                    app.graph.let { g ->
+                        AdaptiveShell(g.library, g.settings, newPlayer = g.platform::newPlayer, onImportRequest = { pickFiles.launch(PICK_TYPES) })
+                    }
+                },
             )
         }
     }
@@ -222,6 +234,9 @@ class MainActivity : ComponentActivity() {
         const val CALLBACK_SCHEME = "com.markxailabs.markora"
         const val CALLBACK_PATH = "/oauth/callback"
         const val EXTRA_AFTER_SIGN_IN = "afterSignIn"
+
+        /** The same types the share filters take (AndroidManifest.xml); the importer sniffs the bytes anyway (D-16). */
+        val PICK_TYPES = arrayOf("audio/*", "application/ogg")
     }
 }
 
