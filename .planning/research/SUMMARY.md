@@ -1,6 +1,6 @@
 # Project Research Summary
 
-**Project:** Holo (Plaud Note Pro companion app, Android + macOS, BYOK, personal first)
+**Project:** Markora (Plaud Note Pro companion app, Android + macOS, BYOK, personal first)
 **Domain:** Local-first AI voice-recorder companion: ingest, speech-to-text (STT), LLM summaries, search/memory, Drive backup
 **Researched:** 2026-12-01
 **Confidence:** MEDIUM overall (versions, prices and platform limits HIGH; Plaud access routes, Hinglish STT quality and legal items MEDIUM to LOW)
@@ -8,13 +8,13 @@
 Detail lives in `STACK.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PITFALLS.md`. This file is the decision layer for the roadmapper.
 
 > **Operator overrides (2026-12-01, after research):**
-> 1. Product renamed **Holo** (earlier working names "MarkX Recall", "Smriti").
+> 1. Product renamed **Markora** on 2026-12-02 (earlier working names "MarkX Recall", "Smriti", "Holo").
 > 2. **Deepgram is the only speech-to-text provider.** Verified at developers.deepgram.com on 2026-12-01: Nova-3 `language=multi` code-switches across 55 languages including Hindi + English; `detect_language` covers 35 languages on pre-recorded audio; diarization is included free on pre-recorded; max file 2 GB, 10-minute processing timeout, callbacks supported; Nova-3 is US$0.0043/min monolingual and US$0.0052/min multilingual (~US$0.31/h); US$200 free credit. No Hinglish WER is published, so the golden set now picks Deepgram *settings* (`multi` vs `hi` vs `detect_language`), not a provider. The ElevenLabs/Sarvam/AssemblyAI shortlist below is kept as history only.
 > 3. **Firmware updates are allowed.** The "turn off auto-update" step is dropped: Plaud's docs could not confirm such a setting exists, and the main ingest route (Plaud cloud) does not depend on firmware. Only the optional, deferred Bluetooth route is at risk, and that risk is accepted.
 
 ## Executive Summary
 
-Holo is a local-first pipeline app. It gets audio off a Plaud Note Pro and stores it immutably. It transcribes the audio with the user's own STT key, then runs Claude over the transcript for summaries, action items and mind maps. Search, cited "Ask" and a memory graph sit on top. Plaud's paid plans differ only in transcription minutes, so parity means the free Starter feature set with no minute cap. We beat Plaud on depth (a cited, user-confirmed entity graph, cross-recording speaker identity, idea-discussion modes, interactive mind maps), on cost (BYOK, no credits) and on data location (device plus the user's own Drive, no MarkX server). Experts build this as a durable per-recording job DAG over content-addressed audio, with every derived artifact versioned and regenerable.
+Markora is a local-first pipeline app. It gets audio off a Plaud Note Pro and stores it immutably. It transcribes the audio with the user's own STT key, then runs Claude over the transcript for summaries, action items and mind maps. Search, cited "Ask" and a memory graph sit on top. Plaud's paid plans differ only in transcription minutes, so parity means the free Starter feature set with no minute cap. We beat Plaud on depth (a cited, user-confirmed entity graph, cross-recording speaker identity, idea-discussion modes, interactive mind maps), on cost (BYOK, no credits) and on data location (device plus the user's own Drive, no MarkX server). Experts build this as a durable per-recording job DAG over content-addressed audio, with every derived artifact versioned and regenerable.
 
 **Recommended approach.** Use one Kotlin Multiplatform + Compose Multiplatform codebase with two JVM targets: Android, and a macOS desktop app packaged by `jpackage`. This gives one UI, the official Anthropic Java SDK on both platforms, Room 3 with bundled SQLite and FTS5, and headless `jvmTest` that Claude Code can run without Xcode. Ingest sits behind a `PlaudSource` interface. Per the orchestrator's 2026-12-01 adjudication, the **official Plaud OAuth developer API is the primary route**. The unofficial v4 web API is the fallback behind the same interface, and manual import (share sheet, drag-drop, Drive inbox) always ships. Direct BLE is deferred, Mac-first, and gated on the device reporting protocol 20. Never bind the device through Plaud's partner SDK in v1.
 

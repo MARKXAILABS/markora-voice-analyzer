@@ -13,10 +13,10 @@
 Read `01-CONTEXT.md` lines 31-195 (D-01..D-33) in full; they are binding and are not repeated here (T5 cap). The values the build tasks touch, verbatim:
 - D-18 "`com.markxailabs.companion`, used for applicationId, bundle ID, Kotlin root package, data dir and Keychain service prefix".
 - D-21 "minSdk 26, targetSdk 37, compileSdk 37.1". D-16 pins (see Standard Stack): "Gradle daemon JVM pinned to 21"; fallback one bump at a time on evidence.
-- D-17 "`APP_NAME=Holo` in `gradle.properties`, overridable by the `APP_NAME` environment variable".
-- D-14 SC-2 command: "`uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/HoloGolden`".
+- D-17 "`APP_NAME=Markora` in `gradle.properties`, overridable by the `APP_NAME` environment variable".
+- D-14 SC-2 command: "`uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/MarkoraGolden`".
 - D-11 "`model=nova-3&smart_format=true&punctuate=true&diarize_model=<current recommended>&utterances=true&mip_opt_out=true`" with C1 `language=multi`, C2 + `language_hint=hi&language_hint=en`, C3 `language=hi`, C4 `detect_language=true`.
-- D-31 "`security add-generic-password -s holo-deepgram -a "$USER" -w`, and `holo-anthropic`".
+- D-31 "`security add-generic-password -s markora-deepgram -a "$USER" -w`, and `markora-anthropic`".
 
 ### Claude's Discretion (verbatim)
 Exact file layout inside modules, Gradle convention style (version catalog yes, build-logic only if needed), test naming, the probe's internal structure, the Ogg reader implementation, consent-notice draft wording (operator approves), evidence prose.
@@ -39,7 +39,7 @@ There are 13 corrections (C1–C13 below). Six would break a build or gate if mi
 - P1: the root needs the `base` plugin for the scans to join `check`.
 - C6: Concentus's POM licence fails Licensee.
 - C4: Room 3 DAOs must be `suspend`, and its builders are platform-only.
-- C5: the `Holo` literal scan collides with planned names.
+- C5: the `Markora` literal scan collides with planned names.
 
 **Primary recommendation:** three modules: `:shared` (KMP, `android {}` via `com.android.kotlin.multiplatform.library`, plus `jvm()`), `:androidApp` (`com.android.application`) and `:desktopApp` (KMP `jvm()` + Compose Desktop). Use direct `org.jetbrains.compose.*:1.13.0` catalog coordinates and commit `gradle/gradle-daemon-jvm.properties` with `toolchainVersion=21`. Put Licensee on both apps, and have a `base`-plugin root `check` run two shell scans. The Plaud probe is a stdlib Python MCP client that reads `structuredContent`.
 
@@ -51,7 +51,7 @@ There are 13 corrections (C1–C13 below). Six would break a build or gate if mi
 | C2 | CMP 1.13.0 plugin: `compose.material3` hard-codes `"org.jetbrains.compose.material3:material3:1.9.0"`; "currentOs is deprecated and will be removed in a future release" [VERIFIED: strings in `compose-gradle-plugin-1.13.0.jar`] | Direct catalog coordinates at 1.13.0. Skiko natives are transitive (`ui-skiko-desktop` runtime → `skiko-awt-runtime-all:0.156.1`) [VERIFIED: .module] |
 | C3 | `androidDeviceTest` exists only under the KMP library plugin [CITED: android plugin page]; the `:androidApp` SDK test uses `src/androidTest` / `connectedDebugAndroidTest` [ASSUMED] | Discover task names: `./gradlew :shared:tasks --all \| grep -i connected` |
 | C4 | Room 3 "DAO functions have to be suspending" [CITED: releases/room3]; common `expect object Room` has only `MASTER_TABLE_NAME`; builders live in `jvmMain` (`Room.jvm.kt:38-41`) and `androidMain` (`Room.android.kt:41-81`) [VERIFIED: room3-runtime 3.0.3 sources] | `suspend` DAO, `runTest`, builders in the platform test runners |
-| C5 | D-17's literal-name scan hits `HoloSpike` (D-stt-eval tag), `~/HoloGolden`, `~/Holo-private` (01-CONTEXT.md:60, :84) | Scan app source only (`shared/ androidApp/ desktopApp/ *.kts`), case-sensitive. Neutral logcat tag (e.g. `companion`). Tools take data dirs as arguments or are excluded with a stated reason |
+| C5 | D-17's literal-name scan hits `MarkoraSpike` (D-stt-eval tag), `~/MarkoraGolden`, `~/Markora-private` (01-CONTEXT.md:60, :84) | Scan app source only (`shared/ androidApp/ desktopApp/ *.kts`), case-sensitive. Neutral logcat tag (e.g. `companion`). Tools take data dirs as arguments or are excluded with a stated reason |
 | C6 | Concentus POM `<name>LICENSE</name>` → Licensee cannot map it. POM SCM `github.com/jaredmdobson/concentus.git` is 404 [VERIFIED: POM, gh api]. The licence text is BSD-3 (Opus) [VERIFIED: curl LICENSE] | `allowDependency("io.github.jaredmdobson","concentus","1.0.2") { because(...) }` + human-verify |
 | C7 | `Modifier.dragAndDropTarget(shouldStartDragAndDrop, target)` is **not** experimental in foundation 1.13.0 (`DragAndDropTarget.kt:41-45`). `awtTransferable`/`dragData()` are `@ExperimentalComposeUiApi` (`DragAndDrop.desktop.kt:150-172`) [VERIFIED: sources jars] | Opt in to `ExperimentalComposeUiApi` only. `DragData.FilesList.readFiles()` returns **URI strings** |
 | C8 | Plaud tool results are `{content:[{type:"text", text: wrapUntrusted(json)}], structuredContent: result}`. The transport is stateless Streamable HTTP and may reply as SSE (`chunk-236272KX.js:1807-1827,1637-1643`; `server-6DDOX7K3.js:6578-6583`) [VERIFIED] | Parse `result.structuredContent`. Accept `application/json` and `text/event-stream` |
@@ -179,8 +179,8 @@ The `gsd_run package-legitimacy` seam supports npm/pypi/crates only. Maven artif
 ```
 Operator Terminal ── probe.py ──DCR/PKCE──▶ mcp.plaud.ai (/register,/authorize,/token)
         │                     └─JSON-RPC POST /mcp (Bearer)──▶ list_recordings → get_recording{include_downloads}
-        │                                                         └─ download_url (no auth header) ─▶ ~/Holo-private/phase1/*.bin ─▶ ffprobe ─▶ evidence/G1
-        ├── eval.py transcribe ──▶ api.deepgram.com/v1/listen (C1..C5) ─▶ ~/HoloGolden/cache (sha-keyed, ledger cap $5)
+        │                                                         └─ download_url (no auth header) ─▶ ~/Markora-private/phase1/*.bin ─▶ ffprobe ─▶ evidence/G1
+        ├── eval.py transcribe ──▶ api.deepgram.com/v1/listen (C1..C5) ─▶ ~/MarkoraGolden/cache (sha-keyed, ledger cap $5)
         ├── eval.py tokens ──▶ api.anthropic.com/v1/messages/count_tokens (free)
         └── eval.py score (offline) ─▶ verdict table ─▶ evidence/G2
 Gradle root (base: check ─▶ licence-header-scan.sh, app-name-scan.sh)
@@ -192,7 +192,7 @@ Licensee(:androidApp licenseeDebug/Release, :desktopApp licenseeJvm) ─▶ chec
 
 ### Recommended structure
 ```
-settings.gradle.kts  build.gradle.kts(root: base + scans)  gradle.properties(APP_NAME=Holo)
+settings.gradle.kts  build.gradle.kts(root: base + scans)  gradle.properties(APP_NAME=Markora)
 gradle/libs.versions.toml  gradle/gradle-daemon-jvm.properties  gradle/wrapper/*
 shared/src/{commonMain,commonTest,jvmTest,androidDeviceTest}/kotlin/com/markxailabs/companion/...
 androidApp/src/{main,androidTest}/...
@@ -363,7 +363,7 @@ The SDK builds the schema with Jackson + victools and bundles `jackson-module-ko
 ```
 ./gradlew :androidApp:installDebug :androidApp:installDebugAndroidTest
 adb shell am instrument -w -e class com.markxailabs.companion.spike.AnthropicSdkSpikeTest \
-  -e anthropicKey "$(security find-generic-password -s holo-anthropic -w)" \
+  -e anthropicKey "$(security find-generic-password -s markora-anthropic -w)" \
   com.markxailabs.companion.test/androidx.test.runner.AndroidJUnitRunner   # runner pkg ASSUMED; check `adb shell pm list instrumentation`
 ```
 
@@ -454,7 +454,7 @@ Greenfield phase: omitted (no rename or migration).
 |---|---|---|---|---|---|
 | SC-1 / G1 | DCR → token with `file-audio` → list ≥1 → download → sha256 → ffprobe → duration ±max(2 s,1%) → refresh rotates | live probe | `python3 -I tools/plaud-probe/probe.py` (prints verdict lines) then `tools/evidence.sh` capture | Operator Terminal | Sign-in, app counts, firmware, highlight test, phone-session check |
 | SC-1 unit | PKCE S256 vector, SSE/JSON parse, redaction removes tokens/titles | unit | `python3 -I tools/plaud-probe/test_probe.py` | CI | — |
-| SC-2 / STT-03 | Pooled WER/CER/speaker/script metrics; decision rule; tokens/hour | offline re-run | `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/HoloGolden` | Mac | Golden clips + corrected refs; keys for `transcribe`/`tokens` |
+| SC-2 / STT-03 | Pooled WER/CER/speaker/script metrics; decision rule; tokens/hour | offline re-run | `uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/eval.py score --golden ~/MarkoraGolden` | Mac | Golden clips + corrected refs; keys for `transcribe`/`tokens` |
 | SC-2 self-check | skel ASCII-only, permutation invariance, script-share on synthetic, `score` offline (urlopen stubbed) | unit | `python3 -I tools/stt-eval/test_eval.py` | CI | — |
 | SC-3 build | Clean clone builds both | build | `git clone … $TMP/c && cd $TMP/c && scripts/bootstrap-macos.sh && ./gradlew :desktopApp:jvmTest :androidApp:assembleDebug` | Mac + CI | — |
 | SC-3 consent | Notice shown when not accepted; button calls `onAccept`; absent when accepted | Compose UI | `./gradlew :shared:jvmTest --tests '*Consent*'` | CI | Approve wording |
@@ -492,7 +492,7 @@ Greenfield phase: omitted (no rename or migration).
 | V4 Access Control | yes | Read-only scopes; never `*-write`; Plaud's own error contract says no fallback on `PERMISSION_DENIED` |
 | V5 Input Validation | yes | APP_NAME regex at configuration time; probe treats Plaud JSON as untrusted data; MIME/extension checks on import |
 | V6 Cryptography | yes | stdlib `hashlib`/`secrets` (Python), `MessageDigest` SHA-256 (JVM); no custom crypto |
-| V8 Data Protection | yes | Audio/transcripts outside the repo (`~/Holo-private`, `~/HoloGolden`); `.gitignore` + no-audio hook; `mip_opt_out=true` |
+| V8 Data Protection | yes | Audio/transcripts outside the repo (`~/Markora-private`, `~/MarkoraGolden`); `.gitignore` + no-audio hook; `mip_opt_out=true` |
 | V14 Configuration | yes | Actions pinned by SHA, `permissions: contents: read`, no secrets in CI, gitleaks |
 
 | Threat | STRIDE | Mitigation |

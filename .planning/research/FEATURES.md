@@ -179,7 +179,7 @@ Each recording runs one structured-extraction LLM pass after its summary. The pa
 |---|---|---|
 | Person | canonical name, aliases (e.g. "Rahul", "Rahul bhai", "RK"), voiceprint link (STT-08), role, organisation, relationship to user, first/last seen | "Rahul Kapoor — CA, handles GST filing" |
 | Organisation | name, aliases, people, what the user's relationship to it is | |
-| Project | name, status, people involved, decisions, open commitments | "Holo" |
+| Project | name, status, people involved, decisions, open commitments | "Markora" |
 | Topic | name, related topics, mention count over time | "pricing", "Pune move" |
 | Decision | statement, date, who decided, project, source span | "Use Deepgram for Hinglish" |
 | Commitment | owner (user or other), action, due date, status (open/done/dropped), source span | "Rahul will send ITR draft by 5 Dec" |
@@ -376,5 +376,5 @@ All accessed 2026-12-01. Confidence: HIGH = official docs/help pages; MEDIUM = v
 **UNVERIFIED / gaps:** Plaud's "27+ export formats" list; the per-plan checkmarks for custom vocabulary, merge recordings and trimming; Plaud v4.x export menus; whether Plaud handles Hinglish code-switching well; Gemini Live / Gems / notebooks; Tana voice-chat details; current Bee and Fathom prices (sources conflict). None of these affects the v1 scope.
 
 ---
-*Feature research for: Plaud Note Pro companion app with memory and idea layer (Holo)*
+*Feature research for: Plaud Note Pro companion app with memory and idea layer (Markora)*
 *Researched: 2026-12-01*

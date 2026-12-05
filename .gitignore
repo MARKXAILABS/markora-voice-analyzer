@@ -1,0 +1,28 @@
+# Secrets and local machine config (D-31)
+local.properties
+*.jks
+*.keystore
+*.key
+.env*
+
+# Build output and IDE state
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+.DS_Store
+
+# Audio never enters git (D-31); small synthetic fixtures only
+*.opus
+*.ogg
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.aac
+*.aif
+*.aiff
+!fixtures/**
+.claude/worktrees/
+.planning/milestone.lock

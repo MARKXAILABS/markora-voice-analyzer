@@ -1,12 +1,12 @@
-# Holo — project kickoff report
+# Markora — project kickoff report
 
-*Named by the operator on 2026-12-01 (earlier working names "MarkX Recall" and "Smriti"). Inspired by Tony Stark's holographic workshop; made by MarkX AI Labs. Name clash to resolve before public launch: iOS app "HOLO: Productivity Reimagined" (NumoAI) and Microsoft HoloLens.*
+*Named **Markora** by the operator on 2026-12-02. Earlier working names: "MarkX Recall", "Smriti", then "Holo" (2026-12-01, after Tony Stark's holographic workshop). Made by MarkX AI Labs. The Holo name clashes (iOS app "HOLO: Productivity Reimagined" by NumoAI, Microsoft HoloLens) no longer apply; check Markora trademarks before public launch.*
 
 **Date:** 2026-12-01 · **Project folder:** `~/Projects/holo` · **GSD status:** initialized, 8 phases, Phase 1 ready to plan
 
 ## 1. What we are building
 
-**Holo** is a MarkX AI Labs companion app for the Plaud Note Pro, for **Android and macOS** from one codebase.
+**Markora** is a MarkX AI Labs companion app for the Plaud Note Pro, for **Android and macOS** from one codebase.
 It does everything the Plaud app does with no minute cap and no subscription, using your own API keys. It then goes past
 Plaud with cited "ask my recordings" chat, a confirmed personal memory, idea discussion and interactive mind maps.
 
@@ -62,11 +62,11 @@ Total: **50 v1 requirements**, all mapped to a phase (checked: 50/50, no duplica
 
 ## 5b. 30-hour recordings
 
-The Plaud Note Pro records up to **30 hours** in one go (Enhance mode) and 50 hours in Endurance mode ([plaud.ai](https://www.plaud.ai/pages/plaud-note-pro)). Holo handles a single 30-hour file like this:
+The Plaud Note Pro records up to **30 hours** in one go (Enhance mode) and 50 hours in Endurance mode ([plaud.ai](https://www.plaud.ai/pages/plaud-note-pro)). Markora handles a single 30-hour file like this:
 
 | Step | How | Why |
 |---|---|---|
-| Transcribe | Split into ~1-hour chunks with a small overlap, send each to Deepgram, stitch back with continuous timestamps | Deepgram cancels any request still processing after 10 minutes, and its callback option needs a public server, which Holo doesn't have |
+| Transcribe | Split into ~1-hour chunks with a small overlap, send each to Deepgram, stitch back with continuous timestamps | Deepgram cancels any request still processing after 10 minutes, and its callback option needs a public server, which Markora doesn't have |
 | Keep speakers straight | Match speakers across chunks using the overlapping audio | Otherwise "Speaker 2" in hour 1 and hour 30 could be different people |
 | Summarize | Per-hour summaries, merged into one overview with chapters | A 30-hour transcript (~600K–1.5M tokens) is bigger than Claude's context window |
 | Ask / search | Retrieval over the whole transcript, never "paste it all in" | Fast, and keeps cost low |
@@ -121,7 +121,7 @@ Full URLs and check dates are in `.planning/research/SUMMARY.md` and the four re
 
 ## 8. Calls made without you (please confirm or change)
 
-Name "Holo" (your request for a new name) · Deepgram only (your decision) · firmware updates allowed (your question) · personal use first, no MarkX server · bring your own keys · macOS + Android only in v1 · GSD settings: YOLO mode, standard granularity, quality model profile, research + plan-check + verifier on.
+Name "Markora" (your request for a new name) · Deepgram only (your decision) · firmware updates allowed (your question) · personal use first, no MarkX server · bring your own keys · macOS + Android only in v1 · GSD settings: YOLO mode, standard granularity, quality model profile, research + plan-check + verifier on.
 
 ## 9. Open risks
 

@@ -1,4 +1,4 @@
-# Requirements: Holo
+# Requirements: Markora
 
 **Defined:** 2026-12-01 (auto mode; council-decided, operator review pending)
 **Core Value:** Every Plaud recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.
@@ -25,6 +25,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 - [ ] **STT-07**: User can edit transcript text and use find-and-replace
 - [ ] **STT-11**: A single recording of up to **30 hours** (the Plaud Note Pro's Enhance-mode maximum; designed with headroom for the 50-hour Endurance mode) transcribes completely: audio is split into ~1-hour chunks with overlap so each Deepgram request finishes inside its 10-minute processing limit, and the chunks are stitched with continuous timestamps
 - [ ] **STT-12**: Speaker labels stay consistent across all chunks of a long recording ("Speaker 2" in hour 1 is the same person as "Speaker 2" in hour 30), matched through the overlap regions
+- [ ] **STT-13**: Long silences are trimmed before upload to Deepgram (cuts the bill on long recordings); transcript timestamps are mapped back to the original audio so tap-to-seek stays exact (council 2026-12-02, operator to review)
 
 ### Summaries and templates (LLM)
 
@@ -108,6 +109,11 @@ Deferred: tracked but not in the current roadmap.
 - **INT-01**: Local MCP server on macOS exposing the library to Claude Desktop/Code
 - **EXP-03**: DOCX/PDF export
 - **DEV-01**: Device panel (battery, storage), if the ingest route exposes it
+- **PROD-01**: Pre-meeting brief from the calendar: last conversation with these people and open commitments (council 2026-12-02)
+- **PROD-02**: One-tap send of an action item with its due date to Google Tasks / Calendar / Apple Reminders
+- **PROD-03**: Fold8 cover-screen widget and Mac menu-bar quick-ask with a global hotkey
+- **PROD-04**: Ask the library by voice (the spoken question transcribed by Deepgram)
+- **PROD-05**: Redacted sharing: phone numbers and personal details masked in shared summaries/transcripts
 
 ### Public launch (separate milestone)
 
@@ -154,6 +160,7 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | STT-07 | Phase 3 | Pending |
 | STT-11 | Phase 3 | Pending |
 | STT-12 | Phase 3 | Pending |
+| STT-13 | Phase 3 | Pending |
 | SUM-01 | Phase 4 | Pending |
 | SUM-02 | Phase 4 | Pending |
 | SUM-03 | Phase 4 | Pending |
@@ -193,10 +200,10 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | LEGAL-01 | Phase 1 | Pending |
 
 **Coverage:**
-- v1 requirements: 50 total
-- Mapped to phases: 50
+- v1 requirements: 51 total
+- Mapped to phases: 51
 - Unmapped: 0
-- Per phase: P1 2, P2 6, P3 8, P4 14, P5 4, P6 5, P7 7, P8 2
+- Per phase: P1 2, P2 6, P3 10, P4 15, P5 4, P6 5, P7 7, P8 2
 
 ---
 *Requirements defined: 2026-12-01*
