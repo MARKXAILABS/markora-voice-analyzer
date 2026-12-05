@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 19
+open_count: 16
 waived_count: 0
-fixed_count: 10
+fixed_count: 13
 total_count: 29
-last_updated: 2026-12-05T21:10:28.961Z
+last_updated: 2026-12-05T21:13:37.489Z
 ---
 
 # Broken Windows Ledger
@@ -32,13 +32,13 @@ last_updated: 2026-12-05T21:10:28.961Z
 | 15 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-10: DOWNLOADS_NEED_ATTENTION banner's 'Show affected' act is not wired by any host (onShowAffected null, act hidden) until the 02-13 Filters work | fixed |  | 2026-12-05T18:26:07.699Z | 2026-12-05T19:44:15.415Z |
 | 16 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-10: Sync details block is always shown under the Plaud row instead of an expandable section (UI-SPEC 'Sync details'); needs operator OK or a follow-up | open |  | 2026-12-05T18:26:07.816Z |  |
 | 17 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-10: full CI lane not yet run on a head containing 02-10 (branch not pushed by the executor); local check + assembleDebug green | fixed |  | 2026-12-05T18:26:07.929Z | 2026-12-05T18:50:55.204Z |
-| 18 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:00:10.526Z |  |
+| 18 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:00:10.526Z | 2026-12-05T21:13:37.264Z |
 | 19 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-14 (from 02-06): refusal copy needs an operator/UI-SPEC decision: (a) files past the 50-file cap read TOO_LARGE 'Not enough storage to import this file.' (proposed: 'Only 50 files can be imported at once. Import this one again.'); (b) a refused file with no name (own-app or file:// URI) is listed as 'Imported recording' in Refused files | open |  | 2026-12-05T20:00:10.639Z |  |
 | 20 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-14: UI-SPEC Import snackbar row 'In progress: Importing {n} files…' is not built by any plan (importMessage has no in-progress case); a long share or SAF import shows nothing until its result snackbar | open |  | 2026-12-05T20:00:10.753Z |  |
 | 21 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-15: Drive row status word 'Google Drive not connected' is not in the UI-SPEC contract (mirrors 'Plaud not connected'); the row also reuses 'Google Drive access removed' (banner headline) and 'Keychain locked' (key status word) as status words, and the inbox line waits for 02-17. Needs operator copy approval | open |  | 2026-12-05T20:30:42.356Z |  |
-| 22 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:30:42.481Z |  |
+| 22 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:30:42.481Z | 2026-12-05T21:13:37.375Z |
 | 23 | 02 | unrun-verify | .planning/phases/02-vault-and-import/evidence/raw/drive-spike.md |  | 02-15 Task 3: D-18 spike evidence gate not run; needs the operator's Google Cloud setup (drive.file only, In production) and scripts/gw :desktopApp:driveSpike with the real account (02-15-PARTIAL.md) | open |  | 2026-12-05T20:30:42.608Z |  |
-| 24 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:50:10.779Z |  |
+| 24 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green | fixed |  | 2026-12-05T20:50:10.779Z | 2026-12-05T21:13:37.489Z |
 | 25 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-17-PLAN.md |  | 02-17 Task 2 (DRIVE-BUILD variant, Settings inbox line, Mac Open Inbox Folder) not built: waits on 02-15 Task 3 spike result in evidence/raw/drive-spike.md (02-17-PARTIAL.md) | open |  | 2026-12-05T20:50:10.899Z |  |
 | 26 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-17: a Drive file whose bytes changed in Drive is recorded under file:<sha256> (sourceKind DRIVE) because drive:<fileId> is held by the first version; cross-device identity of changed Drive files is a Phase 8 / council question (02-17-PARTIAL.md deviation 2) | open |  | 2026-12-05T20:50:11.019Z |  |
 | 27 | 02 | fixme | shared/src/jvmTest/kotlin/com/markxailabs/markora/spike/TrigramJvmTest.kt |  | Intermittent CI failure: run 47563448351 (1e14933) build job failed TrigramJvmTest.h_romanisedVsDevanagari with kotlinx.coroutines.test.UncaughtExceptionsBeforeTest — a coroutine exception leaked from an earlier test class (Trigram is the only runTest user, so it gets blamed). Same code green on 47566238891 twice; 7 local runs (3 plain, 4 CPU-saturated) and a 40-iteration teardown probe never reproduced it. Cause unknown. aadf054 now uploads test-results XML on build failure: on the next occurrence read the suppressed cause there, fix the leaking source (or test teardown) and close this window. | open |  | 2026-12-05T20:53:14.494Z |  |
@@ -275,10 +275,10 @@ last_updated: 2026-12-05T21:10:28.961Z
     "file": ".github/workflows/ci.yml",
     "line": null,
     "description": "02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T20:00:10.526Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T21:13:37.264Z",
     "milestone": "v1.0"
   },
   {
@@ -327,10 +327,10 @@ last_updated: 2026-12-05T21:10:28.961Z
     "file": ".github/workflows/ci.yml",
     "line": null,
     "description": "02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T20:30:42.481Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T21:13:37.375Z",
     "milestone": "v1.0"
   },
   {
@@ -353,10 +353,10 @@ last_updated: 2026-12-05T21:10:28.961Z
     "file": ".github/workflows/ci.yml",
     "line": null,
     "description": "02-17 done_requires_ci_gate (hub file androidApp/build.gradle.kts): full CI lane not yet run on a head containing 02-17 Tasks 1 and 3; local check + assembleDebug + Python self-tests green",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T20:50:10.779Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T21:13:37.489Z",
     "milestone": "v1.0"
   },
   {
