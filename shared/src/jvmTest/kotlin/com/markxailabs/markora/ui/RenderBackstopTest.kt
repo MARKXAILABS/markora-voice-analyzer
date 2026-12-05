@@ -172,12 +172,15 @@ class RenderBackstopTest {
             assertFalse(didOverflowHeight, "$what: the last line box is clipped ($facts)")
         } else {
             // UI-SPEC E6 overflow: "up to 3 lines then ellipsis". maxLines truncation sets didOverflowHeight by design,
-            // so the contract here is that the LAST VISIBLE line box still fits inside the measured box (no cropped
-            // matras or descenders on line 3). Skiko's getLineBottom is unreliable (top == baseline, measured
-            // 2026-12-06: line 0 t=23 b=31 bl=23.5), so the declared line height bounds it as well.
+            // so the contract is that the LAST VISIBLE line still fits inside the measured box. Layout bounds below;
+            // the decisive proof of no cropped matra or descender is the caller's pixel ink check (inkInsideBox).
+            // Not `lineCount x lineHeight <= box`: line-height trimming removes the half-leading above line 1 and
+            // below the last line, so a clean 3-line Heading (28 sp line height) measures 82 px on CI's Linux fonts.
             val lineHeight = layoutInput.style.lineHeight.value // sp == px at density 1
             assertTrue(lineHeight > 0f, "$what: the style declares no line height ($facts)")
-            assertTrue(lineCount * lineHeight <= size.height + 0.5f, "$what: line ${last + 1} box (${lineCount * lineHeight} px by line height) is clipped ($facts)")
+            val floor = last * lineHeight + font // every earlier line a full line box, the last at least one em
+            assertTrue(size.height + 0.5f >= floor, "$what: line ${last + 1} has ${size.height - last * lineHeight} px, under one $font px em ($facts)")
+            // Skiko's line tops/bottoms read top == baseline (measured 2026-12-06), so this is a secondary bound only.
             assertTrue(getLineBottom(last) <= size.height + 0.5f, "$what: line ${last + 1} bottom ${getLineBottom(last)} px is outside the box ($facts)")
         }
     }
