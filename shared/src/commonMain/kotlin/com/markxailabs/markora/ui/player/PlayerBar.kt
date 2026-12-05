@@ -3,12 +3,13 @@ package com.markxailabs.markora.ui.player
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -54,7 +56,7 @@ import com.markxailabs.markora.ui.TabularNumbers
  * a QuietButton (UI-SPEC Emphasis Map, D-24). Play state = glyph shape plus the moving time; LOADING puts a
  * 24 dp spinner inside the same face.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerBar(
     state: PlayerState,
@@ -87,16 +89,52 @@ fun PlayerBar(
                     Text(formatTime(shownMs), style = caption)
                     Text("−" + formatTime(duration - shownMs), style = caption)
                 }
-                Box(Modifier.fillMaxWidth().padding(top = Space.sm)) {
-                    Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-                        QuietButton(onClick = { onSkip(-SKIP_MS) }, label = "−15 s")
-                        Spacer(Modifier.width(Space.md))
-                        PlayPauseButton(state.status, onPlayPause)
-                        Spacer(Modifier.width(Space.md))
-                        QuietButton(onClick = { onSkip(SKIP_MS) }, label = "+15 s")
-                    }
-                    Box(Modifier.align(Alignment.CenterEnd)) { SpeedButton(state.speed, onSpeed) }
-                }
+                ControlsRow(
+                    cluster = {
+                        // Wraps only when even the cluster alone is wider than the pane.
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Space.md, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(Space.sm),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            QuietButton(onClick = { onSkip(-SKIP_MS) }, label = "−15 s")
+                            PlayPauseButton(state.status, onPlayPause)
+                            QuietButton(onClick = { onSkip(SKIP_MS) }, label = "+15 s")
+                        }
+                    },
+                    speed = { Box { SpeedButton(state.speed, onSpeed) } },
+                    modifier = Modifier.fillMaxWidth().padding(top = Space.sm),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * UI-SPEC player bar row 2: the skip/play cluster centred and the speed button at the trailing edge. The cluster
+ * never runs under the speed button (02-18 render backstop: they overlapped at the 400 dp cover and in the narrow
+ * two-pane detail): it moves left just enough when the centre would collide, and when both cannot share one row the
+ * speed button takes its own row, still trailing.
+ */
+@Composable
+private fun ControlsRow(cluster: @Composable () -> Unit, speed: @Composable () -> Unit, modifier: Modifier) {
+    Layout(contents = listOf(cluster, speed), modifier = modifier) { (c, s), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val sp = s.single().measure(loose)
+        val cl = c.single().measure(loose)
+        val w = constraints.maxWidth
+        val gap = Space.sm.roundToPx()
+        val centred = (w - cl.width) / 2
+        if (cl.width + gap + sp.width <= w) {
+            val h = maxOf(cl.height, sp.height)
+            layout(w, h) {
+                cl.place(minOf(centred, w - sp.width - gap - cl.width), (h - cl.height) / 2)
+                sp.place(w - sp.width, (h - sp.height) / 2)
+            }
+        } else {
+            layout(w, cl.height + gap + sp.height) {
+                cl.place(maxOf(0, centred), 0)
+                sp.place(w - sp.width, cl.height + gap)
             }
         }
     }
