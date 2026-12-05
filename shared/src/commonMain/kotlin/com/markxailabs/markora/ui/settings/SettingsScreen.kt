@@ -40,6 +40,7 @@ import com.markxailabs.markora.settings.KeyTestResult
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.settings.SaveResult
+import com.markxailabs.markora.ui.ConfirmDialog
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.QuietTextButton
@@ -208,29 +209,23 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
         )
     }
     removeFor?.let { p ->
-        AlertDialog(
-            onDismissRequest = { removeFor = null },
-            title = { Text("Remove ${p.label} key?") },
-            text = { Text("Transcription with ${p.label} stops until you add a key again. The key is erased from this device.") },
-            dismissButton = { QuietTextButton(onClick = { removeFor = null }, label = "Keep key") },
-            confirmButton = {
-                QuietTextButton(onClick = { removeFor = null; actions.onRemoveKey(p) }, label = "Remove key", destructive = true)
-            },
+        ConfirmDialog(
+            title = "Remove ${p.label} key?",
+            body = "Transcription with ${p.label} stops until you add a key again. The key is erased from this device.",
+            safeLabel = "Keep key",
+            confirmLabel = "Remove key",
+            onSafe = { removeFor = null },
+            onConfirm = { removeFor = null; actions.onRemoveKey(p) },
         )
     }
     if (confirmDisconnect) {
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = false },
-            title = { Text("Disconnect Plaud?") },
-            text = { Text("New recordings stop arriving. Every recording already here stays, with its audio. You can reconnect any time.") },
-            dismissButton = { QuietTextButton(onClick = { confirmDisconnect = false }, label = "Stay connected") },
-            confirmButton = {
-                QuietTextButton(
-                    onClick = { confirmDisconnect = false; actions.onDisconnectPlaud() },
-                    label = "Disconnect Plaud",
-                    destructive = true,
-                )
-            },
+        ConfirmDialog(
+            title = "Disconnect Plaud?",
+            body = "New recordings stop arriving. Every recording already here stays, with its audio. You can reconnect any time.",
+            safeLabel = "Stay connected",
+            confirmLabel = "Disconnect Plaud",
+            onSafe = { confirmDisconnect = false },
+            onConfirm = { confirmDisconnect = false; actions.onDisconnectPlaud() },
         )
     }
 }
