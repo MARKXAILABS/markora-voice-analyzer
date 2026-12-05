@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.room3)
 }
 
 // C-02: env overrides gradle.properties; the regex keeps quotes, backslashes, '$' and '/' out of
@@ -42,6 +44,12 @@ kotlin {
     jvm()
 
     sourceSets {
+        // C-02 / D-29: jvmCommon sits between commonMain and {androidMain, jvmMain}. Form A4 (explicit
+        // dependsOn): the default-hierarchy group("jvmCommon") { withAndroidTarget() } does not match the
+        // android-KMP-library target, so androidMain could not see jvmCommon symbols (RESEARCH pitfall 1).
+        val jvmCommonMain = create("jvmCommonMain") { dependsOn(commonMain.get()) }
+        androidMain.get().dependsOn(jvmCommonMain)
+        jvmMain.get().dependsOn(jvmCommonMain)
         commonMain {
             kotlin.srcDir(genAppConfig)
             dependencies {
@@ -51,7 +59,17 @@ kotlin {
                 implementation(libs.compose.ui)
                 implementation(libs.room3.runtime)
                 implementation(libs.sqlite.bundled)
+                // C-02: their types appear in signatures the hosts call (AppGraph, PlaudSource), so api.
+                api(libs.ktor.client.core)
+                api(libs.kotlinx.coroutines.core)
+                implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.serialization.kotlinx.json)
+                implementation(libs.kotlinx.serialization.json)
             }
+        }
+        // Hosts reach the engine only through AppGraph.create (02-08), so implementation.
+        jvmCommonMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -59,6 +77,10 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(libs.compose.ui.test)
+            implementation(libs.ktor.client.mock)
+            implementation(libs.room3.testing)
+            implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidDeviceTest").dependencies {
             implementation(libs.androidx.test.runner)
@@ -74,8 +96,18 @@ tasks.matching { it.name == "copyAndroidDeviceTestComposeResourcesToAndroidAsset
     enabled = false
 }
 
-// Room 3 code generation per target: KSP 2.3.12+ rejects the catch-all ksp(...) in KMP (D-16).
-// No Room Gradle plugin: the spike DB is in-memory with exportSchema = false (D-24).
+// D-15 / C-03: the exported schema JSON is committed and frozen once on main (scripts/schema-freeze-check.sh).
+room3 {
+    schemaDirectory("$projectDir/schemas")
+}
+
+// C-15: tests locate the committed synthetic fixtures through this property.
+val fixturesDir: String = rootProject.file("fixtures/audio").absolutePath
+tasks.withType<Test>().configureEach {
+    systemProperty("markora.fixtures", fixturesDir)
+}
+
+// Room 3 code generation per target: KSP 2.3.12+ rejects the catch-all ksp(...) in KMP (D-16, pitfall 7).
 dependencies {
     add("kspJvm", libs.room3.compiler)
     add("kspAndroid", libs.room3.compiler)

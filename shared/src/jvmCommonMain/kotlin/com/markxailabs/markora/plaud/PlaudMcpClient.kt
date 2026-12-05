@@ -1,0 +1,258 @@
+package com.markxailabs.markora.plaud
+
+import com.markxailabs.markora.AppConfig
+import com.markxailabs.markora.net.Audience
+import com.markxailabs.markora.net.HttpClients
+import io.ktor.client.request.header
+import io.ktor.client.request.preparePost
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.content.TextContent
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.io.readByteArray
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import java.io.IOException
+import java.time.Instant
+import java.time.format.DateTimeParseException
+
+/**
+ * Hand-written MCP client over streamable HTTP (D-03, C-06): JSON-RPC 2.0 POSTs to `/mcp`, replies in
+ * `application/json` or `text/event-stream`, `Mcp-Session-Id` echoed, `MCP-Protocol-Version` after
+ * initialize, one retry after a 401 through [PlaudAuth.refreshAfter401]. Initialize runs once per sync
+ * (each [account] call, which `syncOnce` makes first) and lazily before a job's first call.
+ * A missing required field, an unknown `schema_version` major, an oversized or unparsable reply → ApiChanged:
+ * never "0 recordings".
+ */
+class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth) : PlaudSource {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val mutex = Mutex() // one MCP call in flight per account
+    private var session: String? = null
+    private var protocol: String? = null
+    private var initialized = false
+    private var nextId = 0L
+
+    override suspend fun account(): PlaudAccount = mutex.withLock {
+        initialize()
+        val sc = callTool(PlaudTool.GET_CURRENT_USER, buildJsonObject { })
+        PlaudAccount(externalUserId = sc.req("id"), region = sc.opt("region"))
+    }
+
+    override suspend fun listPage(cursor: String?): PlaudPage = mutex.withLock {
+        if (!initialized) initialize()
+        val sc = callTool(PlaudTool.LIST_RECORDINGS, buildJsonObject {
+            put("limit", PlaudConstants.LIST_PAGE_SIZE)
+            if (cursor != null) put("cursor", cursor)
+        })
+        val schema = sc.req("schema_version")
+        if (schema.substringBefore('.') != PlaudConstants.SCHEMA_MAJOR) throw PlaudError.ApiChanged("schema_version")
+        val recordings = sc["recordings"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:recordings")
+        val items = recordings.map { el ->
+            val o = el as? JsonObject ?: throw PlaudError.ApiChanged("recordings-item")
+            PlaudItem(
+                fileId = o.req("file_id"),
+                title = o.opt("name") ?: o.opt("title") ?: UNTITLED,
+                createdAtMs = o.reqLong("created_at_ms"),
+                updatedAtMs = o.optLong("updated_at_ms"),
+                durationMs = o.optLong("duration_ms"),
+                contentTypes = (o["content_types"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                    ?: emptyList(),
+                metaJson = stripDownloadUrls(o).toString(),
+            )
+        }
+        PlaudPage(
+            items = items,
+            nextCursor = sc.opt("next_cursor")?.takeIf { it.isNotEmpty() },
+            meta = PlaudListMeta(schema, sc["coverage"]?.toString(), sc["sources"]?.toString()),
+        )
+    }
+
+    override suspend fun resolveDownload(fileId: String): PlaudDownload = mutex.withLock {
+        if (!initialized) initialize()
+        val sc = callTool(PlaudTool.GET_RECORDING, buildJsonObject {
+            put("file_id", fileId)
+            put("include_downloads", true)
+        })
+        val contents = sc["contents"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:contents")
+        val audio = contents.mapNotNull { it as? JsonObject }
+            .filter { it.opt("content_type") in AUDIO_VARIANTS }
+            .sortedBy { AUDIO_VARIANTS.indexOf(it.opt("content_type")) } // original before transcoded
+        val ready = audio.firstOrNull { (it["download_available"] as? JsonPrimitive)?.booleanOrNull == true && it.opt("download_url") != null }
+        if (ready == null) {
+            return@withLock PlaudDownload("", null, audio.firstOrNull()?.opt("content_type") ?: "AUDIO", available = false)
+        }
+        PlaudDownload(
+            url = ready.req("download_url"),
+            expiresAtMs = expiry(ready["download_expires_at"]),
+            variant = ready.req("content_type"),
+            available = true,
+        )
+    }
+
+    private suspend fun initialize() {
+        session = null
+        protocol = null
+        initialized = false
+        val result = rpc("initialize", buildJsonObject {
+            put("protocolVersion", PlaudConstants.MCP_PROTOCOL)
+            putJsonObject("capabilities") { }
+            putJsonObject("clientInfo") {
+                put("name", AppConfig.APP_NAME)
+                put("version", "2")
+            }
+        }) ?: throw PlaudError.ApiChanged("initialize")
+        protocol = result.opt("protocolVersion") ?: PlaudConstants.MCP_PROTOCOL
+        rpc("notifications/initialized", null, notify = true)
+        initialized = true
+    }
+
+    /** `tools/call`; returns `structuredContent`. `isError` maps RATE_LIMITED → RateLimited, else ApiChanged. */
+    private suspend fun callTool(tool: PlaudTool, args: JsonObject): JsonObject {
+        val result = rpc("tools/call", buildJsonObject {
+            put("name", tool.wireName)
+            put("arguments", args)
+        }) ?: throw PlaudError.ApiChanged("tools-call")
+        val sc = result["structuredContent"] as? JsonObject
+        if ((result["isError"] as? JsonPrimitive)?.booleanOrNull == true) {
+            val code = ((sc?.get("error") as? JsonObject)?.opt("code"))?.takeIf { CODE.matches(it) } ?: "unknown"
+            if (code == "RATE_LIMITED") throw PlaudError.RateLimited(null)
+            throw PlaudError.ApiChanged("tool-error-$code")
+        }
+        return sc ?: throw PlaudError.ApiChanged("missing:structuredContent")
+    }
+
+    /** One JSON-RPC exchange; null for a notification. */
+    private suspend fun rpc(method: String, params: JsonObject?, notify: Boolean = false): JsonObject? {
+        val id = if (notify) null else ++nextId
+        val body = buildJsonObject {
+            put("jsonrpc", "2.0")
+            if (id != null) put("id", id)
+            put("method", method)
+            if (params != null) put("params", params)
+        }.toString()
+        var token = auth.bearer()
+        var reply = post(body, token)
+        if (reply.status == HttpStatusCode.Unauthorized.value) {
+            token = auth.refreshAfter401(token)
+            reply = post(body, token)
+            if (reply.status == HttpStatusCode.Unauthorized.value) throw PlaudError.NeedsReconnect()
+        }
+        when {
+            reply.status == HttpStatusCode.TooManyRequests.value -> throw PlaudError.RateLimited(reply.retryAfterMs)
+            reply.status >= 500 -> throw PlaudError.Network()
+            reply.status !in 200..299 -> throw PlaudError.ApiChanged("http-${reply.status}")
+        }
+        reply.session?.let { session = it }
+        if (id == null) return null
+        return try {
+            parseReply(reply.contentType, reply.body.decodeToString(), id)
+        } catch (e: SerializationException) {
+            throw PlaudError.ApiChanged("parse")
+        } catch (e: IllegalArgumentException) {
+            throw PlaudError.ApiChanged("parse")
+        }
+    }
+
+    private class Reply(val status: Int, val contentType: String, val session: String?, val retryAfterMs: Long?, val body: ByteArray)
+
+    private suspend fun post(body: String, token: String): Reply = try {
+        http.client(Audience.PLAUD_MCP).preparePost(PlaudConstants.BASE + PlaudConstants.PATH_MCP) {
+            header(HttpHeaders.Accept, "application/json, text/event-stream")
+            header(HttpHeaders.Authorization, "Bearer $token")
+            protocol?.let { header("MCP-Protocol-Version", it) }
+            session?.let { header("Mcp-Session-Id", it) }
+            setBody(TextContent(body, ContentType.Application.Json))
+        }.execute { resp ->
+            val bytes = resp.bodyAsChannel().readRemaining(PlaudConstants.JSON_CAP_BYTES + 1L).readByteArray()
+            if (bytes.size > PlaudConstants.JSON_CAP_BYTES) throw PlaudError.ApiChanged("reply-too-large")
+            Reply(
+                status = resp.status.value,
+                contentType = resp.headers[HttpHeaders.ContentType].orEmpty(),
+                session = resp.headers["Mcp-Session-Id"],
+                retryAfterMs = resp.headers[HttpHeaders.RetryAfter]?.trim()?.toLongOrNull()?.times(1000),
+                body = bytes,
+            )
+        }
+    } catch (e: IOException) {
+        throw PlaudError.Network()
+    }
+
+    /** Port of probe.py `parse_mcp_reply`: SSE `data:` lines framed by blank lines, or one JSON document. */
+    private fun parseReply(contentType: String, body: String, id: Long): JsonObject {
+        val messages: List<JsonElement> =
+            if (contentType.substringBefore(';').trim().equals("text/event-stream", ignoreCase = true)) {
+                val out = ArrayList<JsonElement>()
+                val data = ArrayList<String>()
+                for (line in body.lines() + "") {
+                    if (line.startsWith("data:")) {
+                        data += if (line.getOrNull(5) == ' ') line.substring(6) else line.substring(5)
+                    } else if (line.isBlank() && data.isNotEmpty()) {
+                        out += json.parseToJsonElement(data.joinToString("\n"))
+                        data.clear()
+                    }
+                }
+                out
+            } else {
+                when (val doc = json.parseToJsonElement(body)) {
+                    is JsonArray -> doc
+                    else -> listOf(doc)
+                }
+            }
+        for (m in messages) {
+            val o = m as? JsonObject ?: continue
+            if ((o["id"] as? JsonPrimitive)?.longOrNull != id) continue
+            if (o["error"] != null && o["error"] !is JsonNull) throw PlaudError.ApiChanged("rpc-error")
+            return o["result"] as? JsonObject ?: throw PlaudError.ApiChanged("missing:result")
+        }
+        throw PlaudError.ApiChanged("no-response")
+    }
+
+    private companion object {
+        const val UNTITLED = "Untitled recording"
+        val AUDIO_VARIANTS = listOf("AUDIO", "AUDIO_TRANSCODED")
+        val CODE = Regex("[A-Z0-9_]{1,40}")
+
+        fun JsonObject.opt(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+        fun JsonObject.req(key: String): String = opt(key) ?: throw PlaudError.ApiChanged("missing:$key")
+
+        fun JsonObject.optLong(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+
+        fun JsonObject.reqLong(key: String): Long = optLong(key) ?: throw PlaudError.ApiChanged("missing:$key")
+
+        /** Epoch number (s or ms) or ISO-8601 → epoch ms; anything else → null (the URL is re-fetched per attempt anyway). */
+        fun expiry(el: JsonElement?): Long? {
+            val p = el as? JsonPrimitive ?: return null
+            if (p is JsonNull) return null
+            p.longOrNull?.let { return if (it < 100_000_000_000L) it * 1000 else it }
+            return try {
+                Instant.parse(p.content).toEpochMilli()
+            } catch (e: DateTimeParseException) {
+                null
+            }
+        }
+
+        /** Removes every `download_url` key at any depth (T-02-01-1: the presigned URL is never persisted). */
+        fun stripDownloadUrls(el: JsonElement): JsonElement = when (el) {
+            is JsonObject -> JsonObject(el.filterKeys { it != "download_url" }.mapValues { stripDownloadUrls(it.value) })
+            is JsonArray -> JsonArray(el.map { stripDownloadUrls(it) })
+            else -> el
+        }
+    }
+}

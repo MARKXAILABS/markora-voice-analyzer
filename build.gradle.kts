@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.licensee) apply false
+    alias(libs.plugins.room3) apply false
 }
 
 // C-02: the literal APP_NAME value must not appear in app source (exit 0 clean / 1 hit / 2 error).

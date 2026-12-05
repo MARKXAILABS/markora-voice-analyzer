@@ -1,0 +1,105 @@
+package com.markxailabs.markora.db
+
+import androidx.room3.Dao
+import androidx.room3.Insert
+import androidx.room3.OnConflictStrategy
+import androidx.room3.Query
+import androidx.room3.Transaction
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+/**
+ * The job table is the scheduler of record (T-04, C-05). States and kinds are the `name`s of the
+ * jvmCommon `JobState` / `JobKind` enums.
+ */
+@Dao
+interface JobDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(job: JobEntity): Long
+
+    /**
+     * C-05: one row per (kind, recording) via `dedupeKey = recordingId` (insert IGNORE). An existing
+     * FAILED/BLOCKED row of a recording that is not safe returns to QUEUED with attempt 0, so every
+     * sync re-queues anything not safe (D-07).
+     */
+    @OptIn(ExperimentalUuidApi::class)
+    @Transaction
+    suspend fun enqueue(kind: String, recordingId: String, nowMs: Long) {
+        insertIgnore(
+            JobEntity(
+                id = Uuid.generateV7().toString(),
+                kind = kind,
+                recordingId = recordingId,
+                dedupeKey = recordingId,
+                state = "QUEUED",
+                phase = null,
+                attempt = 0,
+                nextRunAtMs = nowMs,
+                leaseOwner = null,
+                leaseUntilMs = null,
+                progressDone = null,
+                progressTotal = null,
+                remoteRef = null,
+                resultRef = null,
+                errorKind = null,
+                errorDetail = null,
+                createdAtMs = nowMs,
+                updatedAtMs = nowMs,
+            ),
+        )
+        requeueIfNotSafe(kind, recordingId, nowMs)
+    }
+
+    @Query(
+        """UPDATE job SET state = 'QUEUED', attempt = 0, nextRunAtMs = :nowMs, errorKind = NULL,
+           errorDetail = NULL, updatedAtMs = :nowMs
+           WHERE kind = :kind AND dedupeKey = :recordingId AND state IN ('FAILED', 'BLOCKED')
+             AND recordingId IN (
+               SELECT r.id FROM recording r LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
+               WHERE NOT (r.audioSha256 IS NOT NULL AND b.localLostAtMs IS NULL))""",
+    )
+    suspend fun requeueIfNotSafe(kind: String, recordingId: String, nowMs: Long): Int
+
+    @Query("SELECT * FROM job WHERE id = :id")
+    suspend fun get(id: String): JobEntity?
+
+    @Query("SELECT * FROM job WHERE kind = :kind AND dedupeKey = :key")
+    suspend fun byDedupe(kind: String, key: String): JobEntity?
+
+    @Query(
+        """SELECT * FROM job WHERE nextRunAtMs <= :nowMs
+           AND (state IN ('QUEUED', 'WAITING_REMOTE') OR (state = 'RUNNING' AND leaseUntilMs < :nowMs))
+           ORDER BY nextRunAtMs, id LIMIT :limit""",
+    )
+    suspend fun due(nowMs: Long, limit: Int = 50): List<JobEntity>
+
+    /** C-05 claim: ONE update; returns 1 when this owner won the lease, 0 when another runner holds it. */
+    @Query(
+        """UPDATE job SET state = 'RUNNING', leaseOwner = :owner, leaseUntilMs = :leaseUntilMs, updatedAtMs = :nowMs
+           WHERE id = :id AND nextRunAtMs <= :nowMs
+             AND (state IN ('QUEUED', 'WAITING_REMOTE') OR (state = 'RUNNING' AND leaseUntilMs < :nowMs))""",
+    )
+    suspend fun claim(id: String, owner: String, nowMs: Long, leaseUntilMs: Long): Int
+
+    @Query("UPDATE job SET leaseUntilMs = :leaseUntilMs WHERE id = :id AND leaseOwner = :owner AND state = 'RUNNING'")
+    suspend fun renewLease(id: String, owner: String, leaseUntilMs: Long): Int
+
+    /** Ends a run; only the lease holder can write (a stale runner's finish is a no-op). */
+    @Query(
+        """UPDATE job SET state = :state, phase = NULL, attempt = :attempt, nextRunAtMs = :nextRunAtMs,
+           leaseOwner = NULL, leaseUntilMs = NULL, errorKind = :errorKind, errorDetail = :errorDetail,
+           resultRef = COALESCE(:resultRef, resultRef), updatedAtMs = :nowMs
+           WHERE id = :id AND leaseOwner = :owner""",
+    )
+    suspend fun finish(
+        id: String,
+        owner: String,
+        state: String,
+        attempt: Int,
+        nextRunAtMs: Long,
+        errorKind: String?,
+        errorDetail: String?,
+        resultRef: String?,
+        nowMs: Long,
+    ): Int
+}
