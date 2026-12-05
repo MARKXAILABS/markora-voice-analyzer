@@ -1,10 +1,15 @@
 package com.markxailabs.markora.vault
 
+import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.SourceKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 
 /** What the caller knows about the bytes before commit (C-04). Null = not known, not checked. */
@@ -48,12 +53,14 @@ enum class RejectReason {
 
 /**
  * The vault (C-04, D-07, D-12): `<dataDir>/vault/audio/<sha256>.<ext>` (computed, never stored) and
- * `<dataDir>/vault/staging/<id>.part`. Original bytes only, never transcoded. Nothing here deletes,
- * overwrites or moves a committed file; the only delete is [discardStaging].
+ * `<dataDir>/vault/staging/<id>.part`. Original bytes only, never transcoded. Nothing here deletes or
+ * overwrites a committed file; a bad file is moved whole into `<dataDir>/vault/quarantine/`, and the only
+ * delete is [discardStaging]. `open` only so tests can fail the disk ([openStaging], [freeBytes]).
  */
-class VaultStore(dataDir: Path) {
+open class VaultStore(dataDir: Path, private val clock: Clock = SystemClock) {
     private val audioDir: Path = dataDir.resolve("vault").resolve("audio")
     private val stagingDir: Path = dataDir.resolve("vault").resolve("staging")
+    private val quarantineDir: Path = dataDir.resolve("vault").resolve("quarantine")
 
     fun stagingFile(id: String): Path {
         require(SAFE_ID.matches(id)) { "unsafe staging id" }
@@ -121,6 +128,37 @@ class VaultStore(dataDir: Path) {
     /** Removes `staging/<id>.part` only (marker `staging-discard` in VaultFs). */
     fun discardStaging(id: String) {
         VaultFs.discardStaging(stagingDir, stagingFile(id))
+    }
+
+    /**
+     * The writer for `staging/<id>.part`: [append] continues a resumed partial, otherwise the file must not
+     * exist yet (`CREATE_NEW`, the caller discards first). Unbuffered, so a write error surfaces at once.
+     */
+    open fun openStaging(id: String, append: Boolean): OutputStream =
+        if (append) Files.newOutputStream(stagingFile(id), StandardOpenOption.WRITE, StandardOpenOption.APPEND)
+        else Files.newOutputStream(stagingFile(id), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+
+    /** Usable bytes on the vault's file store (D-07 disk pre-flight, `JobRunner.unblockIfSpace`). */
+    open fun freeBytes(): Long = Files.getFileStore(Files.createDirectories(stagingDir)).usableSpace
+
+    /**
+     * Moves [path] (a staging partial or a committed vault file) into `quarantine/<utcMillis>-<name>` and
+     * returns the new path (C-04, D-13). Never deletes and never overwrites: an existing name gets the next
+     * millisecond. The reason is logged as an enum word only.
+     */
+    fun quarantine(path: Path, reason: RejectReason): Path {
+        val file = path.toAbsolutePath().normalize()
+        require(file.parent == stagingDir.toAbsolutePath().normalize() || file.parent == audioDir.toAbsolutePath().normalize()) {
+            "not a vault file"
+        }
+        Files.createDirectories(quarantineDir)
+        var ms = clock.nowMs()
+        var target = quarantineDir.resolve("$ms-${file.fileName}")
+        while (Files.exists(target)) target = quarantineDir.resolve("${++ms}-${file.fileName}")
+        VaultFs.quarantineMove(file, target)
+        VaultFs.fsyncDir(quarantineDir)
+        AppLog.event("vault.quarantine", "reason" to reason.name)
+        return target
     }
 
     private class ReadBack(val size: Long, val sha256: String, val md5: String, val head: ByteArray)

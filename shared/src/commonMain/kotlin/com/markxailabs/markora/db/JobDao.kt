@@ -84,6 +84,28 @@ interface JobDao {
     @Query("UPDATE job SET leaseUntilMs = :leaseUntilMs WHERE id = :id AND leaseOwner = :owner AND state = 'RUNNING'")
     suspend fun renewLease(id: String, owner: String, leaseUntilMs: Long): Int
 
+    /** The ETag a resumable partial belongs to (never a URL, C-03); null clears it (412 / restart). */
+    @Query("UPDATE job SET remoteRef = :etag, updatedAtMs = :nowMs WHERE id = :id")
+    suspend fun setRemoteRef(id: String, etag: String?, nowMs: Long): Int
+
+    @Query("UPDATE job SET progressDone = :done, progressTotal = :total, updatedAtMs = :nowMs WHERE id = :id")
+    suspend fun setProgress(id: String, done: Long, total: Long?, nowMs: Long): Int
+
+    /** C-05 phase of a RUNNING job: RESOLVING, DOWNLOADING, VERIFYING, COMMITTING (`finish` clears it). */
+    @Query("UPDATE job SET phase = :phase, updatedAtMs = :nowMs WHERE id = :id AND state = 'RUNNING'")
+    suspend fun setPhase(id: String, phase: String, nowMs: Long): Int
+
+    /**
+     * D-07 / D-12: a BLOCKED disk-full job returns to QUEUED once the store has room for what is left of it
+     * plus [marginBytes]; its partial and attempt count are kept.
+     */
+    @Query(
+        """UPDATE job SET state = 'QUEUED', nextRunAtMs = :nowMs, errorKind = NULL, errorDetail = NULL, updatedAtMs = :nowMs
+           WHERE state = 'BLOCKED' AND errorKind = 'DISK_FULL'
+             AND COALESCE(progressTotal, 0) - COALESCE(progressDone, 0) + :marginBytes <= :freeBytes""",
+    )
+    suspend fun unblockIfSpace(freeBytes: Long, marginBytes: Long, nowMs: Long): Int
+
     /** Ends a run; only the lease holder can write (a stale runner's finish is a no-op). */
     @Query(
         """UPDATE job SET state = :state, phase = NULL, attempt = :attempt, nextRunAtMs = :nextRunAtMs,

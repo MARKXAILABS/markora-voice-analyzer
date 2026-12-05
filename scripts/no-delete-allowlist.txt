@@ -2,6 +2,7 @@
 # Each counted line carries `// no-delete-allow: <site-id>`. A count that differs from the tree is STALE.
 staging-discard shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultFs.kt 1
 vault-commit-move shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultFs.kt 1
+quarantine-move shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultFs.kt 1
 http-guard-delete shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/net/HttpClients.kt 1
 legacy-drop-import desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DropImport.kt 3
 legacy-import-copier androidApp/src/main/kotlin/com/markxailabs/markora/ImportCopier.kt 2

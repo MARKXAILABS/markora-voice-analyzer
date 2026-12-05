@@ -47,6 +47,14 @@ interface RecordingDao {
     @Query("UPDATE recording SET audioSha256 = :sha256 WHERE id = :id AND (audioSha256 IS NULL OR audioSha256 = :sha256)")
     suspend fun setAudio(id: String, sha256: String): Int
 
+    /** The earliest-discovered recording already holding [sha256] (D-09 duplicate source), or null. */
+    @Query("SELECT * FROM recording WHERE audioSha256 = :sha256 ORDER BY discoveredAtMs, id LIMIT 1")
+    suspend fun firstByAudio(sha256: String): RecordingEntity?
+
+    /** D-09: a Plaud recording whose bytes equal [otherId]'s is kept, marked, and hidden by default. */
+    @Query("UPDATE recording SET duplicateOfId = :otherId WHERE id = :id AND id <> :otherId")
+    suspend fun setDuplicateOf(id: String, otherId: String): Int
+
     @Query("SELECT COUNT(*) FROM recording WHERE audioSha256 = :sha256")
     suspend fun countByAudio(sha256: String): Int
 

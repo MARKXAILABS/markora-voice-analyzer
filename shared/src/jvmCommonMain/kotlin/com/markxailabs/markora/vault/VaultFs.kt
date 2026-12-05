@@ -9,8 +9,8 @@ import java.nio.file.StandardOpenOption
 
 /**
  * The ONLY file that moves, deletes, fsyncs or write-protects files (C-04, D-14 layer 1). Each banned-form
- * line carries its registered `no-delete-allow` marker (C-16). Nothing here can touch a committed vault
- * file except [makeReadOnly]: the one delete is limited to `staging/<id>.part`.
+ * line carries its registered `no-delete-allow` marker (C-16). A committed vault file is only ever made
+ * read-only or moved, whole, into quarantine; the one delete is limited to `staging/<id>.part`.
  */
 internal object VaultFs {
     fun fsyncFile(file: Path) {
@@ -34,6 +34,15 @@ internal object VaultFs {
      */
     fun commitMove(staging: Path, target: Path) {
         Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE) // no-delete-allow: vault-commit-move
+    }
+
+    /**
+     * Moves a rejected staging file or a damaged committed file into `quarantine/` (D-13, D-14 layer 1): kept,
+     * never deleted, never overwritten. The caller picks a [target] that does not exist yet.
+     */
+    fun quarantineMove(file: Path, target: Path) {
+        check(Files.notExists(target)) { "quarantine target exists" }
+        Files.move(file, target, StandardCopyOption.ATOMIC_MOVE) // no-delete-allow: quarantine-move
     }
 
     fun makeReadOnly(file: Path) {
