@@ -5,11 +5,11 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: 02-16 blocked on 02-11/02-12 device runs (02-16-PARTIAL.md)
-last_updated: "2026-12-05T20:08:43.018Z"
+stopped_at: 02-15 Tasks 1-2 done (1779440, cb087fd, 56b9765); Task 3 awaits the operator's Google Cloud setup + D-18 spike (02-15-PARTIAL.md, resume 'spike done')
+last_updated: "2026-12-05T20:32:10.008Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 1e1493354b6293607b0fd220364fd0dea9f73ae2
+state_head: 56b97652c9790839180eee509305e96669901f66
 progress:
   total_phases: 8
   completed_phases: 1
@@ -122,6 +122,10 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-13: a soft-deleted folder's recordings read as Unfiled; folderId is never rewritten, Undo is one UPDATE
 - [Phase 02]: 02-14: LibraryController.importResults is a Channel(8, DROP_OLDEST) read as a Flow so a notice posted before the library shows (cold-start share) still reaches its snackbar
 - [Phase 02]: 02-14: host refusals (own-app/non-content URIs, files past the 50 cap) go through LibraryController.import(sources, refused) into the same batch snackbar; batch-cap copy left to the operator (WINDOWS #19)
+- [Phase 02]: 02-15: Mac DriveAuth is built by the host before the graph; HttpClients.create() keeps the OkHttp engine inside :shared (C-02)
+- [Phase 02]: 02-15: PlatformServices.isMac (DesktopPlatform true) replaces the os.name check; KEYCHAIN_LOCKED keys off it
+- [Phase 02]: 02-15: D-18 spike output lives at ~/<APP_NAME>-private/phase2/drive-spike.txt, not $TMPDIR (operator Terminal and agent shell differ)
+- [Phase 02]: 02-15: DriveAuth gains restore() (offline grant-presence read, default no-op) so the Drive row is right after a restart
 
 ### Pending Todos
 
@@ -158,6 +162,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T20:08:42.995Z
-Stopped at: 02-16 blocked on 02-11/02-12 device runs (02-16-PARTIAL.md)
-Resume file: .planning/phases/02-vault-and-import/02-16-PARTIAL.md
+Last session: 2026-12-05T20:32:09.401Z
+Stopped at: 02-15 Tasks 1-2 done (1779440, cb087fd, 56b9765); Task 3 awaits the operator's Google Cloud setup + D-18 spike (02-15-PARTIAL.md, resume 'spike done')
+Resume file: .planning/phases/02-vault-and-import/02-15-PARTIAL.md

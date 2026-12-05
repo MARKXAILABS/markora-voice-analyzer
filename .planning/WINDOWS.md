@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 10
+open_count: 13
 waived_count: 0
 fixed_count: 10
-total_count: 20
-last_updated: 2026-12-05T20:00:10.753Z
+total_count: 23
+last_updated: 2026-12-05T20:30:42.608Z
 ---
 
 # Broken Windows Ledger
@@ -35,6 +35,9 @@ last_updated: 2026-12-05T20:00:10.753Z
 | 18 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-14 done_requires_ci_gate (hub file AndroidManifest.xml): full CI lane not yet run on a head containing 02-14 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:00:10.526Z |  |
 | 19 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt |  | 02-14 (from 02-06): refusal copy needs an operator/UI-SPEC decision: (a) files past the 50-file cap read TOO_LARGE 'Not enough storage to import this file.' (proposed: 'Only 50 files can be imported at once. Import this one again.'); (b) a refused file with no name (own-app or file:// URI) is listed as 'Imported recording' in Refused files | open |  | 2026-12-05T20:00:10.639Z |  |
 | 20 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt |  | 02-14: UI-SPEC Import snackbar row 'In progress: Importing {n} files…' is not built by any plan (importMessage has no in-progress case); a long share or SAF import shows nothing until its result snackbar | open |  | 2026-12-05T20:00:10.753Z |  |
+| 21 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-15: Drive row status word 'Google Drive not connected' is not in the UI-SPEC contract (mirrors 'Plaud not connected'); the row also reuses 'Google Drive access removed' (banner headline) and 'Keychain locked' (key status word) as status words, and the inbox line waits for 02-17. Needs operator copy approval | open |  | 2026-12-05T20:30:42.356Z |  |
+| 22 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green | open |  | 2026-12-05T20:30:42.481Z |  |
+| 23 | 02 | unrun-verify | .planning/phases/02-vault-and-import/evidence/raw/drive-spike.md |  | 02-15 Task 3: D-18 spike evidence gate not run; needs the operator's Google Cloud setup (drive.file only, In production) and scripts/gw :desktopApp:driveSpike with the real account (02-15-PARTIAL.md) | open |  | 2026-12-05T20:30:42.608Z |  |
 
 ````json
 [
@@ -295,6 +298,45 @@ last_updated: 2026-12-05T20:00:10.753Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T20:00:10.753Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 21,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt",
+    "line": null,
+    "description": "02-15: Drive row status word 'Google Drive not connected' is not in the UI-SPEC contract (mirrors 'Plaud not connected'); the row also reuses 'Google Drive access removed' (banner headline) and 'Keychain locked' (key status word) as status words, and the inbox line waits for 02-17. Needs operator copy approval",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:30:42.356Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 22,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".github/workflows/ci.yml",
+    "line": null,
+    "description": "02-15 done_requires_ci_gate (hub file desktopApp/build.gradle.kts): full CI lane not yet run on a head containing 02-15 Tasks 1-2 (branch not pushed by the executor); local check + assembleDebug + Python self-tests green",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:30:42.481Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 23,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/evidence/raw/drive-spike.md",
+    "line": null,
+    "description": "02-15 Task 3: D-18 spike evidence gate not run; needs the operator's Google Cloud setup (drive.file only, In production) and scripts/gw :desktopApp:driveSpike with the real account (02-15-PARTIAL.md)",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T20:30:42.608Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
