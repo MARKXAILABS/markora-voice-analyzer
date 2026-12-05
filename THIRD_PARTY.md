@@ -34,8 +34,9 @@ this repository, and none may be copied in.
 | `@plaud-ai/mcp` | npm package | No licence declared | All rights reserved by default |
 | plaud-toolkit | https://github.com/sergivalverde/plaud-toolkit | No licence file in the repository | All rights reserved by default |
 
-Rows for MIT-licensed sources that plan 01-12 ports from (OpenPlod, plaude-archiver) are added by
-plan 01-16, which runs after 01-12.
+No MIT-licensed source was ported in Phase 1. The official Plaud route worked (G1), so plan 01-12
+did not build the v4 fallback and ported nothing from OpenPlod or plaude-archiver (01-12 SUMMARY,
+section "MIT sources ported": "None."). A later port from either repo adds its row to section 1 here.
 
 ## 3. Dependencies
 
