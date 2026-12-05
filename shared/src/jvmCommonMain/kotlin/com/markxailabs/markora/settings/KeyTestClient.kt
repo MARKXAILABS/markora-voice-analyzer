@@ -10,15 +10,13 @@ import io.ktor.client.request.prepareGet
 import io.ktor.http.HttpHeaders
 import java.io.IOException
 
-enum class KeyTestResult { WORKS, LIMITED, REJECTED, UNREACHABLE }
-
 /** The Settings status a finished test shows (UI-SPEC "Key status words"). */
 val KeyTestResult.statusKind: KeyStatusKind
     get() = when (this) {
         KeyTestResult.WORKS -> KeyStatusKind.WORKS
         KeyTestResult.LIMITED -> KeyStatusKind.LIMITED
         KeyTestResult.REJECTED -> KeyStatusKind.REJECTED
-        KeyTestResult.UNREACHABLE -> KeyStatusKind.UNREACHABLE
+        KeyTestResult.UNREACHABLE, KeyTestResult.RATE_LIMITED, KeyTestResult.PROVIDER_ERROR -> KeyStatusKind.UNREACHABLE
     }
 
 /**
@@ -64,9 +62,11 @@ class KeyTestClient(private val http: HttpClients) {
         internal fun classify(p: Provider, status: Int): KeyTestResult = when {
             status in 200..299 -> KeyTestResult.WORKS
             status == 403 && p == Provider.DEEPGRAM -> KeyTestResult.LIMITED
-            status == 429 -> KeyTestResult.UNREACHABLE
+            status == 429 -> KeyTestResult.RATE_LIMITED
             status in 400..499 -> KeyTestResult.REJECTED
-            else -> KeyTestResult.UNREACHABLE // 5xx, and 3xx because redirects are never followed (C-08)
+            status >= 500 -> KeyTestResult.PROVIDER_ERROR
+            // 3xx: redirects are never followed (C-08); a captive portal or proxy reads as no connection.
+            else -> KeyTestResult.UNREACHABLE
         }
     }
 }

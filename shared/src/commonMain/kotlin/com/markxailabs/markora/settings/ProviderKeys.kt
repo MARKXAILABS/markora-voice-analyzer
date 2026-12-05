@@ -11,6 +11,13 @@ enum class Provider(val secretKey: SecretKey, val label: String) {
     ANTHROPIC(SecretKey.ANTHROPIC_KEY, "Anthropic"),
 }
 
+/**
+ * A finished key test (D-27), classified from the status line only. 429 and 5xx stay distinct from a network
+ * failure so Settings can show the matching UI-SPEC line ("Test: 429" / "Test: 5xx"); all three still read
+ * "Can't reach {Provider}" as the status word (the only word the contract has for them).
+ */
+enum class KeyTestResult { WORKS, LIMITED, REJECTED, UNREACHABLE, RATE_LIMITED, PROVIDER_ERROR }
+
 enum class SaveResult {
     SAVED,
 

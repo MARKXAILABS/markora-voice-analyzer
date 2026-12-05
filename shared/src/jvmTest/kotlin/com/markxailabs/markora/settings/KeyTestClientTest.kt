@@ -6,6 +6,7 @@ import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.net.HttpGuardViolation
 import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.secrets.Secret
+import com.markxailabs.markora.ui.settings.KeyStatusKind
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
@@ -92,9 +93,13 @@ class KeyTestClientTest {
         for (p in Provider.entries) {
             assertEquals(KeyTestResult.REJECTED, test(client(HttpStatusCode.Unauthorized), p), "$p 401")
             assertEquals(KeyTestResult.REJECTED, test(client(HttpStatusCode.NotFound), p), "$p 404")
-            assertEquals(KeyTestResult.UNREACHABLE, test(client(HttpStatusCode.TooManyRequests), p), "$p 429")
-            assertEquals(KeyTestResult.UNREACHABLE, test(client(HttpStatusCode.InternalServerError), p), "$p 500")
-            assertEquals(KeyTestResult.UNREACHABLE, test(client(HttpStatusCode.ServiceUnavailable), p), "$p 503")
+            // WINDOWS #4 (02-08): 429 and 5xx are told apart for the Settings line; the status word stays "Can't reach".
+            assertEquals(KeyTestResult.RATE_LIMITED, test(client(HttpStatusCode.TooManyRequests), p), "$p 429")
+            assertEquals(KeyTestResult.PROVIDER_ERROR, test(client(HttpStatusCode.InternalServerError), p), "$p 500")
+            assertEquals(KeyTestResult.PROVIDER_ERROR, test(client(HttpStatusCode.ServiceUnavailable), p), "$p 503")
+            for (r in listOf(KeyTestResult.UNREACHABLE, KeyTestResult.RATE_LIMITED, KeyTestResult.PROVIDER_ERROR)) {
+                assertEquals(KeyStatusKind.UNREACHABLE, r.statusKind, "$r status word")
+            }
             assertEquals(KeyTestResult.UNREACHABLE, test(client(HttpStatusCode.Found), p), "$p 302 (redirects never followed)")
             assertEquals(KeyTestResult.UNREACHABLE, test(throwing(IOException("net down")), p), "$p IOException")
         }

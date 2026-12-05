@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.AppConfig
+import com.markxailabs.markora.settings.KeyTestResult
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.settings.SaveResult
@@ -47,8 +48,8 @@ import com.markxailabs.markora.ui.TabularNumbers
 
 enum class KeyStatusKind { NO_KEY, NOT_TESTED, TESTING, WORKS, LIMITED, REJECTED, UNREACHABLE, STORAGE_LOCKED }
 
-/** [atMs] is when the last test finished; null when never tested. */
-data class KeyStatus(val kind: KeyStatusKind, val atMs: Long? = null)
+/** [atMs] is when the last test finished; null when never tested. [result] picks the explanatory line under it. */
+data class KeyStatus(val kind: KeyStatusKind, val atMs: Long? = null, val result: KeyTestResult? = null)
 
 /** [last4] null = no key stored; "" = a key too short to show any of it. The full key is never here (D-28). */
 data class ProviderKeyRow(val provider: Provider, val last4: String?, val status: KeyStatus)
@@ -87,6 +88,16 @@ fun keyStatusWord(kind: KeyStatusKind, provider: Provider): String = when (kind)
     KeyStatusKind.REJECTED -> "Rejected"
     KeyStatusKind.UNREACHABLE -> "Can't reach ${provider.label}"
     KeyStatusKind.STORAGE_LOCKED -> "Keychain locked"
+}
+
+/** The UI-SPEC "Test: …" line for a finished test; null when the key works (the status word says it all). */
+fun keyTestLine(result: KeyTestResult, provider: Provider): String? = when (result) {
+    KeyTestResult.WORKS -> null
+    KeyTestResult.LIMITED -> "This key works, with limited permissions."
+    KeyTestResult.REJECTED -> "${provider.label} rejected this key. Check it was copied in full, or create a new one."
+    KeyTestResult.UNREACHABLE -> "Couldn't reach ${provider.label}. Check your connection and try again."
+    KeyTestResult.RATE_LIMITED -> "${provider.label} is rate-limiting this key. Try again in a minute."
+    KeyTestResult.PROVIDER_ERROR -> "${provider.label} had a problem. Try again later."
 }
 
 /** UI-SPEC Glyph Table; TESTING draws the 16 dp spinner instead. No two kinds share a silhouette. */
@@ -292,6 +303,9 @@ private fun KeyRow(row: ProviderKeyRow, nowMs: Long, actions: SettingsActions, o
             )
         }
         KeyStatusBadge(row.status, row.provider, nowMs)
+        row.status.result?.let { keyTestLine(it, row.provider) }?.let {
+            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
             when {
                 // Locked: nothing can be read or written until the keychain opens; the status says so.

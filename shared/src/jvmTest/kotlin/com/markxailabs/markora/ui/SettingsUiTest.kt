@@ -35,6 +35,7 @@ import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.settings.KeyPresence
+import com.markxailabs.markora.settings.KeyTestResult
 import com.markxailabs.markora.settings.KeyTestClient
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
@@ -249,5 +250,27 @@ class SettingsUiTest {
         assertEquals(emptyList(), saved, "nothing is handed on until the key passes the save rule")
         onNodeWithText("Don't add key").performClick()
         onNodeWithText("Anthropic API key").assertDoesNotExist()
+    }
+
+    /** WINDOWS #4: each finished test names its cause with the UI-SPEC line; 429 and 5xx are distinct. */
+    @Test
+    fun testLineNamesTheCause() = runComposeUiTest {
+        val cases = mapOf(
+            KeyTestResult.REJECTED to "Deepgram rejected this key. Check it was copied in full, or create a new one.",
+            KeyTestResult.LIMITED to "This key works, with limited permissions.",
+            KeyTestResult.UNREACHABLE to "Couldn't reach Deepgram. Check your connection and try again.",
+            KeyTestResult.RATE_LIMITED to "Deepgram is rate-limiting this key. Try again in a minute.",
+            KeyTestResult.PROVIDER_ERROR to "Deepgram had a problem. Try again later.",
+        )
+        var ui by mutableStateOf(state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)))
+        setContent { AppTheme(darkTheme = false) { SettingsScreen(ui, SettingsActions()) } }
+        for (line in cases.values) onNodeWithText(line).assertDoesNotExist() // Works: the word alone
+        for ((result, line) in cases) {
+            val row = ProviderKeyRow(Provider.DEEPGRAM, "c0de", KeyStatus(result.statusKind, clock.now - 60_000, result))
+            ui = state(row)
+            waitForIdle()
+            onNodeWithText(line).assertExists()
+            for (other in cases.values - line) onNodeWithText(other).assertDoesNotExist()
+        }
     }
 }
