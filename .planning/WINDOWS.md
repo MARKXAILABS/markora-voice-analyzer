@@ -2,9 +2,9 @@
 schema_version: 1
 open_count: 5
 waived_count: 0
-fixed_count: 4
-total_count: 9
-last_updated: 2026-12-05T17:34:19.577Z
+fixed_count: 5
+total_count: 10
+last_updated: 2026-12-05T17:51:02.056Z
 ---
 
 # Broken Windows Ledger
@@ -19,11 +19,12 @@ last_updated: 2026-12-05T17:34:19.577Z
 | 2 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-01 done_requires_ci_gate: phase PR full CI lane not yet run on a head containing 02-01 (branch not pushed by the executor) | fixed |  | 2026-12-05T15:02:19.998Z | 2026-12-05T16:52:20.259Z |
 | 3 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-07: three copy strings not in the UI-SPEC contract need operator approval: malformed-key inline error, Show key / Hide key reveal toggle | open |  | 2026-12-05T16:49:57.581Z |  |
 | 4 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt |  | 02-07: KeyTestResult folds 429 and 5xx into UNREACHABLE (per plan), so the distinct UI-SPEC lines 'Test: 429' / 'Test: 5xx' cannot be chosen; 02-08 must carry the status or accept one line | fixed |  | 2026-12-05T16:49:57.695Z | 2026-12-05T17:17:39.850Z |
-| 5 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-07: confirm dialogs do not move initial focus to the safe button (UI-SPEC 'default focus first') | open |  | 2026-12-05T16:49:57.810Z |  |
+| 5 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt |  | 02-07: confirm dialogs do not move initial focus to the safe button (UI-SPEC 'default focus first') | fixed |  | 2026-12-05T16:49:57.810Z | 2026-12-05T17:50:46.474Z |
 | 6 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-08 done_requires_ci_gate: full CI lane not yet run on a head containing 02-08 (branch not pushed by the executor) | fixed |  | 2026-12-05T17:18:01.814Z | 2026-12-05T17:34:19.577Z |
 | 7 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt |  | 02-08: importResults emits commonMain ImportNotice (not ImportBatchResult) and play takes (id, player); hosts 02-11/02-12 consume these shapes | open |  | 2026-12-05T17:18:01.928Z |  |
 | 8 | 02 | stub | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt |  | 02-08: detail metadata lacks the UI-SPEC '· verified {date}' suffix (no verifiedAt on LibraryRow yet) | open |  | 2026-12-05T17:18:02.047Z |  |
 | 9 | 02 | stub | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt |  | 02-08: playback speed not persisted across sessions (PrefKey.PLAYBACK_SPEED unused until 02-13 LibraryPrefs); Filters and Connect Plaud acts hidden until 02-13 / 02-20 | open |  | 2026-12-05T17:18:02.163Z |  |
+| 10 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-20: Plaud account row shows Connected · Region but no masked e-mail: C-06 get_current_user carries id + region only, so there is no e-mail to mask; needs a Plaud field or a UI-SPEC change | open |  | 2026-12-05T17:51:02.056Z |  |
 
 ````json
 [
@@ -86,10 +87,10 @@ last_updated: 2026-12-05T17:34:19.577Z
     "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt",
     "line": null,
     "description": "02-07: confirm dialogs do not move initial focus to the safe button (UI-SPEC 'default focus first')",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-05T16:49:57.810Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-05T17:50:46.474Z",
     "milestone": "v1.0"
   },
   {
@@ -141,6 +142,19 @@ last_updated: 2026-12-05T17:34:19.577Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T17:18:02.163Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 10,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt",
+    "line": null,
+    "description": "02-20: Plaud account row shows Connected · Region but no masked e-mail: C-06 get_current_user carries id + region only, so there is no e-mail to mask; needs a Plaud field or a UI-SPEC change",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-05T17:51:02.056Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }

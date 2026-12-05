@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-09-PLAN.md
-last_updated: "2026-12-05T17:33:11.220Z"
+stopped_at: Completed 02-20-PLAN.md
+last_updated: "2026-12-05T17:53:03.771Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: bdcefea6fbd57cc8b7e88dff0a7ea3e8848af682
+state_head: 66d6a9edc7cc1a143dcba0a57c934ef512d074f0
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 36
-  completed_plans: 25
+  completed_plans: 26
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 10 of 20
+Plan: 11 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -68,6 +68,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P07 | 35min | 3 tasks | 7 files |
 | Phase 02 P08 | 22min | 2 tasks | 27 files |
 | Phase 02 P09 | 15min | 2 tasks | 8 files |
+| Phase 02 P20 | 14min | 3 tasks | 20 files |
 
 ## Accumulated Context
 
@@ -109,6 +110,9 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-08: KeyTestResult splits 429/5xx (RATE_LIMITED/PROVIDER_ERROR), both still statusKind UNREACHABLE; KeyStatus carries the result for the Test line (WINDOWS #4 fixed)
 - [Phase 02]: 02-08: LibraryController.importResults emits commonMain ImportNotice and play(id, player); the shell owns the one Player
 - [Phase 02]: 02-09: Android playback is service-owned (Media3 MediaSessionService + ExoPlayer); AndroidPlayer(context) is a disposable MediaController, AndroidDecodeCheck() is headless MediaExtractor+MediaCodec; codec routing proven on device via trackMime/lastMime
+- [Phase 02]: 02-20: SettingsController takes plaudAuth as PlaudTokenManager (disconnect lives only there); same C-13 position
+- [Phase 02]: 02-20: destructive confirms go only through AppTheme.ConfirmDialog (safe button focused on open); ConfirmDialogFocusTest pins the census
+- [Phase 02]: 02-20: controller state types holding user data redact title/name in toString (T-12)
 
 ### Pending Todos
 
@@ -142,6 +146,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T17:33:11.199Z
-Stopped at: Completed 02-09-PLAN.md
+Last session: 2026-12-05T17:53:03.750Z
+Stopped at: Completed 02-20-PLAN.md
 Resume file: None
