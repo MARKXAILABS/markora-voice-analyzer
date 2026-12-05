@@ -1,3 +1,25 @@
+# Audio never enters git (D-31); small synthetic fixtures only. This block stays FIRST: the last
+# matching pattern wins, so the fixtures negation may only override the audio patterns above it,
+# never the secret and build patterns below (D-31: keystores and local.properties are ignored everywhere).
+# Same extension list as the no-audio hook in .pre-commit-config.yaml.
+*.opus
+*.ogg
+*.oga
+*.mp3
+*.m4a
+*.mp4
+*.wav
+*.flac
+*.aac
+*.aif
+*.aiff
+*.webm
+*.amr
+*.3gp
+*.caf
+*.wma
+!fixtures/**
+
 # Secrets and local machine config (D-31)
 local.properties
 *.jks
@@ -13,16 +35,5 @@ build/
 *.iml
 .DS_Store
 
-# Audio never enters git (D-31); small synthetic fixtures only
-*.opus
-*.ogg
-*.mp3
-*.m4a
-*.wav
-*.flac
-*.aac
-*.aif
-*.aiff
-!fixtures/**
 .claude/worktrees/
 .planning/milestone.lock
