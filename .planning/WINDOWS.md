@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 17
+open_count: 19
 waived_count: 0
 fixed_count: 17
-total_count: 34
-last_updated: 2026-12-06T07:43:55.646Z
+total_count: 36
+last_updated: 2026-12-06T07:50:59.218Z
 ---
 
 # Broken Windows Ledger
@@ -49,6 +49,8 @@ last_updated: 2026-12-06T07:43:55.646Z
 | 32 | 02 | unrun-verify | desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DesktopPlatform.kt |  | 02-17 Task 2: the Mac folder-mode FileDialog (Choose watched folder…) and File > Open Inbox Folder (Finder) are AWT-modal and not exercised headless; JVM tests inject the chooser. Needs one operator run on the Mac | open |  | 2026-12-05T22:02:45.004Z |  |
 | 33 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-17 Task 2: Import from Drive and the watched-folder scan post no import notice; outcomes live in the drive_inbox_item ledger and counts-only logs (DriveInboxDao.observeCounts has no UI). A visible per-pick result needs UI-SPEC copy the operator has not approved | open |  | 2026-12-05T22:02:45.116Z |  |
 | 34 | 02 | fixme | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt | 149 | Found in the 02-11 Mac run (operator, 2026-12-06): a successful Connect Plaud starts no sync. connectPlaud() only logs settings.plaud connect=CONNECTED; AppGraph.wake() runs only from the 30-min ticker, app open or Sync now, so a first-time user sees an empty library for up to 30 min. connectDrive() (line 186) has the same gap for DriveInbox.retryPending. Fix AFTER 'mac-run done' (do not rebuild desktopApp mid-run): add WakeReason.CONNECT; on PlaudConnectResult.Connected and on Drive CONNECTED call the injected wake(WakeReason.CONNECT) through the existing single-flight AppGraph.wake (as importFromDrive does at line 253); RED test first: a successful connect produces exactly one syncOnce, a Rejected/failed connect produces none. Blocks ship. | open |  | 2026-12-06T07:43:55.646Z |  |
+| 35 | 02 | fixme | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 58 | 02-11 Mac run (2026-12-06): the first real sync fails, sync outcome=INCOMPLETE error=API_CHANGED page=1, after a good connect. Diagnosability fixed: the sync log now carries reason=<ApiChanged code word> and the refused reply logs FACT PLAUD <tool> shape: <field names + value types only>. Cause NOT yet known: needs one operator Sync now on a build with this change. Leading hypothesis (unproven): LIST_PAGE_SIZE=100 (02-CONTRACTS marked it for the real run to confirm) while the phase-1 live probe only ever sent limit<=20. Fix = /gsd-debug with the captured shape replayed through PlaudMcpClient (stored under ~/Markora-private, never git); never weaken a parser check. Blocks ship. | open |  | 2026-12-06T07:50:59.104Z |  |
+| 36 | 02 | fixme | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt | 170 | 02-11 Mac run (2026-12-06): on an expanded window the alert banner in the narrow list pane put its actions beside the body, squeezing the text into a ~90 px column that broke words mid-word. Root cause: stacking keyed on the window size class (compact), not the banner's own width. Fixed: BoxWithConstraints stacks below 600 dp; SyncBannerUiTest.narrowPaneStacksActionsOnExpandedWindow (RED first). Close after CI green and a look on the Mac and the Fold cover screen. | open |  | 2026-12-06T07:50:59.218Z |  |
 
 ````json
 [
@@ -491,6 +493,32 @@ last_updated: 2026-12-06T07:43:55.646Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-06T07:43:55.646Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 35,
+    "kind": "fixme",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt",
+    "line": 58,
+    "description": "02-11 Mac run (2026-12-06): the first real sync fails, sync outcome=INCOMPLETE error=API_CHANGED page=1, after a good connect. Diagnosability fixed: the sync log now carries reason=<ApiChanged code word> and the refused reply logs FACT PLAUD <tool> shape: <field names + value types only>. Cause NOT yet known: needs one operator Sync now on a build with this change. Leading hypothesis (unproven): LIST_PAGE_SIZE=100 (02-CONTRACTS marked it for the real run to confirm) while the phase-1 live probe only ever sent limit<=20. Fix = /gsd-debug with the captured shape replayed through PlaudMcpClient (stored under ~/Markora-private, never git); never weaken a parser check. Blocks ship.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-06T07:50:59.104Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 36,
+    "kind": "fixme",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt",
+    "line": 170,
+    "description": "02-11 Mac run (2026-12-06): on an expanded window the alert banner in the narrow list pane put its actions beside the body, squeezing the text into a ~90 px column that broke words mid-word. Root cause: stacking keyed on the window size class (compact), not the banner's own width. Fixed: BoxWithConstraints stacks below 600 dp; SyncBannerUiTest.narrowPaneStacksActionsOnExpandedWindow (RED first). Close after CI green and a look on the Mac and the Fold cover screen.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-06T07:50:59.218Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
