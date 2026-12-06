@@ -252,7 +252,7 @@ class SyncGuardTest {
         assertEquals(before, snapshot(), "a row was written for the other account")
         assertEquals(accountsBefore, rows("source_account"), "the other account was bound")
         assertNull(db.syncStateDao().get(Ids.fromNaturalKey("plaud-account:u2")))
-        assertEquals(0, otherNet.log.count { it.body.contains("list_recordings") }, "the other account was listed")
+        assertEquals(0, otherNet.log.count { it.body.contains("\"list_files\"") }, "the other account was listed")
         assertEquals(SyncFailure("DIFFERENT_ACCOUNT", 0), otherSync.lastFailure.value)
     }
 

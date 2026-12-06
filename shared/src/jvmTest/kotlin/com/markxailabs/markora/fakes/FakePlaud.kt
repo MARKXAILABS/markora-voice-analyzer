@@ -28,7 +28,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.security.MessageDigest
@@ -39,11 +38,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Fake Plaud MCP server (C-15). 02-01: initialize + session id, `get_current_user`, paged
- * `list_recordings` with `schema_version`/`coverage`/`sources`. 02-22: `get_file` replays the live reply shape with a
- * presigned URL whose query carries `X-Amz-Signature=SENTINEL`. JSON replies only; every call must carry a valid bearer (the
- * static [bearer], or an access token this fake issued whose family is not revoked) and, after
- * initialize, the session id. List items also carry a nested `download_url` so a missing strip shows.
+ * Fake Plaud MCP server (C-15), modelling only the live server Plaud runs since 2026-12-06 (02-GAP-PLAUD-RESHAPE.md,
+ * synthetic values). 02-01: initialize + session id, `get_current_user`. 02-23: `list_files{page, page_size}` replays the
+ * live paged reply. 02-22: `get_file` replays the live reply shape with a presigned URL whose query carries
+ * `X-Amz-Signature=SENTINEL`. JSON replies only; every call must carry a valid bearer (the static [bearer], or an access
+ * token this fake issued whose family is not revoked) and, after initialize, the session id. List items also carry a
+ * nested `extra.presigned_url` so a missing strip shows.
  * 02-03: the OAuth side — `/register` (DCR), [approve] (the user consenting in the browser), `/token`
  * (authorization_code with an S256 check; refresh_token with rotation), `/revoke`.
  */
@@ -66,20 +66,17 @@ class FakePlaud(
     /** 02-10: the list's own `total` (absent when null): a value other than the items returned is a MISMATCH. */
     @Volatile var reportedTotal: Int? = null
 
-    /** 02-10: every `list_recordings` call waits this long first (concurrency probes). */
+    /** 02-10: every `list_files` call waits this long first (concurrency probes). */
     @Volatile var listDelayMs = 0L
 
-    /** 02-10: a `list_recordings` call for this cursor drops the connection (a sync interrupted mid-list). */
-    @Volatile var failListAtCursor: String? = null
-
     /**
-     * 02-10: `list_recordings` answers `isError: true` with this `structuredContent.error.code` and a raw message
+     * 02-10: `list_files` answers `isError: true` with this `structuredContent.error.code` and a raw message
      * that carries [SENTINEL_KEY], so any path that shows or logs provider text is caught.
      */
     @Volatile var listToolError: String? = null
 
     /**
-     * WINDOWS #35 fixture: `list_recordings` answers the live refusal's shape, `isError: true` with ONE text `content`
+     * WINDOWS #35 fixture: `list_files` answers the live refusal's shape, `isError: true` with ONE text `content`
      * item carrying this text and NO `structuredContent` (the MCP SDK's generic tool-error path).
      */
     @Volatile var listToolErrorText: String? = null
@@ -87,8 +84,7 @@ class FakePlaud(
     /** 02-10: every JSON-RPC reply goes out as `text/event-stream`: a comment, a notification, then the reply split over data lines. */
     @Volatile var sse = false
 
-    /** 02-10 drift knobs: the `schema_version` sent, and one field removed from every listed item. */
-    @Volatile var schemaVersion = "1"
+    /** 02-10 drift knob: one field removed from every listed item. */
     @Volatile var dropItemField: String? = null
 
     /** 02-23: a `list_files` call for this page drops the connection (a sync interrupted mid-list). */
@@ -97,7 +93,7 @@ class FakePlaud(
     /** 02-23: removes this key from every `list_files` reply (`data`, `page`, `page_size`). */
     @Volatile var dropReplyField: String? = null
 
-    /** 02-10: `list_recordings` answers with this many bytes, streamed with no Content-Length ([oversizeDeclared]: with one). */
+    /** 02-10: `list_files` answers with this many bytes, streamed with no Content-Length ([oversizeDeclared]: with one). */
     @Volatile var oversizeBytes: Int? = null
     @Volatile var oversizeDeclared = false
 
@@ -119,8 +115,8 @@ class FakePlaud(
     /** 02-22: `get_file` answers with this `id` instead of the requested one. */
     @Volatile var getFileIdOverride: String? = null
 
-    /** `tools/list` names (default: the live list phase 1 saw, G1-ingest 2026-12-02); null = method not supported. */
-    @Volatile var toolNames: List<String>? = PHASE1_TOOLS
+    /** `tools/list` names (default: the five live tools of 2026-12-06); null = method not supported. */
+    @Volatile var toolNames: List<String>? = RESHAPED_TOOLS
     private val session = "sess-7f1c"
 
     fun presignedUrl(fileId: String) =
@@ -162,8 +158,7 @@ class FakePlaud(
                         for (n in names) add(buildJsonObject {
                             put("name", n)
                             put("description", "desc $SENTINEL_KEY")
-                            put("inputSchema", if (n == "list_recordings") LIST_INPUT_SCHEMA else buildJsonObject { put("type", "object") })
-                            if (n == "list_recordings") put("outputSchema", LIST_OUTPUT_SCHEMA)
+                            put("inputSchema", if (n == "list_files") LIST_INPUT_SCHEMA else buildJsonObject { put("type", "object") })
                         })
                     })
                 }
@@ -171,13 +166,11 @@ class FakePlaud(
             "tools/call" -> {
                 val params = msg["params"]!!.jsonObject
                 val called = params["name"]!!.jsonPrimitive.content
-                if (called == "list_recordings" || called == "list_files") {
+                if (called == "list_files") {
                     oversizeBytes?.let { return oversized(it) }
                     if (listDelayMs > 0) delay(listDelayMs)
-                    val cursor = params["arguments"]?.jsonObject?.get("cursor")?.jsonPrimitive?.content
-                    if (cursor != null && cursor == failListAtCursor) throw IOException("connection reset")
                     val page = params["arguments"]?.jsonObject?.get("page")?.jsonPrimitive?.int
-                    if (called == "list_files" && page != null && page == failListAtPage) throw IOException("connection reset")
+                    if (page != null && page == failListAtPage) throw IOException("connection reset")
                 }
                 tool(params)
             }
@@ -213,31 +206,6 @@ class FakePlaud(
             "get_current_user" -> buildJsonObject {
                 put("id", userId)
                 put("region", "ap-southeast-1")
-            }
-            "list_recordings" -> {
-                listError()?.let { return it }
-                val limit = args["limit"]!!.jsonPrimitive.int.coerceAtMost(pageSize)
-                val start = args["cursor"]?.jsonPrimitive?.content?.toInt() ?: 0
-                val page = recordings.drop(start).take(limit)
-                val next = start + page.size
-                buildJsonObject {
-                    put("schema_version", schemaVersion)
-                    put("recordings", buildJsonArray {
-                        for (rec in page) add(buildJsonObject {
-                            put("file_id", rec.fileId)
-                            put("name", rec.name)
-                            put("created_at_ms", rec.createdAtMs)
-                            put("updated_at_ms", rec.createdAtMs + 1000)
-                            put("duration_ms", rec.durationMs)
-                            putJsonArray("content_types") { add(JsonPrimitive("AUDIO")); add(JsonPrimitive("SUMMARY")) }
-                            putJsonObject("extra") { put("download_url", presignedUrl(rec.fileId)) }
-                        }.let { item -> dropItemField?.let { JsonObject(item - it) } ?: item })
-                    })
-                    if (next < recordings.size) put("next_cursor", next.toString())
-                    reportedTotal?.let { put("total", it) }
-                    putJsonObject("coverage") { put("complete", next >= recordings.size) }
-                    putJsonArray("sources") { add(JsonPrimitive("note")) }
-                }
             }
             "list_files" -> {
                 listError()?.let { return it }
@@ -356,16 +324,15 @@ class FakePlaud(
     companion object {
         const val HOST = "mcp.plaud.ai"
         const val SENTINEL_KEY = com.markxailabs.markora.privacy.SENTINEL_KEY
-        /** A JSON Schema with descriptions, a default and an enum: only names, types, `!` required and enum words log. */
+        /**
+         * The live `list_files` input schema (2026-12-06), with a description carrying [SENTINEL_KEY], a default and a
+         * minimum: only names, types, `!` required and enum words log.
+         */
         val LIST_INPUT_SCHEMA: JsonObject = Json.parseToJsonElement(
-            """{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":20,"default":20,"description":"page $SENTINEL_KEY"},""" +
-                """"cursor":{"type":"string"}},"required":["limit"]}""",
-        ).jsonObject
-        val LIST_OUTPUT_SCHEMA: JsonObject = Json.parseToJsonElement(
-            """{"type":"object","properties":{"schema_version":{"type":"string"},"next_cursor":{"type":["string","null"]},""" +
-                """"recordings":{"type":"array","items":{"type":"object","required":["file_id"],"properties":{"file_id":{"type":"string"},""" +
-                """"content_types":{"type":"array","items":{"type":"string","enum":["AUDIO","SUMMARY","bad value $SENTINEL_KEY"]}}}}}},""" +
-                """"required":["recordings"]}""",
+            """{"type":"object","properties":{"date_from":{"type":"string"},"date_to":{"type":"string"},""" +
+                """"page":{"type":"integer","minimum":1,"default":1},""" +
+                """"page_size":{"type":"integer","minimum":10,"default":20,"description":"page $SENTINEL_KEY"},""" +
+                """"query":{"type":"string"},"scan_page":{"type":"integer"}}}""",
         ).jsonObject
 
         /** The live `list_files` refusal of a page_size below 10 (2026-12-06), replayed with synthetic wording. */
@@ -374,12 +341,6 @@ class FakePlaud(
 
         /** The tool set Plaud's MCP offered on 2026-12-06 (WINDOWS #35, live FACT PLAUD tools). */
         val RESHAPED_TOOLS = listOf("get_current_user", "get_file", "get_note", "get_transcript", "list_files")
-
-        val PHASE1_TOOLS = listOf(
-            "batch_read", "get_changes", "get_current_user", "get_file", "get_node", "get_note", "get_recording",
-            "get_recording_status", "get_transcript", "get_workflow", "list_files", "list_folder", "list_recordings",
-            "read_content", "search_files", "search_recordings",
-        )
     }
 }
 

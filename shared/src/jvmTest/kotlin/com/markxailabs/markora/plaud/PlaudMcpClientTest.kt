@@ -105,33 +105,24 @@ class PlaudMcpClientTest {
         for (r in calls) assertEquals("application/json, text/event-stream", header(r, "Accept"))
     }
 
-    /** D-03: a schema_version major jump is ApiChanged; through sync it is a visible API_CHANGED, never "0 recordings". */
-    @Test
-    fun schemaJump() = world {
-        plaud.recordings += recs("f1")
-        plaud.schemaVersion = "2.0"
-        client.account()
-        val e = assertFailsWith<PlaudError.ApiChanged> { client.listPage(null) }
-        assertEquals("schema_version", e.code)
-        assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
-        assertEquals("API_CHANGED", db.syncStateDao().get(accountId)?.lastErrorKind)
-        assertEquals(0L, recordingCount())
-        plaud.schemaVersion = "1.4"
-        assertEquals(SyncOutcome.OK, sync.syncOnce(), "a minor bump is understood")
-    }
-
-    /** D-03, T-02-10-2: an item without file_id is ApiChanged and writes zero rows (the whole page is refused). */
+    /**
+     * D-03, T-02-10-2 (list_files since 2026-12-06): an item without `id` is ApiChanged and writes zero rows (the whole
+     * page is refused); `start_at` and `duration` are required too; `serial_number` is not.
+     */
     @Test
     fun missingField() = world {
         plaud.recordings += recs("f1", "f2")
-        plaud.dropItemField = "file_id"
+        plaud.dropItemField = "id"
         assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
         assertEquals(0L, recordingCount())
         assertEquals("API_CHANGED", db.syncStateDao().get(accountId)?.lastErrorKind)
-        plaud.dropItemField = "created_at_ms"
         client.account()
-        assertEquals("missing:created_at_ms", assertFailsWith<PlaudError.ApiChanged> { client.listPage(null) }.code)
-        plaud.dropItemField = "duration_ms" // optional: still fine
+        assertEquals("missing:id", assertFailsWith<PlaudError.ApiChanged> { client.listPage(null) }.code)
+        plaud.dropItemField = "start_at"
+        assertEquals("missing:start_at", assertFailsWith<PlaudError.ApiChanged> { client.listPage(null) }.code)
+        plaud.dropItemField = "duration"
+        assertEquals("missing:duration", assertFailsWith<PlaudError.ApiChanged> { client.listPage(null) }.code)
+        plaud.dropItemField = "serial_number" // not required: still fine
         assertEquals(2, client.listPage(null).items.size)
     }
 
@@ -187,20 +178,20 @@ class PlaudMcpClientTest {
         AppLog.sink = { lines += it }
         try {
             plaud.recordings += recs("f1", "f2")
-            plaud.dropItemField = "created_at_ms"
+            plaud.dropItemField = "start_at"
             assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
-            assertTrue(lines.any { it == "sync outcome=INCOMPLETE error=API_CHANGED page=1 reason=missing:created_at_ms" }, lines.joinToString("\n"))
-            val shape = lines.singleOrNull { it.startsWith("FACT PLAUD list_recordings shape: ") }
+            assertTrue(lines.any { it == "sync outcome=INCOMPLETE error=API_CHANGED page=1 reason=missing:start_at" }, lines.joinToString("\n"))
+            val shape = lines.singleOrNull { it.startsWith("FACT PLAUD list_files shape: ") }
             assertNotNull(shape, lines.joinToString("\n"))
-            assertTrue("recordings:[2x{" in shape && "file_id:str" in shape && "duration_ms:int" in shape && "schema_version:str" in shape, shape)
-            assertTrue("created_at_ms" !in shape, shape)
+            assertTrue("data:[2x{" in shape && "id:str" in shape && "duration:int" in shape && "created_at:str" in shape && "page_size:int" in shape, shape)
+            assertTrue("start_at" !in shape, shape)
 
             lines.clear()
             plaud.dropItemField = null
             plaud.listToolError = "BAD_REQUEST"
             assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
             assertTrue(lines.any { it.endsWith("error=API_CHANGED page=1 reason=tool-error-BAD_REQUEST") }, lines.joinToString("\n"))
-            assertNotNull(lines.singleOrNull { it.startsWith("FACT PLAUD list_recordings shape: ") && "error:{code:str,message:str}" in it }, lines.joinToString("\n"))
+            assertNotNull(lines.singleOrNull { it.startsWith("FACT PLAUD list_files shape: ") && "error:{code:str,message:str}" in it }, lines.joinToString("\n"))
 
             for (l in lines) {
                 for (secret in listOf(SENTINEL_TITLE, FakePlaud.SENTINEL_KEY, "BAD_REQUEST upstream", "https://", TOKEN)) {
@@ -213,8 +204,9 @@ class PlaudMcpClientTest {
     }
 
     /**
-     * WINDOWS #35 fixture replay (debug plaud-list-tool-error): the live list_recordings refusal was
-     * `{content:[1x{text,type}],isError:true}` with NO structuredContent (the MCP SDK's generic tool-error path).
+     * WINDOWS #35 fixture replay (debug plaud-list-tool-error): Plaud's live tool refusals are
+     * `{content:[1x{text,type}],isError:true}` with NO structuredContent (the MCP SDK's generic tool-error path); since
+     * 2026-12-06 the replayed one is list_files' Zod `too_small` refusal of a page_size below 10 (synthetic values).
      * The reason word says "no code" (`unknown` stays for a malformed code), the kind stays API_CHANGED, the shape
      * names `isError`, and the reply's text is logged on ONE line, redacted and cut to 200 chars: no e-mail, URL,
      * 4+-digit run, 16+-char id-like token or sentinel survives (the recorded C-08 exception, isError replies only).
@@ -225,22 +217,24 @@ class PlaudMcpClientTest {
         val previous = AppLog.sink
         AppLog.sink = { lines += it }
         try {
-            plaud.listToolErrorText = "MCP error -32602: Invalid arguments for tool list_recordings:\n  limit must be <= 50;\n" +
-                "  user ops@example.com account 40417321 file $SENTINEL_KEY title $SENTINEL_TITLE token $SENTINEL_AT\n" +
+            plaud.listToolErrorText = "MCP error -32602: Invalid arguments for tool list_files:\n" +
+                "  [{\"code\":\"too_small\",\"minimum\":10,\"inclusive\":true,\"path\":[\"page_size\"]}];\n" +
+                "  user ops${"@"}example.test account 40417321 file $SENTINEL_KEY title $SENTINEL_TITLE token $SENTINEL_AT\n" +
                 "  see https://${FakePlaud.HOST}/x?$SENTINEL_URL_SIG\n" + "pad ".repeat(80)
             assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
             assertEquals("API_CHANGED", db.syncStateDao().get(accountId)?.lastErrorKind, "the kind and banner stay until the live text proves a client-side cause")
             val all = lines.joinToString("\n")
             assertTrue(lines.any { it == "sync outcome=INCOMPLETE error=API_CHANGED page=1 reason=tool-error-nocode" }, all)
-            assertNotNull(lines.singleOrNull { it == "FACT PLAUD list_recordings shape: {content:[1x{text:str,type:str}],isError:bool}" }, all)
-            val prefix = "FACT PLAUD list_recordings error_text: "
+            assertNotNull(lines.singleOrNull { it == "FACT PLAUD list_files shape: {content:[1x{text:str,type:str}],isError:bool}" }, all)
+            val prefix = "FACT PLAUD list_files error_text: "
             val text = assertNotNull(lines.singleOrNull { it.startsWith(prefix) }, all).removePrefix(prefix)
-            val expected = "MCP error -<n>: Invalid arguments for tool list_recordings: limit must be <= 50; " +
+            val expected = "MCP error -<n>: Invalid arguments for tool list_files: " +
+                "[{\"code\":\"too_small\",\"minimum\":10,\"inclusive\":true,\"path\":[\"page_size\"]}]; " +
                 "user <email> account <n> file <id> title <id> token <id> see <url> pad"
             assertTrue(text.startsWith(expected), text)
             assertTrue(text.length <= 200 && '\n' !in text, "not one line of at most 200 chars: ${text.length}")
             for (l in lines) {
-                for (secret in ALL_SENTINELS + listOf("@", "example.com", "https://", "40417321", "32602", TOKEN)) {
+                for (secret in ALL_SENTINELS + listOf("@", "example.test", "https://", "40417321", "32602", TOKEN)) {
                     assertTrue(secret !in l, "a value reached the log: $l")
                 }
             }
@@ -272,12 +266,12 @@ class PlaudMcpClientTest {
         AppLog.sink = { lines += it }
         try {
             plaud.recordings += recs("f1")
-            plaud.toolNames = listOf("list_files", "get_current_user", "get_recording")
+            plaud.toolNames = FakePlaud.RESHAPED_TOOLS - "list_files"
             assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
-            assertTrue("FACT PLAUD tools: get_current_user,get_recording,list_files" in lines, lines.joinToString("\n"))
-            assertTrue("sync outcome=INCOMPLETE error=TOOL_MISSING page=1 reason=tool-missing:list_recordings" in lines, lines.joinToString("\n"))
+            assertTrue("FACT PLAUD tools: get_current_user,get_file,get_note,get_transcript" in lines, lines.joinToString("\n"))
+            assertTrue("sync outcome=INCOMPLETE error=TOOL_MISSING page=1 reason=tool-missing:list_files" in lines, lines.joinToString("\n"))
             assertEquals("TOOL_MISSING", db.syncStateDao().get(accountId)?.lastErrorKind)
-            assertTrue(mcp().none { "\"list_recordings\"" in it.body }, "the missing tool was called anyway")
+            assertTrue(mcp().none { "\"list_files\"" in it.body }, "the missing tool was called anyway")
             assertEquals(0L, recordingCount())
             assertTrue(lines.none { FakePlaud.SENTINEL_KEY in it }, "a tool description reached the log")
             // The WINDOWS #35 probe is retired: no probe line, and no tool beyond the account call.
@@ -285,7 +279,7 @@ class PlaudMcpClientTest {
             val called = mcp().filter { "tools/call" in it.body }.mapNotNull { Regex("\"name\":\"([a-z_]+)\"").find(it.body)?.groupValues?.get(1) }.toSet()
             assertEquals(setOf("get_current_user"), called, "a tool other than get_current_user was called")
 
-            plaud.toolNames = FakePlaud.PHASE1_TOOLS
+            plaud.toolNames = FakePlaud.RESHAPED_TOOLS
             assertEquals(SyncOutcome.OK, sync.syncOnce(), "the tool is back: sync works again")
         } finally {
             AppLog.sink = previous
@@ -302,12 +296,11 @@ class PlaudMcpClientTest {
             client.account()
             val all = lines.joinToString("\n")
             assertTrue(
-                "FACT PLAUD tool list_recordings: in={cursor:string,limit!:integer} " +
-                    "out={next_cursor:string|null,recordings!:[{content_types:[string(AUDIO|SUMMARY|?)],file_id!:string}],schema_version:string}" in lines,
+                "FACT PLAUD tool list_files: in={date_from:string,date_to:string,page:integer,page_size:integer,query:string,scan_page:integer} out=none" in lines,
                 all,
             )
             assertTrue("FACT PLAUD tool get_current_user: in={} out=none" in lines, all)
-            assertEquals(FakePlaud.PHASE1_TOOLS.size, lines.count { it.startsWith("FACT PLAUD tool ") }, all)
+            assertEquals(FakePlaud.RESHAPED_TOOLS.size, lines.count { it.startsWith("FACT PLAUD tool ") }, all)
             assertTrue(lines.none { FakePlaud.SENTINEL_KEY in it }, "a description or value reached the log")
         } finally {
             AppLog.sink = previous

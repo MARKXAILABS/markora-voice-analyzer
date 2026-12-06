@@ -64,10 +64,10 @@ class SyncReconcileTest {
 
         fun id(fileId: String) = Ids.fromNaturalKey("plaud:u1/$fileId")
 
-        /** The `list_recordings` requests in order, each as its cursor argument (null = page 1). */
-        fun listCursors(from: Int = 0): List<String?> = net.log.drop(from)
-            .filter { it.body.contains("\"list_recordings\"") }
-            .map { Regex("\"cursor\":\"([^\"]*)\"").find(it.body)?.groupValues?.get(1) }
+        /** The `list_files` requests in order, each as its `page` argument (1-based). */
+        fun listPages(from: Int = 0): List<Int?> = net.log.drop(from)
+            .filter { it.body.contains("\"list_files\"") }
+            .map { Regex("\"page\":(\\d+)").find(it.body)?.groupValues?.get(1)?.toInt() }
 
         suspend fun exec(sql: String) = db.useWriterConnection { t -> t.usePrepared(sql) { it.step() } }
 
@@ -98,7 +98,7 @@ class SyncReconcileTest {
 
         assertEquals(SyncOutcome.OK, sync.syncOnce())
 
-        assertEquals(listOf(null, "2", "4"), listCursors(mark), "the sync stopped at a known item")
+        assertEquals(listOf(1, 2, 3), listPages(mark), "the sync stopped at a known item")
         val late = assertNotNull(db.recordingDao().getById(id("late")))
         assertEquals(oldest - 86_400_000L, late.recordedAtMs)
         assertEquals(5, db.recordingDao().knownPlaudIds(accountId).size)
@@ -113,7 +113,7 @@ class SyncReconcileTest {
         // Plaud now lists two new recordings first; the old three would each be a first miss if a guard ran.
         plaud.recordings.clear()
         plaud.recordings += listOf(rec("new1", 1_763_000_000_001L), rec("new2", 1_763_000_000_002L), rec("new3", 1_763_000_000_003L))
-        plaud.failListAtCursor = "2"
+        plaud.failListAtPage = 2
 
         assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
 
@@ -138,14 +138,14 @@ class SyncReconcileTest {
     fun restartAtPageOne() = world {
         plaud.pageSize = 2
         plaud.recordings += (1..5).map { rec("f$it", 1_763_000_000_000L + it) }
-        plaud.failListAtCursor = "2"
+        plaud.failListAtPage = 2
         assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
-        plaud.failListAtCursor = null
+        plaud.failListAtPage = null
         val mark = net.log.size
 
         assertEquals(SyncOutcome.OK, sync.syncOnce())
 
-        assertEquals(listOf(null, "2", "4"), listCursors(mark), "the second sync did not restart at page 1")
+        assertEquals(listOf(1, 2, 3), listPages(mark), "the second sync did not restart at page 1")
         assertEquals(5, db.recordingDao().knownPlaudIds(accountId).size)
         assertNull(sync.lastFailure.value)
         assertNull(db.syncStateDao().get(accountId)?.lastErrorKind, "a complete list clears the error")
@@ -165,11 +165,11 @@ class SyncReconcileTest {
         } finally {
             scope.cancel()
         }
-        assertEquals(listOf<String?>(null), listCursors(), "two list passes ran")
+        assertEquals(listOf<Int?>(1), listPages(), "two list passes ran")
         assertEquals(1, net.log.count { it.body.contains("\"initialize\"") })
         val mark = net.log.size
         assertEquals(SyncOutcome.OK, sync.syncOnce(), "a later call runs again")
-        assertEquals(listOf<String?>(null), listCursors(mark))
+        assertEquals(listOf<Int?>(1), listPages(mark))
     }
 
     /** D-07, C-05: after a sync every not-safe Plaud recording has a QUEUED job; a safe one keeps its DONE job. */
@@ -231,7 +231,7 @@ class SyncReconcileTest {
                 assertEquals("DONE", db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, id(ids[i]))?.state)
             }
 
-            // Per-tool schema lines are asserted in PlaudMcpClientTest.toolSchemasLoggedAsShape (one per tool, 16 here).
+            // Per-tool schema lines are asserted in PlaudMcpClientTest.toolSchemasLoggedAsShape (one per tool, 5 here).
             val notReadyShape = "FACT PLAUD get_file shape: "
             assertEquals(
                 listOf(
@@ -247,10 +247,10 @@ class SyncReconcileTest {
             }
             assertEquals(
                 listOf(
-                    "FACT PLAUD tools: " + FakePlaud.PHASE1_TOOLS.sorted().joinToString(","), // initialize's tools/list (WINDOWS #35)
+                    "FACT PLAUD tools: " + FakePlaud.RESHAPED_TOOLS.sorted().joinToString(","), // initialize's tools/list (WINDOWS #35)
                     "FACT O-2 list_total: 3",
-                    "FACT PAGE limit_accepted: 100",
-                    "FACT O-2 coverage: complete",
+                    "FACT PAGE limit_accepted: 50", // the page_size list_files echoed on page 1
+                    "FACT O-2 coverage: none", // list_files reports no coverage or sources
                     "FACT O-5 etag_plain_md5: yes",
                     "FACT PLAUD audio container: ogg-opus",
                     "FACT PLAUD duration_unit: ms",

@@ -103,12 +103,12 @@ class TracerE2ETest {
     fun noUrlPersisted() = tracer {
         val cells = TABLES.flatMap { db.cells(it) }
         assertTrue(cells.isNotEmpty())
-        for (bad in listOf("X-Amz-Signature", "download_url")) {
+        for (bad in listOf("X-Amz-Signature", "download_url", "presigned_url")) {
             val hits = cells.count { it.contains(bad) }
             assertEquals(0, hits, "a stored value contains $bad")
         }
         val meta = assertNotNull(db.recordingDao().getById(recordingId)?.sourceMetaJson)
-        assertTrue(meta.contains("\"extra\""), "raw item JSON is kept, only download_url removed")
+        assertTrue(meta.contains("\"extra\""), "raw item JSON is kept, only download_url/presigned_url removed")
         for (f in dir.listDirectoryEntries("vault.db*")) {
             assertFalse(Files.readAllBytes(f).decodeToString().contains("X-Amz-Signature"), "DB file bytes carry a URL")
         }
@@ -126,7 +126,7 @@ class TracerE2ETest {
         }
         assertEquals(0, net.s3.authorizationSeen)
         val plaudCalls = log.filter { it.host == FakePlaud.HOST }
-        assertTrue(plaudCalls.size >= 4) // initialize, initialized, get_current_user, list_recordings, get_file
+        assertTrue(plaudCalls.size >= 4) // initialize, initialized, get_current_user, list_files, get_file
         for (r in plaudCalls) assertEquals(listOf("Bearer $TOKEN"), r.headers["Authorization"])
     }
 

@@ -386,7 +386,7 @@ class SyncBannerUiTest {
             assertTrue(tree.contains("Plaud's API changed"))
             assertFalse(tree.contains(SENTINEL_KEY), "the provider's raw text reached the screen")
             assertFalse(w.graph.library.alerts.value.toString().contains(SENTINEL_KEY))
-            assertTrue(w.net.log.any { it.body.contains("list_recordings") })
+            assertTrue(w.net.log.any { it.body.contains("list_files") })
             assertTrue(lines.none { it.contains(SENTINEL_KEY) }, "the provider's raw text reached a log line")
             assertEquals(2, w.graph.library.rows.value.size, "the failed list removed rows")
         } finally {
