@@ -10,6 +10,7 @@ import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SyncStateEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.plaud.PlaudError
 import com.markxailabs.markora.plaud.PlaudListMeta
 import com.markxailabs.markora.plaud.PlaudPage
@@ -47,6 +48,7 @@ class SyncEngine(
     private val db: VaultDatabase,
     private val plaud: PlaudSource,
     private val clock: Clock,
+    private val maxPages: Int = PlaudConstants.MAX_LIST_PAGES,
 ) {
     private val running = AtomicReference<CompletableDeferred<SyncOutcome>?>(null)
     private val _lastFailure = MutableStateFlow<SyncFailure?>(null)
@@ -96,6 +98,7 @@ class SyncEngine(
 
         var cursor: String? = null
         var pages = 0
+        var received = 0
         val seen = LinkedHashSet<String>()
         var firstMeta: PlaudListMeta? = null
         var lastMeta: PlaudListMeta? = null
@@ -103,11 +106,18 @@ class SyncEngine(
             do {
                 val page = plaud.listPage(cursor)
                 savePage(accountId, account.externalUserId, page)
-                pages++
-                page.items.mapTo(seen) { it.fileId }
+                received += page.items.size
+                val before = seen.size
+                page.items.mapTo(seen) { it.fileId } // ids dedupe across pages (C-07)
                 if (firstMeta == null) firstMeta = page.meta
                 lastMeta = page.meta
-                if (page.nextCursor != null && page.nextCursor == cursor) throw PlaudError.ApiChanged("cursor-repeat")
+                // C-07 paging guards (an interrupted list: INCOMPLETE, no guard runs, no row marked). They throw before
+                // `pages` counts this page, so the failure names the page that tripped them.
+                val more = page.nextCursor != null
+                if (more && page.items.isNotEmpty() && seen.size == before) throw PlaudError.ApiChanged("page-repeat")
+                if (more && page.nextCursor == cursor) throw PlaudError.ApiChanged("cursor-repeat")
+                if (more && pages + 1 >= maxPages) throw PlaudError.ApiChanged("page-cap")
+                pages++
                 cursor = page.nextCursor
             } while (cursor != null)
         } catch (e: PlaudError) {
@@ -154,7 +164,10 @@ class SyncEngine(
         AppLog.fact("O-2 list_total", seen.size.toString())
         AppLog.fact("PAGE limit_accepted", firstMeta?.pageSize?.toString() ?: "unreported") // the page_size page 1 echoed
         AppLog.fact("O-2 coverage", coverageKeys(meta))
-        AppLog.event("sync", "outcome" to outcome.name, "seen" to seen.size, "missing" to missing, "pages" to pages)
+        AppLog.event(
+            "sync", "outcome" to outcome.name, "seen" to seen.size, "missing" to missing, "pages" to pages,
+            "duplicates" to (received - seen.size),
+        )
         return outcome
     }
 

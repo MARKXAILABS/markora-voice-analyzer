@@ -20,6 +20,9 @@ object PlaudConstants {
      * is judged against the page_size Plaud ECHOES, never this value (a server may clamp it, C-07).
      */
     const val LIST_PAGE_SIZE = 50
+
+    /** The sync's hard page cap (C-07): more pages than this with a next page still pending is INCOMPLETE (`page-cap`). */
+    const val MAX_LIST_PAGES = 500
     const val JSON_CAP_BYTES = 16 * 1024 * 1024
     const val PENDING_TTL_MS = 600_000L
 

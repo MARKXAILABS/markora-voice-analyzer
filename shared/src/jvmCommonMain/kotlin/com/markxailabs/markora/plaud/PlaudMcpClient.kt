@@ -70,24 +70,47 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     }
 
     /**
-     * C-06 `list_files`: `data`, `page` and `page_size` required; per item `id`, `created_at`, `start_at` (ISO-8601 with
-     * a zone) and `duration` required, `name` null or blank → [UNTITLED]. The recording time is the earlier of
-     * `start_at` and `created_at` (D-10 amendment); the list duration is not stored until its unit is settled
-     * (WINDOWS #41). The list ends only on a page shorter than the ECHOED page_size (C-07).
+     * C-06 `list_files`. Reply: `data` (array of objects, else `data-item`), `page` (equal to the request, else
+     * `page-echo`), `page_size` (integer ≥ 1, else `type:page_size`) all required; more items than the echoed
+     * page_size → `page-overflow`. Items, in this order: `id` (non-blank string), `name` (key required; null or blank →
+     * [UNTITLED]), `created_at` and `start_at` ([timeMs]), `duration` (non-negative integer, never stored until its
+     * unit is settled, WINDOWS #41); missing → `missing:`, wrong type → `type:`, unknown time format → `format:`, never a
+     * default. The recording time is the earlier of `start_at` and `created_at` (D-10 amendment). The list ends only on
+     * a page shorter than the ECHOED page_size (C-07). Page 1 writes the C-01 `time_format` fact BEFORE any check (so a
+     * refused format still leaves its signature) and the `page1` counts after a clean parse: signatures and counts only.
      */
     private fun parseFiles(sc: JsonObject, page: Int): PlaudPage {
-        val data = sc["data"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:data")
-        sc.reqLong("page")
-        val pageSize = sc.reqLong("page_size").toInt()
+        if (page == 1) {
+            val first = (sc["data"] as? JsonArray)?.firstOrNull() as? JsonObject
+            AppLog.fact("PLAUD list_files time_format", "created_at=${rawSignature(first, "created_at")} start_at=${rawSignature(first, "start_at")}")
+        }
+        val data = sc.present("data") as? JsonArray ?: throw PlaudError.ApiChanged("type:data")
+        if ((sc.present("page") as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull != page.toLong()) {
+            throw PlaudError.ApiChanged("page-echo")
+        }
+        val pageSize = (sc.present("page_size") as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            ?.takeIf { it in 1..Int.MAX_VALUE }?.toInt() ?: throw PlaudError.ApiChanged("type:page_size")
+        if (data.size > pageSize) throw PlaudError.ApiChanged("page-overflow")
+        var team = 0
+        val spans = ArrayList<Triple<Long, Long, Long>>(data.size) // start, created, duration: page-1 counts only
         val items = data.map { el ->
             val o = el as? JsonObject ?: throw PlaudError.ApiChanged("data-item")
-            val fileId = o.req("id")
-            val created = o.instantMs("created_at")
-            val start = o.instantMs("start_at")
-            o.reqLong("duration")
+            val fileId = (o.present("id") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+                ?: throw PlaudError.ApiChanged("type:id")
+            val title = when (val n = o.present("name")) {
+                is JsonNull -> UNTITLED
+                is JsonPrimitive -> if (n.isString) n.content.ifBlank { UNTITLED } else throw PlaudError.ApiChanged("type:name")
+                else -> throw PlaudError.ApiChanged("type:name")
+            }
+            val created = o.timeMs("created_at")
+            val start = o.timeMs("start_at")
+            val duration = (o.present("duration") as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 }
+                ?: throw PlaudError.ApiChanged("type:duration")
+            if ((o["is_team_file"] as? JsonPrimitive)?.booleanOrNull == true) team++
+            spans += Triple(start, created, duration)
             PlaudItem(
                 fileId = fileId,
-                title = o.opt("name")?.takeIf { it.isNotBlank() } ?: UNTITLED,
+                title = title,
                 createdAtMs = minOf(start, created),
                 updatedAtMs = null,
                 durationMs = null,
@@ -95,6 +118,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
                 metaJson = stripDownloadUrls(o).toString(),
             )
         }
+        if (page == 1) AppLog.fact("PLAUD list_files page1", page1Counts(spans, team))
         return PlaudPage(
             items = items,
             nextCursor = if (data.size < pageSize) null else (page + 1).toString(),
@@ -102,10 +126,29 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         )
     }
 
-    private fun JsonObject.instantMs(key: String): Long = try {
-        OffsetDateTime.parse(req(key)).toInstant().toEpochMilli()
-    } catch (e: DateTimeParseException) {
-        throw PlaudError.ApiChanged("format:$key")
+    private fun JsonObject.present(key: String): JsonElement = this[key] ?: throw PlaudError.ApiChanged("missing:$key")
+
+    /**
+     * A required time (C-06): a JSON string holding an ISO-8601 instant with `Z` or an offset (fractions allowed), or
+     * all digits: 13 = epoch ms, 10 = epoch s. Anything else, a zone-less local time included, is `format:` (never
+     * guessed as local or UTC); a non-string is `type:`.
+     */
+    private fun JsonObject.timeMs(key: String): Long {
+        val raw = (present(key) as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw PlaudError.ApiChanged("type:$key")
+        if (raw.isNotEmpty() && raw.all { it in '0'..'9' }) {
+            return when (raw.length) {
+                13 -> raw.toLong()
+                10 -> raw.toLong() * 1000
+                else -> throw PlaudError.ApiChanged("format:$key")
+            }
+        }
+        return try {
+            OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+        } catch (e: DateTimeParseException) {
+            throw PlaudError.ApiChanged("format:$key")
+        } catch (e: ArithmeticException) { // an instant past the epoch-ms range
+            throw PlaudError.ApiChanged("format:$key")
+        }
     }
 
     override suspend fun resolveDownload(fileId: String): PlaudDownload = mutex.withLock {
@@ -391,6 +434,40 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
             el.booleanOrNull != null -> "bool"
             el.longOrNull != null -> "int"
             else -> "num"
+        }
+
+        /**
+         * C-01 value signature: each ASCII digit → `9`, each ASCII letter except `T` and `Z` → `a`, each non-ASCII char →
+         * `?`, every other char kept, cut to 40 chars. It shows a format, never a value.
+         */
+        fun signature(raw: String): String = raw.map { c ->
+            when {
+                c in '0'..'9' -> '9'
+                c == 'T' || c == 'Z' -> c
+                c in 'a'..'z' || c in 'A'..'Z' -> 'a'
+                c.code > 127 -> '?'
+                else -> c
+            }
+        }.joinToString("").take(40)
+
+        /** The [signature] of one item's raw primitive, `none` when there is no item or no value. */
+        private fun rawSignature(item: JsonObject?, key: String): String {
+            val p = item?.get(key) as? JsonPrimitive
+            return if (p == null || p is JsonNull) "none" else signature(p.content)
+        }
+
+        /**
+         * C-01 `PLAUD list_files page1` counts over (start, created, duration): the start/created ordering, and how many
+         * spans `created − start` lie within `max(2000 ms, 1 %)` of `duration × 1000` (unit s) or of `duration` (unit ms).
+         */
+        private fun page1Counts(spans: List<Triple<Long, Long, Long>>, team: Int): String {
+            fun near(span: Long, expected: Double) = Math.abs(span - expected) <= maxOf(2000.0, expected / 100)
+            val before = spans.count { (s, c, _) -> s < c }
+            val equal = spans.count { (s, c, _) -> s == c }
+            val asS = spans.count { (s, c, d) -> near(c - s, d * 1000.0) }
+            val asMs = spans.count { (s, c, d) -> near(c - s, d.toDouble()) }
+            return "items=${spans.size} team_files=$team start_before_created=$before start_equals_created=$equal " +
+                "start_after_created=${spans.size - before - equal} span_is_s=$asS span_is_ms=$asMs"
         }
 
         fun JsonObject.opt(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
