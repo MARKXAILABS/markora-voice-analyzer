@@ -198,8 +198,8 @@ class SyncReconcileTest {
     }
 
     /**
-     * C-01 FACT producers: a complete 3-item list and downloads with plain ETags write exactly the PLAUD tools, O-2, PAGE
-     * and O-5 lines; a resumed download writes its Range status (206, or 200 when the server ignores Range). The first
+     * C-01 FACT producers: a complete 3-item list and downloads with plain ETags write exactly the PLAUD tools, list_files
+     * page-1, O-2, PAGE and O-5 lines; a resumed download writes its Range status (206, or 200 when the server ignores Range). The first
      * not-ready `get_file` reply writes its shape once per client (C-01 amendment 2026-12-06); it runs beside the first
      * download, so it is asserted by count and content, not position. No captured line carries a sentinel, a file_id or a title.
      */
@@ -248,6 +248,10 @@ class SyncReconcileTest {
             assertEquals(
                 listOf(
                     "FACT PLAUD tools: " + FakePlaud.RESHAPED_TOOLS.sorted().joinToString(","), // initialize's tools/list (WINDOWS #35)
+                    // list page 1 (C-01 amendment 2026-12-06): the first item's time signatures, then the page's counts
+                    "FACT PLAUD list_files time_format: created_at=9999-99-99T99:99:99Z start_at=9999-99-99T99:99:99Z",
+                    "FACT PLAUD list_files page1: items=3 team_files=0 start_before_created=3 start_equals_created=0 " +
+                        "start_after_created=0 span_is_s=0 span_is_ms=3",
                     "FACT O-2 list_total: 3",
                     "FACT PAGE limit_accepted: 50", // the page_size list_files echoed on page 1
                     "FACT O-2 coverage: none", // list_files reports no coverage or sources
