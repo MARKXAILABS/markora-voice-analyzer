@@ -395,8 +395,9 @@ class PlaudMcpClientTest {
     }
 
     /**
-     * D-14 layer 1: the client takes only the PlaudTool enum (no String tool name anywhere in its API), and every tool
-     * the fake ever saw named is one of the four read-only enum names.
+     * D-14 layer 1: the client takes only the PlaudTool enum (no String tool name anywhere in its API), every tool it
+     * calls is a read-only enum tool, and it never calls get_note or get_transcript (D-14 amendment 2026-12-06). The
+     * exact enum list is pinned by HttpGuardTest.
      */
     @Test
     fun readOnlyEnum() = world {
@@ -405,18 +406,15 @@ class PlaudMcpClientTest {
         client.account()
         client.listPage(null)
         client.resolveDownload("f1")
-        client.listFolders()
-        plaud.toolNames = FakePlaud.RESHAPED_TOOLS // the WINDOWS #35 probe exercises LIST_FILES and GET_FILE
-        val probing = PlaudMcpClient(HttpClients(net.engine), StaticPlaudAuth(TOKEN))
-        probing.account()
-        assertFailsWith<PlaudError.ToolMissing> { probing.listPage(null) }
         val named = mcp().mapNotNull { Regex("\"name\":\"([a-z_]+)\"").find(it.body)?.takeIf { _ -> it.body.contains("tools/call") }?.groupValues?.get(1) }.toSet()
-        assertEquals(PlaudTool.entries.map { it.wireName }.toSet(), named)
+        assertTrue(named.isNotEmpty(), "control: tool calls were captured")
+        assertTrue(PlaudTool.entries.map { it.wireName }.containsAll(named), "a tool outside the enum was called: $named")
+        assertTrue("get_note" !in named && "get_transcript" !in named, "a content tool was called: $named")
         for (t in PlaudTool.entries) assertTrue(t.wireName.startsWith("get_") || t.wireName.startsWith("list_"), "${t.wireName} is not a read tool")
 
         val cls = PlaudMcpClient::class.java
         val api = cls.declaredMethods.filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic }.map { it.name }.toSet()
-        assertEquals(setOf("account", "listPage", "resolveDownload", "listFolders"), api)
+        assertEquals(setOf("account", "listPage", "resolveDownload"), api)
         val callers = cls.declaredMethods.filter { it.name.startsWith("callTool") }
         assertTrue(callers.isNotEmpty())
         for (m in callers) assertEquals(PlaudTool::class.java, m.parameterTypes.first(), "callTool takes the enum")
