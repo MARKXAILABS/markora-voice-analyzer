@@ -76,12 +76,12 @@ Requirement-level rows seeded from RESEARCH; plans add `{plan}-{task}` rows as t
 | 02-10-T1 | 02-10 | 5 | SYNC-01, SYNC-05 | T-02-10-* | Zero list with known recordings → nothing changes → lasting banner ... | tracer e2e | `<automated>` at 02-10-PLAN.md line 118 | ❌ W0 | ⬜ pending |
 | 02-10-T2 | 02-10 | 5 | SYNC-01, SYNC-05 | T-02-10-* | Full guard set, page reconcile, counts as queries, sync strip and S... | auto | `<automated>` at 02-10-PLAN.md line 149 | ❌ W0 | ⬜ pending |
 | 02-10-T3 | 02-10 | 5 | SYNC-01, SYNC-05 | T-02-10-* | MCP hardening (SSE, drift, caps, tool errors) and the Plaud folder ... | auto | `<automated>` at 02-10-PLAN.md line 174 | ❌ W0 | ⬜ pending |
-| 02-11-T1 | 02-11 | 5 | SYNC-01, SYNC-04, SET-01 | T-02-11-* | Mac host wired end to end — DesktopPlatform → AppGraph → Keychain +... | tracer e2e | `<automated>` at 02-11-PLAN.md line 113 | ❌ W0 | ⬜ pending |
-| 02-11-T2 | 02-11 | 5 | SYNC-01, SYNC-04, SET-01 | T-02-11-* | Mac chrome — tray on close, 30-minute timer, File menu and drag ove... | auto | `<automated>` at 02-11-PLAN.md line 146 | ❌ W0 | ⬜ pending |
-| 02-11-T3 | 02-11 | 5 | SYNC-01, SYNC-04, SET-01 | T-02-11-* | Real Plaud account on the packaged Mac app — connect, sync, downloa... | device/account (manual) + gate | `<automated>` at 02-11-PLAN.md line 171 | ❌ W0 | ⬜ pending |
+| 02-11-T1 | 02-11 | 5 | SYNC-01, SYNC-04, SET-01 | T-02-11-* | Mac host wired end to end — DesktopPlatform → AppGraph → Keychain +... | tracer e2e | `<automated>` at 02-11-PLAN.md line 115 | ❌ W0 | ⬜ pending |
+| 02-11-T2 | 02-11 | 5 | SYNC-01, SYNC-04, SET-01 | T-02-11-* | Mac chrome — tray on close, 30-minute timer, File menu and drag ove... | auto | `<automated>` at 02-11-PLAN.md line 148 | ❌ W0 | ⬜ pending |
+| 02-11-T3 | 02-11 | 5 | SYNC-01, SYNC-04, SET-01 | T-02-11-* | Real Plaud account on the packaged Mac app — connect, sync, downloa... | device/account (manual) + gate | `<automated>` at 02-11-PLAN.md line 174 | ❌ W0 | ⬜ pending |
 | 02-12-T1 | 02-12 | 5 | SYNC-01, SYNC-04, SET-01, UI-02 | T-02-12-* | Android host wired end to end — Application graph, Keystore, Custom... | tracer e2e | `<automated>` at 02-12-PLAN.md line 116 | ❌ W0 | ⬜ pending |
 | 02-12-T2 | 02-12 | 5 | SYNC-01, SYNC-04, SET-01, UI-02 | T-02-12-* | Backup exclusion and the periodic wake worker | auto | `<automated>` at 02-12-PLAN.md line 147 | ❌ W0 | ⬜ pending |
-| 02-12-T3 | 02-12 | 5 | SYNC-01, SYNC-04, SET-01, UI-02 | T-02-12-* | Operator's Fold — device suites, real Plaud end to end, fold mid-pl... | device/account (manual) + gate | `<automated>` at 02-12-PLAN.md line 174 | ❌ W0 | ⬜ pending |
+| 02-12-T3 | 02-12 | 5 | SYNC-01, SYNC-04, SET-01, UI-02 | T-02-12-* | Operator's Fold — device suites, real Plaud end to end, fold mid-pl... | device/account (manual) + gate | `<automated>` at 02-12-PLAN.md line 175 | ❌ W0 | ⬜ pending |
 | 02-13-T1 | 02-13 | 6 | UI-02 | T-02-13-* | One sort/filter choice flows end to end — prefs → controller → pure... | tracer e2e | `<automated>` at 02-13-PLAN.md line 128 | ❌ W0 | ⬜ pending |
 | 02-13-T2 | 02-13 | 6 | UI-02 | T-02-13-* | Calendar month grid and the filters surface | auto | `<automated>` at 02-13-PLAN.md line 152 | ❌ W0 | ⬜ pending |
 | 02-13-T3 | 02-13 | 6 | UI-02 | T-02-13-* | Flat folders (create, rename, undoable delete, move) and recording ... | auto | `<automated>` at 02-13-PLAN.md line 180 | ❌ W0 | ⬜ pending |
@@ -102,6 +102,16 @@ Requirement-level rows seeded from RESEARCH; plans add `{plan}-{task}` rows as t
 | 02-20-T1 | 02-20 | 4 | SYNC-01, SET-01 | T-02-20-* | auth loss end to end — refresh invalid_grant → NEEDS_RECONNECT aler... | tracer e2e | `<automated>` at 02-20-PLAN.md line 113 | ❌ W0 | ⬜ pending |
 | 02-20-T2 | 02-20 | 4 | SYNC-01, SET-01 | T-02-20-* | App(content) entry and the two host call sites | auto | `<automated>` at 02-20-PLAN.md line 147 | ❌ W0 | ⬜ pending |
 | 02-20-T3 | 02-20 | 4 | SYNC-01, SET-01 | T-02-20-* | full-graph privacy sweep and the evidence helpers with their CI sel... | auto | `<automated>` at 02-20-PLAN.md line 181 | ❌ W0 | ⬜ pending |
+| 02-21-T1 | 02-21 | 1 | SYNC-01, SYNC-02, UI-02 | T-02-21-* | sync without the folder mirror; legacy PLAUD rows and user moves survive sync | tracer e2e | `<automated>` at 02-21-PLAN.md line 107 | ❌ W0 | ⬜ pending |
+| 02-21-T2 | 02-21 | 1 | SYNC-01, SYNC-02, UI-02 | T-02-21-* | dead folder API deleted; readOnlyEnum: tools called ⊆ enum, never get_note/get_transcript | auto | `<automated>` at 02-21-PLAN.md line 144 | ❌ W0 | ⬜ pending |
+| 02-21-T3 | 02-21 | 1 | SYNC-01, SYNC-02, UI-02 | T-02-21-* | WINDOWS #35 probe retired; TOOL_MISSING gate and redacted error_text kept | auto | `<automated>` at 02-21-PLAN.md line 174 | ❌ W0 | ⬜ pending |
+| 02-22-T1 | 02-22 | 2 | SYNC-01, SYNC-02 | T-02-22-* | download through get_file presigned_url end to end | tracer e2e | `<automated>` at 02-22-PLAN.md line 100 | ❌ W0 | ⬜ pending |
+| 02-22-T2 | 02-22 | 2 | SYNC-01, SYNC-02 | T-02-22-* | duration verified in either unit; container and duration_unit facts; zip never committed | auto | `<automated>` at 02-22-PLAN.md line 140 | ❌ W0 | ⬜ pending |
+| 02-22-T3 | 02-22 | 2 | SYNC-01, SYNC-02 | T-02-22-* | get_file id echo, not-ready wait, typed fields, presigned URL never leaks | auto | `<automated>` at 02-22-PLAN.md line 175 | ❌ W0 | ⬜ pending |
+| 02-23-T1 | 02-23 | 3 | SYNC-01, SYNC-02, SYNC-05 | T-02-23-* | list through list_files end to end incl. a clamped page size | tracer e2e | `<automated>` at 02-23-PLAN.md line 119 | ❌ W0 | ⬜ pending |
+| 02-23-T2 | 02-23 | 3 | SYNC-01, SYNC-02, SYNC-05 | T-02-23-* | page overflow/echo/repeat/cap, dedupe, typed fields, time formats, value-free page-1 facts | auto | `<automated>` at 02-23-PLAN.md line 161 | ❌ W0 | ⬜ pending |
+| 02-24-T1 | 02-24 | 4 | SYNC-01, SYNC-02 | T-02-24-* | read-only enum = the five live tools; old tool names purged from main source | tracer e2e | `<automated>` at 02-24-PLAN.md line 81 | ❌ W0 | ⬜ pending |
+| 02-24-T2 | 02-24 | 4 | SYNC-01, SYNC-02 | T-02-24-* | full shared + desktop JVM suites green on the final enum; FakePlaud clean; WINDOWS #39 fixed, #35/#38/#41 open | auto | `<automated>` at 02-24-PLAN.md line 105 | ❌ W0 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 

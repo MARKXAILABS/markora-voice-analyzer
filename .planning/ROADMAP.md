@@ -109,13 +109,14 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: 15/20 plans executed
+**Plans**: 15/24 plans executed
 
 Plans:
 **Wave 1**
 
 - [x] 02-01-PLAN.md — Tracer spine on fakes: list → job → download → verified vault → safe; schema v1 export and freeze gate (W1)
 - [x] 02-02-PLAN.md — Shared visual language: AppTheme, glyphs, quiet buttons, state language (W1)
+- [ ] 02-21-PLAN.md — Plaud remap 1/4 (gap closure): retire the folder mirror (folders local-only, D-23 amendment) and the WINDOWS #35 probe (W1)
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
@@ -124,15 +125,18 @@ Plans:
 - [x] 02-05-PLAN.md — Mac playback behind the frozen Player interface and the shared player bar (W2)
 - [x] 02-06-PLAN.md — The one importer: magic-byte sniff, test-decode refusal, copy into vault, dedupe (W2)
 - [x] 02-07-PLAN.md — Provider keys: secure storage, last-4, zero-spend key test, Settings column (W2)
+- [ ] 02-22-PLAN.md — Plaud remap 2/4 (gap closure): download through get_file presigned_url; unit-agnostic duration verify; container and duration-unit facts (W2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
 - [x] 02-08-PLAN.md — App assembly: AppGraph (+ engine-less create), controllers over one Room Flow, adaptive list-detail shell, host compile proof (W3)
 - [x] 02-09-PLAN.md — Android playback: Media3 in a MediaSessionService, Android test-decode (W3)
+- [ ] 02-23-PLAN.md — Plaud remap 3/4 (gap closure): list_files paging (echoed page size, cap, dedupe), live required fields and time formats, value-free page-1 facts (W3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
 - [x] 02-20-PLAN.md — Account and privacy layer: Plaud connect/disconnect, auth loss never silent, PLAY fact, App(content), full-graph privacy sweep, evidence helpers (W4)
+- [ ] 02-24-PLAN.md — Plaud remap 4/4 (gap closure): final five-tool read-only enum, old names purged, full JVM suites green, WINDOWS #39 fixed; 02-11/02-12/02-16/02-18 depend on it (W4)
 
 **Wave 5** *(blocked on Wave 4 completion)*
 

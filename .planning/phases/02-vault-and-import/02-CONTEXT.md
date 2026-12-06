@@ -43,6 +43,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
   - Tools come only from a fixed read-only enum. Phase 2 uses `get_current_user`, `list_recordings` (page size 100) and `get_recording`.
   - A `schema_version` jump, a missing required field or a parse failure produces a visible "Plaud API changed" or "sync error" state, never "0 recordings".
   - Rejected: the MCP Kotlin SDK (extra surface for 3 calls).
+  - *Amendment 2026-12-06 (gap closure 02-21..02-24; WINDOWS #35, #38, #39; `02-GAP-PLAUD-RESHAPE.md`):* Plaud reshaped its MCP server; `list_recordings`, `get_recording` and `list_folder` no longer exist. Phase 2 now uses `get_current_user`, `list_files` (`page` 1-based, `page_size` 50 sent explicitly; the list ends on a page shorter than the echoed `page_size`; hard cap 500 pages) and `get_file` (`presigned_url`). `list_files` has no `schema_version`, so the drift check is the required-field and format checks of C-06; each still fails loudly as "Plaud API changed", never "0 recordings". The client and the MCP SDK decision are unchanged.
 - **D-04 — Triggers.**
   - Sync runs on app open, on "Sync now", and every 30 min: on Android via WorkManager, and on the Mac while the app runs.
   - Closing the Mac window hides the app to a menu-bar (Tray) icon, and sync continues. Quit stops everything, which is safe because Plaud keeps the audio. Settings says so.
@@ -77,7 +78,9 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
 
     A crash can only make a recording look not-safe, never falsely safe.
   - SHA-256 and MD5 are computed in one pass. MD5 is stored for Phase 5 Drive.
+  - *Amendment 2026-12-06 (02-22, WINDOWS #35):* the fresh presigned URL now comes from `get_file{file_id}` → `presigned_url` (no expiry field; a 403 re-fetches through `get_file` exactly as before). A null or empty `presigned_url` is "Plaud not ready" and WAITs. The reply's `id` must equal the requested id, so bytes are never stored under the wrong recording.
 - **D-08 — Plaud artifacts.** Plaud's TRANSCRIPT/SUMMARY/OUTLINE/MARK_MEMO are not fetched. Only `plaudContentTypes` (which ones exist) is stored, at no extra calls. Revisit in Phase 3 or 4.
+  - *Amendment 2026-12-06 (02-23):* `list_files` carries no content types, so `plaudContentTypes` and the list-time `audioVariant` stay null (no reader exists). `get_note` and `get_transcript` stay in the read-only enum and are never called in Phase 2; Plaud's own diarized transcript is a Phase 3 option.
 - **D-09 — Identity and dedupe.** Recording ids are derived from the source, so both devices produce the same id and Phase 8 needs no remapping: UUIDv8 built from SHA-256 of `plaud:<externalUserId>/<file_id>`, `file:<sha256>` or `drive:<driveFileId>`. Other rows use `Uuid.generateV7()` (stdlib 2.4.21, confirmed by the data architect).
   - Importing audio already in the library creates no row and tells the user.
   - A Plaud recording whose bytes equal an existing one is kept with `duplicateOfId` and hidden by default.
@@ -86,6 +89,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
   - Stored from Plaud: title, `created_at_ms` (as recordedAt, the date the Plaud app shows), duration, version and node id.
   - These are stored apart from user-editable fields, with per-field provenance, so sync never overwrites a user edit.
   - Once a recording is safe, the locally measured duration wins.
+  - *Amendment 2026-12-06 (02-23):* `list_files` gives `start_at` and `created_at` (format and meaning not documented). recordedAt = the earlier of the two, which is the recording time under either reading, since any upload or processing time comes later; `FACT PLAUD list_files time_format` and `page1` record the live format and the order. A time with no zone is refused as "API changed", never read as local or UTC. The list `duration` unit (ms or s) is unknown, so the list-time duration is not stored (WINDOWS #41); the measured duration shows once the recording is safe.
 - **D-11 — Fallback.** Define the `PlaudSource` interface now (list, resolve download, account identity, typed errors). Build NO v4 code and NO stub.
   - *Divergence:* the spine said no interface (YAGNI); sync said interface. **Interface wins on precedent:** STATE.md:67 ("v4 web API as fallback behind one `PlaudSource`") and SYNC-01 ("behind the same interface").
   - `tools/plaud-probe/` is deleted once the Kotlin client passes the real-account run on both devices (P1 D-27).
@@ -107,6 +111,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
     - S3 ETag MD5 matches when it is a plain MD5 (O-5);
     - for Ogg, every page CRC passes and the stream ends with an EOS page;
     - for Plaud downloads, duration is within max(1 s, 0.5%) of the API duration. G1 showed an exact match; the spine required this check and the data architect omitted it. Kept: it catches truncation for free.
+    - *Amendment 2026-12-06 (02-22, WINDOWS #41):* `get_file`'s `duration` has no documented unit. A wrong-unit guess would quarantine every Plaud download as damaged, so the check accepts the measured duration when it matches the raw value as ms OR as s, within max(1 s, 0.5% of the measured duration), and rejects it when it matches neither. `FACT PLAUD duration_unit` records which unit matched; pinning one unit is a change only after that fact is captured.
   - A second download for comparison is rejected: re-downloads are byte-identical (G1).
   - A startup check demotes missing or wrong-size files to `localLostAtMs`.
   - Every state shows an icon plus a word, never colour alone (measured-interface).
@@ -116,6 +121,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
      - VaultStore has no delete verb. The single discard function is limited to `staging/*.part`.
      - Committed files are made read-only. A corrupt copy is quarantined, not overwritten.
      - The Plaud client can call only read-only enum tools (all 16 exposed tools are read-only, G1:44).
+     - *Amendment 2026-12-06 (02-24, closes WINDOWS #39):* Plaud's live `tools/list` now offers 5 tools, all read-only. The enum is exactly those five: `get_current_user`, `list_files`, `get_file`, `get_note`, `get_transcript`. `HttpGuardTest.plaudToolEnumIsReadOnly` pins the list; `PlaudMcpClientTest.readOnlyEnum` checks that only enum tools are called and that `get_note`/`get_transcript` never are in Phase 2.
   2. **Runtime guards.**
      - The one HTTP client factory refuses DELETE and Drive trash/delete requests.
      - DB triggers block DELETE on `recording`/`audio_blob`, any change to a stored hash, and un-setting a safe recording's audio.
@@ -175,6 +181,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
 
 - **D-23 — Folders.** Folders are flat, with one folder per recording. Plaud folders are mirrored via `list_folder`, and a user's move always wins over sync. Manual imports land in Unfiled. Smart views are filters. Deleting a folder is undoable and never touches audio.
   - *Divergence:* sync said not to mirror Plaud folders in Phase 2; the spine and platform said mirror. **Mirror wins:** UI-02 requires folders, and Plaud's are the user's existing structure.
+  - *Amendment 2026-12-06 (02-21, deviation WINDOWS #40):* Plaud's reshaped server has no folder tool, so the mirror is retired: sync writes no folder row and no recording folder. **Folders are local-only.** UI-02 still holds through user folders (create, rename, move, delete with undo). Existing Plaud folder rows are kept, never deleted, and stay non-renamable. Mirroring returns only if Plaud offers a folder tool again; that would need a new decision.
 - **D-24 — Views.**
   - The default is a timeline grouped by day, newest first. A month calendar shows a count on each day; tapping a day filters the list.
   - Sort by recorded date, added date, duration or title. Filter by source, safe state, folder or date range.
@@ -377,4 +384,9 @@ Device evidence:
 Exit gate — CLEAN — 2026-12-05 — corpus aaa94bc — checker PASSED after 3 iterations + targeted re-check 3b (it1 spot-check not accepted; it2 12 BLOCKER / 15 WARNING → one planner revision; it3 3 BLOCKER / 4 WARNING → orchestrator fixes; it3b 0 / 0; log in 02-CHECKER-ISSUES.md) — lint OK (hard 0, 439,679 of 1,048,576 B, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0) · step0 PASS 0 / expected-RED FAIL 53 (all pre-execution `MISSING:` guards) / SKIPPED 0 · consumers 0 precise, 0 uncovered (run with --tests '.:**/*Test.kt' --tests '.:**/test_*.py') · decision coverage 32/32
 Token census (T7, tokcensus.py --session 4d45c0d8): this plan-phase session 26.6M OIE — main 3.9M (109 calls), 13 agents 22.7M (gsd-planner 16.5M over 452 calls, incl. the revision; 8 plan-checker runs 4.5M). Fleet-wide since 2026-12-05: cache-read 63%, calls at 300–600K context 22%, full-context re-writes gap<5m 4.5M.
 plans_sha256 = 60ad289c0bd1489f781859f0e3adae66f7a8ad8e3ff2bb57f42b4a1d55a4c856
+EXIT_GATE_CLEAN = true
+
+Exit gate — CLEAN — 2026-12-06 — gap closure 02-21..02-24 (Plaud MCP reshape, WINDOWS #35/#38/#39/#40/#41) — checker (opus) PASSED at iteration 2: it1 1 BLOCKER / 3 WARNING (02-21 T2 grep matched upsertPlaudFields; prose-only block on 02-11/12/16/18 with two dependency cycles; scope; unverified Android legacy rows) → one planner revision (anchored -e greps, gap plans re-waved 1–4 with no edges onto executed plans, 02-24 split out, 02-11/12/16/18 depend on 02-24, 02-12 step 0 legacy-row count); it2 0 BLOCKER / 1 WARNING (stale gate hash, closed by this entry) / 2 INFO (scope advisory; pre-phase-2 schema note added to 02-12 step 0 by the orchestrator) — lint OK (hard 0, 210,668 of 1,048,576 B live, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0, UNSTABLE-CITE 1 pre-existing in 02-11) · step0 PASS 3 / expected-RED FAIL 19 (gap plans: pre-execution `MISSING:` guards; blocked plans: operator evidence absent) / SKIPPED 0 / SKIPPED-EXECUTED 41 · consumers 1 precise, 0 uncovered (--tests '.:**/*Test.kt' --tests '.:**/test_*.py') · verify-command-paths 0/0 and verify-failure-directions 0/0 over 62 commands
+Token census (T7, tokcensus.py --session a95c0775, whole execute session to date): 80.9M — main 15.5M (483 calls), 26 agents 65.4M; this gap planning: gsd-planner 8.4M (245 calls, incl. the revision), gsd-plan-checker 1.1M (44 calls, both iterations).
+plans_sha256 = bb33ed28ffa8c13ef98705a8528fca3e32eb58d122957946bbe6d52e027df0ba
 EXIT_GATE_CLEAN = true
