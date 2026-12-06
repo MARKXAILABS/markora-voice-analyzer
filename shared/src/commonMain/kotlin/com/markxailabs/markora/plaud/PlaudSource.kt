@@ -7,7 +7,10 @@ package com.markxailabs.markora.plaud
 interface PlaudSource {
     suspend fun account(): PlaudAccount
 
-    /** One `list_recordings` page of `LIST_PAGE_SIZE`; [cursor] null = first page. */
+    /**
+     * One list page; [cursor] is an opaque source token, null = first page. For `list_files` it is the page number and
+     * [PlaudPage.nextCursor] is null only on a page shorter than the echoed page_size (C-06, C-07).
+     */
     suspend fun listPage(cursor: String?): PlaudPage
 
     /** A fresh presigned URL for [fileId]'s audio. The URL is held in memory only: never persisted or logged. */
@@ -19,17 +22,20 @@ data class PlaudAccount(val externalUserId: String, val region: String?)
 data class PlaudPage(val items: List<PlaudItem>, val nextCursor: String?, val meta: PlaudListMeta)
 
 /**
- * Raw `schema_version`, `coverage` and `sources` of a page (stored per sync, D-06). [totalCount] is the list's
- * own `total` when Plaud reports one (optional; the MISMATCH check runs only then, C-07).
+ * Raw `schema_version`, `coverage` and `sources` of a page when a source reports them (stored per sync, D-06;
+ * `list_files` reports none, so all three are null). [totalCount] is the list's own `total` when Plaud reports one
+ * (optional; the MISMATCH check runs only then, C-07). [pageSize] is the page_size the source echoed (C-06), the
+ * size the end of the list is judged against; null when a source gives none.
  */
 data class PlaudListMeta(
-    val schemaVersion: String,
+    val schemaVersion: String?,
     val coverageJson: String?,
     val sourcesJson: String?,
     val totalCount: Int? = null,
+    val pageSize: Int? = null,
 )
 
-/** One listed recording. [metaJson] is the raw item with every `download_url` removed. */
+/** One listed recording. [metaJson] is the raw item with every `download_url` and `presigned_url` removed. */
 data class PlaudItem(
     val fileId: String,
     val title: String,

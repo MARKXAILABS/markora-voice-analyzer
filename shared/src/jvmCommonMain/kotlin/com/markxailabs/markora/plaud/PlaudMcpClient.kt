@@ -30,13 +30,15 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 
 /**
  * Hand-written MCP client over streamable HTTP (D-03, C-06): JSON-RPC 2.0 POSTs to `/mcp`, replies in
  * `application/json` or `text/event-stream`, `Mcp-Session-Id` echoed, `MCP-Protocol-Version` after
  * initialize, one retry after a 401 through [PlaudAuth.refreshAfter401]. Initialize runs once per sync
  * (each [account] call, which `syncOnce` makes first) and lazily before a job's first call.
- * A missing required field, an unknown `schema_version` major, an oversized or unparsable reply → ApiChanged:
+ * A missing required field, an oversized or unparsable reply → ApiChanged:
  * never "0 recordings".
  */
 class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth) : PlaudSource {
@@ -55,37 +57,55 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         parsing(PlaudTool.GET_CURRENT_USER, sc) { PlaudAccount(externalUserId = sc.req("id"), region = sc.opt("region")) }
     }
 
+    /** `list_files{page, page_size}` (C-06): the cursor is our own page number; page 1 when null. */
     override suspend fun listPage(cursor: String?): PlaudPage = mutex.withLock {
         if (!initialized) initialize()
-        val sc = callTool(PlaudTool.LIST_RECORDINGS, buildJsonObject {
-            put("limit", PlaudConstants.LIST_PAGE_SIZE)
-            if (cursor != null) put("cursor", cursor)
+        // Our own token, never a value from Plaud.
+        val page = if (cursor == null) 1 else requireNotNull(cursor.toIntOrNull()?.takeIf { it >= 1 }) { "list cursor" }
+        val sc = callTool(PlaudTool.LIST_FILES, buildJsonObject {
+            put("page", page)
+            put("page_size", PlaudConstants.LIST_PAGE_SIZE)
         })
-        parsing(PlaudTool.LIST_RECORDINGS, sc) { parsePage(sc) }
+        parsing(PlaudTool.LIST_FILES, sc) { parseFiles(sc, page) }
     }
 
-    private fun parsePage(sc: JsonObject): PlaudPage {
-        val schema = sc.req("schema_version")
-        if (schema.substringBefore('.') != PlaudConstants.SCHEMA_MAJOR) throw PlaudError.ApiChanged("schema_version")
-        val recordings = sc["recordings"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:recordings")
-        val items = recordings.map { el ->
-            val o = el as? JsonObject ?: throw PlaudError.ApiChanged("recordings-item")
+    /**
+     * C-06 `list_files`: `data`, `page` and `page_size` required; per item `id`, `created_at`, `start_at` (ISO-8601 with
+     * a zone) and `duration` required, `name` null or blank → [UNTITLED]. The recording time is the earlier of
+     * `start_at` and `created_at` (D-10 amendment); the list duration is not stored until its unit is settled
+     * (WINDOWS #41). The list ends only on a page shorter than the ECHOED page_size (C-07).
+     */
+    private fun parseFiles(sc: JsonObject, page: Int): PlaudPage {
+        val data = sc["data"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:data")
+        sc.reqLong("page")
+        val pageSize = sc.reqLong("page_size").toInt()
+        val items = data.map { el ->
+            val o = el as? JsonObject ?: throw PlaudError.ApiChanged("data-item")
+            val fileId = o.req("id")
+            val created = o.instantMs("created_at")
+            val start = o.instantMs("start_at")
+            o.reqLong("duration")
             PlaudItem(
-                fileId = o.req("file_id"),
-                title = o.opt("name") ?: o.opt("title") ?: UNTITLED,
-                createdAtMs = o.reqLong("created_at_ms"),
-                updatedAtMs = o.optLong("updated_at_ms"),
-                durationMs = o.optLong("duration_ms"),
-                contentTypes = (o["content_types"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                    ?: emptyList(),
+                fileId = fileId,
+                title = o.opt("name")?.takeIf { it.isNotBlank() } ?: UNTITLED,
+                createdAtMs = minOf(start, created),
+                updatedAtMs = null,
+                durationMs = null,
+                contentTypes = emptyList(),
                 metaJson = stripDownloadUrls(o).toString(),
             )
         }
         return PlaudPage(
             items = items,
-            nextCursor = sc.opt("next_cursor")?.takeIf { it.isNotEmpty() },
-            meta = PlaudListMeta(schema, sc["coverage"]?.toString(), sc["sources"]?.toString(), sc.optCount("total")),
+            nextCursor = if (data.size < pageSize) null else (page + 1).toString(),
+            meta = PlaudListMeta(null, null, null, sc.optCount("total"), pageSize),
         )
+    }
+
+    private fun JsonObject.instantMs(key: String): Long = try {
+        OffsetDateTime.parse(req(key)).toInstant().toEpochMilli()
+    } catch (e: DateTimeParseException) {
+        throw PlaudError.ApiChanged("format:$key")
     }
 
     override suspend fun resolveDownload(fileId: String): PlaudDownload = mutex.withLock {
@@ -396,9 +416,9 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
             it.toInt()
         }
 
-        /** Removes every `download_url` key at any depth (T-02-01-1: the presigned URL is never persisted). */
+        /** Removes every `download_url` and `presigned_url` key at any depth (T-02-01-1: a presigned URL is never persisted). */
         fun stripDownloadUrls(el: JsonElement): JsonElement = when (el) {
-            is JsonObject -> JsonObject(el.filterKeys { it != "download_url" }.mapValues { stripDownloadUrls(it.value) })
+            is JsonObject -> JsonObject(el.filterKeys { it != "download_url" && it != "presigned_url" }.mapValues { stripDownloadUrls(it.value) })
             is JsonArray -> JsonArray(el.map { stripDownloadUrls(it) })
             else -> el
         }

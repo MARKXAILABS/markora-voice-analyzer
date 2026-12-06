@@ -10,7 +10,6 @@ import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SyncStateEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobKind
-import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.plaud.PlaudError
 import com.markxailabs.markora.plaud.PlaudListMeta
 import com.markxailabs.markora.plaud.PlaudPage
@@ -39,8 +38,8 @@ data class SyncFailure(val errorKind: String, val page: Int)
 /**
  * One Plaud sync (C-07, D-05, D-06): bind the account (a different Plaud account stops before any write), list
  * page by page (never stopping at a known item), and after EACH page upsert its items and enqueue a DOWNLOAD_AUDIO
- * job for every not-safe recording. No cursor is stored: a crash restarts at page 1. Only a complete list (last
- * page without `next_cursor`) is authoritative: then [SyncGuards] decides, in one transaction with the
+ * job for every not-safe recording. No cursor is stored: a crash restarts at page 1. Only a complete list (the source
+ * gave no next page: for `list_files`, a page shorter than its echoed page_size) is authoritative: then [SyncGuards] decides, in one transaction with the
  * `sync_state` write, whether the miss counters move. An interrupted list writes INCOMPLETE and marks nothing.
  * Single-flight: a call made while one runs joins it and gets the same outcome (one list pass).
  */
@@ -153,7 +152,7 @@ class SyncEngine(
         _lastFailure.value = null
         // C-01 FACT producers: counts and key NAMES only, never a value, id or title.
         AppLog.fact("O-2 list_total", seen.size.toString())
-        AppLog.fact("PAGE limit_accepted", PlaudConstants.LIST_PAGE_SIZE.toString()) // page 1 came back with no tool error
+        AppLog.fact("PAGE limit_accepted", firstMeta?.pageSize?.toString() ?: "unreported") // the page_size page 1 echoed
         AppLog.fact("O-2 coverage", coverageKeys(meta))
         AppLog.event("sync", "outcome" to outcome.name, "seen" to seen.size, "missing" to missing, "pages" to pages)
         return outcome
@@ -248,7 +247,7 @@ class SyncEngine(
          */
         fun metaJson(meta: PlaudListMeta, seen: Int, missing: Int): String = JsonObject(
             buildMap {
-                put("schema_version", JsonPrimitive(meta.schemaVersion))
+                meta.schemaVersion?.let { put("schema_version", JsonPrimitive(it)) }
                 meta.coverageJson?.let { put("coverage", Json.parseToJsonElement(it)) }
                 meta.sourcesJson?.let { put("sources", Json.parseToJsonElement(it)) }
                 put("seen", JsonPrimitive(seen))
