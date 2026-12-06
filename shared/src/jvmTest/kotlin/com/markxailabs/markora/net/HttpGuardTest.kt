@@ -116,7 +116,7 @@ class HttpGuardTest {
     fun plaudToolEnumIsReadOnly() {
         assertEquals(
             // + list_files/get_file: WINDOWS #35 reshaped-server probe only (deviation WINDOWS #39); still read tools.
-            listOf("get_current_user", "list_recordings", "get_recording", "list_folder", "list_files", "get_file"),
+            listOf("get_current_user", "list_recordings", "get_recording", "list_folder", "list_files", "get_file", "get_note", "get_transcript"),
             PlaudTool.entries.map { it.wireName },
         )
     }
