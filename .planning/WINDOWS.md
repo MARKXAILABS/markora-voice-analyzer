@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 24
+open_count: 25
 waived_count: 0
 fixed_count: 18
-total_count: 42
-last_updated: 2026-12-06T13:46:24.585Z
+total_count: 43
+last_updated: 2026-12-06T18:40:10.724Z
 ---
 
 # Broken Windows Ledger
@@ -57,6 +57,7 @@ last_updated: 2026-12-06T13:46:24.585Z
 | 40 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt | 160 | D-23 deviation (gap closure 02-21, 2026-12-06): Plaud's reshaped MCP server has no folder tool (list_folder gone, WINDOWS #35), so the Plaud folder mirror is retired: sync writes no folder row and no recording folderId. Folders are local-only (USER); existing PLAUD rows are kept (no delete) and stay non-renamable. Recorded as a dated amendment under D-23 in 02-CONTEXT.md and in C-07. Close when 02-21 is merged green in CI; re-open only if Plaud offers a folder tool again (a new decision). | open |  | 2026-12-06T10:06:31.204Z |  |
 | 41 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 70 | Plaud duration unit unknown (gap closure 02-22/02-23, 2026-12-06): list_files/get_file give duration:int with no documented unit (ms or s). VaultVerify accepts a measured duration matching either unit (D-13 amendment) and list-time recording.durationMs stays null, so a Plaud row shows no duration until it is Safe (then the measured duration shows, D-10). Exit: the 02-11/02-12 operator runs capture FACT PLAUD duration_unit (and the page1 span_is_s/span_is_ms counts); then one RED-first quick task pins the unit (list duration stored, verify on one unit) and closes this window. | open |  | 2026-12-06T10:06:31.322Z |  |
 | 42 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/jobs/JobRunner.kt | 129 | Interrupted download resumes late (Mac run 57ee2ac, 2026-12-06). Quitting mid-download leaves the job RUNNING with a lease of up to 5 min (LEASE_MS, renewed every 60 s); JobDao.due/claim only take a RUNNING row once leaseUntilMs < now. On relaunch the APP_OPEN wake (wake.start lost=0) cannot claim it, and the next automatic wake on the Mac is the 30-min timer (Main.kt SYNC_INTERVAL), so the resume waits for the lease to lapse plus another wake. Evidence (value-free log, same stderr stream so order is emission order): in the relaunched process, FACT O-5 range_status: 206 and job DONE follow the SECOND sync, not the first. This is NOT a log-flush defect: AppLog.sink is one autoflush System.err PrintStream for sync and job lines alike. No data loss (206 resume, row Safe). Fix options: (1) runner arms a one-shot wake at the earliest unexpired lease (general, safe with any number of runners); (2) APP_OPEN releases leases held by a previous process owner (needs the single-instance guarantee). Exit: chosen fix with a RED JobRunner test (quit mid-run, relaunch, job claimed within lease+epsilon without a manual wake). | open |  | 2026-12-06T13:46:24.585Z |  |
+| 43 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt | 93 | A browser-based step is silent while it waits (Mac run 57ee2ac, 2026-12-06). Import from Drive opens the Google Picker in the DEFAULT browser (Safari here), on the main desktop Space when Markora is full screen. Markora shows nothing in-app, so the operator saw 'nothing happened' and clicked again. The click works: a 127.0.0.1 loopback listener waits for the pick, and no settings.drive line is logged until it returns. The same gap exists for Connect Plaud and Connect Google Drive sign-in (no pending state in SettingsController / SettingsScreen). Fix (after the Mac run, RED-first): while a pick or sign-in is pending, the Drive/Plaud row shows 'Finish choosing in your browser…' with Cancel, which closes the loopback listener. A second click while pending reuses the pending flow and starts no new listener. Log drive.auth pick=PENDING / plaud.auth connect=PENDING when the browser opens (value-free). Copy goes through the UI-SPEC copy approval like #37. Exit: SettingsUi tests for the pending row, Cancel and the double-click, plus one Mac-run observation. | open |  | 2026-12-06T18:40:10.724Z |  |
 
 ````json
 [
@@ -603,6 +604,19 @@ last_updated: 2026-12-06T13:46:24.585Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-06T13:46:24.585Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 43,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt",
+    "line": 93,
+    "description": "A browser-based step is silent while it waits (Mac run 57ee2ac, 2026-12-06). Import from Drive opens the Google Picker in the DEFAULT browser (Safari here), on the main desktop Space when Markora is full screen. Markora shows nothing in-app, so the operator saw 'nothing happened' and clicked again. The click works: a 127.0.0.1 loopback listener waits for the pick, and no settings.drive line is logged until it returns. The same gap exists for Connect Plaud and Connect Google Drive sign-in (no pending state in SettingsController / SettingsScreen). Fix (after the Mac run, RED-first): while a pick or sign-in is pending, the Drive/Plaud row shows 'Finish choosing in your browser…' with Cancel, which closes the loopback listener. A second click while pending reuses the pending flow and starts no new listener. Log drive.auth pick=PENDING / plaud.auth connect=PENDING when the browser opens (value-free). Copy goes through the UI-SPEC copy approval like #37. Exit: SettingsUi tests for the pending row, Cancel and the double-click, plus one Mac-run observation.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-06T18:40:10.724Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
