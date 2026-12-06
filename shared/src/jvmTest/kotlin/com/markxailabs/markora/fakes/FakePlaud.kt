@@ -104,6 +104,15 @@ class FakePlaud(
     /** 02-22: replaces `get_file`'s `duration` value (a number in neither unit, a string, a negative). */
     @Volatile var getFileDuration: JsonElement? = null
 
+    /** 02-22: replaces `get_file`'s `presigned_url` value (`""`, a number). */
+    @Volatile var presignedOverride: JsonElement? = null
+
+    /** 02-22: removes this key from every `get_file` reply. */
+    @Volatile var getFileDropField: String? = null
+
+    /** 02-22: `get_file` answers with this `id` instead of the requested one. */
+    @Volatile var getFileIdOverride: String? = null
+
     /** `tools/list` names (default: the live list phase 1 saw, G1-ingest 2026-12-02); null = method not supported. */
     @Volatile var toolNames: List<String>? = PHASE1_TOOLS
     private val session = "sess-7f1c"
@@ -245,15 +254,15 @@ class FakePlaud(
                     put("contributed_at", JsonNull)
                     put("created_at", Instant.ofEpochMilli(rec.createdAtMs + rec.durationMs).toString())
                     put("duration", getFileDuration ?: JsonPrimitive(if (durationUnit == "s") Math.round(rec.durationMs / 1000.0) else rec.durationMs))
-                    put("id", rec.fileId)
+                    put("id", getFileIdOverride ?: rec.fileId)
                     put("is_team_file", false)
                     put("name", rec.name)
                     put("note_list", JsonArray(emptyList()))
-                    put("presigned_url", if (rec.downloadAvailable) JsonPrimitive(presignedUrl(rec.fileId)) else JsonNull)
+                    put("presigned_url", presignedOverride ?: if (rec.downloadAvailable) JsonPrimitive(presignedUrl(rec.fileId)) else JsonNull)
                     put("serial_number", JsonNull)
                     put("source_list", JsonArray(emptyList()))
                     put("start_at", Instant.ofEpochMilli(rec.createdAtMs).toString())
-                }
+                }.let { reply -> getFileDropField?.let { JsonObject(reply - it) } ?: reply }
             }
             else -> return buildJsonObject {
                 put("isError", true)

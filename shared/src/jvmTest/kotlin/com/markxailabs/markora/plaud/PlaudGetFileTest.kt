@@ -1,5 +1,6 @@
 package com.markxailabs.markora.plaud
 
+import androidx.room3.useReaderConnection
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.VaultDatabase
@@ -12,6 +13,7 @@ import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.jobs.JobRunner
 import com.markxailabs.markora.net.HttpClients
+import com.markxailabs.markora.privacy.SENTINEL_URL_SIG
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncOutcome
 import com.markxailabs.markora.vault.DownloadJob
@@ -33,6 +35,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -159,7 +162,124 @@ class PlaudGetFileTest {
         assertTrue("FACT PLAUD audio container: zip" in lines, lines.joinToString("\n"))
     }
 
+    private suspend fun World.apiChanged(): String =
+        assertFailsWith<PlaudError.ApiChanged> { client.resolveDownload("f1") }.code
+
+    private fun World.shapeLines() = lines.filter { it.startsWith("FACT PLAUD get_file shape: ") }
+
+    /** C-06: no `presigned_url` key is a shape change, never a default; the reply's shape (no value) is logged once. */
+    @Test
+    fun getFileMissingPresignedUrl() = world {
+        plaud.getFileDropField = "presigned_url"
+        assertEquals("missing:presigned_url", apiChanged())
+        val shape = shapeLines().single()
+        for (bad in listOf("X-Amz", "Fixture recording one", "f1")) assertFalse(shape.contains(bad), "the shape line carries $bad")
+    }
+
+    /** D-07: JSON null or an empty `presigned_url` means Plaud is not ready: wait, never fail; shape logged once per client. */
+    @Test
+    fun getFileNotReadyWaits() {
+        world {
+            plaud.recordings[0] = FakePlaud.Rec("f1", "Fixture recording one", 1_763_990_000_000L, FIXTURE_DURATION_MS, downloadAvailable = false)
+            assertFalse(client.resolveDownload("f1").available)
+            assertFalse(client.resolveDownload("f1").available)
+            plaud.presignedOverride = JsonPrimitive("")
+            assertFalse(client.resolveDownload("f1").available)
+            assertEquals(1, shapeLines().size, "the not-ready shape is logged once per client instance: ${shapeLines()}")
+        }
+        world {
+            plaud.recordings[0] = FakePlaud.Rec("f1", "Fixture recording one", 1_763_990_000_000L, FIXTURE_DURATION_MS, downloadAvailable = false)
+            assertEquals(SyncOutcome.OK, sync.syncOnce())
+            runner.runDue()
+            val job = db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, recordingId)
+            assertEquals("WAITING_REMOTE", job?.state)
+            assertEquals("REMOTE_NOT_READY", job?.errorKind)
+        }
+    }
+
+    /** C-06: a field of the wrong type is ApiChanged naming the field, never a default. */
+    @Test
+    fun getFileWrongTypes() = world {
+        plaud.presignedOverride = JsonPrimitive(7)
+        assertEquals("type:presigned_url", apiChanged())
+        plaud.presignedOverride = null
+        for (bad in listOf(JsonPrimitive("5006"), JsonPrimitive(-1))) {
+            plaud.getFileDuration = bad
+            assertEquals("type:duration", apiChanged(), "duration $bad")
+        }
+        plaud.getFileDuration = null
+        plaud.getFileDropField = "id"
+        assertEquals("missing:id", apiChanged())
+    }
+
+    /** SYNC-02: a reply for another recording is refused before any byte is fetched, so nothing is stored under the wrong id. */
+    @Test
+    fun getFileIdEcho() {
+        world {
+            plaud.getFileIdOverride = "f2"
+            assertEquals("id-echo", apiChanged())
+        }
+        world {
+            plaud.getFileIdOverride = "f2"
+            assertEquals(SyncOutcome.OK, sync.syncOnce())
+            runner.runDue()
+            val job = db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, recordingId)
+            assertEquals("QUEUED", job?.state, "API_CHANGED retries")
+            assertEquals("API_CHANGED", job?.errorKind)
+            assertEquals(emptyList(), db.recordingDao().safeRecordingIds())
+            assertEquals(emptyList(), entries("vault/audio"), "bytes were committed for a reply naming another id")
+            assertTrue(net.log.none { it.host == s3.host }, "S3 was fetched for a reply naming another id")
+        }
+    }
+
+    /**
+     * T-12 / T-02-22-1: the presigned URL stays in memory. An S3 403 re-resolves through get_file within the same attempt;
+     * the signature reaches no log line, exception, toString, DB cell or DB file byte, and S3 never sees Authorization.
+     */
+    @Test
+    fun presignedUrlNeverLeaks() = world {
+        val texts = ArrayList<String>()
+        texts += client.resolveDownload("f1").toString()
+        plaud.getFileIdOverride = "f2"
+        texts += assertFailsWith<PlaudError.ApiChanged> { client.resolveDownload("f1") }.toString()
+        plaud.getFileIdOverride = null
+        plaud.presignedOverride = JsonPrimitive(7)
+        texts += assertFailsWith<PlaudError.ApiChanged> { client.resolveDownload("f1") }.toString()
+        plaud.presignedOverride = null
+
+        s3.expire403 = 1
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        val before = toolCalls().count { it.first == "get_file" }
+        runner.runDue()
+        assertEquals(listOf(recordingId), db.recordingDao().safeRecordingIds())
+        assertEquals(2, toolCalls().count { it.first == "get_file" } - before, "the 403 re-resolves through get_file once")
+        val job = db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, recordingId)
+        assertEquals("DONE", job?.state)
+        assertEquals(0, job?.attempt, "the re-resolve is not an attempt")
+        assertEquals(0, s3.authorizationSeen)
+
+        val sig = SENTINEL_URL_SIG
+        assertTrue(lines.isNotEmpty())
+        assertTrue(lines.none { it.contains(sig) }, "a log line carries the presigned URL")
+        assertTrue(texts.none { it.contains(sig) || it.contains("X-Amz") }, "an exception or toString carries the presigned URL: $texts")
+        val cells = TABLES.flatMap { db.cells(it) }
+        assertTrue(cells.isNotEmpty())
+        assertTrue(cells.none { it.contains(sig) }, "a DB cell carries the presigned URL")
+        for (f in dir.listDirectoryEntries("vault.db*")) {
+            assertFalse(Files.readAllBytes(f).decodeToString().contains(sig), "DB file bytes carry the presigned URL")
+        }
+    }
+
+    private suspend fun VaultDatabase.cells(table: String): List<String> = useReaderConnection { c ->
+        c.usePrepared("SELECT * FROM $table") { st ->
+            buildList {
+                while (st.step()) for (i in 0 until st.getColumnCount()) if (!st.isNull(i)) add(st.getText(i))
+            }
+        }
+    }
+
     private companion object {
+        val TABLES = listOf("source_account", "sync_state", "folder", "audio_blob", "recording", "drive_inbox_item", "job")
         const val TOKEN = "at_getfile_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)
         const val FIXTURE_DURATION_MS = 5_006L // opus.ogg: 5 s sweep (ffprobe 5.0065 s), as TracerE2ETest
     }

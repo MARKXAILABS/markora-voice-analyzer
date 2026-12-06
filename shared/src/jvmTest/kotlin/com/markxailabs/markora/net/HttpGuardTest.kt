@@ -101,6 +101,7 @@ class HttpGuardTest {
             "http://bucket.s3.amazonaws.com/a.ogg",
         )) refused(Audience.S3_DOWNLOAD, url)
         allowed(Audience.S3_DOWNLOAD, "https://bucket.s3.ap-southeast-1.amazonaws.com/a.ogg?X-Amz-Signature=x")
+        allowed(Audience.S3_DOWNLOAD, "https://bucket.s3-accelerate.amazonaws.com/a.ogg?X-Amz-Signature=x") // live get_file host form (02-22)
     }
 
     @Test
