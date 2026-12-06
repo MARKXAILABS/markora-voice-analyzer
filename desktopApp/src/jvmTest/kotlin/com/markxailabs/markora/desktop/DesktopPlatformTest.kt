@@ -2,6 +2,7 @@ package com.markxailabs.markora.desktop
 
 import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.drive.LoopbackDriveAuth
 import com.markxailabs.markora.importer.DecodeCheckResult
@@ -19,10 +20,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.isRegularFile
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -135,5 +138,77 @@ class DesktopPlatformTest {
             assertIs<DecodeCheckResult.Unplayable>(r, ext)
         }
         assertIs<DecodeCheckResult.Unplayable>(check.check(staged(ByteArray(0)).toString(), "m4a"))
+    }
+
+    /** Runs [block] with a capturing AppLog sink and returns every captured line; the saved sink is restored. */
+    private fun captureLog(block: () -> Unit): List<String> {
+        val lines = CopyOnWriteArrayList<String>()
+        val saved = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            block()
+        } finally {
+            AppLog.sink = saved
+        }
+        return lines
+    }
+
+    /** Runs the chooser once with injected lambdas; asserts the one value-free log line and no URL in any line. */
+    private fun chooser(installed: Boolean, run: (List<String>) -> Int, expectLine: String): Pair<List<List<String>>, List<String>> {
+        val runs = mutableListOf<List<String>>()
+        val fallbacks = mutableListOf<String>()
+        val lines = captureLog {
+            openInChromeFirst(URL, { installed }, { runs += it; run(it) }, { fallbacks += it })
+        }
+        assertEquals(listOf(expectLine), lines.filter { it.startsWith("auth.browser") })
+        assertTrue(lines.none { URL in it || "sentinel-5b2d9e" in it }, "the URL leaked into a log line: $lines")
+        return runs to fallbacks
+    }
+
+    @Test
+    fun chromeFirstOpensChrome() {
+        val (runs, fallbacks) = chooser(true, { 0 }, "auth.browser opened=chrome")
+        assertEquals(listOf(listOf("open", "-a", "Google Chrome", URL)), runs)
+        assertTrue(fallbacks.isEmpty(), "the default browser must not open when Chrome did")
+    }
+
+    @Test
+    fun chromeFirstAbsentUsesDefault() {
+        val (runs, fallbacks) = chooser(false, { error("run must not be called") }, "auth.browser opened=default")
+        assertTrue(runs.isEmpty(), "open must not run when Chrome is absent")
+        assertEquals(listOf(URL), fallbacks)
+    }
+
+    @Test
+    fun chromeFirstNonZeroExitUsesDefault() {
+        val (_, fallbacks) = chooser(true, { 1 }, "auth.browser opened=default")
+        assertEquals(listOf(URL), fallbacks)
+    }
+
+    @Test
+    fun chromeFirstLaunchThrowsUsesDefault() {
+        val (_, fallbacks) = chooser(true, { throw java.io.IOException("boom") }, "auth.browser opened=default")
+        assertEquals(listOf(URL), fallbacks)
+    }
+
+    @Test
+    fun chromeFirstDetectsBundle() {
+        val root = Files.createTempDirectory("apps")
+        assertFalse(chromeAppInstalled(listOf(root)))
+        Files.createDirectory(root.resolve("Google Chrome.app"))
+        assertTrue(chromeAppInstalled(listOf(root)))
+    }
+
+    @Test
+    fun chromeFirstRunIsBounded() {
+        assertEquals(0, runBounded(listOf("true"), 5_000))
+        assertTrue(runBounded(listOf("false"), 5_000) != 0)
+        val t0 = System.nanoTime()
+        assertEquals(-1, runBounded(listOf("sleep", "30"), timeoutMs = 300))
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 10_000, "the bounded wait did not return in time")
+    }
+
+    private companion object {
+        const val URL = "https://auth.invalid/authorize?x=sentinel-5b2d9e"
     }
 }
