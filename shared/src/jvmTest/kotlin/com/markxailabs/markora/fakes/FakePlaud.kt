@@ -32,6 +32,8 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -92,6 +94,23 @@ class FakePlaud(
 
     /** 02-23: removes this key from every `list_files` reply (`data`, `page`, `page_size`). */
     @Volatile var dropReplyField: String? = null
+
+    /** 02-23: every `list_files` page serves page 1's items while echoing the requested page (a list that never advances). */
+    @Volatile var ignorePage = false
+
+    /** 02-23: replaces one top-level `list_files` reply value (`page`, `page_size`, `data`). */
+    @Volatile var replyFieldOverride: Pair<String, JsonElement>? = null
+
+    /** 02-23: replaces one field on every `list_files` item. */
+    @Volatile var itemFieldOverride: Pair<String, JsonElement>? = null
+
+    /** 02-23: how `list_files` renders `created_at` and `start_at`. */
+    enum class TimeFormat { ISO_Z, ISO_OFFSET, EPOCH_MS, EPOCH_S, NO_ZONE }
+
+    @Volatile var timeFormat = TimeFormat.ISO_Z
+
+    /** 02-23: `created_at` = `start_at` − 60 s (the recording time is then created_at, the earlier one). */
+    @Volatile var createdBeforeStart = false
 
     /** 02-10: `list_files` answers with this many bytes, streamed with no Content-Length ([oversizeDeclared]: with one). */
     @Volatile var oversizeBytes: Int? = null
@@ -213,14 +232,15 @@ class FakePlaud(
                 val requested = args["page_size"]?.jsonPrimitive?.int ?: pageSize
                 if (requested < 10) return textError(ZOD_TOO_SMALL) // the live Zod refusal: text only, no structuredContent
                 val size = minOf(requested, pageSize)
-                val served = recordings.drop((page - 1) * size).take(size)
+                val served = recordings.drop((if (ignorePage) 0 else page - 1) * size).take(size)
                 buildJsonObject {
                     put("data", buildJsonArray { for (rec in served) add(listItem(rec)) })
                     put("page", page)
                     put("page_size", size)
                     put("type", "files")
                     reportedTotal?.let { put("total", it) }
-                }.let { reply -> dropReplyField?.let { JsonObject(reply - it) } ?: reply }
+                }.let { reply -> replyFieldOverride?.let { (k, v) -> JsonObject(reply + (k to v)) } ?: reply }
+                    .let { reply -> dropReplyField?.let { JsonObject(reply - it) } ?: reply }
             }
             "get_file" -> {
                 val fileId = args["file_id"]!!.jsonPrimitive.content
@@ -274,20 +294,31 @@ class FakePlaud(
     }
 
     /**
-     * One `list_files` item in the live shape (C-15): `start_at` = [Rec.createdAtMs], `created_at` = start + duration,
-     * `duration` in [durationUnit]; `extra.presigned_url` is a strip probe (the live list carries no URL).
+     * One `list_files` item in the live shape (C-15): `start_at` = [Rec.createdAtMs], `created_at` = start + duration
+     * (start − 60 s with [createdBeforeStart]), both in [timeFormat]; `duration` in [durationUnit];
+     * `extra.presigned_url` is a strip probe (the live list carries no URL).
      */
     private fun listItem(rec: Rec): JsonObject = buildJsonObject {
         put("contributed_at", JsonNull)
-        put("created_at", Instant.ofEpochMilli(rec.createdAtMs + rec.durationMs).toString())
+        put("created_at", renderTime(if (createdBeforeStart) rec.createdAtMs - 60_000L else rec.createdAtMs + rec.durationMs))
         put("duration", if (durationUnit == "s") Math.round(rec.durationMs / 1000.0) else rec.durationMs)
         put("id", rec.fileId)
         put("is_team_file", false)
         put("name", rec.name)
         put("serial_number", JsonNull)
-        put("start_at", Instant.ofEpochMilli(rec.createdAtMs).toString())
+        put("start_at", renderTime(rec.createdAtMs))
         putJsonObject("extra") { put("presigned_url", presignedUrl(rec.fileId)) }
-    }.let { item -> dropItemField?.let { JsonObject(item - it) } ?: item }
+    }.let { item -> itemFieldOverride?.let { (k, v) -> JsonObject(item + (k to v)) } ?: item }
+        .let { item -> dropItemField?.let { JsonObject(item - it) } ?: item }
+
+    /** A time as a JSON string in [timeFormat]: ISO with Z or +05:30, 13-digit epoch ms, 10-digit epoch s, or a zone-less local time. */
+    fun renderTime(ms: Long): String = when (timeFormat) {
+        TimeFormat.ISO_Z -> Instant.ofEpochMilli(ms).toString()
+        TimeFormat.ISO_OFFSET -> DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(Instant.ofEpochMilli(ms).atOffset(ZoneOffset.ofHoursMinutes(5, 30)))
+        TimeFormat.EPOCH_MS -> ms.toString()
+        TimeFormat.EPOCH_S -> (ms / 1000).toString()
+        TimeFormat.NO_ZONE -> DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss").format(Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC))
+    }
 
     private fun MockRequestHandleScope.oversized(n: Int): HttpResponseData {
         val chunk = ByteArray(64 * 1024) { ' '.code.toByte() }

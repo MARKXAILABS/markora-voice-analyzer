@@ -1,5 +1,6 @@
 package com.markxailabs.markora.plaud
 
+import androidx.room3.useReaderConnection
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.VaultDatabase
@@ -14,13 +15,18 @@ import com.markxailabs.markora.privacy.SENTINEL_TITLE
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncOutcome
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Path
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -59,6 +65,21 @@ class PlaudListFilesTest {
             .map { Json.parseToJsonElement(it.body).jsonObject["params"]!!.jsonObject["arguments"]!!.jsonObject }
 
         fun listPages(): List<Int> = listArgs().map { it["page"]!!.jsonPrimitive.int }
+
+        val accountId = Ids.fromNaturalKey("plaud-account:u1")
+
+        suspend fun recordingCount() = db.useReaderConnection { c -> c.usePrepared("SELECT COUNT(*) FROM recording") { it.step(); it.getLong(0) } }
+
+        /** One INCOMPLETE sync refused for [reason]: API_CHANGED, the reason logged, the reply shape logged, the line set cleared. */
+        suspend fun assertRefused(reason: String) {
+            val all = lines.joinToString("\n")
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce(), all)
+            val log = lines.joinToString("\n")
+            assertTrue(lines.any { it.startsWith("sync outcome=INCOMPLETE error=API_CHANGED ") && it.endsWith(" reason=$reason") }, "expected reason=$reason\n$log")
+            assertTrue(lines.any { it.startsWith("FACT PLAUD list_files shape: ") }, "no shape line for $reason\n$log")
+            assertEquals("API_CHANGED", db.syncStateDao().get(accountId)?.lastErrorKind)
+            lines.clear()
+        }
     }
 
     private fun world(block: suspend World.() -> Unit) = runBlocking {
@@ -119,6 +140,200 @@ class PlaudListFilesTest {
         assertEquals(listOf(1, 2, 3), listPages())
         assertEquals(45, db.recordingDao().knownPlaudIds(Ids.fromNaturalKey("plaud-account:u1")).size, "the clamp dropped recordings")
         assertTrue("FACT PAGE limit_accepted: 20" in lines, lines.filter { it.startsWith("FACT ") }.joinToString("\n"))
+    }
+
+    /** C-06, T-02-23-2: a page with more items than its echoed page_size is refused; nothing reads it as complete. */
+    @Test
+    fun pageOverflowIsApiChanged() = world {
+        plaud.pageSize = 20
+        plaud.recordings += recs(25)
+        plaud.replyFieldOverride = "page_size" to JsonPrimitive(10)
+        assertRefused("page-overflow")
+        assertEquals(0L, recordingCount())
+    }
+
+    /** C-06, T-02-23-2: a reply for another page than the one asked for is refused. */
+    @Test
+    fun pageEchoMismatch() = world {
+        plaud.recordings += recs(3)
+        plaud.replyFieldOverride = "page" to JsonPrimitive(7)
+        assertRefused("page-echo")
+        assertEquals(0L, recordingCount())
+    }
+
+    /** C-07, T-02-23-3: a page that adds no new id while a next page is pending is a list that never advances. */
+    @Test
+    fun pageRepeatIsApiChanged() = world {
+        plaud.ignorePage = true
+        plaud.recordings += recs(60)
+        // Bounded: without the guard this list never ends (each page echoes a new page number), so fail, never hang.
+        assertEquals(SyncOutcome.INCOMPLETE, withTimeout(30_000) { sync.syncOnce() })
+        assertTrue(lines.any { it.startsWith("sync outcome=INCOMPLETE error=API_CHANGED page=2 ") && it.endsWith(" reason=page-repeat") }, lines.joinToString("\n"))
+        assertEquals("API_CHANGED", db.syncStateDao().get(accountId)?.lastErrorKind)
+        assertEquals(listOf(1, 2), listPages())
+    }
+
+    /** C-07, T-02-23-3: more than maxPages pages with more pending ends INCOMPLETE (page-cap); no seen row is marked. */
+    @Test
+    fun pageCapIsIncomplete() = world {
+        plaud.recordings += (1..5).map { FakePlaud.Rec("old$it", "$SENTINEL_TITLE old $it", BASE_MS + it, 4_000L, downloadAvailable = false) }
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        plaud.recordings.clear()
+        plaud.recordings += recs(45)
+        plaud.pageSize = 10
+        lines.clear()
+
+        val capped = SyncEngine(db, source, clock, maxPages = 3)
+        assertEquals(SyncOutcome.INCOMPLETE, capped.syncOnce())
+
+        assertTrue(lines.any { it.startsWith("sync outcome=INCOMPLETE error=API_CHANGED ") && it.endsWith(" reason=page-cap") }, lines.joinToString("\n"))
+        assertEquals(listOf(1, 2, 3), listPages().takeLast(3), "the cap allows exactly maxPages pages")
+        assertEquals(1 + 3, listPages().size, "a fourth page was requested past the cap")
+        for (n in 1..5) {
+            val old = db.recordingDao().getById(id("old$n"))!!
+            assertEquals(0, old.missedListCount, "a capped list marked old$n")
+            assertNull(old.remoteGoneAtMs)
+        }
+        assertEquals(5, db.syncStateDao().get(accountId)?.lastRemoteCount, "the last COMPLETE list's total stays")
+    }
+
+    /** C-07: ids repeat across offset pages; each counts once in O-2 and lastRemoteCount; no total → never MISMATCH. */
+    @Test
+    fun duplicatesAcrossPagesCountOnce() = world {
+        val base = recs(55)
+        plaud.recordings += base.take(50) + base[49] + base.drop(51) // the 51st repeats the 50th's id
+        plaud.reportedTotal = null
+
+        assertEquals(SyncOutcome.OK, sync.syncOnce(), lines.joinToString("\n"))
+
+        assertTrue("FACT O-2 list_total: 54" in lines, lines.filter { it.startsWith("FACT ") }.joinToString("\n"))
+        assertEquals(54, db.syncStateDao().get(accountId)?.lastRemoteCount)
+        val event = assertNotNull(lines.singleOrNull { it.startsWith("sync outcome=OK ") }, lines.joinToString("\n"))
+        assertTrue(" duplicates=1" in event, event)
+        assertEquals(54L, recordingCount())
+    }
+
+    /** C-06, gap item 5: every required field, missing or mistyped, fails loudly with its code and a shape; never a default. */
+    @Test
+    fun requiredFieldsFailLoudly() = world {
+        plaud.recordings += recs(2)
+        for (key in listOf("data", "page", "page_size")) {
+            plaud.dropReplyField = key
+            assertRefused("missing:$key")
+        }
+        plaud.dropReplyField = null
+        for (key in listOf("id", "name", "created_at", "start_at", "duration")) {
+            plaud.dropItemField = key
+            assertRefused("missing:$key")
+        }
+        plaud.dropItemField = null
+        assertEquals(0L, recordingCount(), "a refused page wrote rows")
+
+        val replyCases = listOf<Pair<Pair<String, JsonElement>, String>>(
+            ("data" to JsonArray(listOf(JsonPrimitive(1)))) to "data-item",
+            ("page_size" to JsonPrimitive("50")) to "type:page_size",
+            ("page_size" to JsonPrimitive(0)) to "type:page_size",
+        )
+        for ((override, reason) in replyCases) {
+            plaud.replyFieldOverride = override
+            assertRefused(reason)
+        }
+        plaud.replyFieldOverride = null
+        val itemCases = listOf<Pair<Pair<String, JsonElement>, String>>(
+            ("duration" to JsonPrimitive("5")) to "type:duration",
+            ("duration" to JsonPrimitive(-1)) to "type:duration",
+            ("created_at" to JsonPrimitive(BASE_MS)) to "type:created_at",
+            ("name" to JsonPrimitive(7)) to "type:name",
+        )
+        for ((override, reason) in itemCases) {
+            plaud.itemFieldOverride = override
+            assertRefused(reason)
+        }
+        assertEquals(0L, recordingCount(), "a refused page wrote rows")
+
+        plaud.itemFieldOverride = "name" to JsonNull
+        assertEquals(SyncOutcome.OK, sync.syncOnce(), lines.joinToString("\n"))
+        assertEquals(PlaudMcpClient.UNTITLED, db.recordingDao().getById(id("f1"))?.title)
+    }
+
+    /** C-06, T-02-23-5: ISO Z, ISO offset, epoch ms and epoch s parse to the same instant; a zone-less time is refused. */
+    @Test
+    fun timeFormatsParsedOrRefused() {
+        for (format in listOf(FakePlaud.TimeFormat.ISO_Z, FakePlaud.TimeFormat.ISO_OFFSET, FakePlaud.TimeFormat.EPOCH_MS, FakePlaud.TimeFormat.EPOCH_S)) world {
+            plaud.timeFormat = format
+            val recs = recs(3) // whole seconds, so epoch s loses nothing
+            plaud.recordings += recs
+            assertEquals(SyncOutcome.OK, sync.syncOnce(), "$format\n" + lines.joinToString("\n"))
+            for (rec in recs) assertEquals(rec.createdAtMs, db.recordingDao().getById(id(rec.fileId))?.recordedAtMs, "$format")
+        }
+        world {
+            plaud.timeFormat = FakePlaud.TimeFormat.NO_ZONE
+            plaud.recordings += recs(3)
+            assertRefused("format:created_at")
+            assertEquals(0L, recordingCount())
+        }
+        world {
+            plaud.timeFormat = FakePlaud.TimeFormat.NO_ZONE
+            plaud.recordings += recs(3)
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+            assertEquals(
+                listOf("FACT PLAUD list_files time_format: created_at=9999-99-99T99:99:99 start_at=9999-99-99T99:99:99"),
+                lines.filter { it.startsWith("FACT PLAUD list_files time_format: ") },
+                "the refused format still leaves its signature",
+            )
+        }
+    }
+
+    /** D-10 amendment: recordedAt is the earlier of start_at and created_at; page 1's ordering counts show which. */
+    @Test
+    fun recordedAtIsTheEarlierTime() = world {
+        plaud.createdBeforeStart = true
+        val recs = recs(3)
+        plaud.recordings += recs
+
+        assertEquals(SyncOutcome.OK, sync.syncOnce(), lines.joinToString("\n"))
+
+        for (rec in recs) assertEquals(rec.createdAtMs - 60_000L, db.recordingDao().getById(id(rec.fileId))?.recordedAtMs)
+        val page1 = assertNotNull(lines.singleOrNull { it.startsWith("FACT PLAUD list_files page1: ") }, lines.joinToString("\n"))
+        assertTrue(" start_after_created=3" in page1, page1)
+    }
+
+    /**
+     * C-01, T-02-23-6: page 1 writes the time-value signatures and the ordering/span counts once, never a value; with
+     * 4 s recordings one span cannot match both units, so span_is_s / span_is_ms name the list's duration unit.
+     */
+    @Test
+    fun page1FactsCarryNoValue() {
+        for ((unit, spans) in listOf("ms" to "span_is_s=0 span_is_ms=3", "s" to "span_is_s=3 span_is_ms=0")) world {
+            plaud.durationUnit = unit
+            val recs = (1..3).map { FakePlaud.Rec("fileid_q${it}x7", "$SENTINEL_TITLE q$it", BASE_MS + it * 60_000L, 4_000L, downloadAvailable = false) }
+            plaud.recordings += recs
+
+            assertEquals(SyncOutcome.OK, sync.syncOnce(), lines.joinToString("\n"))
+
+            assertEquals(
+                listOf("FACT PLAUD list_files time_format: created_at=9999-99-99T99:99:99Z start_at=9999-99-99T99:99:99Z"),
+                lines.filter { it.startsWith("FACT PLAUD list_files time_format: ") },
+            )
+            assertEquals(
+                listOf("FACT PLAUD list_files page1: items=3 team_files=0 start_before_created=3 start_equals_created=0 start_after_created=0 $spans"),
+                lines.filter { it.startsWith("FACT PLAUD list_files page1: ") },
+                unit,
+            )
+            val values = recs.flatMap { r ->
+                listOf(r.fileId, r.name, Instant.ofEpochMilli(r.createdAtMs).toString(), Instant.ofEpochMilli(r.createdAtMs + r.durationMs).toString())
+            } + SENTINEL_TITLE
+            for (line in lines) for (v in values) assertFalse(line.contains(v), "a log line carries a value: ${line.take(80)}")
+        }
+        world {
+            plaud.pageSize = 10
+            plaud.recordings += recs(12)
+            assertEquals(SyncOutcome.OK, sync.syncOnce(), lines.joinToString("\n"))
+            assertEquals(listOf(1, 2), listPages())
+            assertEquals(1, lines.count { it.startsWith("FACT PLAUD list_files time_format: ") }, "time_format repeated on page 2")
+            assertEquals(1, lines.count { it.startsWith("FACT PLAUD list_files page1: ") }, "page1 repeated on page 2")
+            assertTrue(lines.any { it.startsWith("FACT PLAUD list_files page1: items=10 ") }, lines.joinToString("\n"))
+        }
     }
 
     private companion object {
