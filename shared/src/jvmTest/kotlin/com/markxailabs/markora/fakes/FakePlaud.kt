@@ -18,6 +18,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -228,6 +230,23 @@ class FakePlaud(
                     reportedTotal?.let { put("total", it) }
                     putJsonObject("coverage") { put("complete", next >= recordings.size) }
                     putJsonArray("sources") { add(JsonPrimitive("note")) }
+                }
+            }
+            "get_file" -> {
+                val fileId = args["file_id"]!!.jsonPrimitive.content
+                val rec = recordings.first { it.fileId == fileId }
+                buildJsonObject {
+                    put("contributed_at", JsonNull)
+                    put("created_at", Instant.ofEpochMilli(rec.createdAtMs + rec.durationMs).toString())
+                    put("duration", rec.durationMs)
+                    put("id", rec.fileId)
+                    put("is_team_file", false)
+                    put("name", rec.name)
+                    put("note_list", JsonArray(emptyList()))
+                    put("presigned_url", if (rec.downloadAvailable) JsonPrimitive(presignedUrl(rec.fileId)) else JsonNull)
+                    put("serial_number", JsonNull)
+                    put("source_list", JsonArray(emptyList()))
+                    put("start_at", Instant.ofEpochMilli(rec.createdAtMs).toString())
                 }
             }
             "get_recording" -> {
