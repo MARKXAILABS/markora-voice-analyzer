@@ -5,15 +5,15 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: "02-17 complete (SUMMARY 6689044; FALLBACK built e9567e8, CI pending as WINDOWS #31); 02-18 Task 2 device proofs still wait on the operator (02-18-PARTIAL.md, resume 'devices done')"
-last_updated: "2026-12-05T22:05:57.285Z"
+stopped_at: Completed 02-21-PLAN.md
+last_updated: "2026-12-06T10:57:25.633Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 6689044ffae5ee1936aaaeaa9b63c937de9c1637
+state_head: 23039987873261fe2a646b4db30ba2e8d4cc6655
 progress:
   total_phases: 8
   completed_phases: 1
-  total_plans: 36
+  total_plans: 40
   completed_plans: 31
 ---
 
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 14 of 20
+Plan: 15 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -74,6 +74,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P14 | 8min | 2 tasks | 10 files |
 | Phase 02 P15 | 1h37m | 3 tasks | 28 files |
 | Phase 02 P17 | 18m + 25m | 3 tasks | 22 files |
+| Phase 02 P21 | 15min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -132,6 +133,8 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-15: D-19 NOT met — OAuth consent screen still Testing (7-day refresh tokens), WINDOWS #30; operator to publish In production
 - [Phase 02]: 02-17: DRIVE-BUILD FALLBACK built — Import from Drive (Picker, both platforms) + Mac watched Drive-for-desktop folder; no inbox-folder scan (O-1 untouched)
 - [Phase 02]: 02-17: unsettled picked Drive files are retried from the drive_inbox_item ledger on every wake while Drive is connected (a pick is never listed again)
+- [Phase 02]: 02-21: Plaud folder mirror retired (D-23 amendment, WINDOWS #40) — sync writes no folder; legacy PLAUD rows stay read-only and untouched
+- [Phase 02]: 02-21: WINDOWS #35 reshaped-server probe RETIRED, not kept bounded — real calls' shape and redacted error_text lines are the lasting diagnosis
 
 ### Pending Todos
 
@@ -168,6 +171,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T22:05:57.263Z
-Stopped at: 02-17 complete (SUMMARY 6689044; FALLBACK built e9567e8, CI pending as WINDOWS #31); 02-18 Task 2 device proofs still wait on the operator (02-18-PARTIAL.md, resume 'devices done')
-Resume file: .planning/phases/02-vault-and-import/02-18-PARTIAL.md
+Last session: 2026-12-06T10:57:25.609Z
+Stopped at: Completed 02-21-PLAN.md
+Resume file: None
