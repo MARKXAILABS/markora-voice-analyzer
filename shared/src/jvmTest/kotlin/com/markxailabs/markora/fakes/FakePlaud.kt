@@ -91,6 +91,12 @@ class FakePlaud(
     @Volatile var schemaVersion = "1"
     @Volatile var dropItemField: String? = null
 
+    /** 02-23: a `list_files` call for this page drops the connection (a sync interrupted mid-list). */
+    @Volatile var failListAtPage: Int? = null
+
+    /** 02-23: removes this key from every `list_files` reply (`data`, `page`, `page_size`). */
+    @Volatile var dropReplyField: String? = null
+
     /** 02-10: `list_recordings` answers with this many bytes, streamed with no Content-Length ([oversizeDeclared]: with one). */
     @Volatile var oversizeBytes: Int? = null
     @Volatile var oversizeDeclared = false
@@ -164,11 +170,14 @@ class FakePlaud(
             }
             "tools/call" -> {
                 val params = msg["params"]!!.jsonObject
-                if (params["name"]!!.jsonPrimitive.content == "list_recordings") {
+                val called = params["name"]!!.jsonPrimitive.content
+                if (called == "list_recordings" || called == "list_files") {
                     oversizeBytes?.let { return oversized(it) }
                     if (listDelayMs > 0) delay(listDelayMs)
                     val cursor = params["arguments"]?.jsonObject?.get("cursor")?.jsonPrimitive?.content
                     if (cursor != null && cursor == failListAtCursor) throw IOException("connection reset")
+                    val page = params["arguments"]?.jsonObject?.get("page")?.jsonPrimitive?.int
+                    if (called == "list_files" && page != null && page == failListAtPage) throw IOException("connection reset")
                 }
                 tool(params)
             }
@@ -206,24 +215,7 @@ class FakePlaud(
                 put("region", "ap-southeast-1")
             }
             "list_recordings" -> {
-                listToolErrorText?.let { text ->
-                    return buildJsonObject {
-                        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
-                        put("isError", true)
-                    }
-                }
-                listToolError?.let { code ->
-                    return buildJsonObject {
-                        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", "upstream said $SENTINEL_KEY") }) })
-                        put("isError", true)
-                        putJsonObject("structuredContent") {
-                            putJsonObject("error") {
-                                put("code", code)
-                                put("message", "rejected key $SENTINEL_KEY")
-                            }
-                        }
-                    }
-                }
+                listError()?.let { return it }
                 val limit = args["limit"]!!.jsonPrimitive.int.coerceAtMost(pageSize)
                 val start = args["cursor"]?.jsonPrimitive?.content?.toInt() ?: 0
                 val page = recordings.drop(start).take(limit)
@@ -246,6 +238,21 @@ class FakePlaud(
                     putJsonObject("coverage") { put("complete", next >= recordings.size) }
                     putJsonArray("sources") { add(JsonPrimitive("note")) }
                 }
+            }
+            "list_files" -> {
+                listError()?.let { return it }
+                val page = args["page"]?.jsonPrimitive?.int ?: 1
+                val requested = args["page_size"]?.jsonPrimitive?.int ?: pageSize
+                if (requested < 10) return textError(ZOD_TOO_SMALL) // the live Zod refusal: text only, no structuredContent
+                val size = minOf(requested, pageSize)
+                val served = recordings.drop((page - 1) * size).take(size)
+                buildJsonObject {
+                    put("data", buildJsonArray { for (rec in served) add(listItem(rec)) })
+                    put("page", page)
+                    put("page_size", size)
+                    put("type", "files")
+                    reportedTotal?.let { put("total", it) }
+                }.let { reply -> dropReplyField?.let { JsonObject(reply - it) } ?: reply }
             }
             "get_file" -> {
                 val fileId = args["file_id"]!!.jsonPrimitive.content
@@ -275,6 +282,44 @@ class FakePlaud(
             put("isError", false)
         }
     }
+
+    /** The list tool's error knobs: [listToolErrorText] (text only, no structuredContent) or [listToolError] (a coded error). */
+    private fun listError(): JsonObject? {
+        listToolErrorText?.let { return textError(it) }
+        val code = listToolError ?: return null
+        return buildJsonObject {
+            put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", "upstream said $SENTINEL_KEY") }) })
+            put("isError", true)
+            putJsonObject("structuredContent") {
+                putJsonObject("error") {
+                    put("code", code)
+                    put("message", "rejected key $SENTINEL_KEY")
+                }
+            }
+        }
+    }
+
+    /** The MCP SDK's generic tool-error path: `isError: true`, ONE text `content` item, NO `structuredContent`. */
+    private fun textError(text: String) = buildJsonObject {
+        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
+        put("isError", true)
+    }
+
+    /**
+     * One `list_files` item in the live shape (C-15): `start_at` = [Rec.createdAtMs], `created_at` = start + duration,
+     * `duration` in [durationUnit]; `extra.presigned_url` is a strip probe (the live list carries no URL).
+     */
+    private fun listItem(rec: Rec): JsonObject = buildJsonObject {
+        put("contributed_at", JsonNull)
+        put("created_at", Instant.ofEpochMilli(rec.createdAtMs + rec.durationMs).toString())
+        put("duration", if (durationUnit == "s") Math.round(rec.durationMs / 1000.0) else rec.durationMs)
+        put("id", rec.fileId)
+        put("is_team_file", false)
+        put("name", rec.name)
+        put("serial_number", JsonNull)
+        put("start_at", Instant.ofEpochMilli(rec.createdAtMs).toString())
+        putJsonObject("extra") { put("presigned_url", presignedUrl(rec.fileId)) }
+    }.let { item -> dropItemField?.let { JsonObject(item - it) } ?: item }
 
     private fun MockRequestHandleScope.oversized(n: Int): HttpResponseData {
         val chunk = ByteArray(64 * 1024) { ' '.code.toByte() }
@@ -322,6 +367,10 @@ class FakePlaud(
                 """"content_types":{"type":"array","items":{"type":"string","enum":["AUDIO","SUMMARY","bad value $SENTINEL_KEY"]}}}}}},""" +
                 """"required":["recordings"]}""",
         ).jsonObject
+
+        /** The live `list_files` refusal of a page_size below 10 (2026-12-06), replayed with synthetic wording. */
+        const val ZOD_TOO_SMALL = "MCP error -32602: Invalid arguments for tool list_files: " +
+            "[{\"code\":\"too_small\",\"minimum\":10,\"inclusive\":true,\"path\":[\"page_size\"]}]"
 
         /** The tool set Plaud's MCP offered on 2026-12-06 (WINDOWS #35, live FACT PLAUD tools). */
         val RESHAPED_TOOLS = listOf("get_current_user", "get_file", "get_note", "get_transcript", "list_files")
