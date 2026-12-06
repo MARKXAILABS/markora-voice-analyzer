@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 16
+open_count: 17
 waived_count: 0
 fixed_count: 17
-total_count: 33
-last_updated: 2026-12-05T22:13:52.200Z
+total_count: 34
+last_updated: 2026-12-06T07:43:55.646Z
 ---
 
 # Broken Windows Ledger
@@ -48,6 +48,7 @@ last_updated: 2026-12-05T22:13:52.200Z
 | 31 | 02 | unrun-verify | .github/workflows/ci.yml |  | 02-17 done_requires_ci_gate: full CI lane not yet run on a head containing 02-17 Task 2 (96db69a RED, e9567e8 GREEN); local Task 2 verify, full check + assembleDebug, Python self-tests and privacy scan green | fixed |  | 2026-12-05T22:02:44.892Z | 2026-12-05T22:13:52.200Z |
 | 32 | 02 | unrun-verify | desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DesktopPlatform.kt |  | 02-17 Task 2: the Mac folder-mode FileDialog (Choose watched folder…) and File > Open Inbox Folder (Finder) are AWT-modal and not exercised headless; JVM tests inject the chooser. Needs one operator run on the Mac | open |  | 2026-12-05T22:02:45.004Z |  |
 | 33 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt |  | 02-17 Task 2: Import from Drive and the watched-folder scan post no import notice; outcomes live in the drive_inbox_item ledger and counts-only logs (DriveInboxDao.observeCounts has no UI). A visible per-pick result needs UI-SPEC copy the operator has not approved | open |  | 2026-12-05T22:02:45.116Z |  |
+| 34 | 02 | fixme | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt | 149 | Found in the 02-11 Mac run (operator, 2026-12-06): a successful Connect Plaud starts no sync. connectPlaud() only logs settings.plaud connect=CONNECTED; AppGraph.wake() runs only from the 30-min ticker, app open or Sync now, so a first-time user sees an empty library for up to 30 min. connectDrive() (line 186) has the same gap for DriveInbox.retryPending. Fix AFTER 'mac-run done' (do not rebuild desktopApp mid-run): add WakeReason.CONNECT; on PlaudConnectResult.Connected and on Drive CONNECTED call the injected wake(WakeReason.CONNECT) through the existing single-flight AppGraph.wake (as importFromDrive does at line 253); RED test first: a successful connect produces exactly one syncOnce, a Rejected/failed connect produces none. Blocks ship. | open |  | 2026-12-06T07:43:55.646Z |  |
 
 ````json
 [
@@ -477,6 +478,19 @@ last_updated: 2026-12-05T22:13:52.200Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-05T22:02:45.116Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 34,
+    "kind": "fixme",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt",
+    "line": 149,
+    "description": "Found in the 02-11 Mac run (operator, 2026-12-06): a successful Connect Plaud starts no sync. connectPlaud() only logs settings.plaud connect=CONNECTED; AppGraph.wake() runs only from the 30-min ticker, app open or Sync now, so a first-time user sees an empty library for up to 30 min. connectDrive() (line 186) has the same gap for DriveInbox.retryPending. Fix AFTER 'mac-run done' (do not rebuild desktopApp mid-run): add WakeReason.CONNECT; on PlaudConnectResult.Connected and on Drive CONNECTED call the injected wake(WakeReason.CONNECT) through the existing single-flight AppGraph.wake (as importFromDrive does at line 253); RED test first: a successful connect produces exactly one syncOnce, a Rejected/failed connect produces none. Blocks ship.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-06T07:43:55.646Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
