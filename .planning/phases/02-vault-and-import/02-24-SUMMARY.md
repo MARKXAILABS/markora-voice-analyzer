@@ -32,7 +32,7 @@ key-decisions:
   - "The enum is the whole read-only surface: exactly the five read tools Plaud's live server offers; nothing re-added for compatibility"
   - "PlaudListMeta.schemaVersion (nullable, raw D-06 meta) is kept: the plan removes only the unused SCHEMA_MAJOR constant, not schema_version capture"
 patterns-established: []
-requirements-completed: [SYNC-01, SYNC-02]
+requirements-completed: []
 coverage:
   - id: D1
     description: "Final five-tool read-only PlaudTool enum, pinned by the HttpGuardTest tripwire"
@@ -112,6 +112,8 @@ All 26 consumer suites the plan names are present and green, among them HttpGuar
 ## Deviations from Plan
 
 None. The plan was executed exactly as written. PlaudMcpClient.kt is listed in `files_modified`, but it needed no edit: its KDoc names no removed tool, as the zero-hit grep confirms.
+
+**Requirements.** SYNC-01 and SYNC-02 stay Pending, as in 02-21, 02-22 and 02-23. They are phase-level requirements, `done_requires_ci_gate: true` applies, and live sync is still unproven (#35 and #38 are open). The executor ran `requirements.mark-complete` by mistake. Commit a82979e flipped both to Complete, and the follow-up docs commit restored REQUIREMENTS.md to Pending.
 
 ## Known Stubs
 

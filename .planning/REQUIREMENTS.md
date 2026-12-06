@@ -9,8 +9,8 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 
 ### Ingest (getting audio off the Plaud Note Pro)
 
-- [x] **SYNC-01**: User connects their Plaud account once (official Plaud OAuth developer API first; unofficial web API only as a fallback behind the same interface), and new recordings appear in the app without manual file handling
-- [x] **SYNC-02**: Audio is never deleted from the device or Plaud cloud by the app; a recording counts as "safe" only after the local copy's SHA-256 checksum is verified
+- [ ] **SYNC-01**: User connects their Plaud account once (official Plaud OAuth developer API first; unofficial web API only as a fallback behind the same interface), and new recordings appear in the app without manual file handling
+- [ ] **SYNC-02**: Audio is never deleted from the device or Plaud cloud by the app; a recording counts as "safe" only after the local copy's SHA-256 checksum is verified
 - [ ] **SYNC-04**: User can import any audio file (m4a/mp3/wav/ogg/opus) via the Android share sheet, Mac drag-and-drop, or a Google Drive inbox folder
 - [ ] **SYNC-05**: A sync that returns zero recordings when the account has recordings raises a visible alert instead of reporting success
 
@@ -147,8 +147,8 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| SYNC-01 | Phase 2 | Complete |
-| SYNC-02 | Phase 2 | Complete |
+| SYNC-01 | Phase 2 | Pending |
+| SYNC-02 | Phase 2 | Pending |
 | SYNC-04 | Phase 2 | Pending |
 | SYNC-05 | Phase 2 | Pending |
 | STT-01 | Phase 3 | Pending |
