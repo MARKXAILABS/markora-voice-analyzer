@@ -37,6 +37,7 @@ import com.markxailabs.markora.fakes.adaptiveInfo
 import com.markxailabs.markora.plaud.PlaudAuthState
 import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.ui.alerts.ALERT_BANNER_TAG
+import com.markxailabs.markora.ui.alerts.alertCopy
 import com.markxailabs.markora.ui.shell.AdaptiveShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -203,12 +204,12 @@ class SyncBannerUiTest {
         Expect(AppAlert(AlertKind.DRIVE_ACCESS_REMOVED), "Google Drive access removed", "Drive imports are paused. Reconnect Google Drive to resume.", listOf("Reconnect Google Drive"), true),
     )
 
-    private fun ComposeUiTest.banner(alerts: List<AppAlert>, widthDp: Int = 1000, wired: Boolean = true, alertState: MutableState<List<AppAlert>>? = null) {
+    private fun ComposeUiTest.banner(alerts: List<AppAlert>, widthDp: Int = 1000, wired: Boolean = true, alertState: MutableState<List<AppAlert>>? = null, compact: Boolean = widthDp < 600) {
         val state = alertState ?: mutableStateOf(alerts)
         setContent {
             AppTheme(darkTheme = false) {
                 Box(Modifier.requiredSize(widthDp.dp, 900.dp)) {
-                    AlertBanners(state.value, { if (wired) ({}) else null }, compact = widthDp < 600)
+                    AlertBanners(state.value, { if (wired) ({}) else null }, compact = compact)
                 }
             }
         }
@@ -414,6 +415,25 @@ class SyncBannerUiTest {
         }
         val bannerBounds = banners().onFirst().fetchSemanticsNode().boundsInRoot
         assertTrue(bannerBounds.width <= 400f * density.density + 0.5f, "the banner overflows 400 dp")
+    }
+
+    /**
+     * WINDOWS #36 (02-11 Mac run): on an expanded window the banner sits in the narrow list pane; its actions must
+     * stack under the body by the banner's OWN width, not the window's size class, or the body is squeezed into a
+     * sliver that breaks words mid-word.
+     */
+    @Test
+    fun narrowPaneStacksActionsOnExpandedWindow() = runComposeUiTest {
+        val alert = AppAlert(AlertKind.API_CHANGED)
+        val copy = alertCopy(alert)
+        assertTrue(copy.actions.isNotEmpty(), "the API_CHANGED banner has an action under test")
+        banner(listOf(alert), widthDp = 360, compact = false)
+        val body = onNode(hasText(copy.body) and inBanner).fetchSemanticsNode().boundsInRoot
+        assertTrue(body.width >= 200f * density.density, "the body is squeezed to ${body.width / density.density} dp")
+        for (a in copy.actions) {
+            val button = onNode(hasText(a.label) and hasClickAction() and inBanner).fetchSemanticsNode().boundsInRoot
+            assertTrue(button.top >= body.bottom, "${a.label} is beside the body in a 360 dp pane")
+        }
     }
 
     /**

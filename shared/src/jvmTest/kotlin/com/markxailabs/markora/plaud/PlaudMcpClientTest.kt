@@ -173,6 +173,42 @@ class PlaudMcpClientTest {
     }
 
     /**
+     * WINDOWS #35 (02-11 Mac run): an API_CHANGED sync names WHICH check failed (the code word) and logs the reply's
+     * SHAPE (field names + value types) so live drift can be replayed; never a value, title, id or URL (C-08).
+     */
+    @Test
+    fun apiChangedLogsReasonAndShape() = world {
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            plaud.recordings += recs("f1", "f2")
+            plaud.dropItemField = "created_at_ms"
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+            assertTrue(lines.any { it == "sync outcome=INCOMPLETE error=API_CHANGED page=1 reason=missing:created_at_ms" }, lines.joinToString("\n"))
+            val shape = lines.singleOrNull { it.startsWith("FACT PLAUD list_recordings shape: ") }
+            assertNotNull(shape, lines.joinToString("\n"))
+            assertTrue("recordings:[2x{" in shape && "file_id:str" in shape && "duration_ms:int" in shape && "schema_version:str" in shape, shape)
+            assertTrue("created_at_ms" !in shape, shape)
+
+            lines.clear()
+            plaud.dropItemField = null
+            plaud.listToolError = "BAD_REQUEST"
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+            assertTrue(lines.any { it.endsWith("error=API_CHANGED page=1 reason=tool-error-BAD_REQUEST") }, lines.joinToString("\n"))
+            assertNotNull(lines.singleOrNull { it.startsWith("FACT PLAUD list_recordings shape: ") && "error:{code:str,message:str}" in it }, lines.joinToString("\n"))
+
+            for (l in lines) {
+                for (secret in listOf(SENTINEL_TITLE, FakePlaud.SENTINEL_KEY, "BAD_REQUEST upstream", "https://", TOKEN)) {
+                    assertTrue(secret !in l, "a value reached the log: $l")
+                }
+            }
+        } finally {
+            AppLog.sink = previous
+        }
+    }
+
+    /**
      * D-14 layer 1: the client takes only the PlaudTool enum (no String tool name anywhere in its API), and every tool
      * the fake ever saw named is one of the four read-only enum names.
      */
