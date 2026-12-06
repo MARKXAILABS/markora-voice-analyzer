@@ -33,7 +33,7 @@ enum class PlaudTool(val wireName: String) {
     GET_RECORDING("get_recording"),
     LIST_FOLDER("list_folder"),
 
-    /** WINDOWS #35 diagnostic probe only (Plaud's reshaped MCP, 2026-12-06): read tools, called once to log reply shapes. */
+    /** Plaud's reshaped MCP read tools (2026-12-06): not called by the client yet; the enum is settled once in 02-23 (D-14). */
     LIST_FILES("list_files"),
     GET_FILE("get_file"),
     GET_NOTE("get_note"),

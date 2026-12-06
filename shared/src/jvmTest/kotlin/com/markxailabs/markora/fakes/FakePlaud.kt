@@ -96,16 +96,6 @@ class FakePlaud(
     /** Bytes of an oversized reply actually produced: the client must stop reading near the cap. */
     val oversizeWritten = java.util.concurrent.atomic.AtomicLong()
 
-    /** list_files refuses any call carrying `page` with a multi-line text error (the live 2026-12-06 refusal). */
-    @Volatile var listFilesRefusesPage = false
-
-    /** list_files / get_file reply text: a JSON document (true) or free text (false). */
-    @Volatile var filesAsJson = true
-
-    private fun textReply(text: String) = buildJsonObject {
-        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
-    }
-
     /** `tools/list` names (default: the live list phase 1 saw, G1-ingest 2026-12-02); null = method not supported. */
     @Volatile var toolNames: List<String>? = PHASE1_TOOLS
     private val session = "sess-7f1c"
@@ -259,28 +249,6 @@ class FakePlaud(
                     }
                 }
             }
-            // The reshaped server seen live on 2026-12-06 (WINDOWS #35): text content only, no structuredContent.
-            "list_files" -> {
-                if (listFilesRefusesPage && "page" in args) return buildJsonObject {
-                    put("isError", true)
-                    put("content", buildJsonArray {
-                        add(buildJsonObject {
-                            put("type", "text")
-                            put("text", "Invalid arguments for tool list_files:\n  page: unexpected $SENTINEL_KEY\ncontact ops${"@"}example.test ref 12345678")
-                        })
-                    })
-                }
-                return textReply(
-                    if (filesAsJson) """{"files":[{"file_id":"fid_probe_77","name":"$SENTINEL_KEY title","duration":4000}],"total":1}"""
-                    else "Files (2):\nFile ID: fid_probe_77\nTitle: $SENTINEL_KEY title\nFile ID: fid_probe_88\nTitle: Meeting: other\nmore at https://web.example-plaud.test/files/fid_probe_77",
-                )
-            }
-            "get_note" -> return textReply("""{"notes":[{"note_index":0,"title":"$SENTINEL_KEY","markdown":"x"}],"next_cursor":null}""")
-            "get_transcript" -> return textReply("""{"segments":[{"speaker":"A","text":"$SENTINEL_KEY","start_ms":1}]}""")
-            "get_file" -> return textReply(
-                if (filesAsJson) """{"file_id":"${args["file_id"]!!.jsonPrimitive.content}","audio_url":"https://audio.example-s3.test/a/fid_probe_77.ogg?sig=$SENTINEL_KEY"}"""
-                else "Audio: https://audio.example-s3.test/a/fid_probe_77.ogg?sig=$SENTINEL_KEY",
-            )
             else -> return buildJsonObject {
                 put("isError", true)
                 putJsonObject("structuredContent") { putJsonObject("error") { put("code", "UNSUPPORTED") } }

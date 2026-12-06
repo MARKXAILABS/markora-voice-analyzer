@@ -47,7 +47,6 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     private var session: String? = null
     private var protocol: String? = null
     private var initialized = false
-    private var probed = false // the WINDOWS #35 reshaped-server probe runs once per process
     private var tools: Set<String>? = null // Plaud's tools/list names; null = not offered, so calls go ungated
     private var nextId = 0L
 
@@ -59,7 +58,6 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
 
     override suspend fun listPage(cursor: String?): PlaudPage = mutex.withLock {
         if (!initialized) initialize()
-        probeReshaped()
         val sc = callTool(PlaudTool.LIST_RECORDINGS, buildJsonObject {
             put("limit", PlaudConstants.LIST_PAGE_SIZE)
             if (cursor != null) put("cursor", cursor)
@@ -197,94 +195,6 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         }) ?: throw PlaudError.ApiChanged("tools-call")
     }
 
-    /**
-     * WINDOWS #35 diagnostic, once per process and only on Plaud's reshaped server (list_recordings gone, list_files
-     * offered). One batch, because each rebuild costs the operator a Keychain prompt: list_files with four argument
-     * sets ([LIST_PROBES]), then get_file, get_note and get_transcript on the first file id any of them yielded. Each
-     * reply is logged by [probeLog]. Never throws; the sync then fails TOOL_MISSING as before. No id, title, URL path
-     * or value reaches the log (an id shows as `<id>`).
-     */
-    private suspend fun probeReshaped() {
-        val t = tools ?: return
-        if (probed || PlaudTool.LIST_RECORDINGS.wireName in t || PlaudTool.LIST_FILES.wireName !in t) return
-        probed = true
-        var id: Pair<String, String>? = null
-        for (args in LIST_PROBES) {
-            val reply = probeCall(PlaudTool.LIST_FILES, args, args.toString().replace(":", "=").replace("\"", "")) ?: continue
-            if (id == null && (reply["isError"] as? JsonPrimitive)?.booleanOrNull != true) id = firstFileId(reply)
-        }
-        if (id == null) {
-            AppLog.fact("PLAUD probe id", "none found (per-id tools skipped)")
-            return
-        }
-        AppLog.fact("PLAUD probe id", "from ${id.second}")
-        for (tool in listOf(PlaudTool.GET_FILE, PlaudTool.GET_NOTE, PlaudTool.GET_TRANSCRIPT)) {
-            if (tool.wireName in t) probeCall(tool, buildJsonObject { put("file_id", id.first) }, "{file_id=<id>}")
-        }
-    }
-
-    /** One probe call: `FACT PLAUD probe <tool> args=<shown>: <describeReply>`, plus the redacted text of a refusal. */
-    private suspend fun probeCall(tool: PlaudTool, args: JsonObject, shown: String): JsonObject? = try {
-        val reply = callToolRaw(tool, args)
-        val tag = "PLAUD probe ${tool.wireName} args=$shown"
-        AppLog.fact(tag, describeReply(reply))
-        if ((reply["isError"] as? JsonPrimitive)?.booleanOrNull == true) {
-            AppLog.fact("$tag error_text", redactToolText(texts(reply).joinToString("\n"), max = 600, keepLines = true))
-        }
-        reply
-    } catch (e: PlaudError) {
-        AppLog.fact("PLAUD probe ${tool.wireName} args=$shown", "error=" + ((e as? PlaudError.ApiChanged)?.code ?: e::class.simpleName))
-        null
-    }
-
-    private fun texts(result: JsonObject): List<String> = (result["content"] as? JsonArray).orEmpty()
-        .mapNotNull { (it as? JsonObject)?.takeIf { o -> o.opt("type") == "text" }?.opt("text") }
-
-    /**
-     * `isError`, the structuredContent [shape], and per content item: type, then JSON [shape], or for free text its
-     * line count and the line-start `Label:` names that repeat (a one-off could be a title), then URL hosts only.
-     */
-    private fun describeReply(result: JsonObject): String {
-        val isError = (result["isError"] as? JsonPrimitive)?.booleanOrNull == true
-        val items = (result["content"] as? JsonArray).orEmpty().map { el ->
-            val o = el as? JsonObject ?: return@map "?"
-            val type = o.opt("type")?.takeIf { KEY.matches(it) } ?: "?"
-            val text = o.opt("text") ?: return@map type
-            val hosts = "url_hosts=[" + URL_HOST.findAll(text).map { it.groupValues[1].lowercase() }.distinct().take(5).joinToString(",") + "]"
-            val doc = textJson(text)
-            if (doc != null) return@map "$type json=${shape(doc)} $hosts"
-            val labels = text.lines().mapNotNull { LABEL.find(it)?.groupValues?.get(1)?.trim() }
-                .groupingBy { it }.eachCount().filterValues { it >= 2 }.keys.sorted()
-            "$type lines=${text.lines().size} $hosts labels=[${labels.joinToString(",")}]"
-        }
-        return "isError=$isError sc=${result["structuredContent"]?.let { shape(it) } ?: "none"} content=[${items.joinToString("; ")}]"
-    }
-
-    private fun textJson(text: String): JsonElement? = try {
-        json.parseToJsonElement(text).takeIf { it is JsonObject || it is JsonArray }
-    } catch (e: SerializationException) {
-        null
-    } catch (e: IllegalArgumentException) {
-        null
-    }
-
-    /**
-     * The first file id and where it came from: a `file_id` (else `id`) string in structuredContent or a JSON text item,
-     * else a line-start "File ID:" label in free text. Held in memory, never logged.
-     */
-    private fun firstFileId(result: JsonObject): Pair<String, String>? {
-        fun find(el: JsonElement?, key: String, depth: Int = 0): String? = when {
-            depth > 6 -> null
-            el is JsonObject -> el.opt(key) ?: el.values.firstNotNullOfOrNull { find(it, key, depth + 1) }
-            el is JsonArray -> el.firstNotNullOfOrNull { find(it, key, depth + 1) }
-            else -> null
-        }
-        val docs = listOfNotNull(result["structuredContent"]) +
-            (result["content"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.opt("text")?.let(::textJson) }
-        (docs.firstNotNullOfOrNull { find(it, "file_id") } ?: docs.firstNotNullOfOrNull { find(it, "id") })?.let { return it to "json" }
-        return texts(result).firstNotNullOfOrNull { FILE_ID_LABEL.find(it)?.groupValues?.get(1) }?.let { it to "text-label" }
-    }
-
     /** A reply a check refused: log its [shape] once (WINDOWS #35) so live drift can be replayed as a fixture. */
     private inline fun <T> parsing(tool: PlaudTool, sc: JsonObject, block: () -> T): T = try {
         block()
@@ -391,17 +301,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         val TOOL_NAME = Regex("[a-z][a-z0-9_]{0,63}")
         const val MAX_TOOL_PAGES = 10
         const val SCHEMA_LINE_MAX = 4000
-        val URL_HOST = Regex("https?://([A-Za-z0-9.-]{1,253})")
-        private val LABEL = Regex("^\\s*([A-Za-z][A-Za-z _]{0,29}):")
-        private val FILE_ID_LABEL = Regex("(?im)^\\s*file[ _]?id\\s*[:=]\\s*[\"']?([A-Za-z0-9_-]{4,128})")
 
-        /** list_files argument sets the probe tries (the live server refused `page=1,page_size=3`). */
-        val LIST_PROBES: List<JsonObject> = listOf(
-            buildJsonObject { put("page", 1); put("page_size", 3) },
-            buildJsonObject { },
-            buildJsonObject { put("page_size", 3) },
-            buildJsonObject { put("page", 1) },
-        )
         private val PROP = Regex("[A-Za-z_$][A-Za-z0-9_$-]{0,63}")
         private val ENUM_WORD = Regex("[A-Za-z0-9_.:-]{1,40}")
 
@@ -453,9 +353,9 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
          * leave part of an id). The client never puts a title into a tool call; a title Plaud's own message quoted would
          * not be caught (no generic rule can tell one), so this stays a local stderr diagnostic, never persisted.
          */
-        fun redactToolText(s: String, max: Int = 200, keepLines: Boolean = false): String {
-            val flat = (if (keepLines) s.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" / ") else s).replace(WS, " ").trim()
-            return REDACTIONS.fold(flat) { acc, (re, mark) -> acc.replace(re, mark) }.take(max)
+        fun redactToolText(s: String): String {
+            val flat = s.replace(WS, " ").trim()
+            return REDACTIONS.fold(flat) { acc, (re, mark) -> acc.replace(re, mark) }.take(200)
         }
 
         /**
