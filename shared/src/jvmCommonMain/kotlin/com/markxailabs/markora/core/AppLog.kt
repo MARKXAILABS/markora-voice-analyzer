@@ -4,7 +4,8 @@ package com.markxailabs.markora.core
  * The one log seam (C-08, T-12). Field values: enum names, counts, sizes, durations, HTTP status, exception
  * class simple name, a 12-hex `sha256=` prefix. Never tokens, keys, presigned URLs, titles, file names,
  * Plaud/Drive ids, e-mails, raw provider bodies or exception messages. Hosts install their sink (02-11,
- * 02-12); tests install a capturing one.
+ * 02-12); tests install a capturing one. One recorded exception (WINDOWS #35): a Plaud `isError` tool reply's
+ * text, redacted and cut to 200 chars by `PlaudMcpClient.redactToolText` (`FACT PLAUD <tool> error_text`).
  */
 object AppLog {
     @Volatile

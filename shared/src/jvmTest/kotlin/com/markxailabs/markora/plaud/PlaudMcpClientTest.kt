@@ -22,6 +22,9 @@ import com.markxailabs.markora.privacy.SENTINEL_URL_SIG
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncOutcome
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.lang.reflect.Modifier
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
@@ -247,6 +250,17 @@ class PlaudMcpClientTest {
         } finally {
             AppLog.sink = previous
         }
+    }
+
+    /** WINDOWS #35 guard: the shape names camelCase fields but still prints `?` for any key with a digit (an id used as a key). */
+    @Test
+    fun shapeKeys() {
+        val reply = buildJsonObject {
+            put("isError", true)
+            put("next_cursor", "c")
+            putJsonObject("structuredContent") { put("f1a2b3", 1); put("a9", 2) }
+        }
+        assertEquals("{isError:bool,next_cursor:str,structuredContent:{?:int,?:int}}", PlaudMcpClient.shape(reply))
     }
 
     /**

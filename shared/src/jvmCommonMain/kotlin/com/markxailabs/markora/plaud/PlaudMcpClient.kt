@@ -171,7 +171,11 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         initialized = true
     }
 
-    /** `tools/call`; returns `structuredContent`. `isError` maps RATE_LIMITED → RateLimited, else ApiChanged. */
+    /**
+     * `tools/call`; returns `structuredContent`. `isError` maps RATE_LIMITED → RateLimited, else ApiChanged
+     * `tool-error-<code>`: `nocode` when the reply has no `structuredContent.error.code` (the MCP SDK's generic
+     * text-only path, WINDOWS #35), `unknown` when the code is malformed. The reply's text is logged redacted.
+     */
     private suspend fun callTool(tool: PlaudTool, args: JsonObject): JsonObject {
         val result = rpc("tools/call", buildJsonObject {
             put("name", tool.wireName)
@@ -179,9 +183,13 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         }) ?: throw PlaudError.ApiChanged("tools-call")
         val sc = result["structuredContent"] as? JsonObject
         if ((result["isError"] as? JsonPrimitive)?.booleanOrNull == true) {
-            val code = ((sc?.get("error") as? JsonObject)?.opt("code"))?.takeIf { CODE.matches(it) } ?: "unknown"
+            val raw = (sc?.get("error") as? JsonObject)?.opt("code")
+            val code = if (raw == null) "nocode" else raw.takeIf { CODE.matches(it) } ?: "unknown"
             if (code == "RATE_LIMITED") throw PlaudError.RateLimited(null)
             logShape(tool, result)
+            val text = (result["content"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonObject)?.takeIf { o -> o.opt("type") == "text" }?.opt("text") }
+            AppLog.fact("PLAUD ${tool.wireName} error_text", redactToolText(text.joinToString(" ")))
             throw PlaudError.ApiChanged("tool-error-$code")
         }
         return sc ?: run {
@@ -289,14 +297,32 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         throw PlaudError.ApiChanged("no-response")
     }
 
-    private companion object {
+    internal companion object {
         const val UNTITLED = "Untitled recording"
         val AUDIO_VARIANTS = listOf("AUDIO", "AUDIO_TRANSCODED")
         val FOLDER_TYPES = setOf("folder", "file")
         val CODE = Regex("[A-Z0-9_]{1,40}")
 
-        // ponytail: no digits allowed, so an id used as a map key prints `?`; a real digit-bearing field name does too.
-        val KEY = Regex("[a-z][a-z_]{0,39}")
+        // ponytail: camelCase prints (`isError`); no digits allowed, so an id used as a map key prints `?`, and so does
+        // a real digit-bearing field name.
+        val KEY = Regex("[a-z][a-zA-Z_]{0,39}")
+
+        private val WS = Regex("\\s+")
+        private val REDACTIONS = listOf(
+            Regex("[A-Za-z][A-Za-z0-9+.-]*://\\S+") to "<url>",
+            Regex("[^\\s@]+@[^\\s@]+") to "<email>",
+            Regex("[A-Za-z0-9_-]{16,}") to "<id>",
+            Regex("\\d{4,}") to "<n>",
+        )
+
+        /**
+         * The one C-08 exception (WINDOWS #35): an `isError` reply's text, for the log. Collapsed to one line, then URLs,
+         * e-mails, 16+-char id-like tokens and 4+-digit runs replaced, and only THEN cut to 200 chars (a cut first could
+         * leave part of an id). The client never puts a title into a tool call; a title Plaud's own message quoted would
+         * not be caught (no generic rule can tell one), so this stays a local stderr diagnostic, never persisted.
+         */
+        fun redactToolText(s: String): String =
+            REDACTIONS.fold(s.replace(WS, " ").trim()) { acc, (re, mark) -> acc.replace(re, mark) }.take(200)
 
         /**
          * A reply's SHAPE (C-08): sorted field names and value types only (`str`, `int`, `num`, `bool`, `null`);
