@@ -25,25 +25,16 @@ object PlaudConstants {
     const val MAX_LIST_PAGES = 500
     const val JSON_CAP_BYTES = 16 * 1024 * 1024
     const val PENDING_TTL_MS = 600_000L
-
-    /** Unused since sync lists through `list_files`, which carries no schema version; removed with the final enum (02-24). */
-    const val SCHEMA_MAJOR = "1"
 }
 
 /**
- * The read-only tools the client may call (D-14 layer 1). The client accepts only this enum: there is no
- * String tool-name parameter anywhere, so a write tool cannot be named.
+ * The read-only tools the client may call (D-14 layer 1): exactly the five read tools Plaud's live server offers
+ * (D-14 amendment 2026-12-06). The client accepts only this enum: there is no String tool-name parameter anywhere,
+ * so a write tool cannot be named. `list_files` lists, `get_file` resolves downloads; `get_note`/`get_transcript`
+ * are never called in Phase 2.
  */
 enum class PlaudTool(val wireName: String) {
     GET_CURRENT_USER("get_current_user"),
-    LIST_RECORDINGS("list_recordings"),
-    GET_RECORDING("get_recording"),
-    LIST_FOLDER("list_folder"),
-
-    /**
-     * Plaud's reshaped MCP read tools (2026-12-06): `get_file` resolves downloads (02-22), `list_files` lists (02-23),
-     * `get_note`/`get_transcript` are never called in Phase 2; the enum is settled once in 02-24 (D-14).
-     */
     LIST_FILES("list_files"),
     GET_FILE("get_file"),
     GET_NOTE("get_note"),
