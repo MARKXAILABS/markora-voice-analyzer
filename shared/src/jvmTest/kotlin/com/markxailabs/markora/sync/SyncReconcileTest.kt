@@ -199,8 +199,9 @@ class SyncReconcileTest {
 
     /**
      * C-01 FACT producers: a complete 3-item list and downloads with plain ETags write exactly the PLAUD tools, O-2, PAGE
-     * and O-5 lines; a resumed download writes its Range status (206, or 200 when the server ignores Range). No captured line
-     * carries a sentinel, a file_id or a title.
+     * and O-5 lines; a resumed download writes its Range status (206, or 200 when the server ignores Range). The first
+     * not-ready `get_file` reply writes its shape once per client (C-01 amendment 2026-12-06); it runs beside the first
+     * download, so it is asserted by count and content, not position. No captured line carries a sentinel, a file_id or a title.
      */
     @Test
     fun factLines() = world {
@@ -231,7 +232,19 @@ class SyncReconcileTest {
             }
 
             // Per-tool schema lines are asserted in PlaudMcpClientTest.toolSchemasLoggedAsShape (one per tool, 16 here).
-            val facts = lines.filter { it.startsWith("FACT ") && !it.startsWith("FACT PLAUD tool ") && !it.startsWith("FACT PLAUD token scope") }
+            val notReadyShape = "FACT PLAUD get_file shape: "
+            assertEquals(
+                listOf(
+                    notReadyShape + "{contributed_at:null,created_at:str,duration:int,id:str,is_team_file:bool,name:str," +
+                        "note_list:[0x],presigned_url:null,serial_number:null,source_list:[0x],start_at:str}",
+                ),
+                lines.filter { it.startsWith(notReadyShape) },
+                "the not-ready get_file shape is logged exactly once per client",
+            )
+            val facts = lines.filter {
+                it.startsWith("FACT ") && !it.startsWith("FACT PLAUD tool ") && !it.startsWith("FACT PLAUD token scope") &&
+                    !it.startsWith(notReadyShape)
+            }
             assertEquals(
                 listOf(
                     "FACT PLAUD tools: " + FakePlaud.PHASE1_TOOLS.sorted().joinToString(","), // initialize's tools/list (WINDOWS #35)
