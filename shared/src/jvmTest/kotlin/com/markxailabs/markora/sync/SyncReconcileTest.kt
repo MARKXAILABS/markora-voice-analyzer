@@ -198,8 +198,8 @@ class SyncReconcileTest {
     }
 
     /**
-     * C-01 FACT producers: a complete 3-item list and downloads with plain ETags write exactly the O-2, PAGE and O-5
-     * lines; a resumed download writes its Range status (206, or 200 when the server ignores Range). No captured line
+     * C-01 FACT producers: a complete 3-item list and downloads with plain ETags write exactly the PLAUD tools, O-2, PAGE
+     * and O-5 lines; a resumed download writes its Range status (206, or 200 when the server ignores Range). No captured line
      * carries a sentinel, a file_id or a title.
      */
     @Test
@@ -233,6 +233,7 @@ class SyncReconcileTest {
             val facts = lines.filter { it.startsWith("FACT ") }
             assertEquals(
                 listOf(
+                    "FACT PLAUD tools: " + FakePlaud.PHASE1_TOOLS.sorted().joinToString(","), // initialize's tools/list (WINDOWS #35)
                     "FACT O-2 list_total: 3",
                     "FACT PAGE limit_accepted: 100",
                     "FACT O-2 coverage: complete",
