@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 24
+open_count: 23
 waived_count: 0
-fixed_count: 17
+fixed_count: 18
 total_count: 41
-last_updated: 2026-12-06T10:06:31.322Z
+last_updated: 2026-12-06T11:36:32.456Z
 ---
 
 # Broken Windows Ledger
@@ -53,7 +53,7 @@ last_updated: 2026-12-06T10:06:31.322Z
 | 36 | 02 | fixme | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt | 170 | 02-11 Mac run (2026-12-06): on an expanded window the alert banner in the narrow list pane put its actions beside the body, squeezing the text into a ~90 px column that broke words mid-word. Root cause: stacking keyed on the window size class (compact), not the banner's own width. Fixed: BoxWithConstraints stacks below 600 dp; SyncBannerUiTest.narrowPaneStacksActionsOnExpandedWindow (RED first). Close after CI green and a look on the Mac and the Fold cover screen. | open |  | 2026-12-06T07:50:59.218Z |  |
 | 37 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt | 75 | WINDOWS #35 follow-up: new AlertKind.TOOL_MISSING banner ships copy given by the coordinating session ('Plaud changed its tools' / 'Sync is paused so nothing is miscounted. Recordings already here are safe. An app update is needed.') that is not yet in the operator-approved UI-SPEC Copywriting Contract. Operator approves or replaces it (parked in morning.md). | open |  | 2026-12-06T09:03:42.061Z |  |
 | 38 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-11-PLAN.md | 1 | 02-11 Mac run BLOCKED by #35 (2026-12-06): Plaud reshaped its MCP server. Live tools/list now offers only get_current_user, get_file, get_note, get_transcript, list_files; the granted scope is identical to phase 1. list_recordings, get_recording and list_folder are gone, so the app cannot import from Plaud. Remap decided and planned (2026-12-06): gap plans 02-21..02-24 (list_files paging, get_file presigned_url download, folders local-only, final five-tool enum). The block is now mechanical, not prose: 02-11, 02-12, 02-16 and 02-18 list 02-24 in depends_on and sit at waves 5, 6 and 9, after the remap waves 1-4 (02-21..02-24), and 02-24 is done only when the phase PR's CI is green on a head with the remap commits. Closes on the 02-11 operator run with a live sync OK. | open |  | 2026-12-06T09:16:16.725Z |  |
-| 39 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudConstants.kt | 40 | #35 diagnostics: the D-14 PlaudTool enum gained LIST_FILES and GET_FILE (read tools, used only by the once-per-process reshaped-server probe that logs reply shapes). readOnlyEnum now also asserts every enum name is get_/list_. Mapping them into real sync is a separate, explicit C-06/D-14 decision, not done here. | open |  | 2026-12-06T09:16:16.845Z |  |
+| 39 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudConstants.kt | 40 | #35 diagnostics: the D-14 PlaudTool enum gained LIST_FILES and GET_FILE (read tools, used only by the once-per-process reshaped-server probe that logs reply shapes). readOnlyEnum now also asserts every enum name is get_/list_. Mapping them into real sync is a separate, explicit C-06/D-14 decision, not done here. | fixed |  | 2026-12-06T09:16:16.845Z | 2026-12-06T11:36:32.456Z |
 | 40 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt | 160 | D-23 deviation (gap closure 02-21, 2026-12-06): Plaud's reshaped MCP server has no folder tool (list_folder gone, WINDOWS #35), so the Plaud folder mirror is retired: sync writes no folder row and no recording folderId. Folders are local-only (USER); existing PLAUD rows are kept (no delete) and stay non-renamable. Recorded as a dated amendment under D-23 in 02-CONTEXT.md and in C-07. Close when 02-21 is merged green in CI; re-open only if Plaud offers a folder tool again (a new decision). | open |  | 2026-12-06T10:06:31.204Z |  |
 | 41 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 70 | Plaud duration unit unknown (gap closure 02-22/02-23, 2026-12-06): list_files/get_file give duration:int with no documented unit (ms or s). VaultVerify accepts a measured duration matching either unit (D-13 amendment) and list-time recording.durationMs stays null, so a Plaud row shows no duration until it is Safe (then the measured duration shows, D-10). Exit: the 02-11/02-12 operator runs capture FACT PLAUD duration_unit (and the page1 span_is_s/span_is_ms counts); then one RED-first quick task pins the unit (list duration stored, verify on one unit) and closes this window. | open |  | 2026-12-06T10:06:31.322Z |  |
 
@@ -560,10 +560,10 @@ last_updated: 2026-12-06T10:06:31.322Z
     "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudConstants.kt",
     "line": 40,
     "description": "#35 diagnostics: the D-14 PlaudTool enum gained LIST_FILES and GET_FILE (read tools, used only by the once-per-process reshaped-server probe that logs reply shapes). readOnlyEnum now also asserts every enum name is get_/list_. Mapping them into real sync is a separate, explicit C-06/D-14 decision, not done here.",
-    "status": "open",
+    "status": "fixed",
     "reason": "",
     "recorded_at": "2026-12-06T09:16:16.845Z",
-    "resolved_at": null,
+    "resolved_at": "2026-12-06T11:36:32.456Z",
     "milestone": "v1.0"
   },
   {
