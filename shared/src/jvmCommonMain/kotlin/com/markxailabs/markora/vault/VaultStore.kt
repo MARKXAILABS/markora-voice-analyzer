@@ -25,6 +25,8 @@ data class Expectation(
     val source: SourceKind,
     /** SHA-256 the writer computed over the received stream; the read-back must equal it (D-13). */
     val streamSha256: String? = null,
+    /** Plaud `get_file` `duration` as sent, unit unknown (WINDOWS #41): verify accepts it as ms or as s (C-04). */
+    val apiDurationRaw: Long? = null,
 )
 
 sealed interface CommitResult {

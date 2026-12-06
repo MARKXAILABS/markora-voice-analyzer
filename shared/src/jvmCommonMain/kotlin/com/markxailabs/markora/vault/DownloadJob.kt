@@ -59,8 +59,8 @@ class DownloadJob(
         }
 
         phase(job, "RESOLVING")
-        var url = when (val r = resolve(rec.sourceKey)) {
-            is Resolved.Url -> r.url
+        var resolved = when (val r = resolve(rec.sourceKey)) {
+            is Resolved.Url -> r
             is Resolved.Outcome -> return r.outcome
         }
         var etag = job.remoteRef
@@ -69,12 +69,12 @@ class DownloadJob(
         phase(job, "DOWNLOADING")
         val fetched: Fetch.Complete
         while (true) {
-            when (val f = fetch(job, recordingId, url, etag)) {
+            when (val f = fetch(job, recordingId, resolved.url, etag)) {
                 is Fetch.Complete -> { fetched = f; break }
                 is Fetch.Expired -> {
                     if (++resolves > MAX_RESOLVES) return JobOutcome.Retry(JobErrorKind.URL_EXPIRED, countsAsAttempt = false)
-                    url = when (val r = resolve(rec.sourceKey)) {
-                        is Resolved.Url -> r.url
+                    resolved = when (val r = resolve(rec.sourceKey)) {
+                        is Resolved.Url -> r // the duration is refreshed with the URL
                         is Resolved.Outcome -> return r.outcome
                     }
                 }
@@ -93,13 +93,33 @@ class DownloadJob(
 
         phase(job, "VERIFYING")
         val staging = vault.stagingFile(recordingId)
-        val expect = Expectation(fetched.total, fetched.etag, rec.durationMs, SourceKind.PLAUD, fetched.sha256)
+        val durationRaw = resolved.durationRaw
+        val expect = Expectation(fetched.total, fetched.etag, rec.durationMs, SourceKind.PLAUD, fetched.sha256, apiDurationRaw = durationRaw)
         val result = vault.commit(staging, expect)
         // C-01 `FACT O-5 etag_plain_md5`: only when a plain 32-hex ETag was actually compared with the bytes' MD5.
         if (fetched.etag?.trim()?.trim('"')?.lowercase()?.matches(PLAIN_ETAG) == true) {
             when {
                 result is CommitResult.Committed -> AppLog.fact("O-5 etag_plain_md5", "yes")
                 (result as CommitResult.Rejected).reason == RejectReason.ETAG_MISMATCH -> AppLog.fact("O-5 etag_plain_md5", "no")
+            }
+        }
+        // C-01: the container and duration-unit facts settle two gap unknowns on the live run (never a guessed value).
+        when (result) {
+            is CommitResult.Committed -> {
+                AppLog.fact("PLAUD audio container", if (result.ext == "ogg" && result.durationMs != null) "ogg-opus" else result.ext)
+                AppLog.fact(
+                    "PLAUD duration_unit",
+                    when {
+                        durationRaw == null -> "unreported"
+                        result.durationMs == null -> "unmeasured"
+                        else -> VaultVerify.durationUnit(durationRaw, result.durationMs).name.lowercase()
+                    },
+                )
+            }
+            is CommitResult.Rejected -> when (result.reason) {
+                RejectReason.UNSUPPORTED_FORMAT -> AppLog.fact("PLAUD audio container", if (startsWithZip(staging)) "zip" else "unsupported")
+                RejectReason.DURATION_MISMATCH -> AppLog.fact("PLAUD duration_unit", "none")
+                else -> Unit
             }
         }
         val committed = when (val r = result) {
@@ -147,7 +167,7 @@ class DownloadJob(
     }
 
     private sealed interface Resolved {
-        class Url(val url: String) : Resolved {
+        class Url(val url: String, val durationRaw: Long?) : Resolved {
             override fun toString() = "Resolved.Url(****)" // never the URL (T-12)
         }
         data class Outcome(val outcome: JobOutcome) : Resolved
@@ -169,7 +189,7 @@ class DownloadJob(
             )
         }
         if (!download.available) return Resolved.Outcome(JobOutcome.WaitRemote(clock.nowMs() + WAIT_REMOTE_MS, JobErrorKind.REMOTE_NOT_READY))
-        return Resolved.Url(download.url)
+        return Resolved.Url(download.url, download.durationRaw)
     }
 
     private sealed interface Fetch {
@@ -293,6 +313,10 @@ class DownloadJob(
         }
     }
 
+    /** Read before quarantine: whether the rejected body is a zip (`PK\u0003\u0004`), for the container fact. */
+    private fun startsWithZip(staging: java.nio.file.Path): Boolean =
+        Files.newInputStream(staging).use { it.readNBytes(4) }.contentEquals(ZIP_MAGIC)
+
     private suspend fun phase(job: JobEntity, phase: String) {
         db.jobDao().setPhase(job.id, phase, clock.nowMs())
     }
@@ -306,5 +330,6 @@ class DownloadJob(
         val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         val UNSATISFIABLE = Regex("""bytes \*/(\d+)""")
         val PLAIN_ETAG = Regex("[0-9a-f]{32}")
+        val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
     }
 }
