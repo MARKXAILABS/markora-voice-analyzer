@@ -103,6 +103,9 @@ class FakePlaud(
     /** 02-10: `list_folder` answers `isError: true` with this code. */
     @Volatile var folderToolError: String? = null
 
+    /** list_files refuses any call carrying `page` with a multi-line text error (the live 2026-12-06 refusal). */
+    @Volatile var listFilesRefusesPage = false
+
     /** list_files / get_file reply text: a JSON document (true) or free text (false). */
     @Volatile var filesAsJson = true
 
@@ -286,10 +289,23 @@ class FakePlaud(
                 }
             }
             // The reshaped server seen live on 2026-12-06 (WINDOWS #35): text content only, no structuredContent.
-            "list_files" -> return textReply(
-                if (filesAsJson) """{"files":[{"file_id":"fid_probe_77","name":"$SENTINEL_KEY title","duration":4000}],"total":1}"""
-                else "1. $SENTINEL_KEY title (fid_probe_77)\nmore at https://web.example-plaud.test/files/fid_probe_77",
-            )
+            "list_files" -> {
+                if (listFilesRefusesPage && "page" in args) return buildJsonObject {
+                    put("isError", true)
+                    put("content", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", "Invalid arguments for tool list_files:\n  page: unexpected $SENTINEL_KEY\ncontact ops${"@"}example.test ref 12345678")
+                        })
+                    })
+                }
+                return textReply(
+                    if (filesAsJson) """{"files":[{"file_id":"fid_probe_77","name":"$SENTINEL_KEY title","duration":4000}],"total":1}"""
+                    else "Files (2):\nFile ID: fid_probe_77\nTitle: $SENTINEL_KEY title\nFile ID: fid_probe_88\nTitle: Meeting: other\nmore at https://web.example-plaud.test/files/fid_probe_77",
+                )
+            }
+            "get_note" -> return textReply("""{"notes":[{"note_index":0,"title":"$SENTINEL_KEY","markdown":"x"}],"next_cursor":null}""")
+            "get_transcript" -> return textReply("""{"segments":[{"speaker":"A","text":"$SENTINEL_KEY","start_ms":1}]}""")
             "get_file" -> return textReply(
                 if (filesAsJson) """{"file_id":"${args["file_id"]!!.jsonPrimitive.content}","audio_url":"https://audio.example-s3.test/a/fid_probe_77.ogg?sig=$SENTINEL_KEY"}"""
                 else "Audio: https://audio.example-s3.test/a/fid_probe_77.ogg?sig=$SENTINEL_KEY",

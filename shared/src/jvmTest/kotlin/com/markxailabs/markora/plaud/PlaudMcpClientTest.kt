@@ -314,9 +314,9 @@ class PlaudMcpClientTest {
     }
 
     /**
-     * WINDOWS #35 probe: when list_recordings is gone but list_files is offered, the client probes list_files (page 1)
-     * and get_file (the first listed id) ONCE per process and logs each reply's SHAPE (content types, JSON key/type
-     * shape or line count, URL hosts only); the sync itself still ends TOOL_MISSING. No id, title, URL path or value.
+     * WINDOWS #35 probe (JSON replies): when list_recordings is gone but list_files is offered, the client probes ONCE
+     * per process: list_files with four argument sets, then get_file, get_note and get_transcript on the first file_id,
+     * each reply logged as a SHAPE. The sync itself still ends TOOL_MISSING. No id, title, URL path or value.
      */
     @Test
     fun reshapedServerProbeLogsShapesOnce() = world {
@@ -328,12 +328,17 @@ class PlaudMcpClientTest {
             assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
             val all = lines.joinToString("\n")
             assertTrue("sync outcome=INCOMPLETE error=TOOL_MISSING page=1 reason=tool-missing:list_recordings" in lines, all)
-            assertTrue("FACT PLAUD probe list_files: isError=false sc=none content=[text json={files:[1x{duration:int,file_id:str,name:str}],total:int} url_hosts=[]]" in lines, all)
-            assertTrue("FACT PLAUD probe get_file: isError=false sc=none content=[text json={audio_url:str,file_id:str} url_hosts=[audio.example-s3.test]]" in lines, all)
-            assertTrue(mcp().any { "\"page_size\"" in it.body && "\"list_files\"" in it.body }, "list_files called with page_size")
+            val listShape = "isError=false sc=none content=[text json={files:[1x{duration:int,file_id:str,name:str}],total:int} url_hosts=[]]"
+            for (args in listOf("{page=1,page_size=3}", "{}", "{page_size=3}", "{page=1}")) {
+                assertTrue("FACT PLAUD probe list_files args=$args: $listShape" in lines, all)
+            }
+            assertTrue("FACT PLAUD probe id: from json" in lines, all)
+            assertTrue("FACT PLAUD probe get_file args={file_id=<id>}: isError=false sc=none content=[text json={audio_url:str,file_id:str} url_hosts=[audio.example-s3.test]]" in lines, all)
+            assertTrue("FACT PLAUD probe get_note args={file_id=<id>}: isError=false sc=none content=[text json={next_cursor:null,notes:[1x{markdown:str,note_index:int,title:str}]} url_hosts=[]]" in lines, all)
+            assertTrue("FACT PLAUD probe get_transcript args={file_id=<id>}: isError=false sc=none content=[text json={segments:[1x{speaker:str,start_ms:int,text:str}]} url_hosts=[]]" in lines, all)
 
             assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
-            assertEquals(1, lines.count { it.startsWith("FACT PLAUD probe list_files") }, "probed more than once")
+            assertEquals(4, lines.count { it.startsWith("FACT PLAUD probe list_files") }, "probed more than once")
 
             for (l in lines) for (bad in listOf(FakePlaud.SENTINEL_KEY, "fid_probe_77", "/a/", "4000", "https://")) assertTrue(bad !in l, "leak in: $l")
         } finally {
@@ -341,20 +346,36 @@ class PlaudMcpClientTest {
         }
     }
 
-    /** The probe on free-text replies: line count and URL hosts only; with no parseable id, get_file is skipped. */
+    /**
+     * The live 2026-12-06 case: list_files refuses `page` with a multi-line error. The refusal's text is logged redacted
+     * (lines kept as " / "), the argument sets without `page` succeed with free text, labels that repeat are named, the
+     * id comes from a "File ID:" label, and the per-id tools run on it.
+     */
     @Test
-    fun reshapedServerProbeFreeText() = world {
+    fun reshapedServerProbeRefusalAndFreeText() = world {
         val lines = CopyOnWriteArrayList<String>()
         val previous = AppLog.sink
         AppLog.sink = { lines += it }
         try {
             plaud.toolNames = FakePlaud.RESHAPED_TOOLS
             plaud.filesAsJson = false
+            plaud.listFilesRefusesPage = true
             sync.syncOnce()
             val all = lines.joinToString("\n")
-            assertTrue("FACT PLAUD probe list_files: isError=false sc=none content=[text lines=2 url_hosts=[web.example-plaud.test]]" in lines, all)
-            assertTrue("FACT PLAUD probe get_file: skipped (no file_id in list_files reply)" in lines, all)
-            for (l in lines) for (bad in listOf(FakePlaud.SENTINEL_KEY, "fid_probe_77", "/files/")) assertTrue(bad !in l, "leak in: $l")
+            assertTrue("FACT PLAUD probe list_files args={page=1,page_size=3}: isError=true sc=none content=[text lines=3 url_hosts=[] labels=[]]" in lines, all)
+            assertTrue(
+                "FACT PLAUD probe list_files args={page=1,page_size=3} error_text: Invalid arguments for tool list_files: / page: unexpected <id> / contact <email> ref <n>" in lines,
+                all,
+            )
+            assertTrue("FACT PLAUD probe list_files args={}: isError=false sc=none content=[text lines=6 url_hosts=[web.example-plaud.test] labels=[File ID,Title]]" in lines, all)
+            assertTrue(lines.any { it.startsWith("FACT PLAUD probe list_files args={page_size=3}: isError=false") }, all)
+            assertTrue(lines.any { it.startsWith("FACT PLAUD probe list_files args={page=1}: isError=true") }, all)
+            assertTrue("FACT PLAUD probe id: from text-label" in lines, all)
+            assertTrue(lines.any { it.startsWith("FACT PLAUD probe get_file args={file_id=<id>}: isError=false") }, all)
+            assertTrue(lines.any { it.startsWith("FACT PLAUD probe get_transcript args={file_id=<id>}: isError=false") }, all)
+            for (l in lines) for (bad in listOf(FakePlaud.SENTINEL_KEY, "fid_probe_77", "fid_probe_88", "ops@", "12345678", "/files/", "Meeting")) {
+                assertTrue(bad !in l, "leak in: $l")
+            }
         } finally {
             AppLog.sink = previous
         }
