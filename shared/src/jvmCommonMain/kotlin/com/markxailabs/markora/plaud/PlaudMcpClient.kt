@@ -47,6 +47,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     private var initialized = false
     private var tools: Set<String>? = null // Plaud's tools/list names; null = not offered, so calls go ungated
     private var nextId = 0L
+    private var notReadyShapeLogged = false
 
     override suspend fun account(): PlaudAccount = mutex.withLock {
         initialize()
@@ -90,11 +91,28 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     override suspend fun resolveDownload(fileId: String): PlaudDownload = mutex.withLock {
         if (!initialized) initialize()
         val sc = callTool(PlaudTool.GET_FILE, buildJsonObject { put("file_id", fileId) })
-        parsing(PlaudTool.GET_FILE, sc) {
-            sc.req("id")
-            val url = sc.opt("presigned_url").orEmpty()
-            PlaudDownload(url, expiresAtMs = null, variant = "AUDIO", available = url.isNotEmpty(), durationRaw = sc.optLong("duration"))
+        val download = parsing(PlaudTool.GET_FILE, sc) { parseFile(sc, fileId) }
+        if (!download.available && !notReadyShapeLogged) { // the first not-ready reply's shape, once per client (C-01)
+            notReadyShapeLogged = true
+            logShape(PlaudTool.GET_FILE, sc)
         }
+        download
+    }
+
+    /**
+     * C-06 `get_file`: `id` must echo the requested id (bytes are never stored under another recording); `presigned_url`
+     * absent → `missing:`, JSON null or `""` → not ready (D-07 WaitRemote), a non-empty string → available, anything else
+     * → `type:`; optional `duration` is a non-negative integer (unit unknown, WINDOWS #41). No expiry field: an S3 403
+     * re-resolves through `get_file`. `note_list`, `source_list` and the rest are not read in Phase 2.
+     */
+    private fun parseFile(sc: JsonObject, fileId: String): PlaudDownload {
+        if (sc.req("id") != fileId) throw PlaudError.ApiChanged("id-echo")
+        val url = when (val p = sc["presigned_url"] ?: throw PlaudError.ApiChanged("missing:presigned_url")) {
+            is JsonNull -> ""
+            is JsonPrimitive -> p.takeIf { it.isString }?.content ?: throw PlaudError.ApiChanged("type:presigned_url")
+            else -> throw PlaudError.ApiChanged("type:presigned_url")
+        }
+        return PlaudDownload(url, expiresAtMs = null, variant = "AUDIO", available = url.isNotEmpty(), durationRaw = sc.optNonNegative("duration"))
     }
 
     private suspend fun initialize() {
@@ -363,13 +381,19 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
 
         fun JsonObject.reqLong(key: String): Long = optLong(key) ?: throw PlaudError.ApiChanged("missing:$key")
 
-        /** An optional count: absent or null → null; present but not a non-negative integer → ApiChanged. */
-        fun JsonObject.optCount(key: String): Int? {
+        /** An optional non-negative integer: absent or null → null; a string, a fraction or a negative → ApiChanged. */
+        fun JsonObject.optNonNegative(key: String): Long? {
             val p = this[key] ?: return null
             if (p is JsonNull) return null
             val n = (p as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
-            if (n == null || n < 0 || n > Int.MAX_VALUE) throw PlaudError.ApiChanged("type:$key")
-            return n.toInt()
+            if (n == null || n < 0) throw PlaudError.ApiChanged("type:$key")
+            return n
+        }
+
+        /** An optional count: [optNonNegative] that also fits an Int. */
+        fun JsonObject.optCount(key: String): Int? = optNonNegative(key)?.let {
+            if (it > Int.MAX_VALUE) throw PlaudError.ApiChanged("type:$key")
+            it.toInt()
         }
 
         /** Removes every `download_url` key at any depth (T-02-01-1: the presigned URL is never persisted). */
