@@ -52,7 +52,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     override suspend fun account(): PlaudAccount = mutex.withLock {
         initialize()
         val sc = callTool(PlaudTool.GET_CURRENT_USER, buildJsonObject { })
-        PlaudAccount(externalUserId = sc.req("id"), region = sc.opt("region"))
+        parsing(PlaudTool.GET_CURRENT_USER, sc) { PlaudAccount(externalUserId = sc.req("id"), region = sc.opt("region")) }
     }
 
     override suspend fun listPage(cursor: String?): PlaudPage = mutex.withLock {
@@ -61,6 +61,10 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
             put("limit", PlaudConstants.LIST_PAGE_SIZE)
             if (cursor != null) put("cursor", cursor)
         })
+        parsing(PlaudTool.LIST_RECORDINGS, sc) { parsePage(sc) }
+    }
+
+    private fun parsePage(sc: JsonObject): PlaudPage {
         val schema = sc.req("schema_version")
         if (schema.substringBefore('.') != PlaudConstants.SCHEMA_MAJOR) throw PlaudError.ApiChanged("schema_version")
         val recordings = sc["recordings"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:recordings")
@@ -77,7 +81,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
                 metaJson = stripDownloadUrls(o).toString(),
             )
         }
-        PlaudPage(
+        return PlaudPage(
             items = items,
             nextCursor = sc.opt("next_cursor")?.takeIf { it.isNotEmpty() },
             meta = PlaudListMeta(schema, sc["coverage"]?.toString(), sc["sources"]?.toString(), sc.optCount("total")),
@@ -90,15 +94,19 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
             put("file_id", fileId)
             put("include_downloads", true)
         })
+        parsing(PlaudTool.GET_RECORDING, sc) { parseDownload(sc) }
+    }
+
+    private fun parseDownload(sc: JsonObject): PlaudDownload {
         val contents = sc["contents"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:contents")
         val audio = contents.mapNotNull { it as? JsonObject }
             .filter { it.opt("content_type") in AUDIO_VARIANTS }
             .sortedBy { AUDIO_VARIANTS.indexOf(it.opt("content_type")) } // original before transcoded
         val ready = audio.firstOrNull { (it["download_available"] as? JsonPrimitive)?.booleanOrNull == true && it.opt("download_url") != null }
         if (ready == null) {
-            return@withLock PlaudDownload("", null, audio.firstOrNull()?.opt("content_type") ?: "AUDIO", available = false)
+            return PlaudDownload("", null, audio.firstOrNull()?.opt("content_type") ?: "AUDIO", available = false)
         }
-        PlaudDownload(
+        return PlaudDownload(
             url = ready.req("download_url"),
             expiresAtMs = expiry(ready["download_expires_at"]),
             variant = ready.req("content_type"),
@@ -173,10 +181,24 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         if ((result["isError"] as? JsonPrimitive)?.booleanOrNull == true) {
             val code = ((sc?.get("error") as? JsonObject)?.opt("code"))?.takeIf { CODE.matches(it) } ?: "unknown"
             if (code == "RATE_LIMITED") throw PlaudError.RateLimited(null)
+            logShape(tool, result)
             throw PlaudError.ApiChanged("tool-error-$code")
         }
-        return sc ?: throw PlaudError.ApiChanged("missing:structuredContent")
+        return sc ?: run {
+            logShape(tool, result)
+            throw PlaudError.ApiChanged("missing:structuredContent")
+        }
     }
+
+    /** A reply a check refused: log its [shape] once (WINDOWS #35) so live drift can be replayed as a fixture. */
+    private inline fun <T> parsing(tool: PlaudTool, sc: JsonObject, block: () -> T): T = try {
+        block()
+    } catch (e: PlaudError.ApiChanged) {
+        logShape(tool, sc)
+        throw e
+    }
+
+    private fun logShape(tool: PlaudTool, el: JsonElement) = AppLog.fact("PLAUD ${tool.wireName} shape", shape(el))
 
     /** One JSON-RPC exchange; null for a notification. */
     private suspend fun rpc(method: String, params: JsonObject?, notify: Boolean = false): JsonObject? {
@@ -272,6 +294,25 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         val AUDIO_VARIANTS = listOf("AUDIO", "AUDIO_TRANSCODED")
         val FOLDER_TYPES = setOf("folder", "file")
         val CODE = Regex("[A-Z0-9_]{1,40}")
+
+        // ponytail: no digits allowed, so an id used as a map key prints `?`; a real digit-bearing field name does too.
+        val KEY = Regex("[a-z][a-z_]{0,39}")
+
+        /**
+         * A reply's SHAPE (C-08): sorted field names and value types only (`str`, `int`, `num`, `bool`, `null`);
+         * an array prints its size and its first element's shape. No value is ever read into the string.
+         */
+        fun shape(el: JsonElement?, depth: Int = 0): String = when {
+            el == null || el is JsonNull -> "null"
+            depth > 6 -> "..."
+            el is JsonObject -> el.entries.sortedBy { it.key }
+                .joinToString(",", "{", "}") { (k, v) -> (if (KEY.matches(k)) k else "?") + ":" + shape(v, depth + 1) }
+            el is JsonArray -> "[${el.size}x${el.firstOrNull()?.let { shape(it, depth + 1) }.orEmpty()}]"
+            (el as JsonPrimitive).isString -> "str"
+            el.booleanOrNull != null -> "bool"
+            el.longOrNull != null -> "int"
+            else -> "num"
+        }
 
         fun JsonObject.opt(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

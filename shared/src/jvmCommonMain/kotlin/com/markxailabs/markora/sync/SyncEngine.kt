@@ -77,7 +77,7 @@ class SyncEngine(
             plaud.account()
         } catch (e: PlaudError) {
             // No account id yet: the failure lands on the connected Plaud account(s), if any, so it is visible.
-            return fail(accounts.activeByKind(SourceKind.PLAUD.name).map { it.id }, errorKind(e), page = 1)
+            return fail(accounts.activeByKind(SourceKind.PLAUD.name).map { it.id }, e, page = 1)
         }
         val now = clock.nowMs()
         val other = accounts.activeByKind(SourceKind.PLAUD.name).firstOrNull { it.externalUserId != account.externalUserId }
@@ -112,7 +112,7 @@ class SyncEngine(
                 cursor = page.nextCursor
             } while (cursor != null)
         } catch (e: PlaudError) {
-            return fail(listOf(accountId), errorKind(e), page = pages + 1)
+            return fail(listOf(accountId), e, page = pages + 1)
         }
 
         val meta = checkNotNull(lastMeta) // the loop ran at least once
@@ -172,7 +172,7 @@ class SyncEngine(
             plaud.listFolders()
         } catch (e: PlaudError) {
             writeState(accountId) { it.copy(lastErrorKind = errorKind(e)) }
-            AppLog.event("sync.folders", "error" to errorKind(e))
+            AppLog.event("sync.folders", *listOfNotNull("error" to errorKind(e), (e as? PlaudError.ApiChanged)?.let { "reason" to it.code }).toTypedArray())
             return
         }
         val now = clock.nowMs()
@@ -194,10 +194,14 @@ class SyncEngine(
     }
 
     /** An interrupted list (C-07): INCOMPLETE and the error kind; no guard runs and no row is marked. */
-    private suspend fun fail(accountIds: List<String>, kind: String, page: Int): SyncOutcome {
+    private suspend fun fail(accountIds: List<String>, e: PlaudError, page: Int): SyncOutcome {
+        val kind = errorKind(e)
         for (id in accountIds) writeState(id) { it.copy(lastOutcome = SyncOutcome.INCOMPLETE.name, lastErrorKind = kind) }
         _lastFailure.value = SyncFailure(kind, page)
-        AppLog.event("sync", "outcome" to SyncOutcome.INCOMPLETE.name, "error" to kind, "page" to page)
+        // The ApiChanged code word names the failed check (a field name or a sanitized tool error code), never a value.
+        val reason = (e as? PlaudError.ApiChanged)?.code
+        val fields = listOfNotNull("outcome" to SyncOutcome.INCOMPLETE.name, "error" to kind, "page" to page, reason?.let { "reason" to it })
+        AppLog.event("sync", *fields.toTypedArray())
         return SyncOutcome.INCOMPLETE
     }
 
