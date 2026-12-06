@@ -7,7 +7,7 @@ package com.markxailabs.markora.app
  */
 enum class AlertKind {
     ZERO_LIST, DROP_LIST, MISMATCH, INCOMPLETE, NEEDS_RECONNECT, DIFFERENT_ACCOUNT, API_CHANGED, STORAGE_FULL,
-    DOWNLOADS_NEED_ATTENTION, KEYCHAIN_LOCKED, DRIVE_ACCESS_REMOVED,
+    DOWNLOADS_NEED_ATTENTION, KEYCHAIN_LOCKED, DRIVE_ACCESS_REMOVED, TOOL_MISSING,
 }
 
 /** [count] is the number the banner names; [secondary] the second one where it names two (MISMATCH: "{p} … {l} here"). */

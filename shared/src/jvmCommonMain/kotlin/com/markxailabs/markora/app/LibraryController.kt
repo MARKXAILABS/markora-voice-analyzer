@@ -408,13 +408,13 @@ class LibraryController(
         /** UI-SPEC Library list pane › Alert banners order; a kind not listed sorts last. */
         val ALERT_ORDER = listOf(
             AlertKind.NEEDS_RECONNECT, AlertKind.DIFFERENT_ACCOUNT, AlertKind.KEYCHAIN_LOCKED, AlertKind.DRIVE_ACCESS_REMOVED,
-            AlertKind.API_CHANGED,
+            AlertKind.API_CHANGED, AlertKind.TOOL_MISSING,
             AlertKind.ZERO_LIST, AlertKind.DROP_LIST, AlertKind.MISMATCH, AlertKind.INCOMPLETE,
             AlertKind.STORAGE_FULL, AlertKind.DOWNLOADS_NEED_ATTENTION,
         )
 
         /** Kinds whose own banner already explains a stopped list; INCOMPLETE stays quiet beside them. */
-        private val OWN_BANNER = setOf("AUTH", "API_CHANGED", SyncEngine.DIFFERENT_ACCOUNT)
+        private val OWN_BANNER = setOf("AUTH", "API_CHANGED", SyncEngine.TOOL_MISSING, SyncEngine.DIFFERENT_ACCOUNT)
 
         /**
          * The sync alerts one `sync_state` row (plus the engine's in-memory failure) implies (C-07, D-06). Counts are
@@ -425,6 +425,7 @@ class LibraryController(
             val error = state?.lastErrorKind ?: failure?.errorKind
             if (error == SyncEngine.DIFFERENT_ACCOUNT) add(AppAlert(AlertKind.DIFFERENT_ACCOUNT))
             if (error == "API_CHANGED") add(AppAlert(AlertKind.API_CHANGED))
+            if (error == SyncEngine.TOOL_MISSING) add(AppAlert(AlertKind.TOOL_MISSING))
             when (state?.lastOutcome ?: failure?.let { SyncOutcome.INCOMPLETE.name }) {
                 SyncOutcome.ZERO_ALERT.name -> add(AppAlert(AlertKind.ZERO_LIST, inLibrary))
                 SyncOutcome.DROP_ALERT.name -> add(AppAlert(AlertKind.DROP_LIST, missing(state?.lastListMetaJson)))

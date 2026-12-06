@@ -63,6 +63,8 @@ sealed class PlaudError(message: String) : Exception(message) {
     class NeedsReconnect : PlaudError("plaud: needs reconnect")
     class DifferentAccount : PlaudError("plaud: different account")
     class ApiChanged(val code: String) : PlaudError("plaud: api changed ($code)")
+    /** Plaud's `tools/list` lacks a tool this client calls (WINDOWS #35); [tool] is our own enum's wire name. */
+    class ToolMissing(val tool: String) : PlaudError("plaud: tool missing ($tool)")
     /** No cause attached: an engine exception's message can carry a URL (T-12). */
     class Network : PlaudError("plaud: network")
     class RateLimited(val retryAfterMs: Long?) : PlaudError("plaud: rate limited")

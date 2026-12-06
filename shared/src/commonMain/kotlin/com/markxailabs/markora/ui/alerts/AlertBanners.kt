@@ -72,6 +72,12 @@ fun alertCopy(alert: AppAlert): AlertCopy {
             "Sync is paused so nothing is miscounted. Recordings already here are safe. An app update is needed.",
             listOf(AlertAction.SHOW_SYNC_DETAILS), actionNeeded = true,
         )
+        // WINDOWS #35: copy from the coordinating session, pending the operator's UI-SPEC approval (WINDOWS #37).
+        AlertKind.TOOL_MISSING -> AlertCopy(
+            "Plaud changed its tools",
+            "Sync is paused so nothing is miscounted. Recordings already here are safe. An app update is needed.",
+            listOf(AlertAction.SHOW_SYNC_DETAILS), actionNeeded = true,
+        )
         AlertKind.ZERO_LIST -> AlertCopy(
             "Plaud returned 0 recordings",
             "You have ${alert.count?.let(::recordings) ?: "? recordings"} from Plaud here, so nothing was changed. " +

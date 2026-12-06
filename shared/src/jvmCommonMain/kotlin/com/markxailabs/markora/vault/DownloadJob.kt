@@ -164,7 +164,7 @@ class DownloadJob(
                     is PlaudError.NeedsReconnect, is PlaudError.DifferentAccount -> JobOutcome.WaitRemote(waitUntil, JobErrorKind.AUTH)
                     is PlaudError.RateLimited -> JobOutcome.Retry(JobErrorKind.NETWORK, countsAsAttempt = false)
                     is PlaudError.Network -> JobOutcome.Retry(JobErrorKind.NETWORK)
-                    is PlaudError.ApiChanged -> JobOutcome.Retry(JobErrorKind.API_CHANGED)
+                    is PlaudError.ApiChanged, is PlaudError.ToolMissing -> JobOutcome.Retry(JobErrorKind.API_CHANGED)
                 },
             )
         }

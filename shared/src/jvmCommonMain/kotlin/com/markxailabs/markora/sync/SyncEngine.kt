@@ -199,7 +199,11 @@ class SyncEngine(
         for (id in accountIds) writeState(id) { it.copy(lastOutcome = SyncOutcome.INCOMPLETE.name, lastErrorKind = kind) }
         _lastFailure.value = SyncFailure(kind, page)
         // The ApiChanged code word names the failed check (a field name or a sanitized tool error code), never a value.
-        val reason = (e as? PlaudError.ApiChanged)?.code
+        val reason = when (e) {
+            is PlaudError.ApiChanged -> e.code
+            is PlaudError.ToolMissing -> "tool-missing:${e.tool}"
+            else -> null
+        }
         val fields = listOfNotNull("outcome" to SyncOutcome.INCOMPLETE.name, "error" to kind, "page" to page, reason?.let { "reason" to it })
         AppLog.event("sync", *fields.toTypedArray())
         return SyncOutcome.INCOMPLETE
@@ -249,12 +253,14 @@ class SyncEngine(
         is PlaudError.NeedsReconnect -> "AUTH"
         is PlaudError.DifferentAccount -> DIFFERENT_ACCOUNT
         is PlaudError.ApiChanged -> "API_CHANGED"
+        is PlaudError.ToolMissing -> TOOL_MISSING
         is PlaudError.Network, is PlaudError.NotReady -> "NETWORK"
         is PlaudError.RateLimited -> "RATE_LIMITED"
     }
 
     companion object {
         const val DIFFERENT_ACCOUNT = "DIFFERENT_ACCOUNT"
+        const val TOOL_MISSING = "TOOL_MISSING"
 
         /**
          * `FACT O-2 coverage` (C-01): the key names of the list's `coverage` and `sources` (an object's keys, or the

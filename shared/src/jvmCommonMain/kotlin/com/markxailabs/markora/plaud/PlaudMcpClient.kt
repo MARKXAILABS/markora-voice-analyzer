@@ -47,6 +47,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     private var session: String? = null
     private var protocol: String? = null
     private var initialized = false
+    private var tools: Set<String>? = null // Plaud's tools/list names; null = not offered, so calls go ungated
     private var nextId = 0L
 
     override suspend fun account(): PlaudAccount = mutex.withLock {
@@ -158,6 +159,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         session = null
         protocol = null
         initialized = false
+        tools = null
         val result = rpc("initialize", buildJsonObject {
             put("protocolVersion", PlaudConstants.MCP_PROTOCOL)
             putJsonObject("capabilities") { }
@@ -169,6 +171,28 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         protocol = result.opt("protocolVersion") ?: PlaudConstants.MCP_PROTOCOL
         rpc("notifications/initialized", null, notify = true)
         initialized = true
+        tools = listTools()
+        AppLog.fact("PLAUD tools", tools?.sorted()?.joinToString(",") ?: "unavailable")
+    }
+
+    /**
+     * `tools/list` names (WINDOWS #35), every page (at most [MAX_TOOL_PAGES]); names only, never descriptions. A server
+     * that refuses the method or answers off-shape gives null (no gating) rather than blocking sync.
+     */
+    private suspend fun listTools(): Set<String>? = try {
+        val names = HashSet<String>()
+        var cursor: String? = null
+        var pages = 0
+        do {
+            val result = rpc("tools/list", cursor?.let { c -> buildJsonObject { put("cursor", c) } })
+                ?: throw PlaudError.ApiChanged("tools-list")
+            val list = result["tools"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:tools")
+            list.mapNotNullTo(names) { (it as? JsonObject)?.opt("name")?.takeIf { n -> TOOL_NAME.matches(n) } }
+            cursor = result.opt("nextCursor")?.takeIf { it.isNotEmpty() }
+        } while (cursor != null && ++pages < MAX_TOOL_PAGES)
+        names
+    } catch (e: PlaudError.ApiChanged) {
+        null
     }
 
     /**
@@ -177,6 +201,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
      * text-only path, WINDOWS #35), `unknown` when the code is malformed. The reply's text is logged redacted.
      */
     private suspend fun callTool(tool: PlaudTool, args: JsonObject): JsonObject {
+        tools?.let { if (tool.wireName !in it) throw PlaudError.ToolMissing(tool.wireName) }
         val result = rpc("tools/call", buildJsonObject {
             put("name", tool.wireName)
             put("arguments", args)
@@ -302,6 +327,8 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         val AUDIO_VARIANTS = listOf("AUDIO", "AUDIO_TRANSCODED")
         val FOLDER_TYPES = setOf("folder", "file")
         val CODE = Regex("[A-Z0-9_]{1,40}")
+        val TOOL_NAME = Regex("[a-z][a-z0-9_]{0,63}")
+        const val MAX_TOOL_PAGES = 10
 
         // ponytail: camelCase prints (`isError`); no digits allowed, so an id used as a map key prints `?`, and so does
         // a real digit-bearing field name.
