@@ -98,6 +98,12 @@ class FakePlaud(
     /** Bytes of an oversized reply actually produced: the client must stop reading near the cap. */
     val oversizeWritten = java.util.concurrent.atomic.AtomicLong()
 
+    /** 02-22: the unit `get_file` reports `duration` in: `"ms"` (default) or `"s"` (`round(durationMs / 1000)`). */
+    @Volatile var durationUnit = "ms"
+
+    /** 02-22: replaces `get_file`'s `duration` value (a number in neither unit, a string, a negative). */
+    @Volatile var getFileDuration: JsonElement? = null
+
     /** `tools/list` names (default: the live list phase 1 saw, G1-ingest 2026-12-02); null = method not supported. */
     @Volatile var toolNames: List<String>? = PHASE1_TOOLS
     private val session = "sess-7f1c"
@@ -238,7 +244,7 @@ class FakePlaud(
                 buildJsonObject {
                     put("contributed_at", JsonNull)
                     put("created_at", Instant.ofEpochMilli(rec.createdAtMs + rec.durationMs).toString())
-                    put("duration", rec.durationMs)
+                    put("duration", getFileDuration ?: JsonPrimitive(if (durationUnit == "s") Math.round(rec.durationMs / 1000.0) else rec.durationMs))
                     put("id", rec.fileId)
                     put("is_team_file", false)
                     put("name", rec.name)

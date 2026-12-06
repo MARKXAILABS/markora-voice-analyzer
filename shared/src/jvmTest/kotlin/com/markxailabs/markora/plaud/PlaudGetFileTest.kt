@@ -19,6 +19,7 @@ import com.markxailabs.markora.vault.VaultStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -29,6 +30,7 @@ import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
+import kotlin.io.path.listDirectoryEntries
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -72,6 +74,8 @@ class PlaudGetFileTest {
                 params["name"]!!.jsonPrimitive.content to params["arguments"]!!.jsonObject
             }
 
+        fun entries(sub: String): List<Path> = dir.resolve(sub).let { if (Files.isDirectory(it)) it.listDirectoryEntries() else emptyList() }
+
         fun mcpBodies(): List<String> = net.log.filter { it.host == FakePlaud.HOST && it.path == "/mcp" }.map { it.body }
     }
 
@@ -111,6 +115,48 @@ class PlaudGetFileTest {
         assertEquals(listOf(recordingId), db.recordingDao().safeRecordingIds())
         assertEquals("DONE", db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, recordingId)?.state)
         assertTrue(mcpBodies().none { it.contains("\"get_recording\"") }, "a request still named the removed tool")
+        // C-01: the per-download container and duration-unit facts the live run records (unknowns of the gap).
+        assertTrue("FACT PLAUD audio container: ogg-opus" in lines, lines.joinToString("\n"))
+        assertTrue("FACT PLAUD duration_unit: ms" in lines, lines.joinToString("\n"))
+    }
+
+    /** D-13 amendment (WINDOWS #41): a `duration` in seconds verifies as well, and the fact names the unit. */
+    @Test
+    fun durationInSecondsIsSafe() = world {
+        plaud.durationUnit = "s"
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        runner.runDue()
+        assertEquals(listOf(recordingId), db.recordingDao().safeRecordingIds())
+        assertTrue("FACT PLAUD duration_unit: s" in lines, lines.joinToString("\n"))
+    }
+
+    /** A `duration` matching the measured length in neither unit quarantines the bytes: DAMAGED, never Safe. */
+    @Test
+    fun durationMatchingNeitherUnitIsDamaged() = world {
+        plaud.getFileDuration = JsonPrimitive(50_000)
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        runner.runDue()
+        val job = db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, recordingId)
+        assertEquals("FAILED", job?.state)
+        assertEquals("VERIFY_FAILED", job?.errorKind)
+        assertEquals(emptyList(), db.recordingDao().safeRecordingIds())
+        assertEquals(1, entries("vault/quarantine").size, "the rejected bytes are quarantined whole")
+        assertTrue(lines.any { "reason=DURATION_MISMATCH" in it }, lines.joinToString("\n"))
+        assertTrue("FACT PLAUD duration_unit: none" in lines, lines.joinToString("\n"))
+    }
+
+    /** Whether `presigned_url` serves audio is a gap unknown: a zip body is never committed, and the fact says `zip`. */
+    @Test
+    fun zipBodyIsNeverCommitted() = world {
+        s3.put("/audio/f1.ogg", byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(64) { (it * 7 + 1).toByte() })
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        runner.runDue()
+        val job = db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, recordingId)
+        assertEquals("FAILED", job?.state)
+        assertEquals("VERIFY_FAILED", job?.errorKind)
+        assertEquals(emptyList(), db.recordingDao().safeRecordingIds())
+        assertEquals(emptyList(), entries("vault/audio"), "a non-audio body reached the vault")
+        assertTrue("FACT PLAUD audio container: zip" in lines, lines.joinToString("\n"))
     }
 
     private companion object {

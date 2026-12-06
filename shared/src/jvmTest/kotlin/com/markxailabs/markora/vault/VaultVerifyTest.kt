@@ -134,6 +134,24 @@ class VaultVerifyTest {
         assertEquals("SHA+LEN+OGGCRC+DUR", ok(VaultVerify.verify(file(opus), plaud(opus, api = OPUS_MS - 400))).verifyMethod)
     }
 
+    /**
+     * D-13 amendment 2026-12-06 (WINDOWS #41): Plaud's `get_file` `duration` has no documented unit, so verify accepts a
+     * measured duration matching it as ms OR as s (C-04 `durationUnit`), and refuses one matching neither.
+     */
+    @Test
+    fun durationUnitDecides() {
+        assertEquals(DurationUnit.MS, VaultVerify.durationUnit(5_006, 5_006))
+        assertEquals(DurationUnit.S, VaultVerify.durationUnit(5, 5_006))
+        assertEquals(DurationUnit.BOTH, VaultVerify.durationUnit(1, 600))
+        assertEquals(DurationUnit.NEITHER, VaultVerify.durationUnit(50_000, 5_006))
+        assertEquals(DurationUnit.NEITHER, VaultVerify.durationUnit(Long.MAX_VALUE, 5_006)) // no overflow
+
+        val measured = requireNotNull(ok(VaultVerify.verify(file(opus), plaud(opus, api = null))).durationMs)
+        fun raw(r: Long) = Expectation(opus.size.toLong(), null, null, SourceKind.PLAUD, sha(opus), apiDurationRaw = r)
+        assertEquals("SHA+LEN+OGGCRC+DUR", ok(VaultVerify.verify(file(opus), raw(Math.round(measured / 1000.0)))).verifyMethod)
+        fail(VaultVerify.verify(file(opus), raw(50_000)), RejectReason.DURATION_MISMATCH)
+    }
+
     @Test
     fun emptyAndNonAudioFail() {
         fail(VaultVerify.verify(file(ByteArray(0)), Expectation(null, null, null, SourceKind.IMPORT, null)), RejectReason.EMPTY)
