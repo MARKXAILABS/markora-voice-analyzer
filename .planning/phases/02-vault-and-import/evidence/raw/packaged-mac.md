@@ -212,3 +212,14 @@ AUDIOCHECK ext=ogg path=CONCENTUS_OPUS durationMs=5000 decodedMs=5000 seeks=5 ma
 ```
 exit=0
 
+### LOOPBACK packaged runtime has jdk.httpserver
+- utc: 2026-12-06T19:15:58Z
+- git: 3731cc3-dirty
+
+$ grep -o -w jdk.httpserver desktopApp/build/compose/binaries/main/app/Markora.app/Contents/runtime/Contents/Home/release
+
+```text
+jdk.httpserver
+```
+exit=0
+
