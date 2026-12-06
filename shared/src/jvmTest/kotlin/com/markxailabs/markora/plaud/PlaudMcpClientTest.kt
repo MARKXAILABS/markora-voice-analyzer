@@ -313,6 +313,53 @@ class PlaudMcpClientTest {
         }
     }
 
+    /**
+     * WINDOWS #35 probe: when list_recordings is gone but list_files is offered, the client probes list_files (page 1)
+     * and get_file (the first listed id) ONCE per process and logs each reply's SHAPE (content types, JSON key/type
+     * shape or line count, URL hosts only); the sync itself still ends TOOL_MISSING. No id, title, URL path or value.
+     */
+    @Test
+    fun reshapedServerProbeLogsShapesOnce() = world {
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            plaud.toolNames = FakePlaud.RESHAPED_TOOLS
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+            val all = lines.joinToString("\n")
+            assertTrue("sync outcome=INCOMPLETE error=TOOL_MISSING page=1 reason=tool-missing:list_recordings" in lines, all)
+            assertTrue("FACT PLAUD probe list_files: isError=false sc=none content=[text json={files:[1x{duration:int,file_id:str,name:str}],total:int} url_hosts=[]]" in lines, all)
+            assertTrue("FACT PLAUD probe get_file: isError=false sc=none content=[text json={audio_url:str,file_id:str} url_hosts=[audio.example-s3.test]]" in lines, all)
+            assertTrue(mcp().any { "\"page_size\"" in it.body && "\"list_files\"" in it.body }, "list_files called with page_size")
+
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+            assertEquals(1, lines.count { it.startsWith("FACT PLAUD probe list_files") }, "probed more than once")
+
+            for (l in lines) for (bad in listOf(FakePlaud.SENTINEL_KEY, "fid_probe_77", "/a/", "4000", "https://")) assertTrue(bad !in l, "leak in: $l")
+        } finally {
+            AppLog.sink = previous
+        }
+    }
+
+    /** The probe on free-text replies: line count and URL hosts only; with no parseable id, get_file is skipped. */
+    @Test
+    fun reshapedServerProbeFreeText() = world {
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            plaud.toolNames = FakePlaud.RESHAPED_TOOLS
+            plaud.filesAsJson = false
+            sync.syncOnce()
+            val all = lines.joinToString("\n")
+            assertTrue("FACT PLAUD probe list_files: isError=false sc=none content=[text lines=2 url_hosts=[web.example-plaud.test]]" in lines, all)
+            assertTrue("FACT PLAUD probe get_file: skipped (no file_id in list_files reply)" in lines, all)
+            for (l in lines) for (bad in listOf(FakePlaud.SENTINEL_KEY, "fid_probe_77", "/files/")) assertTrue(bad !in l, "leak in: $l")
+        } finally {
+            AppLog.sink = previous
+        }
+    }
+
     /** A server without `tools/list` is not blocked: the names read "unavailable" and calls proceed ungated. */
     @Test
     fun toolsListUnsupportedDoesNotBlock() = world {
@@ -341,8 +388,13 @@ class PlaudMcpClientTest {
         client.listPage(null)
         client.resolveDownload("f1")
         client.listFolders()
+        plaud.toolNames = FakePlaud.RESHAPED_TOOLS // the WINDOWS #35 probe exercises LIST_FILES and GET_FILE
+        val probing = PlaudMcpClient(HttpClients(net.engine), StaticPlaudAuth(TOKEN))
+        probing.account()
+        assertFailsWith<PlaudError.ToolMissing> { probing.listPage(null) }
         val named = mcp().mapNotNull { Regex("\"name\":\"([a-z_]+)\"").find(it.body)?.takeIf { _ -> it.body.contains("tools/call") }?.groupValues?.get(1) }.toSet()
         assertEquals(PlaudTool.entries.map { it.wireName }.toSet(), named)
+        for (t in PlaudTool.entries) assertTrue(t.wireName.startsWith("get_") || t.wireName.startsWith("list_"), "${t.wireName} is not a read tool")
 
         val cls = PlaudMcpClient::class.java
         val api = cls.declaredMethods.filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic }.map { it.name }.toSet()

@@ -103,6 +103,13 @@ class FakePlaud(
     /** 02-10: `list_folder` answers `isError: true` with this code. */
     @Volatile var folderToolError: String? = null
 
+    /** list_files / get_file reply text: a JSON document (true) or free text (false). */
+    @Volatile var filesAsJson = true
+
+    private fun textReply(text: String) = buildJsonObject {
+        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
+    }
+
     /** `tools/list` names (default: the live list phase 1 saw, G1-ingest 2026-12-02); null = method not supported. */
     @Volatile var toolNames: List<String>? = PHASE1_TOOLS
     private val session = "sess-7f1c"
@@ -278,6 +285,15 @@ class FakePlaud(
                     }
                 }
             }
+            // The reshaped server seen live on 2026-12-06 (WINDOWS #35): text content only, no structuredContent.
+            "list_files" -> return textReply(
+                if (filesAsJson) """{"files":[{"file_id":"fid_probe_77","name":"$SENTINEL_KEY title","duration":4000}],"total":1}"""
+                else "1. $SENTINEL_KEY title (fid_probe_77)\nmore at https://web.example-plaud.test/files/fid_probe_77",
+            )
+            "get_file" -> return textReply(
+                if (filesAsJson) """{"file_id":"${args["file_id"]!!.jsonPrimitive.content}","audio_url":"https://audio.example-s3.test/a/fid_probe_77.ogg?sig=$SENTINEL_KEY"}"""
+                else "Audio: https://audio.example-s3.test/a/fid_probe_77.ogg?sig=$SENTINEL_KEY",
+            )
             else -> return buildJsonObject {
                 put("isError", true)
                 putJsonObject("structuredContent") { putJsonObject("error") { put("code", "UNSUPPORTED") } }
@@ -336,6 +352,9 @@ class FakePlaud(
                 """"content_types":{"type":"array","items":{"type":"string","enum":["AUDIO","SUMMARY","bad value $SENTINEL_KEY"]}}}}}},""" +
                 """"required":["recordings"]}""",
         ).jsonObject
+
+        /** The tool set Plaud's MCP offered on 2026-12-06 (WINDOWS #35, live FACT PLAUD tools). */
+        val RESHAPED_TOOLS = listOf("get_current_user", "get_file", "get_note", "get_transcript", "list_files")
 
         val PHASE1_TOOLS = listOf(
             "batch_read", "get_changes", "get_current_user", "get_file", "get_node", "get_note", "get_recording",
