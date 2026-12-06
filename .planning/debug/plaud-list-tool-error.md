@@ -117,7 +117,18 @@ reasoning_checkpoint:
   found: 7/7 killed by test failures, not compile errors ("14 tests completed, N failed"): KEY allows digits (1 failed), KEY back to no-camel (2), `nocode`→`unknown` (1), email rule removed (1), id rule {17,} (1), no whitespace collapse (1), no 200 cut (1).
   implication: every changed line is pinned by an assertion. The tests check the root behaviour, not just a symptom.
 
+- timestamp: 2026-12-06 (live, e9e6164 Mac build, one Sync now by the coordinating session)
+  observation: `FACT PLAUD list_recordings error_text: MCP error -<n>: Tool list_recordings not found` and `reason=tool-error-nocode`; get_current_user still answers (Region ap-southeast-1).
+  meaning: Plaud's server no longer offers `list_recordings` to this client (phase 1 saw it in tools/list on 2026-12-02). That eliminates limit=100 and the DCR scope set as the direct cause; whether the tool was renamed, removed or made host/scope-dependent is still unknown.
+- timestamp: 2026-12-06 (offline)
+  change: initialize now calls tools/list and logs `FACT PLAUD tools: <names>` (names only; "unavailable" if the method is refused). A PlaudTool not in that list fails BEFORE the call as PlaudError.ToolMissing → sync `error=TOOL_MISSING reason=tool-missing:<wireName>` and its own banner "Plaud changed its tools". Tests: PlaudMcpClientTest.toolsListLoggedAndMissingToolGated, toolsListUnsupportedDoesNotBlock, SyncBannerUiTest.toolMissingHasItsOwnBanner (RED e650ef9).
+  next: one live Sync now logs the real tool list; THEN decide the mapping explicitly (phase-1 contract + D-14 PlaudTool enum), never a guessed substitute.
+
 ## Eliminated
+
+- hypothesis: limit=100 out of range. Eliminated by the live text: the tool itself is not found.
+- hypothesis: DCR scope set without recordings access. Eliminated as stated: the error is "not found", not a permission refusal (a scope-dependent tool set is still open).
+
 
 ## Resolution
 

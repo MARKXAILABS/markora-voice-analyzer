@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 19
+open_count: 20
 waived_count: 0
 fixed_count: 17
-total_count: 36
-last_updated: 2026-12-06T07:50:59.218Z
+total_count: 37
+last_updated: 2026-12-06T09:03:42.061Z
 ---
 
 # Broken Windows Ledger
@@ -51,6 +51,7 @@ last_updated: 2026-12-06T07:50:59.218Z
 | 34 | 02 | fixme | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt | 149 | Found in the 02-11 Mac run (operator, 2026-12-06): a successful Connect Plaud starts no sync. connectPlaud() only logs settings.plaud connect=CONNECTED; AppGraph.wake() runs only from the 30-min ticker, app open or Sync now, so a first-time user sees an empty library for up to 30 min. connectDrive() (line 186) has the same gap for DriveInbox.retryPending. Fix AFTER 'mac-run done' (do not rebuild desktopApp mid-run): add WakeReason.CONNECT; on PlaudConnectResult.Connected and on Drive CONNECTED call the injected wake(WakeReason.CONNECT) through the existing single-flight AppGraph.wake (as importFromDrive does at line 253); RED test first: a successful connect produces exactly one syncOnce, a Rejected/failed connect produces none. Blocks ship. | open |  | 2026-12-06T07:43:55.646Z |  |
 | 35 | 02 | fixme | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 58 | 02-11 Mac run (2026-12-06): the first real sync fails, sync outcome=INCOMPLETE error=API_CHANGED page=1, after a good connect. Diagnosability fixed: the sync log now carries reason=<ApiChanged code word> and the refused reply logs FACT PLAUD <tool> shape: <field names + value types only>. Cause NOT yet known: needs one operator Sync now on a build with this change. Leading hypothesis (unproven): LIST_PAGE_SIZE=100 (02-CONTRACTS marked it for the real run to confirm) while the phase-1 live probe only ever sent limit<=20. Fix = /gsd-debug with the captured shape replayed through PlaudMcpClient (stored under ~/Markora-private, never git); never weaken a parser check. Blocks ship. | open |  | 2026-12-06T07:50:59.104Z |  |
 | 36 | 02 | fixme | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt | 170 | 02-11 Mac run (2026-12-06): on an expanded window the alert banner in the narrow list pane put its actions beside the body, squeezing the text into a ~90 px column that broke words mid-word. Root cause: stacking keyed on the window size class (compact), not the banner's own width. Fixed: BoxWithConstraints stacks below 600 dp; SyncBannerUiTest.narrowPaneStacksActionsOnExpandedWindow (RED first). Close after CI green and a look on the Mac and the Fold cover screen. | open |  | 2026-12-06T07:50:59.218Z |  |
+| 37 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt | 75 | WINDOWS #35 follow-up: new AlertKind.TOOL_MISSING banner ships copy given by the coordinating session ('Plaud changed its tools' / 'Sync is paused so nothing is miscounted. Recordings already here are safe. An app update is needed.') that is not yet in the operator-approved UI-SPEC Copywriting Contract. Operator approves or replaces it (parked in morning.md). | open |  | 2026-12-06T09:03:42.061Z |  |
 
 ````json
 [
@@ -519,6 +520,19 @@ last_updated: 2026-12-06T07:50:59.218Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-06T07:50:59.218Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 37,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt",
+    "line": 75,
+    "description": "WINDOWS #35 follow-up: new AlertKind.TOOL_MISSING banner ships copy given by the coordinating session ('Plaud changed its tools' / 'Sync is paused so nothing is miscounted. Recordings already here are safe. An app update is needed.') that is not yet in the operator-approved UI-SPEC Copywriting Contract. Operator approves or replaces it (parked in morning.md).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-06T09:03:42.061Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
