@@ -143,7 +143,12 @@ class FakePlaud(
                 )
                 buildJsonObject {
                     put("tools", buildJsonArray {
-                        for (n in names) add(buildJsonObject { put("name", n); put("description", "desc $SENTINEL_KEY") })
+                        for (n in names) add(buildJsonObject {
+                            put("name", n)
+                            put("description", "desc $SENTINEL_KEY")
+                            put("inputSchema", if (n == "list_recordings") LIST_INPUT_SCHEMA else buildJsonObject { put("type", "object") })
+                            if (n == "list_recordings") put("outputSchema", LIST_OUTPUT_SCHEMA)
+                        })
                     })
                 }
             }
@@ -320,6 +325,18 @@ class FakePlaud(
     companion object {
         const val HOST = "mcp.plaud.ai"
         const val SENTINEL_KEY = com.markxailabs.markora.privacy.SENTINEL_KEY
+        /** A JSON Schema with descriptions, a default and an enum: only names, types, `!` required and enum words log. */
+        val LIST_INPUT_SCHEMA: JsonObject = Json.parseToJsonElement(
+            """{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":20,"default":20,"description":"page $SENTINEL_KEY"},""" +
+                """"cursor":{"type":"string"}},"required":["limit"]}""",
+        ).jsonObject
+        val LIST_OUTPUT_SCHEMA: JsonObject = Json.parseToJsonElement(
+            """{"type":"object","properties":{"schema_version":{"type":"string"},"next_cursor":{"type":["string","null"]},""" +
+                """"recordings":{"type":"array","items":{"type":"object","required":["file_id"],"properties":{"file_id":{"type":"string"},""" +
+                """"content_types":{"type":"array","items":{"type":"string","enum":["AUDIO","SUMMARY","bad value $SENTINEL_KEY"]}}}}}},""" +
+                """"required":["recordings"]}""",
+        ).jsonObject
+
         val PHASE1_TOOLS = listOf(
             "batch_read", "get_changes", "get_current_user", "get_file", "get_node", "get_note", "get_recording",
             "get_recording_status", "get_transcript", "get_workflow", "list_files", "list_folder", "list_recordings",
@@ -349,6 +366,9 @@ class FakePlaudAuth {
     /** The next `/token` request is answered with this status (429 carries `Retry-After: 7`). One shot. */
     @Volatile var nextTokenStatus: Int? = null
     @Volatile var accessTtlSec: Long? = 3600
+
+    /** The token reply's `scope` (null = omitted). */
+    @Volatile var grantedScope: String? = PlaudConstants.SCOPES
 
     /** `token-issued:<at>` and `mcp-used:<at>` in order (persist-before-use proof). */
     val events = CopyOnWriteArrayList<String>()
@@ -513,7 +533,7 @@ class FakePlaudAuth {
             put("token_type", "Bearer")
             accessTtlSec?.let { put("expires_in", it) }
             put("refresh_token", fam.rt)
-            put("scope", PlaudConstants.SCOPES)
+            grantedScope?.let { put("scope", it) }
         }.toString(),
         HttpStatusCode.OK,
         headersOf(HttpHeaders.ContentType, json),

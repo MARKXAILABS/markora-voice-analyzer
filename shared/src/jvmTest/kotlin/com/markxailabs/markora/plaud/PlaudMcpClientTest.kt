@@ -291,6 +291,28 @@ class PlaudMcpClientTest {
         }
     }
 
+    /** WINDOWS #35: one FACT line per tool with its input/output schema SHAPE; never a description or a stray value. */
+    @Test
+    fun toolSchemasLoggedAsShape() = world {
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            client.account()
+            val all = lines.joinToString("\n")
+            assertTrue(
+                "FACT PLAUD tool list_recordings: in={cursor:string,limit!:integer} " +
+                    "out={next_cursor:string|null,recordings!:[{content_types:[string(AUDIO|SUMMARY|?)],file_id!:string}],schema_version:string}" in lines,
+                all,
+            )
+            assertTrue("FACT PLAUD tool get_current_user: in={} out=none" in lines, all)
+            assertEquals(FakePlaud.PHASE1_TOOLS.size, lines.count { it.startsWith("FACT PLAUD tool ") }, all)
+            assertTrue(lines.none { FakePlaud.SENTINEL_KEY in it }, "a description or value reached the log")
+        } finally {
+            AppLog.sink = previous
+        }
+    }
+
     /** A server without `tools/list` is not blocked: the names read "unavailable" and calls proceed ungated. */
     @Test
     fun toolsListUnsupportedDoesNotBlock() = world {

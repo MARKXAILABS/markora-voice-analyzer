@@ -85,6 +85,25 @@ class PlaudTokenManagerTest {
         }
     }
 
+    /**
+     * WINDOWS #35: the granted scope (the token reply's `scope`, not a secret) is logged at the first token use and
+     * again only when it changes, so "Plaud reshaped its MCP" can be told from "this client got fewer scopes".
+     */
+    @Test
+    fun grantedScopeLogged() = capturingLog { lines ->
+        val w = World()
+        w.connect()
+        w.tokens.bearer()
+        w.tokens.bearer()
+        assertEquals(listOf("FACT PLAUD token scope: file-audio file-notes file-sources files-all"), lines.filter { "token scope" in it })
+        w.plaud.auth.grantedScope = "files-all"
+        w.tokens.refreshAfter401(w.grant().accessToken)
+        w.tokens.bearer()
+        assertEquals("FACT PLAUD token scope: files-all", lines.last { "token scope" in it })
+        val grant = w.grant()
+        assertTrue(lines.none { grant.accessToken in it || grant.refreshToken in it }, "a token reached the log")
+    }
+
     @Test
     fun singleFlight() = runBlocking<Unit> {
         val w = World()

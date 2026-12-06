@@ -230,7 +230,8 @@ class SyncReconcileTest {
                 assertEquals("DONE", db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, id(ids[i]))?.state)
             }
 
-            val facts = lines.filter { it.startsWith("FACT ") }
+            // Per-tool schema lines are asserted in PlaudMcpClientTest.toolSchemasLoggedAsShape (one per tool, 16 here).
+            val facts = lines.filter { it.startsWith("FACT ") && !it.startsWith("FACT PLAUD tool ") && !it.startsWith("FACT PLAUD token scope") }
             assertEquals(
                 listOf(
                     "FACT PLAUD tools: " + FakePlaud.PHASE1_TOOLS.sorted().joinToString(","), // initialize's tools/list (WINDOWS #35)
