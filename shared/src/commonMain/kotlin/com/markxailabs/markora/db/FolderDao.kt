@@ -4,7 +4,6 @@ import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
-import androidx.room3.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -14,21 +13,6 @@ interface FolderDao {
 
     @Query("SELECT * FROM folder ORDER BY name")
     suspend fun all(): List<FolderEntity>
-
-    /** The mirrored folder for Plaud folder [key] of [accountId] (D-23), or null. */
-    @Query("SELECT * FROM folder WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND sourceKey = :key")
-    suspend fun byPlaudKey(accountId: String, key: String): FolderEntity?
-
-    /** Sync owns a Plaud folder's name (the user cannot rename one, UI-SPEC folder drawer). */
-    @Query("UPDATE folder SET name = :name WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND sourceKey = :key AND name <> :name")
-    suspend fun renamePlaud(accountId: String, key: String, name: String): Int
-
-    /** Mirrors one Plaud folder (D-23, C-07): inserted once under [id] (from the `plaud-folder:` key), renamed with Plaud. */
-    @Transaction
-    suspend fun upsertPlaud(id: String, accountId: String, key: String, name: String, nowMs: Long) {
-        insertIgnore(FolderEntity(id, "PLAUD", accountId, key, name, null, nowMs, null, null))
-        renamePlaud(accountId, key, name)
-    }
 
     @Query("SELECT * FROM folder WHERE id = :id")
     suspend fun byId(id: String): FolderEntity?
@@ -57,7 +41,7 @@ interface FolderDao {
     suspend fun insertUser(id: String, name: String, hlc: String, nowMs: Long): Long =
         insertIgnore(FolderEntity(id, "USER", null, null, name, hlc, nowMs, null, null))
 
-    /** Renames a live USER folder; Plaud folders are sync's (0 rows). */
+    /** Renames a live USER folder; a PLAUD folder is read-only (0 rows). */
     @Query("UPDATE folder SET name = :name, nameHlc = :hlc WHERE id = :id AND sourceKind = 'USER' AND deletedAtMs IS NULL")
     suspend fun rename(id: String, name: String, hlc: String): Int
 

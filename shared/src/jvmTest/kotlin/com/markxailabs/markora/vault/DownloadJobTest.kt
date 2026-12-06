@@ -54,7 +54,6 @@ class DownloadJobTest {
         var error: PlaudError? = null
         override suspend fun account(): PlaudAccount = error("unused")
         override suspend fun listPage(cursor: String?): PlaudPage = error("unused")
-        override suspend fun listFolders(): List<com.markxailabs.markora.plaud.PlaudFolder> = error("not used by downloads")
         override suspend fun resolveDownload(fileId: String): PlaudDownload {
             resolves++
             error?.let { throw it }

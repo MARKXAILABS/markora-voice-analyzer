@@ -117,46 +117,6 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         )
     }
 
-    override suspend fun listFolders(): List<PlaudFolder> = mutex.withLock {
-        if (!initialized) initialize()
-        val top = folderItems(null)
-        // C-01 `FACT FOLDER list_folder_shape`: the first item's field NAMES only (no item, nothing measured).
-        top.firstOrNull()?.let { AppLog.fact("FOLDER list_folder_shape", it.keys.sorted().joinToString(",")) }
-        top.filter { it.req("type") == "folder" }.map { folder ->
-            val id = folder.req("id")
-            val files = folderItems(id).mapNotNull { child ->
-                when (child.req("type")) {
-                    "file" -> child.req("file_id")
-                    "folder" -> null // ponytail: folders are flat (D-23); a sub-folder's recordings are not attributed to a folder
-                    else -> throw PlaudError.ApiChanged("type")
-                }
-            }
-            PlaudFolder(id, folder.req("name"), files)
-        }
-    }
-
-    /** Every page of one `list_folder` level ([folderId] null = top). Any other item `type` than folder/file → ApiChanged. */
-    private suspend fun folderItems(folderId: String?): List<JsonObject> {
-        val out = ArrayList<JsonObject>()
-        var cursor: String? = null
-        do {
-            val sc = callTool(PlaudTool.LIST_FOLDER, buildJsonObject {
-                if (folderId != null) put("folder_id", folderId)
-                if (cursor != null) put("cursor", cursor)
-            })
-            val items = sc["items"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:items")
-            for (el in items) {
-                val o = el as? JsonObject ?: throw PlaudError.ApiChanged("items-item")
-                if (o.req("type") !in FOLDER_TYPES) throw PlaudError.ApiChanged("type")
-                out += o
-            }
-            val next = sc.opt("next_cursor")?.takeIf { it.isNotEmpty() }
-            if (next != null && next == cursor) throw PlaudError.ApiChanged("cursor-repeat")
-            cursor = next
-        } while (cursor != null)
-        return out
-    }
-
     private suspend fun initialize() {
         session = null
         protocol = null
@@ -427,7 +387,6 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     internal companion object {
         const val UNTITLED = "Untitled recording"
         val AUDIO_VARIANTS = listOf("AUDIO", "AUDIO_TRANSCODED")
-        val FOLDER_TYPES = setOf("folder", "file")
         val CODE = Regex("[A-Z0-9_]{1,40}")
         val TOOL_NAME = Regex("[a-z][a-z0-9_]{0,63}")
         const val MAX_TOOL_PAGES = 10

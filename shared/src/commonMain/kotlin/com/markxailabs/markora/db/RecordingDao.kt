@@ -107,22 +107,11 @@ interface RecordingDao {
     )
     suspend fun markMissed(accountId: String, fileIds: List<String>, nowMs: Long): Int
 
-    /**
-     * Folder mirror (D-23): files a Plaud recording into a mirrored folder only while the user has never moved it
-     * (`folderHlc` null); a user's move always wins. Only the folder column changes.
-     */
-    @Query(
-        """UPDATE recording SET folderId = :folderId
-           WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND sourceKey = :fileId
-             AND folderHlc IS NULL AND folderId IS NOT :folderId""",
-    )
-    suspend fun setPlaudFolder(accountId: String, fileId: String, folderId: String): Int
-
     /** Library rows filed in [folderId] (duplicates are hidden, so not counted): the delete snackbar's number. */
     @Query("SELECT COUNT(*) FROM recording WHERE folderId = :folderId AND duplicateOfId IS NULL")
     suspend fun countInFolder(folderId: String): Int
 
-    /** A user's move (D-23): the folder (null = Unfiled) and its HLC; from now on the folder mirror leaves this row alone. */
+    /** A user's move (D-23): the folder (null = Unfiled) and its HLC. Sync never writes a recording's folder. */
     @Query("UPDATE recording SET folderId = :folderId, folderHlc = :hlc WHERE id = :id")
     suspend fun moveToFolder(id: String, folderId: String?, hlc: String): Int
 
@@ -133,14 +122,6 @@ interface RecordingDao {
     /** "Use original title" (D-10): the user title goes; the HLC records when, so a later merge knows the clear is newer. */
     @Query("UPDATE recording SET userTitle = NULL, userTitleHlc = :hlc WHERE id = :id")
     suspend fun clearUserTitle(id: String, hlc: String): Int
-
-    /** Folder mirror (D-23): a recording Plaud no longer files anywhere is unfiled, again only while the user never moved it. */
-    @Query(
-        """UPDATE recording SET folderId = NULL
-           WHERE sourceKind = 'PLAUD' AND sourceAccountId = :accountId AND folderHlc IS NULL AND folderId IS NOT NULL
-             AND sourceKey NOT IN (:filedIds)""",
-    )
-    suspend fun unfilePlaudExcept(accountId: String, filedIds: List<String>): Int
 
     /**
      * Sync details counts (C-07, D-06), all queries over this account's Plaud rows: in library = still listed;

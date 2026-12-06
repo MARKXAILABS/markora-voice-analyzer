@@ -96,13 +96,6 @@ class FakePlaud(
     /** Bytes of an oversized reply actually produced: the client must stop reading near the cap. */
     val oversizeWritten = java.util.concurrent.atomic.AtomicLong()
 
-    /** 02-10: Plaud folders for `list_folder` (top level: folders and unfiled files; a folder's children: its files). */
-    class Folder(val id: String, val name: String, val fileIds: List<String>)
-    val folders = mutableListOf<Folder>()
-
-    /** 02-10: `list_folder` answers `isError: true` with this code. */
-    @Volatile var folderToolError: String? = null
-
     /** list_files refuses any call carrying `page` with a multi-line text error (the live 2026-12-06 refusal). */
     @Volatile var listFilesRefusesPage = false
 
@@ -245,28 +238,6 @@ class FakePlaud(
                     reportedTotal?.let { put("total", it) }
                     putJsonObject("coverage") { put("complete", next >= recordings.size) }
                     putJsonArray("sources") { add(JsonPrimitive("note")) }
-                }
-            }
-            "list_folder" -> {
-                folderToolError?.let { code ->
-                    return buildJsonObject {
-                        put("isError", true)
-                        putJsonObject("structuredContent") { putJsonObject("error") { put("code", code) } }
-                    }
-                }
-                val folderId = args["folder_id"]?.jsonPrimitive?.content
-                buildJsonObject {
-                    put("items", buildJsonArray {
-                        if (folderId == null) {
-                            for (f in folders) add(buildJsonObject { put("id", f.id); put("name", f.name); put("type", "folder") })
-                            val filed = folders.flatMap { it.fileIds }.toSet()
-                            for (r in recordings) if (r.fileId !in filed) add(buildJsonObject { put("file_id", r.fileId); put("type", "file") })
-                        } else {
-                            for (fileId in folders.first { it.id == folderId }.fileIds) {
-                                add(buildJsonObject { put("file_id", fileId); put("type", "file") })
-                            }
-                        }
-                    })
                 }
             }
             "get_recording" -> {

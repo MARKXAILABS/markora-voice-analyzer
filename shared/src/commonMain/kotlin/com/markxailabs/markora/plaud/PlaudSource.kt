@@ -12,17 +12,6 @@ interface PlaudSource {
 
     /** A fresh presigned URL for [fileId]'s audio. The URL is held in memory only: never persisted or logged. */
     suspend fun resolveDownload(fileId: String): PlaudDownload
-
-    /**
-     * Plaud's folders with the `file_id`s filed in each (D-23, via `list_folder`): the top level lists the folders,
-     * then each folder's children. Folders are flat here; a sub-folder's recordings are not attributed.
-     */
-    suspend fun listFolders(): List<PlaudFolder>
-}
-
-/** One Plaud folder. [name] is user content: never logged (T-12). */
-data class PlaudFolder(val id: String, val name: String, val fileIds: List<String>) {
-    override fun toString(): String = "PlaudFolder(****, files=${fileIds.size})"
 }
 
 data class PlaudAccount(val externalUserId: String, val region: String?)

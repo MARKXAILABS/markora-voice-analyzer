@@ -229,7 +229,7 @@ class LibraryController(
         return FolderResult.Ok(id)
     }
 
-    /** "Rename folder": USER folders only (Plaud folders are sync's, UI-SPEC assumption 8). */
+    /** "Rename folder": USER folders only (a PLAUD folder is read-only, UI-SPEC assumption 8). */
     suspend fun renameFolder(id: String, name: String): FolderResult {
         val n = name.trim()
         val dao = db.folderDao()
@@ -257,7 +257,7 @@ class LibraryController(
         db.folderDao().undoDelete(token.folderId)
     }
 
-    /** "Move recording" (D-23): [folderId] null = Unfiled. Stamped, so the folder mirror never moves it back. */
+    /** "Move recording" (D-23): [folderId] null = Unfiled, stamped with an HLC. Sync never writes a recording's folder. */
     suspend fun moveRecording(id: String, folderId: String?) {
         db.recordingDao().moveToFolder(id, folderId, hlc())
     }
