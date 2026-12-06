@@ -39,7 +39,7 @@ Every Mac sign-in and picker URL (Connect Plaud, Connect Google Drive, Import fr
 
 ## Pending
 
-- Live Chrome open on the operator's Mac: PENDING (operator, next app relaunch). No packaging or run task was invoked. At relaunch, Import from Drive, Connect Plaud and Connect Google Drive should each open a Chrome tab, and stderr should show `auth.browser opened=chrome`.
+- Live Chrome open on the operator's Mac: CONFIRMED for Import from Drive (2026-12-07, packaged ab5c35f .app; the run log printed `auth.browser opened=chrome` and the front Chrome tab was the Google sign-in page; observed by the coordinating session). Connect Plaud and Connect Google Drive use the same `openUrl` default and were not separately observed.
 - WINDOWS #43 remains open (the in-app pending row is a separate fix).
 
 ## Known Stubs
