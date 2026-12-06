@@ -238,7 +238,6 @@ class SyncReconcileTest {
                     "FACT O-2 list_total: 3",
                     "FACT PAGE limit_accepted: 100",
                     "FACT O-2 coverage: complete",
-                    "FACT FOLDER list_folder_shape: file_id,type", // no Plaud folders: the first list_folder item is a file
                     "FACT O-5 etag_plain_md5: yes",
                     "FACT O-5 range_status: 206",
                     "FACT O-5 etag_plain_md5: yes",

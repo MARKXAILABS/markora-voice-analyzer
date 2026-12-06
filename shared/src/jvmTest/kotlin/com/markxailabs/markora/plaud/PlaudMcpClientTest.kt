@@ -1,10 +1,8 @@
 package com.markxailabs.markora.plaud
 
 import androidx.room3.useReaderConnection
-import androidx.room3.useWriterConnection
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
-import com.markxailabs.markora.db.FolderEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.FakeNet
@@ -16,7 +14,6 @@ import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.privacy.ALL_SENTINELS
 import com.markxailabs.markora.privacy.SENTINEL_AT
 import com.markxailabs.markora.privacy.SENTINEL_KEY
-import com.markxailabs.markora.privacy.SENTINEL_NAME
 import com.markxailabs.markora.privacy.SENTINEL_TITLE
 import com.markxailabs.markora.privacy.SENTINEL_URL_SIG
 import com.markxailabs.markora.sync.SyncEngine
@@ -37,8 +34,8 @@ import kotlin.test.assertTrue
 
 /**
  * The hand-written MCP client against FakePlaud (D-03, C-06, T-02-10-2/3): SSE and JSON replies, session and
- * protocol headers, every kind of API drift as ApiChanged (never "0 recordings"), the 16 MiB cap, tool errors, the
- * read-only tool enum, and the Plaud folder mirror (D-23, C-07).
+ * protocol headers, every kind of API drift as ApiChanged (never "0 recordings"), the 16 MiB cap, tool errors and the
+ * read-only tool enum.
  */
 class PlaudMcpClientTest {
     private inner class World {
@@ -423,84 +420,6 @@ class PlaudMcpClientTest {
         val callers = cls.declaredMethods.filter { it.name.startsWith("callTool") }
         assertTrue(callers.isNotEmpty())
         for (m in callers) assertEquals(PlaudTool::class.java, m.parameterTypes.first(), "callTool takes the enum")
-    }
-
-    /**
-     * D-23, C-07: list_folder's two folders become two PLAUD folder rows under their plaud-folder ids; recordings in
-     * them get that folder; a recording the user moved keeps the user's folder; a recording Plaud unfiles is unfiled.
-     * The FOLDER shape fact names fields only, never a folder name.
-     */
-    @Test
-    fun folderMirror() = world {
-        val lines = CopyOnWriteArrayList<String>()
-        val previous = AppLog.sink
-        AppLog.sink = { lines += it }
-        try {
-            plaud.recordings += recs("f1", "f2", "f3", "f4")
-            assertEquals(SyncOutcome.OK, sync.syncOnce())
-            // The user moves f2 into a local folder (a user move carries an HLC).
-            db.folderDao().insertIgnore(FolderEntity("local-1", "LOCAL", null, null, "Mine", "hlc-a", 1, null, null))
-            db.useWriterConnection { t ->
-                t.usePrepared("UPDATE recording SET folderId = 'local-1', folderHlc = 'hlc-b' WHERE id = '${id("f2")}'") { it.step() }
-            }
-            plaud.folders += FakePlaud.Folder("P1", "$SENTINEL_NAME work", listOf("f1", "f2"))
-            plaud.folders += FakePlaud.Folder("P2", "$SENTINEL_NAME home", listOf("f3"))
-            // C-01: the fact is the FIRST item's field names; sync 1 had no folders, so its first item was a file.
-            assertEquals(listOf("FACT FOLDER list_folder_shape: file_id,type"), lines.filter { it.startsWith("FACT FOLDER") })
-            lines.clear()
-
-            assertEquals(SyncOutcome.OK, sync.syncOnce())
-            assertEquals(listOf("FACT FOLDER list_folder_shape: id,name,type"), lines.filter { it.startsWith("FACT FOLDER") })
-
-            val p1 = Ids.fromNaturalKey("plaud-folder:u1/P1")
-            val p2 = Ids.fromNaturalKey("plaud-folder:u1/P2")
-            val plaudFolders = db.folderDao().all().filter { it.sourceKind == "PLAUD" }
-            assertEquals(setOf(p1, p2), plaudFolders.map { it.id }.toSet())
-            assertEquals("$SENTINEL_NAME work", assertNotNull(db.folderDao().byPlaudKey(accountId, "P1")).name)
-            assertEquals(p1, db.recordingDao().getById(id("f1"))?.folderId)
-            assertEquals("local-1", db.recordingDao().getById(id("f2"))?.folderId, "a user's move always wins")
-            assertEquals(p2, db.recordingDao().getById(id("f3"))?.folderId)
-            assertNull(db.recordingDao().getById(id("f4"))?.folderId)
-            assertNull(db.syncStateDao().get(accountId)?.lastErrorKind)
-
-            // Plaud renames P1 and moves f1 to P2; f3 leaves every folder.
-            plaud.folders.clear()
-            plaud.folders += FakePlaud.Folder("P1", "$SENTINEL_NAME office", listOf("f2"))
-            plaud.folders += FakePlaud.Folder("P2", "$SENTINEL_NAME home", listOf("f1"))
-            assertEquals(SyncOutcome.OK, sync.syncOnce())
-            assertEquals("$SENTINEL_NAME office", db.folderDao().byPlaudKey(accountId, "P1")?.name)
-            assertEquals(p2, db.recordingDao().getById(id("f1"))?.folderId)
-            assertEquals("local-1", db.recordingDao().getById(id("f2"))?.folderId)
-            assertNull(db.recordingDao().getById(id("f3"))?.folderId, "Plaud unfiled f3")
-
-            val names = Regex("^FACT FOLDER list_folder_shape: [a-z_]+(,[a-z_]+)*$")
-            assertTrue(lines.filter { it.startsWith("FACT FOLDER") }.all { names.matches(it) }, "a FOLDER fact carried more than field names")
-            assertTrue(lines.none { it.contains(SENTINEL_NAME) || it.contains(SENTINEL_TITLE) }, "a folder name or title reached the log")
-        } finally {
-            AppLog.sink = previous
-        }
-    }
-
-    /** C-07: a list_folder failure never fails the recordings sync; it records API_CHANGED (visible) and changes no folder. */
-    @Test
-    fun folderMirrorFailureNonFatal() = world {
-        plaud.recordings += recs("f1", "f2")
-        plaud.folders += FakePlaud.Folder("P1", "$SENTINEL_NAME work", listOf("f1"))
-        plaud.folderToolError = "INTERNAL"
-
-        assertEquals(SyncOutcome.OK, sync.syncOnce())
-
-        assertEquals(2L, recordingCount())
-        val state = assertNotNull(db.syncStateDao().get(accountId))
-        assertEquals("OK", state.lastOutcome)
-        assertEquals("API_CHANGED", state.lastErrorKind)
-        assertEquals(emptyList(), db.folderDao().all())
-        assertNull(db.recordingDao().getById(id("f1"))?.folderId)
-
-        plaud.folderToolError = null
-        assertEquals(SyncOutcome.OK, sync.syncOnce())
-        assertNull(db.syncStateDao().get(accountId)?.lastErrorKind, "the next good sync clears it")
-        assertEquals(Ids.fromNaturalKey("plaud-folder:u1/P1"), db.recordingDao().getById(id("f1"))?.folderId)
     }
 
     private companion object {

@@ -2,6 +2,7 @@ package com.markxailabs.markora.library
 
 import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.core.Hlc
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.FolderEntity
 import com.markxailabs.markora.fakes.FakeNet
@@ -39,14 +40,13 @@ import kotlin.test.assertTrue
 class FolderOpsTest {
     private val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
 
-    private inner class World(grant: Boolean, folders: List<FakePlaud.Folder>) {
+    private inner class World(grant: Boolean) {
         val clock = TestClock()
         val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
         val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host).apply {
             recordings += FakePlaud.Rec("f1", "Plaud title one", 1_763_990_000_000L, 5_006L)
             // Not uploaded yet: a second row with no audio (one fixture file; equal bytes would make it a duplicate).
             recordings += FakePlaud.Rec("f2", "Plaud title two", 1_763_990_100_000L, 5_006L, downloadAvailable = false)
-            this.folders += folders
         }
         val net = FakeNet(plaud, s3)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -58,6 +58,9 @@ class FolderOpsTest {
         val f2 = Ids.fromNaturalKey("plaud:u1/f2")
 
         fun plaudFolderId(key: String) = Ids.fromNaturalKey("plaud-folder:u1/$key")
+
+        /** The `tools/call` requests sent to Plaud so far (any tool). */
+        fun toolCalls() = net.log.count { it.path == "/mcp" && it.body.contains("\"tools/call\"") }
 
         suspend fun folder(id: String): FolderEntity = assertNotNull(db.folderDao().byId(id))
 
@@ -84,8 +87,8 @@ class FolderOpsTest {
         }
     }
 
-    private fun world(grant: Boolean = true, folders: List<FakePlaud.Folder> = emptyList(), block: suspend World.() -> Unit) = runBlocking {
-        val w = World(grant, folders)
+    private fun world(grant: Boolean = true, block: suspend World.() -> Unit) = runBlocking {
+        val w = World(grant)
         try {
             if (grant) w.graph.wake(WakeReason.APP_OPEN)
             w.block()
@@ -133,9 +136,12 @@ class FolderOpsTest {
     }
 
     @Test
-    fun renamePlaudRefused() = world(folders = listOf(FakePlaud.Folder("pf1", "From Plaud", listOf("f1")))) {
+    fun renamePlaudRefused() = world {
         val id = plaudFolderId("pf1")
-        assertEquals("PLAUD", folder(id).sourceKind, "the mirror created it")
+        // A legacy 02-10 mirror row (sync no longer writes folders, D-23 amendment 2026-12-06), f1 filed in it.
+        db.folderDao().insertIgnore(FolderEntity(id, "PLAUD", Ids.fromNaturalKey("plaud-account:u1"), "pf1", "From Plaud", null, clock.now, null, null))
+        db.recordingDao().moveToFolder(f1, id, Hlc.next(null, clock.now, graph.prefs.deviceId))
+        assertEquals("PLAUD", folder(id).sourceKind, "a legacy 02-10 mirror row")
         assertEquals(FolderResult.NotEditable, lib.renameFolder(id, "Mine now"))
         assertEquals("From Plaud", folder(id).name)
         assertNull(lib.deleteFolder(id), "a Plaud folder cannot be deleted locally")
@@ -179,22 +185,22 @@ class FolderOpsTest {
         assertEquals(before, audioSnapshot(), "audio files and audio_blob rows byte-identical throughout")
     }
 
+    /** UI-02, D-23: a user's move into a folder, and back to Unfiled, survives every sync (sync writes no folder). */
     @Test
-    fun moveWinsOverSync() = world(folders = listOf(FakePlaud.Folder("pa", "Plaud A", listOf("f1", "f2")))) {
-        assertEquals(plaudFolderId("pa"), db.recordingDao().getById(f1)!!.folderId, "the mirror filed it")
+    fun userMoveSurvivesSync() = world {
         val mine = (lib.createFolder("Mine") as FolderResult.Ok).id
         lib.moveRecording(f1, mine)
         val moved = db.recordingDao().getById(f1)!!
         assertEquals(mine, moved.folderId)
         assertTrue(Regex("^\\d{15}-[0-9a-f]{4}-${graph.prefs.deviceId}$").matches(moved.folderHlc!!))
 
-        plaud.folders.clear()
-        plaud.folders += FakePlaud.Folder("pb", "Plaud B", listOf("f1", "f2"))
+        val calls = toolCalls()
         sync()
-        assertEquals(mine, db.recordingDao().getById(f1)!!.folderId, "the user's move wins over sync")
-        assertEquals(plaudFolderId("pb"), db.recordingDao().getById(f2)!!.folderId, "control: the mirror ran and moved the untouched one")
+        assertTrue(toolCalls() > calls, "control: the sync ran")
+        assertEquals(mine, db.recordingDao().getById(f1)!!.folderId, "the user's move survives sync")
+        assertNull(db.recordingDao().getById(f2)!!.folderId, "sync filed an untouched recording")
 
-        // Moving to Unfiled is a move too: sync does not file it again.
+        // Moving to Unfiled is a move too: it survives sync as well.
         lib.moveRecording(f1, null)
         sync()
         assertNull(db.recordingDao().getById(f1)!!.folderId)
