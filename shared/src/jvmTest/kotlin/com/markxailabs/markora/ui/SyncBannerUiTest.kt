@@ -1,5 +1,7 @@
 package com.markxailabs.markora.ui
 
+import com.markxailabs.markora.sync.SyncFailure
+import com.markxailabs.markora.app.LibraryController
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
@@ -194,6 +196,7 @@ class SyncBannerUiTest {
         Expect(AppAlert(AlertKind.NEEDS_RECONNECT), "Plaud sign-in expired", "won't arrive until you reconnect", listOf("Reconnect Plaud"), true),
         Expect(AppAlert(AlertKind.DIFFERENT_ACCOUNT), "Different Plaud account", "Sync is paused. Reconnect with that account.", listOf("Reconnect Plaud"), true),
         Expect(AppAlert(AlertKind.API_CHANGED), "Plaud's API changed", "An app update is needed.", listOf("Show sync details"), true),
+        Expect(AppAlert(AlertKind.TOOL_MISSING), "Plaud changed its tools", "An app update is needed.", listOf("Show sync details"), true),
         Expect(AppAlert(AlertKind.ZERO_LIST, 10), "Plaud returned 0 recordings", "You have 10 recordings from Plaud here, so nothing was changed.", listOf("Sync now"), true),
         Expect(AppAlert(AlertKind.DROP_LIST, 4), "4 recordings missing from Plaud's list", "Nothing was changed and no audio was removed.", listOf("Sync now", "Show sync details"), true),
         Expect(AppAlert(AlertKind.MISMATCH, 11, 10), "Plaud lists 11 recordings, 10 here", "Some recordings haven't arrived yet.", listOf("Sync now", "Show sync details"), false),
@@ -415,6 +418,13 @@ class SyncBannerUiTest {
         }
         val bannerBounds = banners().onFirst().fetchSemanticsNode().boundsInRoot
         assertTrue(bannerBounds.width <= 400f * density.density + 0.5f, "the banner overflows 400 dp")
+    }
+
+    /** WINDOWS #35: a missing Plaud tool raises its own banner, and INCOMPLETE stays quiet beside it. */
+    @Test
+    fun toolMissingHasItsOwnBanner() {
+        val failure = SyncFailure("TOOL_MISSING", 1)
+        assertEquals(listOf(AppAlert(AlertKind.TOOL_MISSING)), LibraryController.syncAlerts(null, failure, inLibrary = 0))
     }
 
     /**

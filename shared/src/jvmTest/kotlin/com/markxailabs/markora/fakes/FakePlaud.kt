@@ -102,6 +102,9 @@ class FakePlaud(
 
     /** 02-10: `list_folder` answers `isError: true` with this code. */
     @Volatile var folderToolError: String? = null
+
+    /** `tools/list` names (default: the live list phase 1 saw, G1-ingest 2026-12-02); null = method not supported. */
+    @Volatile var toolNames: List<String>? = PHASE1_TOOLS
     private val session = "sess-7f1c"
 
     fun presignedUrl(fileId: String) =
@@ -131,6 +134,18 @@ class FakePlaud(
                 put("protocolVersion", "2025-06-18")
                 putJsonObject("capabilities") { }
                 putJsonObject("serverInfo") { put("name", "fake-plaud") }
+            }
+            "tools/list" -> {
+                val names = toolNames ?: return respond(
+                    """{"jsonrpc":"2.0","id":$id,"error":{"code":-32601,"message":"Method not found"}}""",
+                    HttpStatusCode.OK,
+                    headersOf(HttpHeaders.ContentType to listOf("application/json"), "Mcp-Session-Id" to listOf(session)),
+                )
+                buildJsonObject {
+                    put("tools", buildJsonArray {
+                        for (n in names) add(buildJsonObject { put("name", n); put("description", "desc $SENTINEL_KEY") })
+                    })
+                }
             }
             "tools/call" -> {
                 val params = msg["params"]!!.jsonObject
@@ -305,6 +320,11 @@ class FakePlaud(
     companion object {
         const val HOST = "mcp.plaud.ai"
         const val SENTINEL_KEY = com.markxailabs.markora.privacy.SENTINEL_KEY
+        val PHASE1_TOOLS = listOf(
+            "batch_read", "get_changes", "get_current_user", "get_file", "get_node", "get_note", "get_recording",
+            "get_recording_status", "get_transcript", "get_workflow", "list_files", "list_folder", "list_recordings",
+            "read_content", "search_files", "search_recordings",
+        )
     }
 }
 

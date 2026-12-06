@@ -264,6 +264,50 @@ class PlaudMcpClientTest {
     }
 
     /**
+     * WINDOWS #35 (live, 2026-12-06: "Tool list_recordings not found"): initialize logs Plaud's tool NAMES, and a
+     * PlaudTool missing from that list fails as TOOL_MISSING naming the tool, before any call to it; never a guessed
+     * substitute and never the generic API_CHANGED. Descriptions are never logged.
+     */
+    @Test
+    fun toolsListLoggedAndMissingToolGated() = world {
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            plaud.recordings += recs("f1")
+            plaud.toolNames = listOf("list_files", "get_current_user", "get_recording")
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+            assertTrue("FACT PLAUD tools: get_current_user,get_recording,list_files" in lines, lines.joinToString("\n"))
+            assertTrue("sync outcome=INCOMPLETE error=TOOL_MISSING page=1 reason=tool-missing:list_recordings" in lines, lines.joinToString("\n"))
+            assertEquals("TOOL_MISSING", db.syncStateDao().get(accountId)?.lastErrorKind)
+            assertTrue(mcp().none { "\"list_recordings\"" in it.body }, "the missing tool was called anyway")
+            assertEquals(0L, recordingCount())
+            assertTrue(lines.none { FakePlaud.SENTINEL_KEY in it }, "a tool description reached the log")
+
+            plaud.toolNames = FakePlaud.PHASE1_TOOLS
+            assertEquals(SyncOutcome.OK, sync.syncOnce(), "the tool is back: sync works again")
+        } finally {
+            AppLog.sink = previous
+        }
+    }
+
+    /** A server without `tools/list` is not blocked: the names read "unavailable" and calls proceed ungated. */
+    @Test
+    fun toolsListUnsupportedDoesNotBlock() = world {
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            plaud.recordings += recs("f1")
+            plaud.toolNames = null
+            assertEquals(SyncOutcome.OK, sync.syncOnce())
+            assertTrue("FACT PLAUD tools: unavailable" in lines, lines.joinToString("\n"))
+        } finally {
+            AppLog.sink = previous
+        }
+    }
+
+    /**
      * D-14 layer 1: the client takes only the PlaudTool enum (no String tool name anywhere in its API), and every tool
      * the fake ever saw named is one of the four read-only enum names.
      */
