@@ -30,8 +30,6 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
-import java.time.Instant
-import java.time.format.DateTimeParseException
 
 /**
  * Hand-written MCP client over streamable HTTP (D-03, C-06): JSON-RPC 2.0 POSTs to `/mcp`, replies in
@@ -91,28 +89,12 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
 
     override suspend fun resolveDownload(fileId: String): PlaudDownload = mutex.withLock {
         if (!initialized) initialize()
-        val sc = callTool(PlaudTool.GET_RECORDING, buildJsonObject {
-            put("file_id", fileId)
-            put("include_downloads", true)
-        })
-        parsing(PlaudTool.GET_RECORDING, sc) { parseDownload(sc) }
-    }
-
-    private fun parseDownload(sc: JsonObject): PlaudDownload {
-        val contents = sc["contents"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:contents")
-        val audio = contents.mapNotNull { it as? JsonObject }
-            .filter { it.opt("content_type") in AUDIO_VARIANTS }
-            .sortedBy { AUDIO_VARIANTS.indexOf(it.opt("content_type")) } // original before transcoded
-        val ready = audio.firstOrNull { (it["download_available"] as? JsonPrimitive)?.booleanOrNull == true && it.opt("download_url") != null }
-        if (ready == null) {
-            return PlaudDownload("", null, audio.firstOrNull()?.opt("content_type") ?: "AUDIO", available = false)
+        val sc = callTool(PlaudTool.GET_FILE, buildJsonObject { put("file_id", fileId) })
+        parsing(PlaudTool.GET_FILE, sc) {
+            sc.req("id")
+            val url = sc.opt("presigned_url").orEmpty()
+            PlaudDownload(url, expiresAtMs = null, variant = "AUDIO", available = url.isNotEmpty(), durationRaw = sc.optLong("duration"))
         }
-        return PlaudDownload(
-            url = ready.req("download_url"),
-            expiresAtMs = expiry(ready["download_expires_at"]),
-            variant = ready.req("content_type"),
-            available = true,
-        )
     }
 
     private suspend fun initialize() {
@@ -296,7 +278,6 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
 
     internal companion object {
         const val UNTITLED = "Untitled recording"
-        val AUDIO_VARIANTS = listOf("AUDIO", "AUDIO_TRANSCODED")
         val CODE = Regex("[A-Z0-9_]{1,40}")
         val TOOL_NAME = Regex("[a-z][a-z0-9_]{0,63}")
         const val MAX_TOOL_PAGES = 10
@@ -389,18 +370,6 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
             val n = (p as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
             if (n == null || n < 0 || n > Int.MAX_VALUE) throw PlaudError.ApiChanged("type:$key")
             return n.toInt()
-        }
-
-        /** Epoch number (s or ms) or ISO-8601 → epoch ms; anything else → null (the URL is re-fetched per attempt anyway). */
-        fun expiry(el: JsonElement?): Long? {
-            val p = el as? JsonPrimitive ?: return null
-            if (p is JsonNull) return null
-            p.longOrNull?.let { return if (it < 100_000_000_000L) it * 1000 else it }
-            return try {
-                Instant.parse(p.content).toEpochMilli()
-            } catch (e: DateTimeParseException) {
-                null
-            }
         }
 
         /** Removes every `download_url` key at any depth (T-02-01-1: the presigned URL is never persisted). */

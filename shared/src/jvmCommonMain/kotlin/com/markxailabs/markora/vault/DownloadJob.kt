@@ -30,7 +30,7 @@ import java.security.MessageDigest
 
 /**
  * DOWNLOAD_AUDIO handler (D-07, D-09, C-04, C-05, T-04). Per attempt: a fresh presigned URL from
- * `get_recording` (a local val only: never persisted, logged or put in an exception), then a GET through the
+ * `get_file` (a local val only: never persisted, logged or put in an exception), then a GET through the
  * S3_DOWNLOAD audience (no Authorization) streamed into `staging/<recordingId>.part` while hashing.
  *
  * - Resume: a partial plus the ETag in `job.remoteRef` → `Range: bytes=<size>-` + `If-Match`; 206 appends,

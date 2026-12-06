@@ -33,7 +33,10 @@ enum class PlaudTool(val wireName: String) {
     GET_RECORDING("get_recording"),
     LIST_FOLDER("list_folder"),
 
-    /** Plaud's reshaped MCP read tools (2026-12-06): not called by the client yet; the enum is settled once in 02-23 (D-14). */
+    /**
+     * Plaud's reshaped MCP read tools (2026-12-06): `get_file` resolves downloads (02-22), `list_files` is wired in 02-23,
+     * `get_note`/`get_transcript` are never called in Phase 2; the enum is settled once in 02-24 (D-14).
+     */
     LIST_FILES("list_files"),
     GET_FILE("get_file"),
     GET_NOTE("get_note"),

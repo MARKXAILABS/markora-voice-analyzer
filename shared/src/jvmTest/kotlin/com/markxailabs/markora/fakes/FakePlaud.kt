@@ -40,8 +40,8 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Fake Plaud MCP server (C-15). 02-01: initialize + session id, `get_current_user`, paged
- * `list_recordings` with `schema_version`/`coverage`/`sources`, `get_recording` with a presigned URL whose
- * query carries `X-Amz-Signature=SENTINEL`. JSON replies only; every call must carry a valid bearer (the
+ * `list_recordings` with `schema_version`/`coverage`/`sources`. 02-22: `get_file` replays the live reply shape with a
+ * presigned URL whose query carries `X-Amz-Signature=SENTINEL`. JSON replies only; every call must carry a valid bearer (the
  * static [bearer], or an access token this fake issued whose family is not revoked) and, after
  * initialize, the session id. List items also carry a nested `download_url` so a missing strip shows.
  * 02-03: the OAuth side — `/register` (DCR), [approve] (the user consenting in the browser), `/token`
@@ -247,25 +247,6 @@ class FakePlaud(
                     put("serial_number", JsonNull)
                     put("source_list", JsonArray(emptyList()))
                     put("start_at", Instant.ofEpochMilli(rec.createdAtMs).toString())
-                }
-            }
-            "get_recording" -> {
-                val fileId = args["file_id"]!!.jsonPrimitive.content
-                val rec = recordings.first { it.fileId == fileId }
-                buildJsonObject {
-                    putJsonObject("metadata") {
-                        put("file_id", rec.fileId)
-                        put("duration_ms", rec.durationMs)
-                    }
-                    putJsonArray("contents") {
-                        add(buildJsonObject { put("content_type", "SUMMARY") })
-                        add(buildJsonObject {
-                            put("content_type", "AUDIO")
-                            put("download_available", rec.downloadAvailable)
-                            if (rec.downloadAvailable) put("download_url", presignedUrl(rec.fileId))
-                            put("download_expires_at", "2026-12-05T13:00:00Z")
-                        })
-                    }
                 }
             }
             else -> return buildJsonObject {

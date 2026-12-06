@@ -42,8 +42,17 @@ data class PlaudItem(
     override fun toString(): String = "PlaudItem(****)" // ids and titles never reach logs (T-12)
 }
 
-/** [variant] is `AUDIO` or `AUDIO_TRANSCODED`; [available] false = Plaud has not finished the upload. */
-data class PlaudDownload(val url: String, val expiresAtMs: Long?, val variant: String, val available: Boolean) {
+/**
+ * [variant] is `AUDIO`; [available] false = Plaud has not finished the upload. [durationRaw] is `get_file`'s
+ * `duration` as sent, unit unknown (WINDOWS #41): verify accepts either unit.
+ */
+data class PlaudDownload(
+    val url: String,
+    val expiresAtMs: Long?,
+    val variant: String,
+    val available: Boolean,
+    val durationRaw: Long? = null,
+) {
     override fun toString(): String = "PlaudDownload(variant=$variant, available=$available)" // never the URL
 }
 

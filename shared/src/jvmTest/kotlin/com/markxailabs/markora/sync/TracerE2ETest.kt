@@ -126,7 +126,7 @@ class TracerE2ETest {
         }
         assertEquals(0, net.s3.authorizationSeen)
         val plaudCalls = log.filter { it.host == FakePlaud.HOST }
-        assertTrue(plaudCalls.size >= 4) // initialize, initialized, get_current_user, list_recordings, get_recording
+        assertTrue(plaudCalls.size >= 4) // initialize, initialized, get_current_user, list_recordings, get_file
         for (r in plaudCalls) assertEquals(listOf("Bearer $TOKEN"), r.headers["Authorization"])
     }
 
