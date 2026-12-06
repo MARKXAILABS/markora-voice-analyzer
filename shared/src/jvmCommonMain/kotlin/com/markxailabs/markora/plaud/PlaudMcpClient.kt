@@ -47,6 +47,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
     private var session: String? = null
     private var protocol: String? = null
     private var initialized = false
+    private var probed = false // the WINDOWS #35 reshaped-server probe runs once per process
     private var tools: Set<String>? = null // Plaud's tools/list names; null = not offered, so calls go ungated
     private var nextId = 0L
 
@@ -58,6 +59,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
 
     override suspend fun listPage(cursor: String?): PlaudPage = mutex.withLock {
         if (!initialized) initialize()
+        probeReshaped()
         val sc = callTool(PlaudTool.LIST_RECORDINGS, buildJsonObject {
             put("limit", PlaudConstants.LIST_PAGE_SIZE)
             if (cursor != null) put("cursor", cursor)
@@ -208,11 +210,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
      * text-only path, WINDOWS #35), `unknown` when the code is malformed. The reply's text is logged redacted.
      */
     private suspend fun callTool(tool: PlaudTool, args: JsonObject): JsonObject {
-        tools?.let { if (tool.wireName !in it) throw PlaudError.ToolMissing(tool.wireName) }
-        val result = rpc("tools/call", buildJsonObject {
-            put("name", tool.wireName)
-            put("arguments", args)
-        }) ?: throw PlaudError.ApiChanged("tools-call")
+        val result = callToolRaw(tool, args)
         val sc = result["structuredContent"] as? JsonObject
         if ((result["isError"] as? JsonPrimitive)?.booleanOrNull == true) {
             val raw = (sc?.get("error") as? JsonObject)?.opt("code")
@@ -228,6 +226,74 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
             logShape(tool, result)
             throw PlaudError.ApiChanged("missing:structuredContent")
         }
+    }
+
+    /** One gated `tools/call`, the whole `result` (content, isError, structuredContent) unparsed. */
+    private suspend fun callToolRaw(tool: PlaudTool, args: JsonObject): JsonObject {
+        tools?.let { if (tool.wireName !in it) throw PlaudError.ToolMissing(tool.wireName) }
+        return rpc("tools/call", buildJsonObject {
+            put("name", tool.wireName)
+            put("arguments", args)
+        }) ?: throw PlaudError.ApiChanged("tools-call")
+    }
+
+    /**
+     * WINDOWS #35 diagnostic, once per process and only on Plaud's reshaped server (list_recordings gone, list_files
+     * offered): list_files page 1 and get_file on its first `file_id`, each reply logged as [describeReply]. Never
+     * throws; the sync then fails TOOL_MISSING as before. No id, title, URL path or value reaches the log.
+     */
+    private suspend fun probeReshaped() {
+        val t = tools ?: return
+        if (probed || PlaudTool.LIST_RECORDINGS.wireName in t || PlaudTool.LIST_FILES.wireName !in t) return
+        probed = true
+        try {
+            val list = callToolRaw(PlaudTool.LIST_FILES, buildJsonObject { put("page", 1); put("page_size", 3) })
+            AppLog.fact("PLAUD probe list_files", describeReply(list))
+            if (PlaudTool.GET_FILE.wireName !in t) return
+            val id = firstFileId(list)
+            if (id == null) {
+                AppLog.fact("PLAUD probe get_file", "skipped (no file_id in list_files reply)")
+                return
+            }
+            AppLog.fact("PLAUD probe get_file", describeReply(callToolRaw(PlaudTool.GET_FILE, buildJsonObject { put("file_id", id) })))
+        } catch (e: PlaudError) {
+            AppLog.fact("PLAUD probe", "error=" + ((e as? PlaudError.ApiChanged)?.code ?: e::class.simpleName))
+        }
+    }
+
+    /** `isError`, the structuredContent [shape], and per content item: type, JSON [shape] or line count, URL hosts. */
+    private fun describeReply(result: JsonObject): String {
+        val isError = (result["isError"] as? JsonPrimitive)?.booleanOrNull == true
+        val items = (result["content"] as? JsonArray).orEmpty().map { el ->
+            val o = el as? JsonObject ?: return@map "?"
+            val type = o.opt("type")?.takeIf { KEY.matches(it) } ?: "?"
+            val text = o.opt("text") ?: return@map type
+            val doc = textJson(text)
+            val body = doc?.let { "json=" + shape(it) } ?: "lines=${text.lines().size}"
+            "$type $body url_hosts=[" + URL_HOST.findAll(text).map { it.groupValues[1].lowercase() }.distinct().take(5).joinToString(",") + "]"
+        }
+        return "isError=$isError sc=${result["structuredContent"]?.let { shape(it) } ?: "none"} content=[${items.joinToString("; ")}]"
+    }
+
+    private fun textJson(text: String): JsonElement? = try {
+        json.parseToJsonElement(text).takeIf { it is JsonObject || it is JsonArray }
+    } catch (e: SerializationException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    /** The first `file_id` (else `id`) string in structuredContent or a JSON text item; held in memory, never logged. */
+    private fun firstFileId(result: JsonObject): String? {
+        fun find(el: JsonElement?, key: String, depth: Int = 0): String? = when {
+            depth > 6 -> null
+            el is JsonObject -> el.opt(key) ?: el.values.firstNotNullOfOrNull { find(it, key, depth + 1) }
+            el is JsonArray -> el.firstNotNullOfOrNull { find(it, key, depth + 1) }
+            else -> null
+        }
+        val docs = listOfNotNull(result["structuredContent"]) +
+            (result["content"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.opt("text")?.let(::textJson) }
+        return docs.firstNotNullOfOrNull { find(it, "file_id") } ?: docs.firstNotNullOfOrNull { find(it, "id") }
     }
 
     /** A reply a check refused: log its [shape] once (WINDOWS #35) so live drift can be replayed as a fixture. */
@@ -337,6 +403,7 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         val TOOL_NAME = Regex("[a-z][a-z0-9_]{0,63}")
         const val MAX_TOOL_PAGES = 10
         const val SCHEMA_LINE_MAX = 4000
+        val URL_HOST = Regex("https?://([A-Za-z0-9.-]{1,253})")
         private val PROP = Regex("[A-Za-z_$][A-Za-z0-9_$-]{0,63}")
         private val ENUM_WORD = Regex("[A-Za-z0-9_.:-]{1,40}")
 

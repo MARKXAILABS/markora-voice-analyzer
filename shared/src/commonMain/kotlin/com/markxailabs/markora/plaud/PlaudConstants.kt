@@ -32,4 +32,8 @@ enum class PlaudTool(val wireName: String) {
     LIST_RECORDINGS("list_recordings"),
     GET_RECORDING("get_recording"),
     LIST_FOLDER("list_folder"),
+
+    /** WINDOWS #35 diagnostic probe only (Plaud's reshaped MCP, 2026-12-06): read tools, called once to log reply shapes. */
+    LIST_FILES("list_files"),
+    GET_FILE("get_file"),
 }
