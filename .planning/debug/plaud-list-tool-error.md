@@ -124,6 +124,13 @@ reasoning_checkpoint:
   change: initialize now calls tools/list and logs `FACT PLAUD tools: <names>` (names only; "unavailable" if the method is refused). A PlaudTool not in that list fails BEFORE the call as PlaudError.ToolMissing → sync `error=TOOL_MISSING reason=tool-missing:<wireName>` and its own banner "Plaud changed its tools". Tests: PlaudMcpClientTest.toolsListLoggedAndMissingToolGated, toolsListUnsupportedDoesNotBlock, SyncBannerUiTest.toolMissingHasItsOwnBanner (RED e650ef9).
   next: one live Sync now logs the real tool list; THEN decide the mapping explicitly (phase-1 contract + D-14 PlaudTool enum), never a guessed substitute.
 
+- timestamp: 2026-12-06 (live, 7b3c46b Mac build, Sync now x2 by the coordinating session)
+  observation: `FACT PLAUD tools: get_current_user,get_file,get_note,get_transcript,list_files`; `reason=tool-missing:list_recordings`. Phase 1 (2026-12-02) saw 16 tools; gone include list_recordings, get_recording, list_folder.
+  meaning: the gate works. Plaud's MCP now offers a different, smaller tool set to this client. Not yet known: whether Plaud reshaped its MCP, or this client was granted fewer scopes.
+- timestamp: 2026-12-06 (offline)
+  change: one `FACT PLAUD tool <name>: in=<schema shape> out=<shape|none>` line per tool (names, types, `!` required, enum words; never descriptions or defaults), and `FACT PLAUD token scope: <granted scopes, sorted>` at first token use and on change. Tests: PlaudMcpClientTest.toolSchemasLoggedAsShape, PlaudTokenManagerTest.grantedScopeLogged (RED 2dd4ec0).
+  next: one live Sync now reads both. Then decide the mapping (C-06 contract deviation, D-14 enum, re-plan the affected plans); no swap by name.
+
 ## Eliminated
 
 - hypothesis: limit=100 out of range. Eliminated by the live text: the tool itself is not found.
