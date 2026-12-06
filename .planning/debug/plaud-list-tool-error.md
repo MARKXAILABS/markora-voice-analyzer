@@ -138,6 +138,10 @@ reasoning_checkpoint:
   change: once-per-process probe when list_recordings is gone and list_files offered: list_files(page=1,page_size=3) and get_file(first file_id), each reply logged as `FACT PLAUD probe <tool>: isError sc content=[type json=<shape>|lines=<n> url_hosts=[...]]`. PlaudTool gained LIST_FILES/GET_FILE (deviation WINDOWS #39). 02-11 marked blocked (WINDOWS #38). Tests RED first.
   next: one live Sync now; then council decides remap vs another import route (does get_file carry an audio URL?).
 
+- timestamp: 2026-12-06 (live, f465f1b Mac build)
+  observation: `FACT PLAUD probe list_files: isError=true sc=none content=[text lines=12 url_hosts=[]]`; get_file skipped (no id).
+  change (offline): one batched probe: list_files with {page=1,page_size=3}, {}, {page_size=3}, {page=1}; each refusal's text logged redacted (600 chars, lines as " / "); free text shows line count + repeating labels; the id may come from JSON or a "File ID:" label; get_file, get_note, get_transcript run on it. PlaudTool + D-14 guard gained GET_NOTE/GET_TRANSCRIPT (same probe-only deviation, WINDOWS #39).
+
 ## Eliminated
 
 - hypothesis: limit=100 out of range. Eliminated by the live text: the tool itself is not found.
