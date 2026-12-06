@@ -6,10 +6,10 @@ current_phase: 02
 current_phase_name: Vault and Import
 status: executing
 stopped_at: Completed 02-24-PLAN.md
-last_updated: "2026-12-06T11:37:40.157Z"
+last_updated: "2026-12-06T19:03:50.358Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 576d40b02c59c35a229c88ce18d7bd8699d2d0b6
+state_head: 0c4a534284b1fd177021dca03ba718733a57a867
 progress:
   total_phases: 8
   completed_phases: 1
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 Phase: 02 (Vault and Import) — EXECUTING
 Plan: 18 of 24
 Status: Ready to execute
-Last activity: 2026-12-05 — Phase 02 execution started
+Last activity: 2026-12-07 - Completed quick task 261207-0gm: Chrome-first auth browser on macOS (after phase 02 gap closure 02-21..02-24)
 
 Progress: [█░░░░░░░░░] 13%
 
@@ -164,6 +164,7 @@ None yet.
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261202-ewp | Rename product Holo to Markora in forward-facing names (D-36) | 2026-12-02 | fb3c02c | [261202-ewp-rename-product-holo-to-markora-in-forwar](./quick/261202-ewp-rename-product-holo-to-markora-in-forwar/) |
+| 261207-0gm | Open auth and picker URLs in Google Chrome first, default browser as fallback (operator 2026-12-07; WINDOWS #43) | 2026-12-07 | 0c4a534 | [261207-0gm-chrome-first-auth-browser-on-macos](./quick/261207-0gm-chrome-first-auth-browser-on-macos/) |
 
 ### Daily-Use Log (Phase 5 gate)
 
