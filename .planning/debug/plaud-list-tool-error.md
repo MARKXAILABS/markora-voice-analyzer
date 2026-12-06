@@ -131,6 +131,13 @@ reasoning_checkpoint:
   change: one `FACT PLAUD tool <name>: in=<schema shape> out=<shape|none>` line per tool (names, types, `!` required, enum words; never descriptions or defaults), and `FACT PLAUD token scope: <granted scopes, sorted>` at first token use and on change. Tests: PlaudMcpClientTest.toolSchemasLoggedAsShape, PlaudTokenManagerTest.grantedScopeLogged (RED 2dd4ec0).
   next: one live Sync now reads both. Then decide the mapping (C-06 contract deviation, D-14 enum, re-plan the affected plans); no swap by name.
 
+- timestamp: 2026-12-06 (live, 7a0053d Mac build)
+  observation: granted scope `file-audio file-notes file-sources files-all` is identical to phase 1. Five tools, none with an outputSchema: list_files in={date_from,date_to,page,page_size,query,scan_page}, get_file in={file_id!}, get_note, get_transcript (block enum transaction|outline|transaction_polish|mark_memo), get_current_user.
+  meaning: Plaud reshaped its MCP for everyone (not a grant problem). The C-06 parse path (structuredContent, schema_version, cursor paging) no longer applies; list_files pages by page/page_size.
+- timestamp: 2026-12-06 (offline)
+  change: once-per-process probe when list_recordings is gone and list_files offered: list_files(page=1,page_size=3) and get_file(first file_id), each reply logged as `FACT PLAUD probe <tool>: isError sc content=[type json=<shape>|lines=<n> url_hosts=[...]]`. PlaudTool gained LIST_FILES/GET_FILE (deviation WINDOWS #39). 02-11 marked blocked (WINDOWS #38). Tests RED first.
+  next: one live Sync now; then council decides remap vs another import route (does get_file carry an audio URL?).
+
 ## Eliminated
 
 - hypothesis: limit=100 out of range. Eliminated by the live text: the tool itself is not found.

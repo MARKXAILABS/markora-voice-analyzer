@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 20
+open_count: 22
 waived_count: 0
 fixed_count: 17
-total_count: 37
-last_updated: 2026-12-06T09:03:42.061Z
+total_count: 39
+last_updated: 2026-12-06T09:16:16.845Z
 ---
 
 # Broken Windows Ledger
@@ -52,6 +52,8 @@ last_updated: 2026-12-06T09:03:42.061Z
 | 35 | 02 | fixme | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 58 | 02-11 Mac run (2026-12-06): the first real sync fails, sync outcome=INCOMPLETE error=API_CHANGED page=1, after a good connect. Diagnosability fixed: the sync log now carries reason=<ApiChanged code word> and the refused reply logs FACT PLAUD <tool> shape: <field names + value types only>. Cause NOT yet known: needs one operator Sync now on a build with this change. Leading hypothesis (unproven): LIST_PAGE_SIZE=100 (02-CONTRACTS marked it for the real run to confirm) while the phase-1 live probe only ever sent limit<=20. Fix = /gsd-debug with the captured shape replayed through PlaudMcpClient (stored under ~/Markora-private, never git); never weaken a parser check. Blocks ship. | open |  | 2026-12-06T07:50:59.104Z |  |
 | 36 | 02 | fixme | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt | 170 | 02-11 Mac run (2026-12-06): on an expanded window the alert banner in the narrow list pane put its actions beside the body, squeezing the text into a ~90 px column that broke words mid-word. Root cause: stacking keyed on the window size class (compact), not the banner's own width. Fixed: BoxWithConstraints stacks below 600 dp; SyncBannerUiTest.narrowPaneStacksActionsOnExpandedWindow (RED first). Close after CI green and a look on the Mac and the Fold cover screen. | open |  | 2026-12-06T07:50:59.218Z |  |
 | 37 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt | 75 | WINDOWS #35 follow-up: new AlertKind.TOOL_MISSING banner ships copy given by the coordinating session ('Plaud changed its tools' / 'Sync is paused so nothing is miscounted. Recordings already here are safe. An app update is needed.') that is not yet in the operator-approved UI-SPEC Copywriting Contract. Operator approves or replaces it (parked in morning.md). | open |  | 2026-12-06T09:03:42.061Z |  |
+| 38 | 02 | unrun-verify | .planning/phases/02-vault-and-import/02-11-PLAN.md | 1 | 02-11 Mac run BLOCKED by #35 (2026-12-06): Plaud reshaped its MCP server. Live tools/list now offers only get_current_user, get_file, get_note, get_transcript, list_files; the granted scope is identical to phase 1. list_recordings, get_recording and list_folder are gone, so the app cannot import from Plaud. The run resumes after the remap decision (council: list_files/get_file as a recorded C-06 deviation plus re-plan, or another import route if get_file has no audio). | open |  | 2026-12-06T09:16:16.725Z |  |
+| 39 | 02 | deviation | shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudConstants.kt | 40 | #35 diagnostics: the D-14 PlaudTool enum gained LIST_FILES and GET_FILE (read tools, used only by the once-per-process reshaped-server probe that logs reply shapes). readOnlyEnum now also asserts every enum name is get_/list_. Mapping them into real sync is a separate, explicit C-06/D-14 decision, not done here. | open |  | 2026-12-06T09:16:16.845Z |  |
 
 ````json
 [
@@ -533,6 +535,32 @@ last_updated: 2026-12-06T09:03:42.061Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-06T09:03:42.061Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 38,
+    "kind": "unrun-verify",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-11-PLAN.md",
+    "line": 1,
+    "description": "02-11 Mac run BLOCKED by #35 (2026-12-06): Plaud reshaped its MCP server. Live tools/list now offers only get_current_user, get_file, get_note, get_transcript, list_files; the granted scope is identical to phase 1. list_recordings, get_recording and list_folder are gone, so the app cannot import from Plaud. The run resumes after the remap decision (council: list_files/get_file as a recorded C-06 deviation plus re-plan, or another import route if get_file has no audio).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-06T09:16:16.725Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 39,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudConstants.kt",
+    "line": 40,
+    "description": "#35 diagnostics: the D-14 PlaudTool enum gained LIST_FILES and GET_FILE (read tools, used only by the once-per-process reshaped-server probe that logs reply shapes). readOnlyEnum now also asserts every enum name is get_/list_. Mapping them into real sync is a separate, explicit C-06/D-14 decision, not done here.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-06T09:16:16.845Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
