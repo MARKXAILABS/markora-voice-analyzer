@@ -28,8 +28,8 @@ import kotlin.test.assertTrue
 /**
  * C-08 / D-14 layer 2: the one HTTP factory refuses, BEFORE anything reaches the engine, every DELETE, a
  * Drive trash path or `trashed` body, a foreign host, plain http, and IP-literal / loopback S3 hosts; a
- * presigned S3 request never carries Authorization; the Plaud tool enum has only the four read-only names;
- * no main source set builds an HttpClient anywhere but net/HttpClients.kt.
+ * presigned S3 request never carries Authorization; the Plaud tool enum has only the five read-only names Plaud's
+ * live tools/list offers; no main source set builds an HttpClient anywhere but net/HttpClients.kt.
  */
 class HttpGuardTest {
     private val sent = CopyOnWriteArrayList<String>()
@@ -116,8 +116,8 @@ class HttpGuardTest {
     @Test
     fun plaudToolEnumIsReadOnly() {
         assertEquals(
-            // + list_files/get_file: WINDOWS #35 reshaped-server probe only (deviation WINDOWS #39); still read tools.
-            listOf("get_current_user", "list_recordings", "get_recording", "list_folder", "list_files", "get_file", "get_note", "get_transcript"),
+            // Exactly the five read tools Plaud's reshaped server offers (D-14 amendment 2026-12-06, closes WINDOWS #39).
+            listOf("get_current_user", "list_files", "get_file", "get_note", "get_transcript"),
             PlaudTool.entries.map { it.wireName },
         )
     }
