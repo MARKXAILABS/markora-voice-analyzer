@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-21-PLAN.md
-last_updated: "2026-12-06T10:57:25.633Z"
+stopped_at: Completed 02-22-PLAN.md
+last_updated: "2026-12-06T11:12:30.790Z"
 last_activity: 2026-12-05
 last_activity_desc: Phase 02 execution started
-state_head: 23039987873261fe2a646b4db30ba2e8d4cc6655
+state_head: f8efd303df023ee14295c937129cac396e162cd0
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 40
-  completed_plans: 31
+  completed_plans: 33
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 02 (Vault and Import) — EXECUTING
-Plan: 15 of 20
+Plan: 16 of 20
 Status: Ready to execute
 Last activity: 2026-12-05 — Phase 02 execution started
 
@@ -75,6 +75,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P15 | 1h37m | 3 tasks | 28 files |
 | Phase 02 P17 | 18m + 25m | 3 tasks | 22 files |
 | Phase 02 P21 | 15min | 3 tasks | 14 files |
+| Phase 02 P22 | 25min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -135,6 +136,7 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-17: unsettled picked Drive files are retried from the drive_inbox_item ledger on every wake while Drive is connected (a pick is never listed again)
 - [Phase 02]: 02-21: Plaud folder mirror retired (D-23 amendment, WINDOWS #40) — sync writes no folder; legacy PLAUD rows stay read-only and untouched
 - [Phase 02]: 02-21: WINDOWS #35 reshaped-server probe RETIRED, not kept bounded — real calls' shape and redacted error_text lines are the lasting diagnosis
+- [Phase 02]: 02-22: Plaud downloads resolve through get_file presigned_url (id echo, null/empty = not ready); duration verified in either unit with FACT PLAUD duration_unit / audio container recorded; WINDOWS #41 open until live fact
 
 ### Pending Todos
 
@@ -171,6 +173,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T10:57:25.609Z
-Stopped at: Completed 02-21-PLAN.md
+Last session: 2026-12-06T11:12:30.767Z
+Stopped at: Completed 02-22-PLAN.md
 Resume file: None

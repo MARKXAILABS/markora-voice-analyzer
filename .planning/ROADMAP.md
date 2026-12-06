@@ -109,7 +109,7 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: 16/24 plans executed
+**Plans**: 17/24 plans executed
 
 Plans:
 **Wave 1**
@@ -125,7 +125,7 @@ Plans:
 - [x] 02-05-PLAN.md — Mac playback behind the frozen Player interface and the shared player bar (W2)
 - [x] 02-06-PLAN.md — The one importer: magic-byte sniff, test-decode refusal, copy into vault, dedupe (W2)
 - [x] 02-07-PLAN.md — Provider keys: secure storage, last-4, zero-spend key test, Settings column (W2)
-- [ ] 02-22-PLAN.md — Plaud remap 2/4 (gap closure): download through get_file presigned_url; unit-agnostic duration verify; container and duration-unit facts (W2)
+- [x] 02-22-PLAN.md — Plaud remap 2/4 (gap closure): download through get_file presigned_url; unit-agnostic duration verify; container and duration-unit facts (W2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -293,7 +293,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
-| 2. Vault and Import | 16/24 | In Progress|  |
+| 2. Vault and Import | 17/24 | In Progress|  |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
