@@ -13,8 +13,12 @@ import com.markxailabs.markora.fakes.FakeS3
 import com.markxailabs.markora.fakes.StaticPlaudAuth
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.net.HttpClients
+import com.markxailabs.markora.privacy.ALL_SENTINELS
+import com.markxailabs.markora.privacy.SENTINEL_AT
+import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.privacy.SENTINEL_NAME
 import com.markxailabs.markora.privacy.SENTINEL_TITLE
+import com.markxailabs.markora.privacy.SENTINEL_URL_SIG
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncOutcome
 import kotlinx.coroutines.runBlocking
@@ -200,6 +204,43 @@ class PlaudMcpClientTest {
 
             for (l in lines) {
                 for (secret in listOf(SENTINEL_TITLE, FakePlaud.SENTINEL_KEY, "BAD_REQUEST upstream", "https://", TOKEN)) {
+                    assertTrue(secret !in l, "a value reached the log: $l")
+                }
+            }
+        } finally {
+            AppLog.sink = previous
+        }
+    }
+
+    /**
+     * WINDOWS #35 fixture replay (debug plaud-list-tool-error): the live list_recordings refusal was
+     * `{content:[1x{text,type}],isError:true}` with NO structuredContent (the MCP SDK's generic tool-error path).
+     * The reason word says "no code" (`unknown` stays for a malformed code), the kind stays API_CHANGED, the shape
+     * names `isError`, and the reply's text is logged on ONE line, redacted and cut to 200 chars: no e-mail, URL,
+     * 4+-digit run, 16+-char id-like token or sentinel survives (the recorded C-08 exception, isError replies only).
+     */
+    @Test
+    fun codelessToolErrorReplay() = world {
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            plaud.listToolErrorText = "MCP error -32602: Invalid arguments for tool list_recordings:\n  limit must be <= 50;\n" +
+                "  user ops@example.com account 40417321 file $SENTINEL_KEY title $SENTINEL_TITLE token $SENTINEL_AT\n" +
+                "  see https://${FakePlaud.HOST}/x?$SENTINEL_URL_SIG\n" + "pad ".repeat(80)
+            assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+            assertEquals("API_CHANGED", db.syncStateDao().get(accountId)?.lastErrorKind, "the kind and banner stay until the live text proves a client-side cause")
+            val all = lines.joinToString("\n")
+            assertTrue(lines.any { it == "sync outcome=INCOMPLETE error=API_CHANGED page=1 reason=tool-error-nocode" }, all)
+            assertNotNull(lines.singleOrNull { it == "FACT PLAUD list_recordings shape: {content:[1x{text:str,type:str}],isError:bool}" }, all)
+            val prefix = "FACT PLAUD list_recordings error_text: "
+            val text = assertNotNull(lines.singleOrNull { it.startsWith(prefix) }, all).removePrefix(prefix)
+            val expected = "MCP error -<n>: Invalid arguments for tool list_recordings: limit must be <= 50; " +
+                "user <email> account <n> file <id> title <id> token <id> see <url> pad"
+            assertTrue(text.startsWith(expected), text)
+            assertTrue(text.length <= 200 && '\n' !in text, "not one line of at most 200 chars: ${text.length}")
+            for (l in lines) {
+                for (secret in ALL_SENTINELS + listOf("@", "example.com", "https://", "40417321", "32602", TOKEN)) {
                     assertTrue(secret !in l, "a value reached the log: $l")
                 }
             }

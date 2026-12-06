@@ -76,6 +76,12 @@ class FakePlaud(
      */
     @Volatile var listToolError: String? = null
 
+    /**
+     * WINDOWS #35 fixture: `list_recordings` answers the live refusal's shape, `isError: true` with ONE text `content`
+     * item carrying this text and NO `structuredContent` (the MCP SDK's generic tool-error path).
+     */
+    @Volatile var listToolErrorText: String? = null
+
     /** 02-10: every JSON-RPC reply goes out as `text/event-stream`: a comment, a notification, then the reply split over data lines. */
     @Volatile var sse = false
 
@@ -170,6 +176,12 @@ class FakePlaud(
                 put("region", "ap-southeast-1")
             }
             "list_recordings" -> {
+                listToolErrorText?.let { text ->
+                    return buildJsonObject {
+                        put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
+                        put("isError", true)
+                    }
+                }
                 listToolError?.let { code ->
                     return buildJsonObject {
                         put("content", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", "upstream said $SENTINEL_KEY") }) })
