@@ -1,6 +1,7 @@
 package com.markxailabs.markora.ui.alerts
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -41,6 +42,9 @@ enum class AlertAction(val label: String) {
 
 /** One banner's fixed copy. [actionNeeded] picks `errorContainer` + `warning`, else `surfaceContainerHighest` + `info`. */
 data class AlertCopy(val headline: String, val body: String, val actions: List<AlertAction>, val actionNeeded: Boolean)
+
+/** Below this banner width the actions go under the body: glyph + paddings (~88 dp), a readable body, two buttons. */
+private val STACK_BELOW = 600.dp
 
 private fun recordings(n: Int) = if (n == 1) "1 recording" else "$n recordings"
 
@@ -161,19 +165,24 @@ private fun AlertBanner(copy: AlertCopy, actionFor: (AlertAction) -> (() -> Unit
         contentColor = if (copy.actionNeeded) c.onErrorContainer else c.onSurface,
         shape = MaterialTheme.shapes.medium,
     ) {
-        Row(Modifier.padding(Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            Icon(
-                glyph,
-                contentDescription = null,
-                tint = if (copy.actionNeeded) c.error else c.onSurfaceVariant,
-                modifier = Modifier.size(24.dp).testTag(glyphTag(glyph)),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Text(copy.headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(copy.body, style = MaterialTheme.typography.bodyLarge)
-                if (compact && acts.isNotEmpty()) BannerActions(acts, Modifier.padding(top = Space.xs))
+        // Stack by the banner's OWN width, not the window class: on an expanded window it sits in the narrow list
+        // pane, where trailing actions squeezed the body into a sliver that broke words mid-word (WINDOWS #36).
+        BoxWithConstraints {
+            val stacked = compact || maxWidth < STACK_BELOW
+            Row(Modifier.padding(Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+                Icon(
+                    glyph,
+                    contentDescription = null,
+                    tint = if (copy.actionNeeded) c.error else c.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp).testTag(glyphTag(glyph)),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    Text(copy.headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(copy.body, style = MaterialTheme.typography.bodyLarge)
+                    if (stacked && acts.isNotEmpty()) BannerActions(acts, Modifier.padding(top = Space.xs))
+                }
+                if (!stacked && acts.isNotEmpty()) BannerActions(acts, Modifier.align(Alignment.CenterVertically))
             }
-            if (!compact && acts.isNotEmpty()) BannerActions(acts, Modifier.align(Alignment.CenterVertically))
         }
     }
 }
