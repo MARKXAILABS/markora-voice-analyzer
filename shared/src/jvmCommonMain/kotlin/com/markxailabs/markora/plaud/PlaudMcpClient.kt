@@ -187,7 +187,14 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
             val result = rpc("tools/list", cursor?.let { c -> buildJsonObject { put("cursor", c) } })
                 ?: throw PlaudError.ApiChanged("tools-list")
             val list = result["tools"] as? JsonArray ?: throw PlaudError.ApiChanged("missing:tools")
-            list.mapNotNullTo(names) { (it as? JsonObject)?.opt("name")?.takeIf { n -> TOOL_NAME.matches(n) } }
+            for (t in list) {
+                val o = t as? JsonObject ?: continue
+                val name = o.opt("name")?.takeIf { TOOL_NAME.matches(it) } ?: continue
+                names += name
+                // WINDOWS #35: each tool's contract as a shape (names, types, `!` required, enum words), never descriptions.
+                val out = o["outputSchema"]?.let { schemaShape(it) } ?: "none"
+                AppLog.fact("PLAUD tool $name", "in=${schemaShape(o["inputSchema"])} out=$out".take(SCHEMA_LINE_MAX))
+            }
             cursor = result.opt("nextCursor")?.takeIf { it.isNotEmpty() }
         } while (cursor != null && ++pages < MAX_TOOL_PAGES)
         names
@@ -329,6 +336,39 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         val CODE = Regex("[A-Z0-9_]{1,40}")
         val TOOL_NAME = Regex("[a-z][a-z0-9_]{0,63}")
         const val MAX_TOOL_PAGES = 10
+        const val SCHEMA_LINE_MAX = 4000
+        private val PROP = Regex("[A-Za-z_$][A-Za-z0-9_$-]{0,63}")
+        private val ENUM_WORD = Regex("[A-Za-z0-9_.:-]{1,40}")
+
+        /**
+         * A JSON Schema's shape (WINDOWS #35): `{name!:type,...}` with `!` for required, `[item]` for arrays, `a|b` for a
+         * type list or anyOf/oneOf, `type(A|B)` for enum words (anything else in an enum prints `?`). Descriptions,
+         * defaults, examples and bounds are never read.
+         */
+        fun schemaShape(el: JsonElement?, depth: Int = 0): String {
+            val o = el as? JsonObject ?: return "?"
+            if (depth > 8) return "..."
+            (o["anyOf"] ?: o["oneOf"])?.let { alts -> return (alts as? JsonArray).orEmpty().joinToString("|") { schemaShape(it, depth + 1) } }
+            if (o["\$ref"] != null) return "ref"
+            val type = when (val t = o["type"]) {
+                is JsonArray -> t.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.joinToString("|")
+                is JsonPrimitive -> t.contentOrNull
+                else -> null
+            } ?: if (o["properties"] != null) "object" else "any"
+            (o["enum"] as? JsonArray)?.let { e ->
+                return "$type(" + e.take(30).joinToString("|") { (it as? JsonPrimitive)?.contentOrNull?.takeIf(ENUM_WORD::matches) ?: "?" } + ")"
+            }
+            return when (type) {
+                "object" -> {
+                    val required = (o["required"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+                    (o["properties"] as? JsonObject).orEmpty().entries.sortedBy { it.key }.joinToString(",", "{", "}") { (k, v) ->
+                        (if (PROP.matches(k)) k else "?") + (if (k in required) "!" else "") + ":" + schemaShape(v, depth + 1)
+                    }
+                }
+                "array" -> "[" + schemaShape(o["items"], depth + 1) + "]"
+                else -> type
+            }
+        }
 
         // ponytail: camelCase prints (`isError`); no digits allowed, so an id used as a map key prints `?`, and so does
         // a real digit-bearing field name.

@@ -39,13 +39,25 @@ class PlaudTokenManager(
 ) : PlaudAuth {
     private val mutex = Mutex()
     private var grant: PlaudGrant? = null
+    private var loggedScope: String? = null
     private val _state = MutableStateFlow<PlaudAuthState>(PlaudAuthState.Disconnected)
     override val state: StateFlow<PlaudAuthState> = _state.asStateFlow()
 
     /** The current access token; refreshed first when it has under a minute left. */
     override suspend fun bearer(): String = mutex.withLock {
         val g = usable(grant ?: read())
+        logScope(g)
         if (g.expiresAtMs - clock.nowMs() < PROACTIVE_REFRESH_MS) refreshLocked(g) else g.accessToken
+    }
+
+    /**
+     * WINDOWS #35: the GRANTED scope (the token reply's `scope`; not a secret), sorted, at first use and on change,
+     * so a reshaped Plaud MCP can be told from a client granted fewer scopes. Words outside the scope charset drop.
+     */
+    private fun logScope(g: PlaudGrant) {
+        val scope = g.scope?.split(' ')?.filter { SCOPE_WORD.matches(it) }?.sorted()?.joinToString(" ") ?: "not returned"
+        if (scope != loggedScope) AppLog.fact("PLAUD token scope", scope)
+        loggedScope = scope
     }
 
     /** After a 401 carrying [stale]: one refresh, unless another caller already rotated past [stale]. */
@@ -180,6 +192,7 @@ class PlaudTokenManager(
 
     private companion object {
         const val PROACTIVE_REFRESH_MS = 60_000L
+        val SCOPE_WORD = Regex("[A-Za-z0-9:_./-]{1,64}")
     }
 }
 
