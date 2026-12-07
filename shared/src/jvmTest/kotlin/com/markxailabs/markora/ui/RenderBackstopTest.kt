@@ -1,0 +1,425 @@
+package com.markxailabs.markora.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.app.AlertKind
+import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.db.FolderWithCount
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.library.DurationBand
+import com.markxailabs.markora.library.FolderFilter
+import com.markxailabs.markora.library.FolderResult
+import com.markxailabs.markora.library.LibraryEngine
+import com.markxailabs.markora.library.LibraryQuery
+import com.markxailabs.markora.library.StateFilter
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.ui.alerts.ALERT_BANNER_TAG
+import com.markxailabs.markora.ui.alerts.AlertBanners
+import com.markxailabs.markora.ui.alerts.alertCopy
+import com.markxailabs.markora.ui.detail.DETAIL_TITLE_TAG
+import com.markxailabs.markora.ui.detail.DetailActions
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.ui.library.ACTIVE_FILTERS_TAG
+import com.markxailabs.markora.ui.library.CALENDAR_TAG
+import com.markxailabs.markora.ui.library.CalendarMonth
+import com.markxailabs.markora.ui.library.FOLDER_PANE_TAG
+import com.markxailabs.markora.ui.library.FolderPane
+import com.markxailabs.markora.ui.library.ImportNotice
+import com.markxailabs.markora.ui.library.LibraryActions
+import com.markxailabs.markora.ui.library.LibraryScreen
+import com.markxailabs.markora.ui.library.LibraryUiState
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.library.RecordingRow
+import com.markxailabs.markora.ui.library.RecordingRowModel
+import com.markxailabs.markora.ui.library.RefusedFile
+import com.markxailabs.markora.ui.library.importMessage
+import com.markxailabs.markora.ui.settings.AccountRow
+import com.markxailabs.markora.ui.settings.AccountState
+import com.markxailabs.markora.ui.settings.KeyStatus
+import com.markxailabs.markora.ui.settings.KeyStatusKind
+import com.markxailabs.markora.ui.settings.ProviderKeyRow
+import com.markxailabs.markora.ui.settings.SETTINGS_COLUMN_TAG
+import com.markxailabs.markora.ui.settings.SettingsActions
+import com.markxailabs.markora.ui.settings.SettingsScreen
+import com.markxailabs.markora.ui.settings.SettingsUiState
+import com.markxailabs.markora.settings.Provider
+import com.markxailabs.markora.ui.shell.FOLDER_COLUMN_WIDTH_DP
+import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.flow.MutableSharedFlow
+import java.io.File
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.util.Locale
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * The nine UI-SPEC "resolved (backstop)" rows (D-24, D-25; 02-18 Task 1). Each case renders at the Fold cover
+ * (400 dp), a Fold-inner-like 840 dp and a wide Mac window (1200 dp), asserts geometry through semantics bounds and
+ * [TextLayoutResult], and writes `build/renders/<case>-<width>.png` (shared/build, git-ignored, C-01). The PNGs are
+ * for review only (recorded as ATTESTED in the evidence); the assertions here are the measured check.
+ */
+@OptIn(ExperimentalTestApi::class)
+class RenderBackstopTest {
+    private val zone = ZoneId.systemDefault()
+    private val dec1 = LocalDate.of(2026, 12, 1)
+    private val noon = dec1.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+
+    private fun row(id: String, title: String = "Recording $id", state: VaultState = VaultState.SAFE, pct: Int? = null) =
+        RecordingRowModel(id, title, noon, 125_000L, SourceKind.PLAUD, state, pct, remoteGone = false, folderId = null)
+
+    /**
+     * One fresh composition per width (no snackbar or sheet state carries over), [check] on it, then the PNG of
+     * [target] (the whole frame unless the case names a popup node).
+     */
+    private fun renderAt(
+        case: String,
+        content: @Composable (width: Int) -> Unit,
+        target: (width: Int) -> SemanticsMatcher = { hasTestTag(FRAME) },
+        check: ComposeUiTest.(width: Int) -> Unit,
+    ) {
+        for (width in WIDTHS) {
+            // The window is the frame (density 1: dp == px), so sheets and popups get the real width too.
+            runSkikoComposeUiTest(Size(width.toFloat(), HEIGHT.toFloat()), Density(1f)) {
+                setContent {
+                    AppTheme(darkTheme = false) {
+                        CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                            Box(Modifier.requiredSize(width.dp, HEIGHT.dp).testTag(FRAME)) { content(width) }
+                        }
+                    }
+                }
+                waitForIdle()
+                check(width)
+                val out = File(RENDERS, "$case-$width.png")
+                out.parentFile.mkdirs()
+                assertTrue(ImageIO.write(onNode(target(width)).captureToImage().toAwtImage(), "png", out), "no PNG writer")
+            }
+        }
+    }
+
+    private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
+        val out = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(out)
+        return out.single()
+    }
+
+    /** Unclipped bounds in px (density 1): clipped bounds would hide exactly the overflow these checks look for. */
+    private fun SemanticsNodeInteraction.bounds(): Rect = getUnclippedBoundsInRoot().let { Rect(it.left.value, it.top.value, it.right.value, it.bottom.value) }
+
+    /** Every character laid out and visible: no ellipsis, no height overflow, the last line ends at the text end. */
+    private fun TextLayoutResult.whole(what: String) {
+        val last = lineCount - 1
+        assertFalse(isLineEllipsized(last), "$what is ellipsized")
+        assertFalse(didOverflowHeight, "$what overflows its height")
+        assertEquals(layoutInput.text.length, getLineEnd(last, visibleEnd = true), "$what is cut")
+    }
+
+    /**
+     * Line boxes are at least 1.2 x the font size (the 24sp/16sp and 28sp/22sp UI-SPEC pairs leave matra room):
+     * the laid-out height per line and every baseline-to-baseline step. Skiko's getLineTop/getLineBottom read
+     * top == bottom (measured in this plan), so the box height, baselines and declared line height carry the checks;
+     * getLineBottom is only a secondary bound on an ellipsized last line.
+     */
+    private fun TextLayoutResult.roomyLines(what: String) {
+        val font = layoutInput.style.fontSize.value // sp == px at density 1, font scale 1
+        assertTrue(size.height >= lineCount * 1.2f * font - 0.5f, "$what: ${size.height} px for $lineCount lines of a $font px font")
+        for (i in 1 until lineCount) {
+            val step = getLineBaseline(i) - getLineBaseline(i - 1)
+            assertTrue(step >= 1.2f * font, "$what: line $i is $step px below line ${i - 1} for a $font px font")
+        }
+        val last = lineCount - 1
+        val ellipsized = isLineEllipsized(last)
+        val facts = "$lineCount lines, ellipsized=$ellipsized, box ${size.height} px"
+        if (!ellipsized) {
+            assertFalse(didOverflowHeight, "$what: the last line box is clipped ($facts)")
+        } else {
+            // UI-SPEC E6 overflow: "up to 3 lines then ellipsis". maxLines truncation sets didOverflowHeight by design,
+            // so the contract is that the LAST VISIBLE line still fits inside the measured box. Layout bounds below;
+            // the decisive proof of no cropped matra or descender is the caller's pixel ink check (inkInsideBox).
+            // Not `lineCount x lineHeight <= box`: line-height trimming removes the half-leading above line 1 and
+            // below the last line, so a clean 3-line Heading (28 sp line height) measures 82 px on CI's Linux fonts.
+            val lineHeight = layoutInput.style.lineHeight.value // sp == px at density 1
+            assertTrue(lineHeight > 0f, "$what: the style declares no line height ($facts)")
+            val floor = last * lineHeight + font // every earlier line a full line box, the last at least one em
+            assertTrue(size.height + 0.5f >= floor, "$what: line ${last + 1} has ${size.height - last * lineHeight} px, under one $font px em ($facts)")
+            // Skiko's line tops/bottoms read top == baseline (measured 2026-12-06), so this is a secondary bound only.
+            assertTrue(getLineBottom(last) <= size.height + 0.5f, "$what: line ${last + 1} bottom ${getLineBottom(last)} px is outside the box ($facts)")
+        }
+    }
+
+    /**
+     * Measured ink check: the captured text box has no glyph ink in its first and last pixel rows. Text ink that
+     * crossed the box edge (a clipped matra above or a descender below) would leave non-uniform pixels there.
+     */
+    private fun SemanticsNodeInteraction.inkInsideBox(what: String) {
+        val px = captureToImage().toPixelMap()
+        for (y in listOf(0, px.height - 1)) {
+            val ground = px[0, y]
+            for (x in 0 until px.width) assertEquals(ground, px[x, y], "$what: ink touches the box edge at ($x, $y)")
+        }
+    }
+
+    // ---- E1 -------------------------------------------------------------------------------------------------
+
+    /** E1-long-text: a Devanagari + Latin title in a row is one line (ellipsis allowed) with matra room. */
+    @Test
+    fun e1MixedScriptRow() = renderAt("e1MixedScriptRow", { RecordingRow(row("m", MIXED_TITLE), selected = false, onClick = {}, onRetry = {}) }) { width ->
+        val title = onNode(hasText(MIXED_TITLE), useUnmergedTree = true)
+        val l = title.layout()
+        assertEquals(1, l.lineCount, "$width: one line")
+        if (!l.isLineEllipsized(0)) l.whole("$width: title")
+        l.roomyLines("$width: title")
+        title.inkInsideBox("$width: title")
+        assertTrue(title.bounds().right <= width + 0.5f, "$width: the title stays inside the row")
+    }
+
+    // ---- E2 -------------------------------------------------------------------------------------------------
+
+    /** E2-long-text: el-GR's month name ("Σεπτέμβριος") and weekday initials render whole at every width. */
+    @Test
+    fun e2LongMonthLocale() {
+        val greek = LibraryEngine({ noon }, zone, Locale.forLanguageTag("el-GR"))
+        val grid = greek.monthGrid(YearMonth.of(2026, 9), emptyMap(), null)
+        assertTrue(grid.title.startsWith("Σεπτέμβριος"), "the long month name is under test: ${grid.title}")
+        renderAt("e2LongMonthLocale", { CalendarMonth(grid, {}, {}) }) { width ->
+            val head = onNode(hasText(grid.title), useUnmergedTree = true)
+            head.layout().whole("$width: month header")
+            assertTrue(head.bounds().right <= width + 0.5f, "$width: the month header stays inside")
+            for (w in grid.weekdayInitials.distinct()) {
+                for (n in onAllNodes(hasText(w) and hasAnyAncestor(hasTestTag(CALENDAR_TAG)), useUnmergedTree = true).fetchSemanticsNodes()) {
+                    val out = mutableListOf<TextLayoutResult>()
+                    n.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(out)
+                    val l = out.single()
+                    assertEquals(1, l.lineCount, "$width: initial $w on one line")
+                    l.whole("$width: initial $w")
+                    assertTrue(l.getLineRight(0) <= l.size.width + 0.5f, "$width: initial $w overflows its cell")
+                }
+            }
+        }
+    }
+
+    /** E2-loading: while rows load (sync running, a download in flight) the calendar subtree has no spinner. */
+    @Test
+    fun e2NoSpinner() {
+        val engine = LibraryEngine({ noon }, zone, Locale.UK)
+        val rows = listOf(row("d", state = VaultState.DOWNLOADING), row("s"))
+        val state = LibraryUiState(
+            rows, syncing = true, nowMs = noon,
+            calendar = engine.monthGrid(YearMonth.of(2026, 12), engine.countsByDay(rows), null), calendarOpen = true,
+        )
+        val progress = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        renderAt(
+            "e2NoSpinner",
+            { width -> LibraryScreen(state, LibraryActions(), compact = width < COMPACT) },
+            target = { width -> if (width < COMPACT) hasTestTag(CALENDAR_TAG) else hasTestTag(FRAME) },
+        ) { width ->
+            if (width < COMPACT) {
+                onNodeWithContentDescription("Show calendar").performClick() // compact: the calendar is a sheet
+                waitForIdle()
+            }
+            onNodeWithTag(CALENDAR_TAG).assertExists()
+            assertTrue(onAllNodes(progress, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(), "$width: rows are loading (strip / row progress)")
+            val inCalendar = onAllNodes(progress and hasAnyAncestor(hasTestTag(CALENDAR_TAG)), useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue(inCalendar.isEmpty(), "$width: the calendar has its own spinner (${inCalendar.size})")
+        }
+    }
+
+    // ---- E3 -------------------------------------------------------------------------------------------------
+
+    /** E3-long-text: four active chips wrap onto more than one row at 400 dp; no chip label is cut anywhere. */
+    @Test
+    fun e3ChipsWrap() {
+        val q = LibraryQuery(
+            sources = setOf(SourceKind.DRIVE),
+            states = setOf(StateFilter.NOT_YET_SAFE, StateFilter.NEEDS_ATTENTION),
+            durations = setOf(DurationBand.FROM_30_MIN_TO_2_H),
+        )
+        val labels = listOf("Drive inbox", "Not yet safe", "Needs attention", "30 min–2 h")
+        renderAt("e3ChipsWrap", { width -> LibraryScreen(LibraryUiState(listOf(row("a")), query = q), LibraryActions(onQuery = {}), compact = width < COMPACT) }) { width ->
+            val tops = labels.map { label ->
+                val l = onNode(hasText(label) and hasAnyAncestor(hasTestTag(ACTIVE_FILTERS_TAG)), useUnmergedTree = true).layout()
+                assertEquals(1, l.lineCount, "$width: $label on one line")
+                l.whole("$width: $label")
+                assertTrue(l.getLineRight(0) <= l.size.width + 0.5f, "$width: $label overflows its chip")
+                val chip = onNodeWithContentDescription("Remove filter: $label").bounds()
+                assertTrue(chip.right <= width + 0.5f, "$width: $label chip leaves the frame (${chip.right})")
+                chip.top
+            }
+            if (width == 400) assertTrue(tops.distinct().size > 1, "400: four chips use more than one row: $tops")
+        }
+    }
+
+    // ---- E4 -------------------------------------------------------------------------------------------------
+
+    /** E4-long-text: a 60-character folder name ellipsizes on one line: the 240 dp column at 1200, the drawer below. */
+    @Test
+    fun e4LongFolderName() {
+        val name = "A very long folder name that keeps going well past sixty chs"
+        assertEquals(60, name.length)
+        val folders = listOf(FolderWithCount("l", name, "USER", 7))
+        @Composable
+        fun pane() = FolderPane(folders, FolderFilter.All, {}, { FolderResult.EmptyName }, { _, _ -> FolderResult.EmptyName }, {})
+        renderAt("e4LongFolderName", { width ->
+            if (width >= 1200) {
+                Row { Box(Modifier.width(FOLDER_COLUMN_WIDTH_DP.dp).fillMaxHeight()) { pane() } }
+            } else {
+                ModalDrawerSheet { pane() }
+            }
+        }) { width ->
+            val text = onNode(hasText(name), useUnmergedTree = true)
+            val l = text.layout()
+            assertEquals(1, l.lineCount, "$width: one line")
+            assertTrue(l.isLineEllipsized(0), "$width: the name ellipsizes")
+            val pane = onNodeWithTag(FOLDER_PANE_TAG).bounds()
+            val node = text.bounds()
+            assertTrue(node.right <= pane.right + 0.5f, "$width: the name leaves the pane (${node.right} > ${pane.right})")
+            if (width >= 1200) assertTrue(node.width <= FOLDER_COLUMN_WIDTH_DP + 0.5f, "1200: name node ${node.width} > 240 dp")
+            val count = onNode(hasText("7") and hasAnyAncestor(hasTestTag(FOLDER_PANE_TAG)), useUnmergedTree = true).bounds()
+            assertTrue(count.right <= pane.right + 0.5f, "$width: the count leaves the pane")
+        }
+    }
+
+    // ---- E5 -------------------------------------------------------------------------------------------------
+
+    /** E5-long-text: at 400 dp every banner action sits under the body; at 840 and 1200 they are trailing. */
+    @Test
+    fun e5BannerActionsStack() {
+        val alert = AppAlert(AlertKind.DROP_LIST, 3)
+        val copy = alertCopy(alert)
+        assertEquals(2, copy.actions.size, "the two-action banner is under test")
+        renderAt("e5BannerActionsStack", { width -> AlertBanners(listOf(alert), { {} }, compact = width < COMPACT) }) { width ->
+            val inBanner = hasAnyAncestor(hasTestTag(ALERT_BANNER_TAG))
+            val bodyText = onNode(hasText(copy.body) and inBanner, useUnmergedTree = true)
+            bodyText.layout().whole("$width: banner body")
+            val body = bodyText.bounds()
+            assertTrue(body.width >= width / 3f, "$width: the body is squeezed to ${body.width} px")
+            for (a in copy.actions) {
+                val button = onNode(hasText(a.label) and hasClickAction() and inBanner).bounds()
+                if (width < COMPACT) {
+                    assertTrue(button.top >= body.bottom, "$width: ${a.label} is not under the body")
+                } else {
+                    assertTrue(button.left >= body.right, "$width: ${a.label} is not trailing the body")
+                }
+                assertTrue(button.right <= width + 0.5f, "$width: ${a.label} leaves the frame")
+                val l = onNode(hasText(a.label) and inBanner, useUnmergedTree = true).layout()
+                assertEquals(1, l.lineCount, "$width: ${a.label} wraps")
+                l.whole("$width: ${a.label}")
+            }
+        }
+    }
+
+    // ---- E6 -------------------------------------------------------------------------------------------------
+
+    /** E6-long-text: a long Devanagari + Latin detail Heading takes at most 3 lines with no clipped line box. */
+    @Test
+    fun e6MixedScriptHeading() = renderAt("e6MixedScriptHeading", {
+        RecordingDetail(row("h", MIXED_HEADING), PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null), DetailActions())
+    }) { width ->
+        val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
+        val l = title.layout()
+        assertTrue(l.lineCount in 1..3, "$width: ${l.lineCount} lines")
+        if (!l.isLineEllipsized(l.lineCount - 1)) l.whole("$width: heading")
+        l.roomyLines("$width: heading")
+        title.inkInsideBox("$width: heading")
+        if (width == 400) assertTrue(l.lineCount >= 2, "400: the long heading is under test (wraps)")
+    }
+
+    // ---- E7 -------------------------------------------------------------------------------------------------
+
+    /** E7-long-text: a 64-character account e-mail ellipsizes inside the status row at 400 dp; never leaves the column. */
+    @Test
+    fun e7LongEmail() {
+        val email = "a${"x".repeat(51)}@example.com"
+        assertEquals(64, email.length)
+        val ui = SettingsUiState(
+            plaud = AccountRow(AccountState.CONNECTED, email, "ap-southeast-1"),
+            keys = listOf(ProviderKeyRow(Provider.DEEPGRAM, "c0de", KeyStatus(KeyStatusKind.WORKS, noon))),
+            isMac = true, nowMs = noon,
+        )
+        renderAt("e7LongEmail", { SettingsScreen(ui, SettingsActions()) }) { width ->
+            val text = onNode(hasText(email, substring = true), useUnmergedTree = true)
+            val l = text.layout()
+            assertEquals(1, l.lineCount, "$width: one line")
+            if (width == 400) assertTrue(l.isLineEllipsized(0), "400: the e-mail ellipsizes")
+            val column = onNodeWithTag(SETTINGS_COLUMN_TAG).bounds()
+            assertTrue(text.bounds().right <= column.right + 0.5f, "$width: the e-mail leaves the column")
+            onNode(hasText("Connected"), useUnmergedTree = true).assertExists() // the state word stays visible
+        }
+    }
+
+    // ---- E9 -------------------------------------------------------------------------------------------------
+
+    /** E9-long-text: the long partial-import line wraps to exactly 2 lines at 400 dp and is never cut. */
+    @Test
+    fun e9SnackbarWraps() {
+        val notice = ImportNotice(
+            total = 1250, imported = 1238, alreadyInLibrary = 0, title = null, recordingId = null,
+            refused = List(12) { RefusedFile("file$it", "Not a supported audio format (m4a, mp3, wav, ogg, opus).") },
+        )
+        val message = importMessage(notice)
+        assertEquals("Imported 1238 of 1250. 12 couldn't be imported.", message)
+        val notices = MutableSharedFlow<ImportNotice>(extraBufferCapacity = 1)
+        renderAt("e9SnackbarWraps", { width ->
+            LibraryScreen(LibraryUiState(listOf(row("a"))), LibraryActions(), compact = width < COMPACT, importNotices = notices)
+        }) { width ->
+            assertTrue(notices.tryEmit(notice))
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(message), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            val l = onNode(hasText(message), useUnmergedTree = true).layout()
+            l.whole("$width: snackbar line")
+            if (width == 400) assertEquals(2, l.lineCount, "400: the partial-import line wraps to 2 lines")
+            onNode(hasText("Show refused files") and hasClickAction()).assertExists()
+            val action = onNode(hasText("Show refused files"), useUnmergedTree = true).layout()
+            action.whole("$width: snackbar action")
+        }
+    }
+
+    private companion object {
+        val WIDTHS = listOf(400, 840, 1200)
+        const val HEIGHT = 900
+        const val COMPACT = 600 // UI-SPEC: compact below 600 dp
+        const val FRAME = "render-frame"
+        const val MIXED_TITLE = "मीटिंग notes — क्लाइंट call"
+        const val MIXED_HEADING = "मीटिंग notes — क्लाइंट call के बाद follow-up: बजट, timeline और अगले कदम पर विस्तार से चर्चा"
+
+        // ponytail: Gradle runs jvmTest with the module dir as working dir, so this is shared/build/renders.
+        val RENDERS = File("build/renders")
+    }
+}

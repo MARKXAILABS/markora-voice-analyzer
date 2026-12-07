@@ -1,0 +1,300 @@
+package com.markxailabs.markora.desktop.player
+
+import com.markxailabs.markora.importer.AudioSniffer
+import com.markxailabs.markora.player.Player
+import com.markxailabs.markora.player.PlayerError
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import java.nio.file.Files
+import java.nio.file.Paths
+import javax.sound.sampled.AudioFormat
+import javax.sound.sampled.AudioSystem
+import javax.sound.sampled.SourceDataLine
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
+
+/** Where decoded, speed-adjusted PCM goes. Every call is non-blocking so the playback thread stays responsive. */
+interface AudioOutput : AutoCloseable {
+    fun open(sampleRate: Int, channels: Int)
+
+    /** Queues up to [frames] frames of interleaved [pcm] starting at frame [offset]; returns frames taken. */
+    fun write(pcm: ShortArray, offset: Int, frames: Int): Int
+
+    /** Frames written but not yet played. */
+    fun queuedFrames(): Int
+    fun start()
+    fun stop()
+    fun flush()
+}
+
+/** javax.sound line: 16-bit signed little-endian at the decoder's rate, 0.5 s buffer (D-25). */
+class SourceDataLineOutput : AudioOutput {
+    private var line: SourceDataLine? = null
+    private var frameBytes = 0
+    private var bytes = ByteArray(0)
+
+    override fun open(sampleRate: Int, channels: Int) {
+        val format = AudioFormat(sampleRate.toFloat(), 16, channels, true, false)
+        frameBytes = 2 * channels
+        line = AudioSystem.getSourceDataLine(format).apply { open(format, sampleRate * frameBytes / 2) }
+    }
+
+    override fun write(pcm: ShortArray, offset: Int, frames: Int): Int {
+        val l = line ?: return 0
+        val n = minOf(frames, l.available() / frameBytes)
+        if (n <= 0) return 0
+        val ch = frameBytes / 2
+        if (bytes.size < n * frameBytes) bytes = ByteArray(n * frameBytes)
+        for (i in 0 until n * ch) {
+            val v = pcm[offset * ch + i].toInt()
+            bytes[2 * i] = v.toByte()
+            bytes[2 * i + 1] = (v shr 8).toByte()
+        }
+        return l.write(bytes, 0, n * frameBytes) / frameBytes
+    }
+
+    override fun queuedFrames(): Int = line?.let { (it.bufferSize - it.available()) / frameBytes } ?: 0
+    override fun start() { line?.start() }
+    override fun stop() { line?.stop() }
+    override fun flush() { line?.flush() }
+    override fun close() { line?.close(); line = null }
+}
+
+/**
+ * The Mac [Player] (D-21, D-22): [openDecoder] picks Concentus for Ogg/Opus and AudioToolbox for everything
+ * else, Sonic changes speed with pitch kept ([stream]), and one playback thread per loaded file feeds the
+ * [AudioOutput]. Controls only set state under [lock]; the playback thread owns the decoder and the output.
+ */
+class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataLineOutput) : Player {
+    private val _state = MutableStateFlow(PlayerState(PlayerStatus.IDLE, 0, null, 1.0f, null))
+    override val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    /** The decode path of the loaded file (null before a successful load). Read by tests and diagnostics. */
+    @Volatile
+    var decodePath: DecodePath? = null
+        private set
+
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
+    private var generation = 0 // bumped on every load/close; a playback thread exits when it is stale
+    private var playing = false
+    private var seekTarget: Long? = null // frame, applied by the playback thread
+    private var speed = 1.0f
+    private var decoder: PcmDecoder? = null
+    private var worker: Thread? = null
+
+    override suspend fun load(path: String, durationHintMs: Long?) {
+        stop()
+        _state.value = PlayerState(PlayerStatus.LOADING, 0, durationHintMs, speed, null)
+        val file = Paths.get(path)
+        val ext = file.fileName.toString().substringAfterLast('.', "").lowercase()
+        val opened: Any = withContext(Dispatchers.IO) {
+            when {
+                !Files.isRegularFile(file) -> PlayerError.FILE_MISSING
+                ext !in SUPPORTED_EXTS -> PlayerError.UNSUPPORTED_FORMAT
+                else -> try {
+                    openDecoder(file)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) { // DecodeException (OSStatus), IOException, malformed Ogg: T-02-05-1
+                    PlayerError.DECODE_FAILED
+                }
+            }
+        }
+        if (opened is PlayerError) {
+            _state.value = PlayerState(PlayerStatus.ERROR, 0, durationHintMs, speed, opened)
+            return
+        }
+        val dec = opened as PcmDecoder
+        decodePath = decodePathFor(file)
+        lock.withLock {
+            decoder = dec
+            val gen = generation
+            worker = thread(name = "desktop-player", isDaemon = true) { run(dec, gen) }
+            _state.value = PlayerState(PlayerStatus.READY, 0, dec.durationMs, speed, null)
+        }
+    }
+
+    override fun play() {
+        lock.withLock {
+            val s = _state.value
+            when (s.status) {
+                PlayerStatus.READY, PlayerStatus.PAUSED -> Unit
+                PlayerStatus.ENDED -> seekTarget = 0
+                else -> return
+            }
+            playing = true
+            changed.signalAll()
+            _state.value = s.copy(status = PlayerStatus.PLAYING, positionMs = if (s.status == PlayerStatus.ENDED) 0 else s.positionMs)
+        }
+    }
+
+    override fun pause() {
+        lock.withLock {
+            if (_state.value.status != PlayerStatus.PLAYING) return
+            playing = false
+            changed.signalAll()
+            _state.update { it.copy(status = PlayerStatus.PAUSED) }
+        }
+    }
+
+    override fun seekTo(ms: Long) {
+        lock.withLock {
+            val s = _state.value
+            val dec = decoder ?: return
+            if (s.status !in SEEKABLE) return
+            val target = ms.coerceIn(0, dec.durationMs)
+            seekTarget = target * dec.sampleRate / 1000
+            changed.signalAll()
+            val status = if (s.status == PlayerStatus.ENDED && target < dec.durationMs) PlayerStatus.PAUSED else s.status
+            _state.value = s.copy(status = status, positionMs = target)
+        }
+    }
+
+    override fun skipBy(deltaMs: Long) = seekTo(_state.value.positionMs + deltaMs)
+
+    override fun setSpeed(speed: Float) {
+        require(speed in MIN_SPEED..MAX_SPEED) { "speed must be within $MIN_SPEED..$MAX_SPEED" }
+        lock.withLock {
+            this.speed = speed
+            changed.signalAll()
+            _state.update { it.copy(speed = speed) }
+        }
+    }
+
+    override fun close() {
+        stop()
+        _state.value = PlayerState(PlayerStatus.IDLE, 0, null, speed, null)
+    }
+
+    private fun stop() {
+        val t = lock.withLock {
+            generation++
+            playing = false
+            seekTarget = null
+            changed.signalAll()
+            worker.also { worker = null }
+        }
+        t?.join(JOIN_MS)
+        lock.withLock {
+            decoder?.close()
+            decoder = null
+        }
+        decodePath = null
+    }
+
+    /** The playback thread: applies seeks and speed changes, streams PCM through Sonic, publishes position. */
+    private fun run(dec: PcmDecoder, gen: Int) {
+        var out: AudioOutput? = null
+        try {
+            var chunks: Iterator<ShortArray>? = null
+            var streamSpeed = 0f
+            var anchor = 0L // source frame the current stream started at
+            var written = 0L // output frames written since [anchor]
+            var pending: ShortArray? = null
+            var pendingOff = 0
+            var started = false
+            fun frameNow(): Long {
+                val played = written - (out?.queuedFrames() ?: 0)
+                return (anchor + (played * streamSpeed).toLong()).coerceIn(0, dec.totalFrames)
+            }
+            while (true) {
+                var seek: Long?
+                var want: Float
+                lock.withLock {
+                    if (gen != generation) return
+                    if (!playing && started) {
+                        out?.stop()
+                        started = false
+                    }
+                    while (gen == generation && !playing && seekTarget == null) changed.await()
+                    if (gen != generation) return
+                    seek = seekTarget
+                    seekTarget = null
+                    want = speed
+                }
+                if (seek != null || chunks == null || want != streamSpeed) {
+                    val from = seek ?: if (chunks == null) 0L else frameNow()
+                    out?.flush()
+                    anchor = dec.seekToFrame(from)
+                    written = 0
+                    streamSpeed = want
+                    chunks = dec.stream(want).iterator()
+                    pending = null
+                    continue
+                }
+                val o = out ?: try {
+                    outputFactory().also { it.open(dec.sampleRate, dec.channels); out = it }
+                } catch (e: Exception) {
+                    fail(gen, PlayerError.OUTPUT_UNAVAILABLE)
+                    return
+                }
+                if (!started) {
+                    o.start()
+                    started = true
+                }
+                var p = pending
+                if (p == null) {
+                    if (!chunks.hasNext()) {
+                        if (o.queuedFrames() > 0) {
+                            Thread.sleep(IDLE_MS)
+                            continue
+                        }
+                        lock.withLock {
+                            if (gen != generation || seekTarget != null) return@withLock
+                            playing = false
+                            _state.update { it.copy(status = PlayerStatus.ENDED, positionMs = dec.durationMs) }
+                        }
+                        continue
+                    }
+                    p = chunks.next()
+                    pending = p
+                    pendingOff = 0
+                }
+                val frames = p.size / dec.channels
+                val n = o.write(p, pendingOff, frames - pendingOff)
+                pendingOff += n
+                written += n
+                if (pendingOff == frames) pending = null
+                lock.withLock {
+                    if (gen == generation && seekTarget == null && _state.value.status == PlayerStatus.PLAYING) {
+                        _state.update { it.copy(positionMs = frameNow() * 1000 / dec.sampleRate) }
+                    }
+                }
+                if (n == 0) Thread.sleep(IDLE_MS)
+            }
+        } catch (e: InterruptedException) {
+            return
+        } catch (e: Exception) { // a decode failure mid-stream (DecodeException from AudioToolbox)
+            fail(gen, PlayerError.DECODE_FAILED)
+        } finally {
+            out?.close()
+        }
+    }
+
+    private fun fail(gen: Int, error: PlayerError) {
+        lock.withLock {
+            if (gen != generation) return
+            playing = false
+            _state.update { it.copy(status = PlayerStatus.ERROR, error = error) }
+        }
+    }
+
+    companion object {
+        const val MIN_SPEED = 0.75f
+        const val MAX_SPEED = 2.0f
+        /** The vault's extensions (C-11 `AudioSniffer.STORED_EXTS`, the single list) plus `.opus`, which [decodePathFor] routes by codec. */
+        val SUPPORTED_EXTS: Set<String> = AudioSniffer.STORED_EXTS + "opus"
+        private val SEEKABLE = setOf(PlayerStatus.READY, PlayerStatus.PLAYING, PlayerStatus.PAUSED, PlayerStatus.ENDED)
+        private const val IDLE_MS = 5L
+        private const val JOIN_MS = 2000L
+    }
+}

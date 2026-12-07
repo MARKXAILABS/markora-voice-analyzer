@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun ConsentScreen(onAccept: () -> Unit) {
     val notice = buildAnnotatedString {
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Recording consent.") }
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Recording consent.") }
         append(
             " ${AppConfig.APP_NAME} transcribes and summarises recordings that may include other people. " +
                 "Recording laws differ by place, and some require everyone's consent. " +

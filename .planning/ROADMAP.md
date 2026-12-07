@@ -109,7 +109,63 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: TBD
+**Plans**: 20/24 plans executed
+
+Plans:
+**Wave 1**
+
+- [x] 02-01-PLAN.md — Tracer spine on fakes: list → job → download → verified vault → safe; schema v1 export and freeze gate (W1)
+- [x] 02-02-PLAN.md — Shared visual language: AppTheme, glyphs, quiet buttons, state language (W1)
+- [x] 02-21-PLAN.md — Plaud remap 1/4 (gap closure): retire the folder mirror (folders local-only, D-23 amendment) and the WINDOWS #35 probe (W1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [x] 02-03-PLAN.md — Plaud connect once per install: DCR + PKCE, one stored grant, rotation-safe refresh (W2)
+- [x] 02-04-PLAN.md — Four-layer no-delete gate and download durability (resume, expiry, disk full, verify) (W2)
+- [x] 02-05-PLAN.md — Mac playback behind the frozen Player interface and the shared player bar (W2)
+- [x] 02-06-PLAN.md — The one importer: magic-byte sniff, test-decode refusal, copy into vault, dedupe (W2)
+- [x] 02-07-PLAN.md — Provider keys: secure storage, last-4, zero-spend key test, Settings column (W2)
+- [x] 02-22-PLAN.md — Plaud remap 2/4 (gap closure): download through get_file presigned_url; unit-agnostic duration verify; container and duration-unit facts (W2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [x] 02-08-PLAN.md — App assembly: AppGraph (+ engine-less create), controllers over one Room Flow, adaptive list-detail shell, host compile proof (W3)
+- [x] 02-09-PLAN.md — Android playback: Media3 in a MediaSessionService, Android test-decode (W3)
+- [x] 02-23-PLAN.md — Plaud remap 3/4 (gap closure): list_files paging (echoed page size, cap, dedupe), live required fields and time formats, value-free page-1 facts (W3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [x] 02-20-PLAN.md — Account and privacy layer: Plaud connect/disconnect, auth loss never silent, PLAY fact, App(content), full-graph privacy sweep, evidence helpers (W4)
+- [x] 02-24-PLAN.md — Plaud remap 4/4 (gap closure): final five-tool read-only enum, old names purged, full JVM suites green, WINDOWS #39 fixed; 02-11/02-12/02-16/02-18 depend on it (W4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [x] 02-10-PLAN.md — Trustworthy sync: complete-list guards, lasting alerts, two-miss rule, MCP drift, folder mirror (W5)
+- [x] 02-11-PLAN.md — Mac host: Keychain, loopback sign-in, tray and timer, drag-drop/Cmd+O; real-account run (W5)
+- [ ] 02-12-PLAN.md — Android host: Keystore, Custom Tabs, backup exclusion, wake worker; real-account run on the Fold (W5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [x] 02-13-PLAN.md — Library browsing: timeline, calendar, sort/filter, folders, rename/move (W6)
+- [x] 02-14-PLAN.md — Android import entry on the shared importer: share sheet, SAF, legacy path removed (W6)
+- [ ] 02-16-PLAN.md — Retire the Python probe; SC-1 same-session totals on both devices, gap explained (W6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [x] 02-15-PLAN.md — Drive seam, Mac Drive sign-in with Picker, GET-only client, D-18 visibility spike (W7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [x] 02-17-PLAN.md — Drive inbox build to the spike's DRIVE-BUILD result; Android Drive authorization (W8)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+
+- [ ] 02-18-PLAN.md — Evidence roll-up: render backstops, device SC-2..SC-5 parsed from tool output, red-proof draft PR, phase PR green on HEAD (W9)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+
+- [ ] 02-19-PLAN.md — Schema v1 freeze decision (operator only), merge on green, freeze proof (W10)
+
 **UI hint**: yes
 
 ### Phase 3: Transcription
@@ -237,7 +293,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
-| 2. Vault and Import | 0/TBD | Not started | - |
+| 2. Vault and Import | 20/24 | In Progress|  |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |

@@ -1,0 +1,172 @@
+package com.markxailabs.markora.desktop.player
+
+import com.markxailabs.markora.desktop.requireMacOs
+import com.markxailabs.markora.player.PlayerError
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.player.SKIP_MS
+import com.markxailabs.markora.player.SPEED_PRESETS
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.AssumptionViolatedException
+import java.nio.file.Path
+import java.nio.file.Paths
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** Headless output: takes everything at once and counts frames, so a 5 s file plays to the end in milliseconds. */
+class CountingOutput : AudioOutput {
+    @Volatile var frames = 0L
+    override fun open(sampleRate: Int, channels: Int) = Unit
+    override fun write(pcm: ShortArray, offset: Int, frames: Int): Int = frames.also { this.frames += it }
+    override fun queuedFrames(): Int = 0
+    override fun start() = Unit
+    override fun stop() = Unit
+    override fun flush() = Unit
+    override fun close() = Unit
+}
+
+/**
+ * The DesktopPlayer state machine over the Concentus path (runs on every OS): C-10 statuses, ±15 s clamping,
+ * the 0.75×–2× speed range, errors, and the Ogg codec routing (02-CHECKER-ISSUES Opus/Vorbis warning).
+ */
+class DesktopPlayerTest {
+    private fun fx(name: String): Path = Paths.get(System.getProperty("markora.fixtures")).resolve(name)
+
+    private fun player(out: CountingOutput = CountingOutput()) = DesktopPlayer(outputFactory = { out })
+
+    @Test
+    fun loadIsReadyWithDuration() = runBlocking<Unit> {
+        player().use { p ->
+            p.load(fx("opus.ogg").toString(), null)
+            val s = p.state.value
+            assertEquals(PlayerStatus.READY, s.status)
+            assertEquals(5000L, s.durationMs)
+            assertEquals(0L, s.positionMs)
+            assertEquals(null, s.error)
+        }
+    }
+
+    @Test
+    fun playIsPlayingThenEndedAtTheEnd() = runBlocking<Unit> {
+        val out = CountingOutput()
+        player(out).use { p ->
+            p.load(fx("opus.ogg").toString(), null)
+            p.play()
+            assertEquals(PlayerStatus.PLAYING, p.state.value.status)
+            val end = withTimeout(10_000) { p.state.first { it.status == PlayerStatus.ENDED } }
+            assertEquals(5000L, end.positionMs)
+            assertTrue(abs(out.frames - 240_000L) <= 480, "1.0x output ${out.frames} frames, want 240000")
+            p.play() // from ENDED: starts again at 0
+            assertEquals(PlayerStatus.PLAYING, p.state.value.status)
+            withTimeout(10_000) { p.state.first { it.status == PlayerStatus.ENDED } }
+        }
+    }
+
+    @Test
+    fun skipClampsToZeroAndDuration() = runBlocking<Unit> {
+        player().use { p ->
+            p.load(fx("opus.ogg").toString(), null)
+            assertEquals(15_000L, SKIP_MS)
+            p.skipBy(SKIP_MS)
+            assertEquals(5000L, p.state.value.positionMs)
+            p.skipBy(-SKIP_MS)
+            assertEquals(0L, p.state.value.positionMs)
+            p.seekTo(2500)
+            assertEquals(2500L, p.state.value.positionMs)
+            p.skipBy(-1000)
+            assertEquals(1500L, p.state.value.positionMs)
+            assertEquals(PlayerStatus.READY, p.state.value.status)
+        }
+    }
+
+    @Test
+    fun speedRangeIsEnforced() = runBlocking<Unit> {
+        player().use { p ->
+            p.load(fx("opus.ogg").toString(), null)
+            for (s in SPEED_PRESETS) {
+                p.setSpeed(s)
+                assertEquals(s, p.state.value.speed)
+            }
+            assertFailsWith<IllegalArgumentException> { p.setSpeed(2.5f) }
+            assertFailsWith<IllegalArgumentException> { p.setSpeed(0.5f) }
+            assertEquals(2.0f, p.state.value.speed)
+        }
+    }
+
+    @Test
+    fun speed2xHalvesTheOutput() = runBlocking<Unit> {
+        val out = CountingOutput()
+        player(out).use { p ->
+            p.load(fx("opus.ogg").toString(), null)
+            p.setSpeed(2.0f)
+            p.play()
+            withTimeout(10_000) { p.state.first { it.status == PlayerStatus.ENDED } }
+            assertTrue(abs(out.frames - 120_000L) <= 1200, "2x output ${out.frames} frames, want 120000 within 1%")
+        }
+    }
+
+    @Test
+    fun missingFileIsFileMissing() = runBlocking<Unit> {
+        player().use { p ->
+            p.load(fx("no-such-file.ogg").toString(), 1234)
+            assertEquals(PlayerStatus.ERROR, p.state.value.status)
+            assertEquals(PlayerError.FILE_MISSING, p.state.value.error)
+        }
+    }
+
+    @Test
+    fun unstoredFormatIsUnsupported() = runBlocking<Unit> {
+        player().use { p ->
+            p.load(fx("native.flac").toString(), null)
+            assertEquals(PlayerStatus.ERROR, p.state.value.status)
+            assertEquals(PlayerError.UNSUPPORTED_FORMAT, p.state.value.error)
+        }
+    }
+
+    /** 02-CHECKER-ISSUES Opus/Vorbis warning, Opus half: Ogg/Opus (.ogg and .opus) takes Concentus and decodes every sample. */
+    @Test
+    fun oggOpusRoutesToConcentusAndDecodesEverySample() = runBlocking<Unit> {
+        for (name in listOf("opus.ogg", "opus.opus")) {
+            val f = fx(name)
+            assertEquals(DecodePath.CONCENTUS_OPUS, decodePathFor(f), name)
+            openDecoder(f).use { d ->
+                assertIs<OpusDecoder>(d, name)
+                assertEquals(1, d.channels, name)
+                assertEquals(48000, d.sampleRate, name)
+                assertEquals(240_000L, d.totalFrames, name)
+                var n = 0L
+                while (true) n += (d.read() ?: break).size / d.channels
+                assertEquals(240_000L, n, "$name decoded frames")
+            }
+            player().use { p ->
+                p.load(f.toString(), null)
+                assertEquals(DecodePath.CONCENTUS_OPUS, p.decodePath, name)
+            }
+        }
+    }
+
+    /** Every positive fixture's route, without decoding (so it runs off macOS too): only OpusHead goes to Concentus. */
+    @Test
+    fun routingIsByCodecInsideOgg() {
+        val want = mapOf(
+            "opus.ogg" to DecodePath.CONCENTUS_OPUS, "opus.opus" to DecodePath.CONCENTUS_OPUS,
+            "vorbis.ogg" to DecodePath.AUDIOTOOLBOX, "aac.m4a" to DecodePath.AUDIOTOOLBOX,
+            "alac.m4a" to DecodePath.AUDIOTOOLBOX, "cbr.mp3" to DecodePath.AUDIOTOOLBOX,
+            "vbr-id3.mp3" to DecodePath.AUDIOTOOLBOX, "s16.wav" to DecodePath.AUDIOTOOLBOX,
+            "f32.wav" to DecodePath.AUDIOTOOLBOX,
+        )
+        for ((name, path) in want) assertEquals(path, decodePathFor(fx(name)), name)
+    }
+
+    @Test
+    fun macOnlyGuardFailsUnderRequireAndSkipsOtherwise() {
+        assertFailsWith<AssertionError> { requireMacOs(osName = "Linux", required = true) }
+        assertFailsWith<AssumptionViolatedException> { requireMacOs(osName = "Linux", required = false) }
+        requireMacOs(osName = "Mac OS X", required = true) // returns
+    }
+}
