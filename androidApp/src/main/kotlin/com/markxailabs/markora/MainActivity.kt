@@ -1,6 +1,7 @@
 package com.markxailabs.markora
 
 import android.Manifest
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -12,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.util.Consumer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -263,22 +265,30 @@ internal fun windowClass(widthDp: Int): String = when {
 }
 
 /**
- * C-01 `FACT WINDOW cover|inner`: once per WindowManager layout report, i.e. on create and on each fold or unfold
- * (which reflows without a recreate, D-25). A folding feature means the inner screen; none means the cover
- * screen. Label and size come from the same report (02-12): `currentWindowAdaptiveInfo()` starts with no hinge
- * until the first report arrives, which labelled every inner-screen launch "cover" first. The size is the window's
- * metrics in dp, what the shell's width class is computed from.
+ * C-01 `FACT WINDOW cover|inner`, on create and on each fold or unfold (which reflows without a recreate, D-25). A
+ * folding feature in WindowManager's layout report means the inner screen; none means the cover screen. The size
+ * is the window's metrics in dp, what the shell's width class is computed from, read on create and on each
+ * configuration change. [WindowFactPairing] logs a report only with the resize that belongs to it (02-12: the
+ * report leads the resize, which logged `inner 360x840` and `cover 752x835` on the Fold).
  */
 @Composable
 private fun WindowFact(activity: ComponentActivity) {
     LaunchedEffect(activity) {
-        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { layout ->
-            val inner = layout.displayFeatures.any { it is FoldingFeature }
+        val pairing = WindowFactPairing { label, w, h -> AppLog.fact("WINDOW $label", "widthDp=$w heightDp=$h class=${windowClass(w)}") }
+        fun measure() {
             val bounds = WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(activity).bounds
             val density = activity.resources.displayMetrics.density
-            val w = (bounds.width() / density).roundToInt()
-            val h = (bounds.height() / density).roundToInt()
-            AppLog.fact(if (inner) "WINDOW inner" else "WINDOW cover", "widthDp=$w heightDp=$h class=${windowClass(w)}")
+            pairing.size((bounds.width() / density).roundToInt(), (bounds.height() / density).roundToInt())
+        }
+        val onConfig = Consumer<Configuration> { measure() }
+        measure()
+        activity.addOnConfigurationChangedListener(onConfig)
+        try {
+            WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { layout ->
+                pairing.report(inner = layout.displayFeatures.any { it is FoldingFeature })
+            }
+        } finally {
+            activity.removeOnConfigurationChangedListener(onConfig)
         }
     }
 }
