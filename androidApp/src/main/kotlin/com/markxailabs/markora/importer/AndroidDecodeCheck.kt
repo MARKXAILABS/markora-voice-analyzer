@@ -71,7 +71,7 @@ class AndroidDecodeCheck : AudioDecodeCheck {
             lastRoute = "media3"
             return decodeWith(Media3Samples(), target) ?: DecodeCheckResult.Unplayable("unsupported codec")
         } finally {
-            copy.delete()
+            copy.delete() // no-delete-allow: decodecheck-temp-delete
         }
     }
 

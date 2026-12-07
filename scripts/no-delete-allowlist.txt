@@ -4,3 +4,6 @@ staging-discard shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/Va
 vault-commit-move shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultFs.kt 1
 quarantine-move shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultFs.kt 1
 http-guard-delete shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/net/HttpClients.kt 1
+# 02-12: app-cache copies only, never the vault: the demuxed Opus copy of a grouped Ogg moved into place, and the decode check's own temp copy.
+playback-copy-move androidApp/src/main/kotlin/com/markxailabs/markora/player/PlaybackService.kt 1
+decodecheck-temp-delete androidApp/src/main/kotlin/com/markxailabs/markora/importer/AndroidDecodeCheck.kt 1

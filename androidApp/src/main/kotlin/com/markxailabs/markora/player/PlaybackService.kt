@@ -33,7 +33,7 @@ internal fun decodableFile(file: File, out: File): File {
     out.parentFile?.mkdirs()
     val part = File(out.path + ".part")
     if (!OggDemux.opusOnly(file.toPath(), part.toPath())) return file
-    if (!part.renameTo(out)) throw IOException("could not move the demuxed copy into place")
+    if (!part.renameTo(out)) throw IOException("could not move the demuxed copy into place") // no-delete-allow: playback-copy-move
     return out
 }
 
