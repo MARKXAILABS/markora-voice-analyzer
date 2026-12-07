@@ -1,6 +1,7 @@
 package com.markxailabs.markora.importer
 
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -74,6 +75,7 @@ class AndroidDecodeCheck : AudioDecodeCheck {
             val mime = format.getString(MediaFormat.KEY_MIME)!!
             lastMime = mime
             if (mime == UNKNOWN_MIME) return null
+            if (!hasDecoder(mime)) return DecodeCheckResult.NoDecoder(mime) // optional codec (ALAC) absent here
             extractor.selectTrack(track)
             val decoder = try {
                 MediaCodec.createDecoderByType(mime).also { codec = it }.apply {
@@ -134,6 +136,10 @@ class AndroidDecodeCheck : AudioDecodeCheck {
 }
 
 private const val UNKNOWN_MIME = "audio/unknown"
+
+/** Whether this device offers apps any decoder for [mime]: the list ExoPlayer and createDecoderByType choose from. */
+private fun hasDecoder(mime: String): Boolean = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+    .any { !it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) } }
 
 /** The extractor calls the check makes, served by either reader; both are released by [release]. */
 private interface Samples {

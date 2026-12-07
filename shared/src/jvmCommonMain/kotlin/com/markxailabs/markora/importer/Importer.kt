@@ -96,6 +96,7 @@ enum class RefuseReason(val copy: String) {
 
 private const val FORMAT_LINE = "Not a supported audio format (m4a, mp3, wav, ogg, opus)."
 private const val DEFAULT_TITLE = "Imported recording"
+private const val ALAC_MIME = "audio/alac"
 private const val MAX_TITLE = 120
 private val BIDI_CONTROLS = (0x202A..0x202E) + (0x2066..0x2069) + listOf(0x200E, 0x200F, 0x061C)
 private val NAME_EXT = Regex("[A-Za-z0-9]{1,5}")
@@ -228,7 +229,9 @@ class Importer(
             }
             val playable = when (val d = decodeCheck.check(staging.toString(), audio.ext)) {
                 is DecodeCheckResult.Unplayable -> return refuse(RefuseReason.DECODE_FAILED, bytes)
-                is DecodeCheckResult.NoDecoder -> return refuse(RefuseReason.DECODE_FAILED, bytes)
+                // ponytail: only ALAC gets its own line; Android's CDD requires decoders for every other stored codec.
+                is DecodeCheckResult.NoDecoder ->
+                    return refuse(if (d.codec == ALAC_MIME) RefuseReason.ALAC_NOT_ON_DEVICE else RefuseReason.DECODE_FAILED, bytes)
                 is DecodeCheckResult.Playable -> d
             }
             val origin = src.origin
