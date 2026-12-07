@@ -108,3 +108,27 @@ OK (19 tests)
 ```
 exit=0
 
+### device suites
+- utc: 2026-12-07T19:05:03Z
+- git: d804727-dirty
+
+$ adb shell am instrument -w -e notPackage com.markxailabs.markora.spike com.markxailabs.markora.test/androidx.test.runner.AndroidJUnitRunner
+
+```text
+
+com.markxailabs.markora.WindowFactTest:.
+com.markxailabs.markora.importer.AndroidDecodeCheckTest:.....
+com.markxailabs.markora.importer.SanitiseTitleDeviceTest:..
+com.markxailabs.markora.player.PlaybackServiceTest:...
+com.markxailabs.markora.secrets.KeystoreSecretStoreTest:......
+com.markxailabs.markora.vault.VaultStoreDeviceTest:.
+com.markxailabs.markora.work.WakeScheduleTest:.
+
+Time: 31.596
+
+OK (19 tests)
+
+
+```
+exit=0
+

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 32
+open_count: 34
 waived_count: 0
 fixed_count: 20
-total_count: 52
-last_updated: 2026-12-07T18:40:28.445Z
+total_count: 54
+last_updated: 2026-12-07T19:04:16.786Z
 ---
 
 # Broken Windows Ledger
@@ -67,6 +67,8 @@ last_updated: 2026-12-07T18:40:28.445Z
 | 50 | 02 | deviation | .planning/phases/02-vault-and-import/02-CONTRACTS.md | 179 | Pre-existing contract/code gap found during 02-12: C-11 says 'Plaud downloads skip refusal: an Unplayable result sets decodeStatus = UNPLAYABLE_HERE', but no production code runs the decode check on a Plaud download or writes UNPLAYABLE_HERE (only VaultState reads it). Live Plaud audio is ogg-opus/mp3, which every Android device decodes, so nothing is affected today. Exit: implement it or amend C-11. | open |  | 2026-12-07T18:13:42.143Z |  |
 | 51 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 404 | JVM vs Android regex semantics (02-12 census): \\s, \\S and \\d are ASCII-only on the JVM but Unicode on Android's ICU engine. Affected: PlaudMcpClient WS/redaction patterns (\\d{4,} misses Devanagari digit runs on the Mac but redacts them on Android), ProviderKeys WHITESPACE, HttpClients IPV4, DownloadJob CONTENT_RANGE. No crash, but behaviour differs per host. Exit: spell the classes explicitly ([0-9], [ \\t\\n...]) or deliberately Unicode, with one test per pattern on both hosts. | open |  | 2026-12-07T18:13:42.260Z |  |
 | 52 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/audio/OggDemux.kt | 1 | 02-12 Fold run (2026-12-08): every Plaud recording failed to play on Android (banner 'Couldn't play this recording'; c2.android.opus.decoder work failed 14 then 22; ExoPlaybackException format_supported=YES). Root cause: Plaud's .ogg is a grouped Ogg (RFC 3533 s4): the Opus stream (serial 1001: OpusHead v1, mono, pre-skip 0, 16 kHz input, CELT WB 20 ms 80-byte CBR, 18 packets a page) interleaved with a non-audio stream (serial 1002: a 300-byte BOS packet starting PLAUD.AI, then one 23-byte packet per page). Media3 1.11.1's OggExtractor never reads a page's serial number (javap: only OggPageHeader touches streamSerialNumber) and neither does the platform extractor, so the second stream's packets reached the Opus decoder; OggOpusReader keeps one serial, which is why the Mac played the same files. Fixed test-first (87da899 RED, 8720ed4 fix): OggDemux.opusOnly copies the Opus pages verbatim to the app cache for the player and the decode check; vault originals untouched. Regression fixture plaud-shape.ogg (synthetic, no Plaud bytes) is a C-15 positive; all 14 Plaud .ogg files in the Fold's vault now decode-check Playable at full length. Not changed here: 'Safe' still means a verified copy, not a decode-checked one, because no code runs the decode check on Plaud downloads (WINDOWS #50, open). | open |  | 2026-12-07T18:40:28.445Z |  |
+| 53 | 02 | deviation | androidApp/src/main/kotlin/com/markxailabs/markora/WindowFactPairing.kt | 1 | 02-12 Fold run (2026-12-08): the FACT WINDOW producer (8e308d6) logged a line per WindowManager layout report with the window size at that moment. The report leads the resize, so unfold logged 'inner widthDp=360 heightDp=840' and fold logged 'cover widthDp=752 heightDp=835' next to the correct 'cover 360' and 'inner 752' lines. That would have read as a 600 dp breakpoint deviation (02-12 step 5) when it was a producer race. Fixed test-first (d72d6c3 RED, fix after it): WindowFactPairing logs once a fresh report and a fresh, changed size have both arrived, in either order. The window lines from that run are not used as evidence; a fresh unfold/fold pass re-captures them. | open |  | 2026-12-07T19:04:16.663Z |  |
+| 54 | 02 | deviation | .planning/phases/02-vault-and-import/02-12-PLAN.md | 156 | 02-12 run procedure (2026-12-08): (1) the Fold dropped off adb twice, each time after the screen locked or the phone was handled; an ActivityScenario test fails 'never becomes RESUMED (last STOPPED)' whenever the screen is off or locked (proven both ways on the Fold). Keep the phone awake and unlocked while it is on the cable (Developer options, Stay awake) for device runs; the two ActivityScenario tests now assert that precondition. (2) Logcat on this phone is capped at 10 MiB, and the agent cleared it with logcat -c during the playback fix, after the operator's first sync: the SC-1 'FACT O-5 etag_plain_md5' line (written only by a download) was lost. Capture the SC-1 FACT lines straight after the first sync, before any logcat -c; a new O-5 line needs a new Plaud download. | open |  | 2026-12-07T19:04:16.786Z |  |
 
 ````json
 [
@@ -743,6 +745,32 @@ last_updated: 2026-12-07T18:40:28.445Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-07T18:40:28.445Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 53,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "androidApp/src/main/kotlin/com/markxailabs/markora/WindowFactPairing.kt",
+    "line": 1,
+    "description": "02-12 Fold run (2026-12-08): the FACT WINDOW producer (8e308d6) logged a line per WindowManager layout report with the window size at that moment. The report leads the resize, so unfold logged 'inner widthDp=360 heightDp=840' and fold logged 'cover widthDp=752 heightDp=835' next to the correct 'cover 360' and 'inner 752' lines. That would have read as a 600 dp breakpoint deviation (02-12 step 5) when it was a producer race. Fixed test-first (d72d6c3 RED, fix after it): WindowFactPairing logs once a fresh report and a fresh, changed size have both arrived, in either order. The window lines from that run are not used as evidence; a fresh unfold/fold pass re-captures them.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T19:04:16.663Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 54,
+    "kind": "deviation",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-12-PLAN.md",
+    "line": 156,
+    "description": "02-12 run procedure (2026-12-08): (1) the Fold dropped off adb twice, each time after the screen locked or the phone was handled; an ActivityScenario test fails 'never becomes RESUMED (last STOPPED)' whenever the screen is off or locked (proven both ways on the Fold). Keep the phone awake and unlocked while it is on the cable (Developer options, Stay awake) for device runs; the two ActivityScenario tests now assert that precondition. (2) Logcat on this phone is capped at 10 MiB, and the agent cleared it with logcat -c during the playback fix, after the operator's first sync: the SC-1 'FACT O-5 etag_plain_md5' line (written only by a download) was lost. Capture the SC-1 FACT lines straight after the first sync, before any logcat -c; a new O-5 line needs a new Plaud download.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T19:04:16.786Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
