@@ -26,7 +26,8 @@ class AndroidDecodeCheckTest {
     }
 
     private fun run(name: String): DecodeCheckResult = runBlocking {
-        check.check(staged(name).path, name.substringAfterLast('.')).also { println("DECODECHECK $name $it mime=${check.lastMime}") }
+        check.check(staged(name).path, name.substringAfterLast('.'))
+            .also { println("DECODECHECK $name $it mime=${check.lastMime} route=${check.lastRoute}") }
     }
 
     @Test
@@ -45,6 +46,37 @@ class AndroidDecodeCheckTest {
         for (name in listOf("text.mp3", "empty.mp3")) {
             assertTrue("$name", run(name) is DecodeCheckResult.Unplayable)
         }
+    }
+
+    /**
+     * 02-12: the Fold's platform MediaExtractor reports ALAC-in-MP4 as `audio/unknown`; the check then reads it
+     * through ExoPlayer's own extractors, the route the player takes, and decodes it with the platform codec.
+     */
+    @Test
+    fun alacIsReadThroughThePlayersExtractorsWhenThePlatformCannot() {
+        val result = run("alac.m4a")
+        assertTrue("alac.m4a: $result", result is DecodeCheckResult.Playable)
+        assertEquals("audio/alac", check.lastMime)
+        assertEquals("media3", check.lastRoute)
+    }
+
+    /**
+     * The fallback is a second reader, never a pass: an ALAC file whose decoder config is zeroed (frame length,
+     * bit depth, channels, sample rate) is tried by both routes and still Unplayable, which the importer turns
+     * into a refusal (NEEDS_ATTENTION, never a Safe row).
+     */
+    @Test
+    fun aFileNeitherRouteCanDecodeIsStillUnplayable() {
+        val bytes = instrumentation.context.assets.open("alac.m4a").use { it.readBytes() }
+        val box = byteArrayOf(0, 0, 0, 0x24, 'a'.code.toByte(), 'l'.code.toByte(), 'a'.code.toByte(), 'c'.code.toByte())
+        val at = (0..bytes.size - box.size).single { i -> box.indices.all { bytes[i + it] == box[it] } }
+        val config = at + 12 // box header (8) + version/flags (4): ALACSpecificConfig, 24 bytes
+        for (i in listOf(0, 1, 2, 3, 5, 9, 20, 21, 22, 23)) bytes[config + i] = 0
+        val bad = File(instrumentation.targetContext.cacheDir, "decodecheck-bad-alac.part").apply { writeBytes(bytes) }
+        val result = runBlocking { check.check(bad.path, "m4a") }
+        println("DECODECHECK bad-alac $result mime=${check.lastMime} route=${check.lastRoute}")
+        assertTrue("bad-alac: $result", result is DecodeCheckResult.Unplayable)
+        assertEquals("both routes tried", "media3", check.lastRoute)
     }
 
     /** The sniffer refuses these before any decode; here the call only has to return, never crash. */

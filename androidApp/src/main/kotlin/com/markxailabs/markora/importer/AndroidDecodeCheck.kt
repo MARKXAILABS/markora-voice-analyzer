@@ -27,6 +27,11 @@ class AndroidDecodeCheck : AudioDecodeCheck {
     var lastMime: String? = null
         private set
 
+    /** Which reader the last check ended on: "platform" (MediaExtractor) or "media3" (ExoPlayer's extractors). */
+    @Volatile
+    var lastRoute: String? = null
+        private set
+
     override suspend fun check(path: String, ext: String): DecodeCheckResult = withContext(Dispatchers.IO) {
         val result = decode(path)
         val outcome = when (result) {
@@ -39,6 +44,7 @@ class AndroidDecodeCheck : AudioDecodeCheck {
 
     private fun decode(path: String): DecodeCheckResult {
         lastMime = null
+        lastRoute = "platform"
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
