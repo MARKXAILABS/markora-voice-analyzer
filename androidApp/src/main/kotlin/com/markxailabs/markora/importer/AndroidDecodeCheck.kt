@@ -47,6 +47,7 @@ class AndroidDecodeCheck : AudioDecodeCheck {
         val outcome = when (result) {
             is DecodeCheckResult.Playable -> "PLAYABLE"
             is DecodeCheckResult.Unplayable -> result.reason.uppercase().replace(' ', '_')
+            is DecodeCheckResult.NoDecoder -> "NO_DECODER"
         }
         AppLog.event("decodecheck", "ext" to ext, "route" to lastRoute, "outcome" to outcome)
         result

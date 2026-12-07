@@ -181,6 +181,22 @@ class ImporterTest {
         for (r in RefuseReason.entries) assertTrue(r.copy.isNotBlank() && '\n' !in r.copy, "$r has one line of copy")
     }
 
+    /** 02-12: ALAC on a device with no ALAC decoder is refused with its own line, and the source is untouched. */
+    @Test
+    fun alacWithNoDecoderIsRefusedWithItsOwnLineAndTheSourceUntouched() = runBlocking {
+        val src = fixture("alac.m4a")
+        val before = sha(Files.readAllBytes(src))
+        val noAlac = FakeDecodeCheck(mapOf(before to DecodeCheckResult.NoDecoder("audio/alac")))
+        val imp = Importer(vault, db, noAlac, clock, appScope)
+        assertEquals(ImportOutcome.Refused(RefuseReason.ALAC_NOT_ON_DEVICE), imp.import(listOf(source(src))).outcomes.single())
+        assertEquals("Apple Lossless (ALAC) can't play on this phone. Import it on the Mac instead.", RefuseReason.ALAC_NOT_ON_DEVICE.copy)
+        assertTrue(Files.isRegularFile(src), "the source is never moved or deleted")
+        assertEquals(before, sha(Files.readAllBytes(src)), "the source bytes are untouched")
+        assertEquals(0L, count("recording"), "a refusal leaves no row")
+        assertEquals(emptyList(), audioFiles(), "a refusal leaves no vault file")
+        assertEquals(emptyList(), stagingFiles(), "the staging part is discarded")
+    }
+
     @Test
     fun hostileNames() = runBlocking {
         val lines = CopyOnWriteArrayList<String>()

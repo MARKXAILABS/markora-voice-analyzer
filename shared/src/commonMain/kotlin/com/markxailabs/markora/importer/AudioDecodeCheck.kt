@@ -16,4 +16,10 @@ sealed interface DecodeCheckResult {
 
     /** [reason] is a short fixed word for diagnostics ("no audio track", "decode failed"), never shown raw. */
     data class Unplayable(val reason: String) : DecodeCheckResult
+
+    /**
+     * The file reads fine but this device has no decoder for its [codec] (a MIME such as "audio/alac"): ALAC is an
+     * optional codec on Android, and the Fold (SM-F976B, Android 17) exposes none to apps (02-12).
+     */
+    data class NoDecoder(val codec: String) : DecodeCheckResult
 }

@@ -87,6 +87,9 @@ enum class RefuseReason(val copy: String) {
     /** A URI from this app's own providers (D-17); the Android entry point (02-14) decides it. */
     OWN_APP_URI("This file can't be imported from here."),
 
+    /** Apple Lossless on a device with no app-visible ALAC decoder (02-12; the Mac plays it). */
+    ALAC_NOT_ON_DEVICE("Apple Lossless (ALAC) can't play on this phone. Import it on the Mac instead."),
+
     /** The source stream failed mid-copy (grant revoked, device unplugged): share again (D-17). */
     GRANT_LOST("The import was interrupted. Share the file again."),
 }
@@ -225,6 +228,7 @@ class Importer(
             }
             val playable = when (val d = decodeCheck.check(staging.toString(), audio.ext)) {
                 is DecodeCheckResult.Unplayable -> return refuse(RefuseReason.DECODE_FAILED, bytes)
+                is DecodeCheckResult.NoDecoder -> return refuse(RefuseReason.DECODE_FAILED, bytes)
                 is DecodeCheckResult.Playable -> d
             }
             val origin = src.origin

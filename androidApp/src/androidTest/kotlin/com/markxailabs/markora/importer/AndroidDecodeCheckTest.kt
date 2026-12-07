@@ -1,5 +1,6 @@
 package com.markxailabs.markora.importer
 
+import android.media.MediaCodecList
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -20,6 +21,10 @@ class AndroidDecodeCheckTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val check = AndroidDecodeCheck()
 
+    /** ALAC is optional on Android: the oracle for which ALAC branch this device must take (02-12 contract). */
+    private val alacDecoder = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .any { !it.isEncoder && it.supportedTypes.any { t -> t.equals("audio/alac", ignoreCase = true) } }
+
     /** Copies a fixture asset (test APK) to a staging-like `.part` name: the ext argument is the only type hint. */
     private fun staged(name: String): File = File(instrumentation.targetContext.cacheDir, "decodecheck-$name.part").also { out ->
         instrumentation.context.assets.open(name).use { input -> out.outputStream().use { input.copyTo(it) } }
@@ -34,6 +39,10 @@ class AndroidDecodeCheckTest {
     fun positivesArePlayableAtTheirTrueLengthThroughTheirOwnCodec() {
         for ((name, mime, lengthMs) in POSITIVES) {
             val result = run(name)
+            if (name == "alac.m4a" && !alacDecoder) {
+                assertEquals("$name on a device with no ALAC decoder", DecodeCheckResult.NoDecoder("audio/alac"), result)
+                continue
+            }
             assertTrue("$name: $result", result is DecodeCheckResult.Playable)
             val ms = (result as DecodeCheckResult.Playable).durationMs ?: error("$name: no duration")
             assertTrue("$name duration $ms want $lengthMs", abs(ms - lengthMs) <= 100)
@@ -50,20 +59,24 @@ class AndroidDecodeCheckTest {
 
     /**
      * 02-12: the Fold's platform MediaExtractor reports ALAC-in-MP4 as `audio/unknown`; the check then reads it
-     * through ExoPlayer's own extractors, the route the player takes, and decodes it with the platform codec.
+     * through ExoPlayer's own extractors, the route the player takes. ALAC is Playable exactly when the device
+     * exposes an `audio/alac` decoder; otherwise it is [DecodeCheckResult.NoDecoder], which the importer refuses
+     * with its own line. Both branches assert; the device decides which one runs (the Fold: no decoder).
      */
     @Test
-    fun alacIsReadThroughThePlayersExtractorsWhenThePlatformCannot() {
+    fun alacFollowsTheDevicesDecoder() {
         val result = run("alac.m4a")
-        assertTrue("alac.m4a: $result", result is DecodeCheckResult.Playable)
+        println("DECODECHECK alac branch=${if (alacDecoder) "decoder" else "no-decoder"}")
+        if (alacDecoder) assertTrue("alac.m4a: $result", result is DecodeCheckResult.Playable)
+        else assertEquals(DecodeCheckResult.NoDecoder("audio/alac"), result)
         assertEquals("audio/alac", check.lastMime)
         assertEquals("media3", check.lastRoute)
     }
 
     /**
      * The fallback is a second reader, never a pass: an ALAC file whose decoder config is zeroed (frame length,
-     * bit depth, channels, sample rate) is tried by both routes and still Unplayable, which the importer turns
-     * into a refusal (NEEDS_ATTENTION, never a Safe row).
+     * bit depth, channels, sample rate) is tried by both routes and never Playable: Unplayable where a decoder
+     * exists, NoDecoder where none does; the importer refuses either (NEEDS_ATTENTION, never a Safe row).
      */
     @Test
     fun aFileNeitherRouteCanDecodeIsStillUnplayable() {
@@ -75,7 +88,8 @@ class AndroidDecodeCheckTest {
         val bad = File(instrumentation.targetContext.cacheDir, "decodecheck-bad-alac.part").apply { writeBytes(bytes) }
         val result = runBlocking { check.check(bad.path, "m4a") }
         println("DECODECHECK bad-alac $result mime=${check.lastMime} route=${check.lastRoute}")
-        assertTrue("bad-alac: $result", result is DecodeCheckResult.Unplayable)
+        if (alacDecoder) assertTrue("bad-alac: $result", result is DecodeCheckResult.Unplayable)
+        else assertEquals("bad-alac: $result", DecodeCheckResult.NoDecoder("audio/alac"), result)
         assertEquals("both routes tried", "media3", check.lastRoute)
     }
 
