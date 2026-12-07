@@ -81,8 +81,10 @@ class AndroidPlayer(context: Context) : Player {
                 val c = runCatching { future.get() }.getOrNull()
                 if (c != null) {
                     this.durationHintMs = durationHintMs
-                    // stop() first so prepare() always masks the controller to BUFFERING: no stale READY/ENDED
+                    // pause() so the new item never inherits "play" from the last one (lands PAUSED, as on the Mac);
+                    // stop() so prepare() always masks the controller to BUFFERING: no stale READY/ENDED
                     // from the previous item can end the wait below early.
+                    c.pause()
                     c.stop()
                     c.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
                     c.prepare()
