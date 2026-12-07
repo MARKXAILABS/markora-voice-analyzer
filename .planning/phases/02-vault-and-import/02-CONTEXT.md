@@ -390,3 +390,7 @@ Exit gate — CLEAN — 2026-12-06 — gap closure 02-21..02-24 (Plaud MCP resha
 Token census (T7, tokcensus.py --session a95c0775, whole execute session to date): 80.9M — main 15.5M (483 calls), 26 agents 65.4M; this gap planning: gsd-planner 8.4M (245 calls, incl. the revision), gsd-plan-checker 1.1M (44 calls, both iterations).
 plans_sha256 = bb33ed28ffa8c13ef98705a8528fca3e32eb58d122957946bbe6d52e027df0ba
 EXIT_GATE_CLEAN = true
+
+Exit gate — CLEAN — 2026-12-07 — re-hash after the 02-12 ALAC contract amendment (C-11 NoDecoder + ALAC_NOT_ON_DEVICE; C-15 ALAC device-conditional on Android; WINDOWS #47) — no plan text changed — lint OK (hard 0, 83,227 of 1,048,576 B live, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0, UNSTABLE-CITE 1 pre-existing in executed 02-11) · step0 PASS 2 / FAIL 7 (02-12 L116: the plan's `MarkoraApplication.kt` name, renamed `MainApplication` per 02-12-PARTIAL deviation 1; 02-12 L175, 02-16, 02-18 L118/L147, 02-19: operator evidence absent) / SKIPPED 0 / SKIPPED-EXECUTED 54; false-green candidate 1 (02-18 L89 names a jvmTest result XML that a clean tree has not built yet) · consumers 0 precise, 0 uncovered (--tests '.:**/*Test.kt' --tests '.:**/test_*.py')
+plans_sha256 = 6c392b92f28d09af6d8e0398b23bb3d64e1061fad171b3a466488a18a885eaad
+EXIT_GATE_CLEAN = true
