@@ -102,6 +102,7 @@ class AndroidPlayer(context: Context) : Player {
     }
 
     override fun play() = control { c ->
+        if (_state.value.error == PlayerError.UNSUPPORTED_FORMAT) return@control // never play an undecodable item as silence
         if (c.playbackState == ExoPlayerApi.STATE_ENDED) c.seekTo(0)
         c.play()
     }
@@ -143,8 +144,19 @@ class AndroidPlayer(context: Context) : Player {
 
     private fun refresh() {
         val c = controller ?: return
-        val (status, error) = mapExoState(c.playbackState, c.isPlaying, c.playerError?.errorCode)
-        trackMime = c.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }?.getTrackFormat(0)?.sampleMimeType
+        val audio = c.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        trackMime = audio.firstOrNull { it.isSelected }?.getTrackFormat(0)?.sampleMimeType
+        val (status, error) = mapExoState(c.playbackState, c.isPlaying, c.playerError?.errorCode).let { mapped ->
+            // ExoPlayer plays an item whose only audio no decoder supports as silence, with no error (ALAC on a
+            // phone with no ALAC decoder, 02-12): that is an unsupported format, not playback. Judged at READY
+            // only: while a new item prepares, the controller can still hold the previous item's tracks.
+            val ready = c.playbackState == ExoPlayerApi.STATE_READY
+            if (ready && mapped.second == null && audio.isNotEmpty() && audio.none { it.isSupported }) {
+                PlayerStatus.ERROR to PlayerError.UNSUPPORTED_FORMAT
+            } else {
+                mapped
+            }
+        }
         _state.value = PlayerState(
             status = status,
             positionMs = c.currentPosition.coerceAtLeast(0),

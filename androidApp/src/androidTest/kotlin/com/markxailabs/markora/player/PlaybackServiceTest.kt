@@ -47,6 +47,9 @@ class PlaybackServiceTest {
                     println("PLAYBACK $name branch=no-decoder state=$loaded")
                     assertEquals("$name with no ALAC decoder", PlayerStatus.ERROR, loaded.status)
                     assertEquals(PlayerError.UNSUPPORTED_FORMAT, loaded.error)
+                    player.play()
+                    delay(600)
+                    assertEquals("$name play() keeps the error, never silence", PlayerStatus.ERROR, player.state.value.status)
                     continue
                 }
                 assertEquals("$name status", PlayerStatus.PAUSED, loaded.status)
