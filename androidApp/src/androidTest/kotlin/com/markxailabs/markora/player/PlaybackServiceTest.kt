@@ -62,6 +62,27 @@ class PlaybackServiceTest {
         }
     }
 
+    /** 02-12: a load never inherits "play" from the item before it (the desktop player stops first, too). */
+    @Test
+    fun loadAfterAnEndedItemLandsPaused() = runBlocking {
+        val player = AndroidPlayer(target)
+        try {
+            withTimeout(15_000) { player.load(fixture("cbr.mp3").path, null) }
+            player.seekTo(4_500)
+            player.play()
+            withTimeout(5_000) { player.state.first { it.status == PlayerStatus.ENDED } }
+
+            withTimeout(15_000) { player.load(fixture("aac.m4a").path, null) }
+            assertEquals(PlayerStatus.PAUSED, player.state.value.status)
+            delay(600)
+            val later = player.state.value
+            assertEquals(PlayerStatus.PAUSED, later.status)
+            assertTrue("did not advance: ${later.positionMs}", later.positionMs <= 100)
+        } finally {
+            player.close()
+        }
+    }
+
     @Test
     fun survivesActivityRecreation() = runBlocking {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
