@@ -62,10 +62,11 @@ class AndroidPlayer(context: Context) : Player {
 
     init {
         future.addListener({
-            controller = runCatching { future.get() }.getOrNull()?.also {
-                it.addListener(listener)
-                refresh() // joining mid-playback (after a fold): pick up what the service is already doing
-            }
+            controller = runCatching { future.get() }.getOrNull()
+            controller?.addListener(listener)
+            // Joining mid-playback (after a fold): pick up what the service is already doing. After the
+            // assignment: refresh() reads `controller`, and a steady PLAYING session sends no event to wake it.
+            refresh()
         }, onMainExecutor)
     }
 
