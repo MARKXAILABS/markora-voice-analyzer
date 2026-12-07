@@ -50,6 +50,9 @@ class AndroidPlayer(context: Context) : Player {
     private var controller: MediaController? = null
     private var durationHintMs: Long? = null
 
+    /** Where a grouped Ogg's Opus stream is copied for playback ([decodableFile]); app cache, never the vault. */
+    private val playbackCopy = File(context.cacheDir, "playback/current.ogg")
+
     private val future = context.applicationContext.let { app ->
         MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
             .setApplicationLooper(Looper.getMainLooper())
@@ -77,6 +80,10 @@ class AndroidPlayer(context: Context) : Player {
             _state.value = PlayerState(PlayerStatus.ERROR, 0, durationHintMs, _state.value.speed, PlayerError.FILE_MISSING)
             return
         }
+        // ponytail: one demuxed copy, rewritten on each load (a 1 h Plaud file is ~45 MB); a DataSource that maps
+        // the Opus pages in place avoids the copy if load time ever matters. A failed copy plays the original,
+        // whose error the player then reports.
+        val source = withContext(Dispatchers.IO) { runCatching { decodableFile(file, playbackCopy) }.getOrDefault(file) }
         val connected = suspendCancellableCoroutine { cont ->
             future.addListener({
                 val c = runCatching { future.get() }.getOrNull()
@@ -87,7 +94,7 @@ class AndroidPlayer(context: Context) : Player {
                     // from the previous item can end the wait below early.
                     c.pause()
                     c.stop()
-                    c.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                    c.setMediaItem(MediaItem.fromUri(Uri.fromFile(source)))
                     c.prepare()
                     refresh()
                 }

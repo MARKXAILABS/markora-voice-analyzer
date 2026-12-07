@@ -10,6 +10,9 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.markxailabs.markora.audio.OggDemux
+import java.io.File
+import java.io.IOException
 
 /**
  * The extractors the player reads containers with. The decode check falls back to the same set (02-12), so a
@@ -19,6 +22,20 @@ import androidx.media3.session.MediaSessionService
 internal fun playerExtractors(): DefaultExtractorsFactory =
     // RESEARCH pitfall 11: without index seeking a VBR MP3 with no TOC seeks approximately.
     DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+
+/**
+ * The file this player and the decode check read for [file] (02-12). A grouped Ogg file (Plaud's: Opus plus a
+ * non-audio stream) is copied page for page to [out] with only its Opus stream ([OggDemux.opusOnly]): Android's
+ * Ogg readers ignore the serial number and would feed the other stream to the Opus decoder. Any other file is
+ * [file] itself, untouched. The original is never modified.
+ */
+internal fun decodableFile(file: File, out: File): File {
+    out.parentFile?.mkdirs()
+    val part = File(out.path + ".part")
+    if (!OggDemux.opusOnly(file.toPath(), part.toPath())) return file
+    if (!part.renameTo(out)) throw IOException("could not move the demuxed copy into place")
+    return out
+}
 
 /**
  * The one owner of Android playback (D-20, T-10): an ExoPlayer inside a MediaSessionService, so a fold/unfold

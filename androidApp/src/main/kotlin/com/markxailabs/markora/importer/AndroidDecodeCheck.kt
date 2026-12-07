@@ -10,9 +10,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.inspector.MediaExtractorCompat
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.player.decodableFile
 import com.markxailabs.markora.player.playerExtractors
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -54,12 +56,23 @@ class AndroidDecodeCheck : AudioDecodeCheck {
         result
     }
 
+    /** Decodes what the player would read: a grouped Ogg file's Opus stream ([decodableFile], 02-12), else [path]. */
     private fun decode(path: String): DecodeCheckResult {
-        lastMime = null
-        lastRoute = "platform"
-        decodeWith(PlatformSamples(), path)?.let { return it }
-        lastRoute = "media3"
-        return decodeWith(Media3Samples(), path) ?: DecodeCheckResult.Unplayable("unsupported codec")
+        val copy = File(System.getProperty("java.io.tmpdir"), "decodecheck-${UUID.randomUUID()}.ogg")
+        try {
+            val target = try {
+                decodableFile(File(path), copy).path
+            } catch (e: Exception) {
+                return DecodeCheckResult.Unplayable("unreadable")
+            }
+            lastMime = null
+            lastRoute = "platform"
+            decodeWith(PlatformSamples(), target)?.let { return it }
+            lastRoute = "media3"
+            return decodeWith(Media3Samples(), target) ?: DecodeCheckResult.Unplayable("unsupported codec")
+        } finally {
+            copy.delete()
+        }
     }
 
     /** Null only when [extractor] could not name the audio codec (`audio/unknown`): the caller may try another reader. */
