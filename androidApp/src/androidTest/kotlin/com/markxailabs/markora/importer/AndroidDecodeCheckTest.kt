@@ -12,7 +12,7 @@ import kotlin.math.abs
 
 /**
  * Device suite (02-09, run on the Fold in 02-12): AndroidDecodeCheck over every C-15 fixture. Positives are
- * Playable at 5 s ± 100 ms through the codec ExoPlayer would use (Opus and Vorbis inside Ogg proven
+ * Playable at their true length ± 100 ms through the codec ExoPlayer would use (Opus and Vorbis inside Ogg proven
  * separately); negatives never crash, and each outcome is printed as `DECODECHECK <name> <outcome>`.
  */
 @RunWith(AndroidJUnit4::class)
@@ -30,12 +30,12 @@ class AndroidDecodeCheckTest {
     }
 
     @Test
-    fun positivesArePlayableAtFiveSecondsThroughTheirOwnCodec() {
-        for ((name, mime) in POSITIVES) {
+    fun positivesArePlayableAtTheirTrueLengthThroughTheirOwnCodec() {
+        for ((name, mime, lengthMs) in POSITIVES) {
             val result = run(name)
             assertTrue("$name: $result", result is DecodeCheckResult.Playable)
             val ms = (result as DecodeCheckResult.Playable).durationMs ?: error("$name: no duration")
-            assertTrue("$name duration $ms", abs(ms - 5_000) <= 100)
+            assertTrue("$name duration $ms want $lengthMs", abs(ms - lengthMs) <= 100)
             assertEquals("$name codec route", mime, check.lastMime)
         }
     }
@@ -54,16 +54,18 @@ class AndroidDecodeCheckTest {
     }
 
     private companion object {
+        // name, codec route, true length in ms (ffprobe; ALAC and the WAVs are 2 s to stay under C-15's 100 KB cap,
+        // the same lengths DesktopPlatformTest checks).
         val POSITIVES = listOf(
-            "aac.m4a" to "audio/mp4a-latm",
-            "alac.m4a" to "audio/alac",
-            "cbr.mp3" to "audio/mpeg",
-            "vbr-id3.mp3" to "audio/mpeg",
-            "s16.wav" to "audio/raw",
-            "f32.wav" to "audio/raw",
-            "opus.ogg" to "audio/opus",
-            "opus.opus" to "audio/opus",
-            "vorbis.ogg" to "audio/vorbis",
+            Triple("aac.m4a", "audio/mp4a-latm", 5_000),
+            Triple("alac.m4a", "audio/alac", 2_000),
+            Triple("cbr.mp3", "audio/mpeg", 5_000),
+            Triple("vbr-id3.mp3", "audio/mpeg", 5_000),
+            Triple("s16.wav", "audio/raw", 2_000),
+            Triple("f32.wav", "audio/raw", 2_000),
+            Triple("opus.ogg", "audio/opus", 5_000),
+            Triple("opus.opus", "audio/opus", 5_000),
+            Triple("vorbis.ogg", "audio/vorbis", 5_000),
         )
     }
 }
