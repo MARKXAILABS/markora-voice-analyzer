@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 31
+open_count: 32
 waived_count: 0
 fixed_count: 20
-total_count: 51
-last_updated: 2026-12-07T18:13:42.260Z
+total_count: 52
+last_updated: 2026-12-07T18:40:28.445Z
 ---
 
 # Broken Windows Ledger
@@ -65,7 +65,8 @@ last_updated: 2026-12-07T18:13:42.260Z
 | 48 | 02 | deviation | .planning/phases/02-vault-and-import/02-12-PARTIAL.md | 1 | 02-12 Fold device suites, first run on a device (2026-12-07), found Android-only defects, each fixed test-first: (1) Importer.kt (?U) regex rejected by ICU crashed the app process at ImporterKt init, including first-wake adoption (b24d384/055633e; census of 40 Regex sites: 1 hit); (2) VaultStore.freeBytes Files.getFileStore threw SecurityException, failing every wake before downloads (1ddac06/c864bb4); (3) AndroidPlayer joining mid-playback stayed IDLE after a fold because refresh() ran before controller was assigned (c8c734a); (4) AndroidPlayer.load inherited play-when-ready and auto-played the next item (3f9dc7e/bb659ac); (5) FACT WINDOW labelled every inner-screen launch cover first (0f6a1f1/8e308d6). Test-data corrections, not weakening: decode and playback suites asserted 5 s for the 2 s fixtures and seeked to 4.5 s (0e65380/33926b3). Plan deviations for the SUMMARY: media3-inspector added (hub file) for the ExoPlayer-route reader; FACT WINDOW size now from WindowMetrics, not Configuration.screenWidthDp. | open |  | 2026-12-07T18:13:41.910Z |  |
 | 49 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveInbox.kt | 210 | Pre-existing UI gap found during 02-12: a Drive-picked file the importer refuses is stored as REJECTED(<reason name>) and shown only as a count (settings.drive import=... rejected=N). Its one line of refusal copy (RefuseReason.copy, e.g. ALAC_NOT_ON_DEVICE or DECODE_FAILED) is never shown, unlike the share-sheet and drop dialog (LibraryController.notice). Exit: surface the per-file reason line for Drive rejections; copy approval as #37. | open |  | 2026-12-07T18:13:42.027Z |  |
 | 50 | 02 | deviation | .planning/phases/02-vault-and-import/02-CONTRACTS.md | 179 | Pre-existing contract/code gap found during 02-12: C-11 says 'Plaud downloads skip refusal: an Unplayable result sets decodeStatus = UNPLAYABLE_HERE', but no production code runs the decode check on a Plaud download or writes UNPLAYABLE_HERE (only VaultState reads it). Live Plaud audio is ogg-opus/mp3, which every Android device decodes, so nothing is affected today. Exit: implement it or amend C-11. | open |  | 2026-12-07T18:13:42.143Z |  |
-| 51 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 404 | JVM vs Android regex semantics (02-12 census): \s, \S and \d are ASCII-only on the JVM but Unicode on Android's ICU engine. Affected: PlaudMcpClient WS/redaction patterns (\d{4,} misses Devanagari digit runs on the Mac but redacts them on Android), ProviderKeys WHITESPACE, HttpClients IPV4, DownloadJob CONTENT_RANGE. No crash, but behaviour differs per host. Exit: spell the classes explicitly ([0-9], [ \t\n...]) or deliberately Unicode, with one test per pattern on both hosts. | open |  | 2026-12-07T18:13:42.260Z |  |
+| 51 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 404 | JVM vs Android regex semantics (02-12 census): \\s, \\S and \\d are ASCII-only on the JVM but Unicode on Android's ICU engine. Affected: PlaudMcpClient WS/redaction patterns (\\d{4,} misses Devanagari digit runs on the Mac but redacts them on Android), ProviderKeys WHITESPACE, HttpClients IPV4, DownloadJob CONTENT_RANGE. No crash, but behaviour differs per host. Exit: spell the classes explicitly ([0-9], [ \\t\\n...]) or deliberately Unicode, with one test per pattern on both hosts. | open |  | 2026-12-07T18:13:42.260Z |  |
+| 52 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/audio/OggDemux.kt | 1 | 02-12 Fold run (2026-12-08): every Plaud recording failed to play on Android (banner 'Couldn't play this recording'; c2.android.opus.decoder work failed 14 then 22; ExoPlaybackException format_supported=YES). Root cause: Plaud's .ogg is a grouped Ogg (RFC 3533 s4): the Opus stream (serial 1001: OpusHead v1, mono, pre-skip 0, 16 kHz input, CELT WB 20 ms 80-byte CBR, 18 packets a page) interleaved with a non-audio stream (serial 1002: a 300-byte BOS packet starting PLAUD.AI, then one 23-byte packet per page). Media3 1.11.1's OggExtractor never reads a page's serial number (javap: only OggPageHeader touches streamSerialNumber) and neither does the platform extractor, so the second stream's packets reached the Opus decoder; OggOpusReader keeps one serial, which is why the Mac played the same files. Fixed test-first (87da899 RED, 8720ed4 fix): OggDemux.opusOnly copies the Opus pages verbatim to the app cache for the player and the decode check; vault originals untouched. Regression fixture plaud-shape.ogg (synthetic, no Plaud bytes) is a C-15 positive; all 14 Plaud .ogg files in the Fold's vault now decode-check Playable at full length. Not changed here: 'Safe' still means a verified copy, not a decode-checked one, because no code runs the decode check on Plaud downloads (WINDOWS #50, open). | open |  | 2026-12-07T18:40:28.445Z |  |
 
 ````json
 [
@@ -729,6 +730,19 @@ last_updated: 2026-12-07T18:13:42.260Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-07T18:13:42.260Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 52,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/audio/OggDemux.kt",
+    "line": 1,
+    "description": "02-12 Fold run (2026-12-08): every Plaud recording failed to play on Android (banner 'Couldn't play this recording'; c2.android.opus.decoder work failed 14 then 22; ExoPlaybackException format_supported=YES). Root cause: Plaud's .ogg is a grouped Ogg (RFC 3533 s4): the Opus stream (serial 1001: OpusHead v1, mono, pre-skip 0, 16 kHz input, CELT WB 20 ms 80-byte CBR, 18 packets a page) interleaved with a non-audio stream (serial 1002: a 300-byte BOS packet starting PLAUD.AI, then one 23-byte packet per page). Media3 1.11.1's OggExtractor never reads a page's serial number (javap: only OggPageHeader touches streamSerialNumber) and neither does the platform extractor, so the second stream's packets reached the Opus decoder; OggOpusReader keeps one serial, which is why the Mac played the same files. Fixed test-first (87da899 RED, 8720ed4 fix): OggDemux.opusOnly copies the Opus pages verbatim to the app cache for the player and the decode check; vault originals untouched. Regression fixture plaud-shape.ogg (synthetic, no Plaud bytes) is a C-15 positive; all 14 Plaud .ogg files in the Fold's vault now decode-check Playable at full length. Not changed here: 'Safe' still means a verified copy, not a decode-checked one, because no code runs the decode check on Plaud downloads (WINDOWS #50, open).",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T18:40:28.445Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
