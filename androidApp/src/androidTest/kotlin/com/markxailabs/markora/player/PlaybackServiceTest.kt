@@ -33,18 +33,18 @@ class PlaybackServiceTest {
 
     @Test
     fun everyPositiveFixtureLoadsSeeksAndPlaysToTheEnd() = runBlocking {
-        for ((name, mime) in EXPECTED_MIME) {
+        for ((name, mime, lengthMs) in EXPECTED) {
             val player = AndroidPlayer(target)
             try {
                 withTimeout(15_000) { player.load(fixture(name).path, null) }
                 val loaded = player.state.value
                 assertEquals("$name status", PlayerStatus.PAUSED, loaded.status)
                 val duration = loaded.durationMs ?: error("$name: no duration")
-                assertTrue("$name duration $duration", abs(duration - 5_000) <= 100)
+                assertTrue("$name duration $duration want $lengthMs", abs(duration - lengthMs) <= 100)
                 assertEquals("$name codec route", mime, player.trackMime)
                 println("PLAYBACK $name mime=${player.trackMime} durationMs=$duration")
 
-                for (t in SEEKS) {
+                for (t in SEEK_FRACTIONS.map { (it * lengthMs).toLong() }) {
                     player.seekTo(t)
                     delay(400) // let the session report the settled position, not only the controller's mask
                     val s = withTimeout(5_000) { player.state.first { it.status != PlayerStatus.LOADING } }
@@ -93,19 +93,23 @@ class PlaybackServiceTest {
     }
 
     private companion object {
-        val SEEKS = listOf(500L, 1_500L, 2_500L, 3_500L, 4_500L)
+        /** 10 %, 30 %, 50 %, 70 % and 90 % of each fixture: 500 ms … 4.5 s on a 5 s file, as before. */
+        val SEEK_FRACTIONS = listOf(0.1, 0.3, 0.5, 0.7, 0.9)
 
-        /** The 9 C-15 positives and the sample MIME ExoPlayer must select for each. */
-        val EXPECTED_MIME = listOf(
-            "aac.m4a" to "audio/mp4a-latm",
-            "alac.m4a" to "audio/alac",
-            "cbr.mp3" to "audio/mpeg",
-            "vbr-id3.mp3" to "audio/mpeg",
-            "s16.wav" to "audio/raw",
-            "f32.wav" to "audio/raw",
-            "opus.ogg" to "audio/opus",
-            "opus.opus" to "audio/opus",
-            "vorbis.ogg" to "audio/vorbis",
+        /**
+         * The 9 C-15 positives, the sample MIME ExoPlayer must select for each, and the true length in ms
+         * (ffprobe; ALAC and the WAVs are 2 s for C-15's 100 KB cap, as in AndroidDecodeCheckTest).
+         */
+        val EXPECTED = listOf(
+            Triple("aac.m4a", "audio/mp4a-latm", 5_000),
+            Triple("alac.m4a", "audio/alac", 2_000),
+            Triple("cbr.mp3", "audio/mpeg", 5_000),
+            Triple("vbr-id3.mp3", "audio/mpeg", 5_000),
+            Triple("s16.wav", "audio/raw", 2_000),
+            Triple("f32.wav", "audio/raw", 2_000),
+            Triple("opus.ogg", "audio/opus", 5_000),
+            Triple("opus.opus", "audio/opus", 5_000),
+            Triple("vorbis.ogg", "audio/vorbis", 5_000),
         )
     }
 }
