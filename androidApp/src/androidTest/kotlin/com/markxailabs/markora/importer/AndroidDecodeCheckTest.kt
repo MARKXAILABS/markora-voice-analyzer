@@ -112,6 +112,8 @@ class AndroidDecodeCheckTest {
             Triple("opus.ogg", "audio/opus", 5_000),
             Triple("opus.opus", "audio/opus", 5_000),
             Triple("vorbis.ogg", "audio/vorbis", 5_000),
+            // 02-12: Plaud's layout, an Opus stream grouped with a non-audio one (tools/make-plaud-shape-fixture.sh).
+            Triple("plaud-shape.ogg", "audio/opus", 2_000),
         )
     }
 }
