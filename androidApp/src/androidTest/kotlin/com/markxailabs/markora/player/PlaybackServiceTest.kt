@@ -1,5 +1,6 @@
 package com.markxailabs.markora.player
 
+import android.media.MediaCodecList
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -26,6 +27,10 @@ class PlaybackServiceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val target = instrumentation.targetContext
 
+    /** ALAC is optional on Android (02-12 contract): with no app-visible decoder the player must say so, not play silence. */
+    private val alacDecoder = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .any { !it.isEncoder && it.supportedTypes.any { t -> t.equals("audio/alac", ignoreCase = true) } }
+
     /** Copies a fixture asset (test APK) into the app's cache, where the same-process service can open it. */
     private fun fixture(name: String): File = File(target.cacheDir, "playback-$name").also { out ->
         instrumentation.context.assets.open(name).use { input -> out.outputStream().use { input.copyTo(it) } }
@@ -38,6 +43,12 @@ class PlaybackServiceTest {
             try {
                 withTimeout(15_000) { player.load(fixture(name).path, null) }
                 val loaded = player.state.value
+                if (name == "alac.m4a" && !alacDecoder) {
+                    println("PLAYBACK $name branch=no-decoder state=$loaded")
+                    assertEquals("$name with no ALAC decoder", PlayerStatus.ERROR, loaded.status)
+                    assertEquals(PlayerError.UNSUPPORTED_FORMAT, loaded.error)
+                    continue
+                }
                 assertEquals("$name status", PlayerStatus.PAUSED, loaded.status)
                 val duration = loaded.durationMs ?: error("$name: no duration")
                 assertTrue("$name duration $duration want $lengthMs", abs(duration - lengthMs) <= 100)
