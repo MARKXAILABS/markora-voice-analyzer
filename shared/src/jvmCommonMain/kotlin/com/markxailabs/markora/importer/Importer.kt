@@ -96,7 +96,8 @@ private const val DEFAULT_TITLE = "Imported recording"
 private const val MAX_TITLE = 120
 private val BIDI_CONTROLS = (0x202A..0x202E) + (0x2066..0x2069) + listOf(0x200E, 0x200F, 0x061C)
 private val NAME_EXT = Regex("[A-Za-z0-9]{1,5}")
-private val SPACES = Regex("(?U)\\s+")
+// Unicode White_Space spelled out: Android's ICU regex rejects `(?U)`, and `\s` means ASCII on the JVM but Unicode on ICU.
+private val SPACES = Regex("[\\t\\n\\u000B\\f\\r\\u0085\\p{Z}]+")
 
 /**
  * A display name made safe to show (C-11): control characters (NUL included) and bidi controls removed (tabs
