@@ -5,6 +5,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.markxailabs.markora.MainActivity
+import com.markxailabs.markora.assertScreenOnAndUnlocked
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -99,6 +100,7 @@ class PlaybackServiceTest {
 
     @Test
     fun survivesActivityRecreation() = runBlocking {
+        assertScreenOnAndUnlocked(target)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val first = AndroidPlayer(target)
             withTimeout(15_000) { first.load(fixture("opus.ogg").path, null) }

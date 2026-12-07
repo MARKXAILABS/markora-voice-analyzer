@@ -2,6 +2,7 @@ package com.markxailabs.markora
 
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.markxailabs.markora.core.AppLog
@@ -22,6 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class WindowFactTest {
     @Test
     fun everyWindowFactNamesTheScreenWindowManagerReports() {
+        assertScreenOnAndUnlocked(InstrumentationRegistry.getInstrumentation().targetContext)
         val lines = CopyOnWriteArrayList<String>()
         val old = AppLog.sink
         AppLog.sink = { lines += it; old(it) }
