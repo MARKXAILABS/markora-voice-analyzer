@@ -12,14 +12,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.lifecycleScope
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowMetricsCalculator
 import com.markxailabs.markora.app.WakeReason
 import com.markxailabs.markora.auth.CustomTabsAuthBrowser
 import com.markxailabs.markora.core.AppLog
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.minutes
 
 private const val TAG = "markora"
@@ -104,7 +106,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
         }
 
         setContent {
-            WindowFact()
+            WindowFact(this)
             App(
                 consentAccepted = accepted,
                 onAccept = {
@@ -261,15 +263,22 @@ internal fun windowClass(widthDp: Int): String = when {
 }
 
 /**
- * C-01 `FACT WINDOW cover|inner`: on create and on each configuration change (a fold or unfold reflows without a
- * recreate, D-25). A reported hinge means the inner (foldable) screen; none means the cover screen.
+ * C-01 `FACT WINDOW cover|inner`: once per WindowManager layout report, i.e. on create and on each fold or unfold
+ * (which reflows without a recreate, D-25). A folding feature means the inner screen; none means the cover
+ * screen. Label and size come from the same report (02-12): `currentWindowAdaptiveInfo()` starts with no hinge
+ * until the first report arrives, which labelled every inner-screen launch "cover" first. The size is the window's
+ * metrics in dp, what the shell's width class is computed from.
  */
 @Composable
-private fun WindowFact() {
-    val config = LocalConfiguration.current
-    val inner = currentWindowAdaptiveInfo().windowPosture.hingeList.isNotEmpty()
-    LaunchedEffect(config.screenWidthDp, config.screenHeightDp, inner) {
-        val w = config.screenWidthDp
-        AppLog.fact(if (inner) "WINDOW inner" else "WINDOW cover", "widthDp=$w heightDp=${config.screenHeightDp} class=${windowClass(w)}")
+private fun WindowFact(activity: ComponentActivity) {
+    LaunchedEffect(activity) {
+        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { layout ->
+            val inner = layout.displayFeatures.any { it is FoldingFeature }
+            val bounds = WindowMetricsCalculator.getOrCreate().computeCurrentWindowMetrics(activity).bounds
+            val density = activity.resources.displayMetrics.density
+            val w = (bounds.width() / density).roundToInt()
+            val h = (bounds.height() / density).roundToInt()
+            AppLog.fact(if (inner) "WINDOW inner" else "WINDOW cover", "widthDp=$w heightDp=$h class=${windowClass(w)}")
+        }
     }
 }
