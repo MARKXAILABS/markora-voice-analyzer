@@ -170,7 +170,8 @@ open class VaultStore(
         else Files.newOutputStream(stagingFile(id), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
 
     /** Usable bytes on the vault's file store (D-07 disk pre-flight, `JobRunner.unblockIfSpace`). */
-    open fun freeBytes(): Long = Files.getFileStore(Files.createDirectories(stagingDir)).usableSpace
+    // java.io.File (statvfs) answers on both hosts; Files.getFileStore throws SecurityException on Android.
+    open fun freeBytes(): Long = Files.createDirectories(stagingDir).toFile().usableSpace
 
     /**
      * Moves [path] (a staging partial or a committed vault file) into `quarantine/<utcMillis>-<name>` and
