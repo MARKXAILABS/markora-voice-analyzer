@@ -39,6 +39,8 @@ dependencies {
     // D-20: service-owned ExoPlayer behind a MediaSession; the UI talks to it through a MediaController.
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+    // 02-12: the decode check reads a container through ExoPlayer's own extractors when the platform one can't (ALAC on the Fold).
+    implementation(libs.media3.inspector)
     // D-04/D-30: the periodic wake (WorkManager, no foreground service); D-01: the Plaud sign-in in Custom Tabs.
     implementation(libs.work.runtime.ktx)
     implementation(libs.androidx.browser)
