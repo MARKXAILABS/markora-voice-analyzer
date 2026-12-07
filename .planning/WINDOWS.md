@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 26
+open_count: 31
 waived_count: 0
 fixed_count: 20
-total_count: 46
-last_updated: 2026-12-06T19:19:40.104Z
+total_count: 51
+last_updated: 2026-12-07T18:13:42.260Z
 ---
 
 # Broken Windows Ledger
@@ -61,6 +61,11 @@ last_updated: 2026-12-06T19:19:40.104Z
 | 44 | 02 | deviation | .planning/phases/02-vault-and-import/02-11-SUMMARY.md | 1 | 02-11 executed with eight plan deviations, all recorded in 02-11-SUMMARY.md: fixture lengths checked against ffprobe (alac/s16/f32 are 2.000 s); SingleInstance answers an in-process second acquire from a set (POSIX locks are per process); AdaptiveShell gains openSettings: Flow<Unit> (shared file outside files_modified); no AppGraph.close (quit cancels the app scope); loopback binds 127.0.0.1 explicitly; LoopbackAuthBrowser.open times out after PENDING_TTL_MS; template tray images enabled up front; operator log at ~/Markora-private/phase2/markora-mac-run.log rather than $TMPDIR. Plus SC-1 capture scoped to the remap builds (log line 210 on) and the tray light render UNOBSERVED. | open |  | 2026-12-06T19:17:50.664Z |  |
 | 45 | 02 | deviation | desktopApp/build.gradle.kts | 1 | Mac packaging risk (02-11, 2026-12-07): the distributable is built with Homebrew openjdk@21 and -Pcompose.desktop.packaging.checkJdkVendor=false (no Temurin installed). otool -L shows the bundled jlink runtime linking /opt/homebrew dylibs (giflib, jpeg-turbo, libpng, harfbuzz, freetype, little-cms2), so the .app runs only on a Mac with those formulae and a brew major bump can break it. CI's packaged step uses Temurin. Exit: package releases with Temurin (operator installs it) or bundle the dylibs; re-run the packaged decode check. | open |  | 2026-12-06T19:17:50.780Z |  |
 | 46 | 02 | deviation | .planning/phases/02-vault-and-import/evidence/raw/sc1-mac.md | 1 | Tray icon light-menu-bar render UNOBSERVED (02-11 Mac run, 2026-12-07): the plan's 'TRAY visible light+dark (ATTESTED)' could not be attested. Dark is observed. With appearance set to Light the menu bar stayed dark because the wallpaper is black, so the light render was never seen. The icon is a template image (apple.awt.enableTemplateImages, VERIFIED in this JDK), which macOS tints for either bar. Exit: observe it once with a light wallpaper or light menu bar (02-18 README lists it as UNOBSERVED until then). | open |  | 2026-12-06T19:17:50.895Z |  |
+| 47 | 02 | deviation | .planning/phases/02-vault-and-import/02-CONTRACTS.md | 215 | ALAC narrowed on the operator's Fold (02-12 device run, 2026-12-07): SM-F976B on Android 17 exposes no audio/alac decoder to apps (MediaCodecList REGULAR and ALL list none; createDecoderByType gives NAME_NOT_FOUND; the c2.qti.alac entries sit in a vendor XML apps never see). ExoPlayer chooses from the same list and we ship no FFmpeg extension, so the player cannot play ALAC there either. Orchestrator decision B: ALAC is Playable exactly where the device exposes a decoder. Elsewhere the decode check returns NoDecoder, the importer refuses ALAC_NOT_ON_DEVICE (source untouched) and the player reports UNSUPPORTED_FORMAT instead of silence. C-11 and C-15 are amended; SYNC-04's m4a coverage on that phone is the non-ALAC variants; the Mac still plays ALAC. This narrows coverage on one device and is not a settled requirement. Open operator decision (option A, new scope, needs a licence review): bundle a software ALAC decoder for both the player and the check (the Media3 FFmpeg extension, LGPL native, or a Java port of Apple's Apache-2.0 ALAC). The refusal line "Apple Lossless (ALAC) can't play on this phone. Import it on the Mac instead." is the orchestrator's text and goes through the UI-SPEC copy approval like #37. | open |  | 2026-12-07T18:13:41.795Z |  |
+| 48 | 02 | deviation | .planning/phases/02-vault-and-import/02-12-PARTIAL.md | 1 | 02-12 Fold device suites, first run on a device (2026-12-07), found Android-only defects, each fixed test-first: (1) Importer.kt (?U) regex rejected by ICU crashed the app process at ImporterKt init, including first-wake adoption (b24d384/055633e; census of 40 Regex sites: 1 hit); (2) VaultStore.freeBytes Files.getFileStore threw SecurityException, failing every wake before downloads (1ddac06/c864bb4); (3) AndroidPlayer joining mid-playback stayed IDLE after a fold because refresh() ran before controller was assigned (c8c734a); (4) AndroidPlayer.load inherited play-when-ready and auto-played the next item (3f9dc7e/bb659ac); (5) FACT WINDOW labelled every inner-screen launch cover first (0f6a1f1/8e308d6). Test-data corrections, not weakening: decode and playback suites asserted 5 s for the 2 s fixtures and seeked to 4.5 s (0e65380/33926b3). Plan deviations for the SUMMARY: media3-inspector added (hub file) for the ExoPlayer-route reader; FACT WINDOW size now from WindowMetrics, not Configuration.screenWidthDp. | open |  | 2026-12-07T18:13:41.910Z |  |
+| 49 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveInbox.kt | 210 | Pre-existing UI gap found during 02-12: a Drive-picked file the importer refuses is stored as REJECTED(<reason name>) and shown only as a count (settings.drive import=... rejected=N). Its one line of refusal copy (RefuseReason.copy, e.g. ALAC_NOT_ON_DEVICE or DECODE_FAILED) is never shown, unlike the share-sheet and drop dialog (LibraryController.notice). Exit: surface the per-file reason line for Drive rejections; copy approval as #37. | open |  | 2026-12-07T18:13:42.027Z |  |
+| 50 | 02 | deviation | .planning/phases/02-vault-and-import/02-CONTRACTS.md | 179 | Pre-existing contract/code gap found during 02-12: C-11 says 'Plaud downloads skip refusal: an Unplayable result sets decodeStatus = UNPLAYABLE_HERE', but no production code runs the decode check on a Plaud download or writes UNPLAYABLE_HERE (only VaultState reads it). Live Plaud audio is ogg-opus/mp3, which every Android device decodes, so nothing is affected today. Exit: implement it or amend C-11. | open |  | 2026-12-07T18:13:42.143Z |  |
+| 51 | 02 | deviation | shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt | 404 | JVM vs Android regex semantics (02-12 census): \s, \S and \d are ASCII-only on the JVM but Unicode on Android's ICU engine. Affected: PlaudMcpClient WS/redaction patterns (\d{4,} misses Devanagari digit runs on the Mac but redacts them on Android), ProviderKeys WHITESPACE, HttpClients IPV4, DownloadJob CONTENT_RANGE. No crash, but behaviour differs per host. Exit: spell the classes explicitly ([0-9], [ \t\n...]) or deliberately Unicode, with one test per pattern on both hosts. | open |  | 2026-12-07T18:13:42.260Z |  |
 
 ````json
 [
@@ -659,6 +664,71 @@ last_updated: 2026-12-06T19:19:40.104Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-12-06T19:17:50.895Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 47,
+    "kind": "deviation",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-CONTRACTS.md",
+    "line": 215,
+    "description": "ALAC narrowed on the operator's Fold (02-12 device run, 2026-12-07): SM-F976B on Android 17 exposes no audio/alac decoder to apps (MediaCodecList REGULAR and ALL list none; createDecoderByType gives NAME_NOT_FOUND; the c2.qti.alac entries sit in a vendor XML apps never see). ExoPlayer chooses from the same list and we ship no FFmpeg extension, so the player cannot play ALAC there either. Orchestrator decision B: ALAC is Playable exactly where the device exposes a decoder. Elsewhere the decode check returns NoDecoder, the importer refuses ALAC_NOT_ON_DEVICE (source untouched) and the player reports UNSUPPORTED_FORMAT instead of silence. C-11 and C-15 are amended; SYNC-04's m4a coverage on that phone is the non-ALAC variants; the Mac still plays ALAC. This narrows coverage on one device and is not a settled requirement. Open operator decision (option A, new scope, needs a licence review): bundle a software ALAC decoder for both the player and the check (the Media3 FFmpeg extension, LGPL native, or a Java port of Apple's Apache-2.0 ALAC). The refusal line \"Apple Lossless (ALAC) can't play on this phone. Import it on the Mac instead.\" is the orchestrator's text and goes through the UI-SPEC copy approval like #37.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T18:13:41.795Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 48,
+    "kind": "deviation",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-12-PARTIAL.md",
+    "line": 1,
+    "description": "02-12 Fold device suites, first run on a device (2026-12-07), found Android-only defects, each fixed test-first: (1) Importer.kt (?U) regex rejected by ICU crashed the app process at ImporterKt init, including first-wake adoption (b24d384/055633e; census of 40 Regex sites: 1 hit); (2) VaultStore.freeBytes Files.getFileStore threw SecurityException, failing every wake before downloads (1ddac06/c864bb4); (3) AndroidPlayer joining mid-playback stayed IDLE after a fold because refresh() ran before controller was assigned (c8c734a); (4) AndroidPlayer.load inherited play-when-ready and auto-played the next item (3f9dc7e/bb659ac); (5) FACT WINDOW labelled every inner-screen launch cover first (0f6a1f1/8e308d6). Test-data corrections, not weakening: decode and playback suites asserted 5 s for the 2 s fixtures and seeked to 4.5 s (0e65380/33926b3). Plan deviations for the SUMMARY: media3-inspector added (hub file) for the ExoPlayer-route reader; FACT WINDOW size now from WindowMetrics, not Configuration.screenWidthDp.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T18:13:41.910Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 49,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveInbox.kt",
+    "line": 210,
+    "description": "Pre-existing UI gap found during 02-12: a Drive-picked file the importer refuses is stored as REJECTED(<reason name>) and shown only as a count (settings.drive import=... rejected=N). Its one line of refusal copy (RefuseReason.copy, e.g. ALAC_NOT_ON_DEVICE or DECODE_FAILED) is never shown, unlike the share-sheet and drop dialog (LibraryController.notice). Exit: surface the per-file reason line for Drive rejections; copy approval as #37.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T18:13:42.027Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 50,
+    "kind": "deviation",
+    "phase": "02",
+    "file": ".planning/phases/02-vault-and-import/02-CONTRACTS.md",
+    "line": 179,
+    "description": "Pre-existing contract/code gap found during 02-12: C-11 says 'Plaud downloads skip refusal: an Unplayable result sets decodeStatus = UNPLAYABLE_HERE', but no production code runs the decode check on a Plaud download or writes UNPLAYABLE_HERE (only VaultState reads it). Live Plaud audio is ogg-opus/mp3, which every Android device decodes, so nothing is affected today. Exit: implement it or amend C-11.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T18:13:42.143Z",
+    "resolved_at": null,
+    "milestone": "v1.0"
+  },
+  {
+    "id": 51,
+    "kind": "deviation",
+    "phase": "02",
+    "file": "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt",
+    "line": 404,
+    "description": "JVM vs Android regex semantics (02-12 census): \\s, \\S and \\d are ASCII-only on the JVM but Unicode on Android's ICU engine. Affected: PlaudMcpClient WS/redaction patterns (\\d{4,} misses Devanagari digit runs on the Mac but redacts them on Android), ProviderKeys WHITESPACE, HttpClients IPV4, DownloadJob CONTENT_RANGE. No crash, but behaviour differs per host. Exit: spell the classes explicitly ([0-9], [ \\t\\n...]) or deliberately Unicode, with one test per pattern on both hosts.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-12-07T18:13:42.260Z",
     "resolved_at": null,
     "milestone": "v1.0"
   }
