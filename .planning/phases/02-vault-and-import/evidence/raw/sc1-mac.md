@@ -1,4 +1,4 @@
-VERDICT: PENDING — Mac leg captured; O-2 verdict in 02-16
+VERDICT: GO — both devices list 21; gap none
 
 ### SC-1 FACT lines Mac
 - utc: 2026-12-06T19:15:58Z
@@ -213,3 +213,30 @@ exit=0
 
 
 TRAY visible dark (ATTESTED, operator 2026-12-07); light appearance set but menu bar stayed dark (black wallpaper) — template image, light render UNOBSERVED (WINDOWS #46)
+### SC-1 same-session Mac
+- utc: 2026-12-23T08:25:55Z
+- git: 74e1576
+
+$ grep -E ^FACT O-2 ~/Markora-private/phase2/markora-mac-sc1.log
+
+```text
+FACT O-2 list_total: 21
+FACT O-2 coverage: none
+FACT O-2 list_total: 21
+FACT O-2 coverage: none
+```
+exit=0
+
+### O-2 attested
+- utc: 2026-12-23T08:25:55Z
+- git: 74e1576-dirty
+
+$ printf %s\n FACT O-2 app_total: 21 (ATTESTED) FACT O-2 gap_explained: no — no gap FACT O-3 get_changes: MEASUREMENT UNAVAILABLE — not built (D-05)
+
+```text
+FACT O-2 app_total: 21 (ATTESTED)
+FACT O-2 gap_explained: no — no gap
+FACT O-3 get_changes: MEASUREMENT UNAVAILABLE — not built (D-05)
+```
+exit=0
+

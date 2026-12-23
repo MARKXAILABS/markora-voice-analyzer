@@ -1,4 +1,4 @@
-VERDICT: PENDING — Fold leg captured; O-2 verdict in 02-16
+VERDICT: GO — both devices list 21; gap none
 
 ### PLAUD legacy rows Fold
 - utc: 2026-12-07T17:46:22Z
@@ -225,6 +225,18 @@ FACT PLAUD duration_unit: ms
 FACT O-5 etag_plain_md5: yes
 FACT PLAUD audio container: ogg-opus
 FACT PLAUD duration_unit: ms
+```
+exit=0
+
+### SC-1 same-session Fold
+- utc: 2026-12-23T08:25:55Z
+- git: 74e1576-dirty
+
+$ grep -E ^FACT O-2 ~/Markora-private/phase2/markora-fold-sc1.log
+
+```text
+FACT O-2 list_total: 21
+FACT O-2 coverage: none
 ```
 exit=0
 
