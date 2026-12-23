@@ -132,3 +132,99 @@ OK (19 tests)
 ```
 exit=0
 
+### device suites
+- utc: 2026-12-23T08:01:37Z
+- git: 9fdc2c1
+
+$ adb shell am instrument -w -e notPackage com.markxailabs.markora.spike com.markxailabs.markora.test/androidx.test.runner.AndroidJUnitRunner
+
+```text
+
+com.markxailabs.markora.WindowFactTest:.
+com.markxailabs.markora.importer.AndroidDecodeCheckTest:.....
+com.markxailabs.markora.importer.SanitiseTitleDeviceTest:..
+com.markxailabs.markora.player.PlaybackServiceTest:...
+com.markxailabs.markora.secrets.KeystoreSecretStoreTest:......
+com.markxailabs.markora.vault.VaultStoreDeviceTest:.
+com.markxailabs.markora.work.WakeScheduleTest:.
+
+Time: 32.691
+
+OK (19 tests)
+
+
+```
+exit=0
+
+### SC-1 FACT lines Fold
+- utc: 2026-12-23T08:09:54Z
+- git: 9fdc2c1-dirty
+
+$ grep -E ^FACT  /var/folders/w0/58c0yl4n0m1_s59x2xwgm1180000gn/T//markora-fold.log
+
+```text
+FACT WINDOW cover: widthDp=360 heightDp=840 class=compact
+FACT PLAUD token scope: file-audio file-notes file-sources files-all
+FACT PLAUD tool get_current_user: in={} out=none
+FACT PLAUD tool list_files: in={date_from:string|null,date_to:string|null,page:integer|null,page_size:integer|null,query:string|null,scan_page:integer|null} out=none
+FACT PLAUD tool get_file: in={file_id!:string} out=none
+FACT PLAUD tool get_note: in={cursor:string|null,file_id!:string,limit:integer|null,note_index:integer|null} out=none
+FACT PLAUD tool get_transcript: in={block:string(transaction|outline|transaction_polish|mark_memo|transcript|transcription|polished|highlights)|null,cursor:string|null,file_id!:string,limit:integer|null} out=none
+FACT PLAUD tools: get_current_user,get_file,get_note,get_transcript,list_files
+FACT PLAUD list_files time_format: created_at=9999-99-99T99:99:99.999Z start_at=9999-99-99T99:99:99.999Z
+FACT PLAUD list_files page1: items=18 team_files=0 start_before_created=0 start_equals_created=18 start_after_created=0 span_is_s=0 span_is_ms=1
+FACT O-2 list_total: 18
+FACT PAGE limit_accepted: 50
+FACT O-2 coverage: none
+FACT PLAY started: source=PLAUD ext=ogg
+FACT WINDOW inner: widthDp=752 heightDp=835 class=medium
+FACT WINDOW cover: widthDp=360 heightDp=840 class=compact
+```
+exit=0
+
+### SC-1 FACT lines Fold
+- utc: 2026-12-23T08:16:20Z
+- git: 9fdc2c1-dirty
+
+$ grep -E ^FACT  /var/folders/w0/58c0yl4n0m1_s59x2xwgm1180000gn/T//markora-fold.log
+
+```text
+FACT WINDOW cover: widthDp=360 heightDp=840 class=compact
+FACT PLAUD token scope: file-audio file-notes file-sources files-all
+FACT PLAUD tool get_current_user: in={} out=none
+FACT PLAUD tool list_files: in={date_from:string|null,date_to:string|null,page:integer|null,page_size:integer|null,query:string|null,scan_page:integer|null} out=none
+FACT PLAUD tool get_file: in={file_id!:string} out=none
+FACT PLAUD tool get_note: in={cursor:string|null,file_id!:string,limit:integer|null,note_index:integer|null} out=none
+FACT PLAUD tool get_transcript: in={block:string(transaction|outline|transaction_polish|mark_memo|transcript|transcription|polished|highlights)|null,cursor:string|null,file_id!:string,limit:integer|null} out=none
+FACT PLAUD tools: get_current_user,get_file,get_note,get_transcript,list_files
+FACT PLAUD list_files time_format: created_at=9999-99-99T99:99:99.999Z start_at=9999-99-99T99:99:99.999Z
+FACT PLAUD list_files page1: items=18 team_files=0 start_before_created=0 start_equals_created=18 start_after_created=0 span_is_s=0 span_is_ms=1
+FACT O-2 list_total: 18
+FACT PAGE limit_accepted: 50
+FACT O-2 coverage: none
+FACT PLAY started: source=PLAUD ext=ogg
+FACT WINDOW inner: widthDp=752 heightDp=835 class=medium
+FACT WINDOW cover: widthDp=360 heightDp=840 class=compact
+FACT PLAUD tool get_current_user: in={} out=none
+FACT PLAUD tool list_files: in={date_from:string|null,date_to:string|null,page:integer|null,page_size:integer|null,query:string|null,scan_page:integer|null} out=none
+FACT PLAUD tool get_file: in={file_id!:string} out=none
+FACT PLAUD tool get_note: in={cursor:string|null,file_id!:string,limit:integer|null,note_index:integer|null} out=none
+FACT PLAUD tool get_transcript: in={block:string(transaction|outline|transaction_polish|mark_memo|transcript|transcription|polished|highlights)|null,cursor:string|null,file_id!:string,limit:integer|null} out=none
+FACT PLAUD tools: get_current_user,get_file,get_note,get_transcript,list_files
+FACT PLAUD list_files time_format: created_at=9999-99-99T99:99:99.999Z start_at=9999-99-99T99:99:99.999Z
+FACT PLAUD list_files page1: items=21 team_files=0 start_before_created=0 start_equals_created=21 start_after_created=0 span_is_s=0 span_is_ms=1
+FACT O-2 list_total: 21
+FACT PAGE limit_accepted: 50
+FACT O-2 coverage: none
+FACT O-5 etag_plain_md5: yes
+FACT PLAUD audio container: ogg-opus
+FACT PLAUD duration_unit: ms
+FACT O-5 etag_plain_md5: yes
+FACT PLAUD audio container: ogg-opus
+FACT PLAUD duration_unit: ms
+FACT O-5 etag_plain_md5: yes
+FACT PLAUD audio container: ogg-opus
+FACT PLAUD duration_unit: ms
+```
+exit=0
+

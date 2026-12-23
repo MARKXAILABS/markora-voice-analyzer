@@ -142,7 +142,7 @@ Plans:
 
 - [x] 02-10-PLAN.md — Trustworthy sync: complete-list guards, lasting alerts, two-miss rule, MCP drift, folder mirror (W5)
 - [x] 02-11-PLAN.md — Mac host: Keychain, loopback sign-in, tray and timer, drag-drop/Cmd+O; real-account run (W5)
-- [ ] 02-12-PLAN.md — Android host: Keystore, Custom Tabs, backup exclusion, wake worker; real-account run on the Fold (W5)
+- [x] 02-12-PLAN.md — Android host: Keystore, Custom Tabs, backup exclusion, wake worker; real-account run on the Fold (W5)
 
 **Wave 6** *(blocked on Wave 5 completion)*
 

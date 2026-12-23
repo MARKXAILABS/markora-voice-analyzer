@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 02
 current_phase_name: Vault and Import
 status: executing
-stopped_at: Completed 02-24-PLAN.md
+stopped_at: Completed 02-12-PLAN.md
 last_updated: "2026-12-06T19:19:43.019Z"
-last_activity: 2026-12-07
+last_activity: 2026-12-23
 last_activity_desc: Phase 02 execution started
 state_head: 3731cc3c885247a287e807035373c287863e550c
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 40
-  completed_plans: 36
+  completed_plans: 37
 ---
 
 # Project State
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 Phase: 02 (Vault and Import) — EXECUTING
 Plan: 19 of 24
 Status: Ready to execute
-Last activity: 2026-12-07 - Completed 02-11 (live Mac run on the packaged app; Task 3 evidence gate exits 0)
+Last activity: 2026-12-23 - Completed 02-12 (live Fold run; Task 3 evidence gate exits 0)
 
 Progress: [█░░░░░░░░░] 13%
 
@@ -78,6 +78,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P22 | 25min | 3 tasks | 12 files |
 | Phase 02 P23 | ~16 min (11:14Z-11:30Z commits 7df87a3..8636435) | 2 tasks | 11 files |
 | Phase 02 P24 | 9min | 2 tasks | 3 files |
+| Phase 02 P12 | three operator sessions | 3 tasks | Fold run 2026-12-23 |
 
 ## Accumulated Context
 
@@ -156,7 +157,6 @@ None yet.
 - [Phase 1]: Toolchain missing on this Mac (no JDK, no Android SDK packages); Phase 1 installs temurin@21, platforms;android-36, build-tools;36.0.0.
 - [Phase 2]: UNVERIFIED: the Drive inbox folder may not see user-uploaded files under `drive.file`; check before planning (Picker fallback).
 - 02-11 Task 3 (checkpoint:human-action): operator runs the packaged Mac app against the real Plaud account; steps in 02-11-PARTIAL.md; resume signal 'mac-run done'
-- 02-12 Task 3: operator's Galaxy Z Fold run (device suites via am instrument, real Plaud end to end, fold mid-playback, window widths) — see 02-12-PARTIAL.md
 - 02-16 blocked: Task 1 precondition (SC-1 FACT lines blocks from 02-11/02-12 runs) unmet, then Task 2 operator same-session SC-1 run; see 02-16-PARTIAL.md, resume 'sc1 done'
 
 ### Quick Tasks Completed
@@ -180,6 +180,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T11:37:40.134Z
-Stopped at: Completed 02-24-PLAN.md
+Last session: 2026-12-23T08:30:00Z
+Stopped at: Completed 02-12-PLAN.md; next 02-16
 Resume file: None
