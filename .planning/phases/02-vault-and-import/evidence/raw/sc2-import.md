@@ -67,3 +67,32 @@ FACT PLAY started: source=DRIVE ext=mp3
 ```
 exit=0
 
+### SC-2 import batches Mac (measured)
+- utc: 2026-12-23T09:10:58Z
+- git: 49ac66f
+
+$ grep -E ^import\.batch ~/Markora-private/phase2/markora-mac-sc2.log
+
+```text
+import.batch files=1 refused=0
+import.batch files=1 refused=0
+import.batch files=4 refused=0
+```
+exit=0
+
+### SC-2 import batches Fold (measured)
+- utc: 2026-12-23T09:10:58Z
+- git: 49ac66f-dirty
+
+$ grep -E ^import\.batch|^drive\.auth pick|^settings\.drive import ~/Markora-private/phase2/markora-fold-sc2.log
+
+```text
+import.batch files=1 refused=0
+import.batch files=4 refused=0
+drive.auth pick=5
+settings.drive import=OK imported=5 rejected=0 attention=0
+drive.auth pick=1
+settings.drive import=OK imported=1 rejected=0 attention=0
+```
+exit=0
+
