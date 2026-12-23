@@ -148,7 +148,7 @@ Plans:
 
 - [x] 02-13-PLAN.md — Library browsing: timeline, calendar, sort/filter, folders, rename/move (W6)
 - [x] 02-14-PLAN.md — Android import entry on the shared importer: share sheet, SAF, legacy path removed (W6)
-- [ ] 02-16-PLAN.md — Retire the Python probe; SC-1 same-session totals on both devices, gap explained (W6)
+- [x] 02-16-PLAN.md — Retire the Python probe; SC-1 same-session totals on both devices, gap explained (W6)
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
