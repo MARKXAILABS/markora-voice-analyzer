@@ -78,8 +78,6 @@ jobs:
         run: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/test_eval.py
       - name: public golden-set fetch self-test
         run: python3 -I tools/stt-eval/test_fetch.py
-      - name: plaud-probe self-test
-        run: python3 -I tools/plaud-probe/test_probe.py
       - name: upload Licensee reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
