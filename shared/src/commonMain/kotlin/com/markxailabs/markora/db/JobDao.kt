@@ -74,6 +74,10 @@ interface JobDao {
     )
     suspend fun due(nowMs: Long, limit: Int = 50): List<JobEntity>
 
+    /** The earliest live lease on a RUNNING job, or null: when a killed runner's job becomes claimable again. */
+    @Query("SELECT MIN(leaseUntilMs) FROM job WHERE state = 'RUNNING' AND leaseUntilMs >= :nowMs")
+    suspend fun nextLeaseExpiry(nowMs: Long): Long?
+
     /** C-05 claim: ONE update; returns 1 when this owner won the lease, 0 when another runner holds it. */
     @Query(
         """UPDATE job SET state = 'RUNNING', leaseOwner = :owner, leaseUntilMs = :leaseUntilMs, updatedAtMs = :nowMs

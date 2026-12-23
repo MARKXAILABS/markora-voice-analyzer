@@ -161,6 +161,25 @@ class AppGraphE2ETest {
         }
     }
 
+    /** A runner killed mid-download holds the lease; once it runs out the job resumes with no further wake. */
+    @Test
+    fun killedRunnersJobResumesWhenItsLeaseExpires() {
+        val w = world()
+        try {
+            runBlocking {
+                w.graph.syncEngine.syncOnce() // queues the download without running it
+                val job = w.graph.db.jobDao().due(w.clock.now).single()
+                assertEquals(1, w.graph.db.jobDao().claim(job.id, "killed-runner", w.clock.now, w.clock.now + 200))
+                w.graph.wake(WakeReason.APP_OPEN)
+                assertEquals("RUNNING", w.graph.db.jobDao().get(job.id)!!.state.toString(), "the live lease is respected")
+                w.clock.now += 1_000
+            }
+            eventually("row Safe with no further wake") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+        } finally {
+            w.close()
+        }
+    }
+
     /** No grant (never connected): wake does the startup work and the jobs, and never calls Plaud. */
     @Test
     fun wakeWithoutGrantNeverCallsPlaud() {

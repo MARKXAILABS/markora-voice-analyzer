@@ -29,9 +29,13 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -46,7 +50,7 @@ enum class WakeReason { APP_OPEN, SYNC_NOW, TIMER, WORKER, IMPORT }
 class AppGraph(
     val platform: PlatformServices,
     engine: HttpClientEngine,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     val clock: Clock,
 ) {
     val db: VaultDatabase = openVaultDatabase(platform.dataDir.resolve("vault.db"))
@@ -123,6 +127,23 @@ class AppGraph(
         }
     }
 
+    private val leaseRetry = AtomicReference<Job?>(null)
+
+    /**
+     * A runner killed mid-job leaves its job RUNNING under a lease nobody renews (C-05). Nothing else wakes the
+     * app when that lease runs out, so the download sat until the next tap or background sync. One timer, set
+     * for the earliest live lease, wakes once more; a lease a living runner keeps renewing just re-arms it.
+     */
+    private suspend fun retryAfterLease() {
+        val until = db.jobDao().nextLeaseExpiry(clock.nowMs()) ?: return
+        val retry = scope.launch(start = CoroutineStart.LAZY) {
+            delay(until - clock.nowMs() + 1_000)
+            leaseRetry.set(null)
+            wake(WakeReason.TIMER)
+        }
+        if (leaseRetry.compareAndSet(null, retry)) retry.start() else retry.cancel()
+    }
+
     private suspend fun runOnce(reason: WakeReason) {
         try {
             if (!started) {
@@ -140,6 +161,7 @@ class AppGraph(
                 }
             }
             jobRunner.runDue()
+            retryAfterLease()
             driveInbox?.let { runDriveInbox(it) }
         } catch (e: CancellationException) {
             throw e
