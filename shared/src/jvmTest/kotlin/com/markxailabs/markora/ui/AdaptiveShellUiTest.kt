@@ -219,6 +219,29 @@ class AdaptiveShellUiTest {
         assertTrue(import.right <= 400.dp, "Import stays on screen at 400 dp (right = ${import.right})")
     }
 
+    /** Fold inner screen: a 334 dp list pane in a medium (not compact) window still shows the view name. */
+    @Test
+    fun narrowListPaneKeepsTheTitle() = runSkikoComposeUiTest(window, Density(1f)) {
+        setContent {
+            AppTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Box(Modifier.requiredSize(334.dp, 835.dp)) {
+                        LibraryScreen(
+                            LibraryUiState(emptyList(), title = "All recordings"),
+                            LibraryActions(onFilters = {}, onFolders = {}),
+                            compact = false,
+                        )
+                    }
+                }
+            }
+        }
+        onNodeWithText("Filters").assertDoesNotExist()
+        onNodeWithContentDescription("Filters").assertExists()
+        onNodeWithText("Import").assertExists()
+        val title = onNode(hasText("All recordings"), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(title.right - title.left >= 48.dp, "the title keeps room (width = ${title.right - title.left})")
+    }
+
     private companion object {
         const val TITLE = "Fixture recording one"
         const val TOKEN = "at_shell_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)

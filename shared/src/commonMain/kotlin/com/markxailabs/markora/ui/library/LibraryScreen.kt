@@ -2,6 +2,7 @@ package com.markxailabs.markora.ui.library
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -166,6 +167,9 @@ fun importAction(n: ImportNotice): String? = when {
 
 const val LIBRARY_LIST_TAG = "library-list"
 
+/** Below this pane width the top bar gives Filters its icon form so the view name keeps some room. */
+private val NARROW_BAR = 480.dp
+
 /**
  * The library list pane (UI-SPEC Layout › Library list pane, D-24). Stateless. Top bar: title (ellipsizes
  * first), Filters, Import (always last, always with its word). Then the alert banners (02-10), the sync strip,
@@ -218,8 +222,11 @@ fun LibraryScreen(
         }
     }
 
+    // The bar collapses Filters by the pane's own width, not the window class: a two-pane list pane
+    // (Fold inner screen, 334dp) is narrower than a compact window and squeezed the title to nothing.
+    BoxWithConstraints(modifier) {
+    val narrowBar = compact || maxWidth < NARROW_BAR
     Scaffold(
-        modifier = modifier,
         topBar = {
             TopAppBar(
                 title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -233,7 +240,7 @@ fun LibraryScreen(
                     }
                     if (actions.onFilters != null || onQuery != null) {
                         Box {
-                            FiltersButton(state.filterCount, compact) {
+                            FiltersButton(state.filterCount, narrowBar) {
                                 actions.onFilters?.invoke()
                                 if (onQuery != null) filtersOpen = true
                             }
@@ -267,6 +274,7 @@ fun LibraryScreen(
                 Timeline(state.groups, state.rows, state.selectedId, actions.onOpen, actions.onRetry, listState = listState)
             }
         }
+    }
     }
 
     if (compact && onQuery != null) {
