@@ -85,8 +85,9 @@ class PlaudOAuth(
         val previous = storedGrant()
         return browser.begin(previous?.redirectUri).use { session ->
             val redirect = session.redirectUri
-            // A client is bound to its exact redirect: a busy Mac port means a fresh registration (D-01).
-            val clientId = previous?.takeIf { it.redirectUri == redirect }?.clientId ?: register(redirect)
+            // A client is bound to its exact redirect: a busy Mac port means a fresh registration (D-01). So does a client
+            // Plaud has refused, which the token manager stores as "" (P3-WR-05).
+            val clientId = previous?.takeIf { it.redirectUri == redirect }?.clientId?.ifEmpty { null } ?: register(redirect)
             val verifier = b64url(random.bytes(VERIFIER_BYTES))
             val state = b64url(random.bytes(STATE_BYTES))
             store.put(
@@ -134,7 +135,10 @@ class PlaudOAuth(
         }
         val issued = when (reply) {
             is TokenReply.Issued -> reply
-            is TokenReply.Refused -> return reject(RejectReason.EXCHANGE_REFUSED)
+            is TokenReply.Refused -> {
+                if (reply.error == "invalid_client") tokens.clientRefused(pending.clientId)
+                return reject(RejectReason.EXCHANGE_REFUSED)
+            }
             is TokenReply.RateLimited -> throw PlaudError.RateLimited(reply.retryAfterMs)
             is TokenReply.Failed -> throw reply.toError("token")
         }

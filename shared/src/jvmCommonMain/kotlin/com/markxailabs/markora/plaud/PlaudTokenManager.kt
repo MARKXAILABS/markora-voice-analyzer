@@ -89,6 +89,30 @@ class PlaudTokenManager(
         _state.value = PlaudAuthState.Connected(next.externalUserId)
     }
 
+    /**
+     * Plaud refused [clientId] itself (`invalid_client`), so no token of its grant can be refreshed again. The grant is
+     * kept with no client id: [PlaudOAuth.connect] then registers a new client, and a restart reads a lost sign-in.
+     */
+    internal suspend fun clientRefused(clientId: String) = mutex.withLock {
+        val g = grant ?: (store.get(SecretKey.PLAUD_GRANT) as? SecretRead.Present)
+            ?.let { PlaudOAuth.decode(PlaudGrant.serializer(), it.value.reveal()) }
+        if (g?.clientId == clientId) dropClient(g)
+    }
+
+    /** Called with the lock held. */
+    private suspend fun dropClient(g: PlaudGrant) {
+        val next = g.copy(clientId = "")
+        try {
+            store.put(SecretKey.PLAUD_GRANT, PlaudOAuth.json.encodeToString(PlaudGrant.serializer(), next))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) { // a locked store: the next refusal tries again
+            AppLog.event("plaud.auth", "client" to "KEPT", "error" to e::class.simpleName)
+        }
+        grant = next
+        _state.value = PlaudAuthState.NeedsReconnect
+    }
+
     private fun usable(g: PlaudGrant): PlaudGrant {
         if (_state.value == PlaudAuthState.NeedsReconnect) throw PlaudError.NeedsReconnect()
         return g
@@ -140,6 +164,7 @@ class PlaudTokenManager(
             }
             is TokenReply.Refused -> {
                 if (reply.error == "invalid_grant" || reply.error == "invalid_client") {
+                    if (reply.error == "invalid_client") dropClient(g)
                     _state.value = PlaudAuthState.NeedsReconnect
                     AppLog.event("plaud.auth", "outcome" to "NEEDS_RECONNECT")
                     throw PlaudError.NeedsReconnect()
@@ -188,8 +213,9 @@ class PlaudTokenManager(
             SecretRead.Unavailable -> throw PlaudError.Network()
             SecretRead.Corrupt -> null
         }
-        if (g == null) {
-            _state.value = PlaudAuthState.NeedsReconnect // a grant we cannot read is a lost grant: say so (T-17)
+        if (g == null || g.clientId.isEmpty()) {
+            // A grant we cannot read, or whose client Plaud refused, is a lost grant: say so (T-17).
+            _state.value = PlaudAuthState.NeedsReconnect
             AppLog.event("plaud.auth", "outcome" to "NEEDS_RECONNECT")
             throw PlaudError.NeedsReconnect()
         }

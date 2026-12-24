@@ -279,6 +279,57 @@ class PlaudTokenManagerTest {
         assertEquals(1, w.calls("/register").size)
     }
 
+    /**
+     * P3-WR-05: Plaud drops this install's registration. "Reconnect Plaud" must not offer the refused client id again:
+     * it registers a new one and works, whether a refresh or the sign-in itself was refused.
+     */
+    @Test
+    fun reconnectRegistersANewClientWhenPlaudDroppedTheOldOne() = runBlocking<Unit> {
+        val w = World()
+        w.connect()
+        val first = w.grant().clientId
+        w.plaud.auth.clients.clear()
+        assertFailsWith<PlaudError.NeedsReconnect> { w.tokens.refreshAfter401(w.grant().accessToken) }
+        assertEquals(PlaudAuthState.NeedsReconnect, w.tokens.state.value)
+
+
+        w.connect()
+        val second = w.grant().clientId
+        assertNotEquals(first, second)
+        assertEquals(2, w.calls("/register").size)
+        assertIs<PlaudAuthState.Connected>(w.tokens.state.value)
+
+        // Dropped between the browser and the code exchange: that sign-in fails, the next one registers again.
+        val dropped = FakeAuthBrowser { url -> w.plaud.approve(url).also { w.plaud.auth.clients.clear() } }
+        assertEquals(
+            PlaudConnectResult.Rejected(RejectReason.EXCHANGE_REFUSED),
+            PlaudOAuth(w.http, w.store, dropped, w.tokens, w.clock).connect(),
+        )
+        w.connect()
+        assertEquals(3, w.calls("/register").size)
+        assertNotEquals(second, w.grant().clientId)
+
+        // An expired sign-in is not a refused client: the registration is kept (D-01, one client per install).
+        w.plaud.auth.revokeAllFamilies()
+        assertFailsWith<PlaudError.NeedsReconnect> { w.tokens.refreshAfter401(w.grant().accessToken) }
+        w.connect()
+        assertEquals(3, w.calls("/register").size)
+    }
+
+    /** P3-WR-05: after a restart the refused client still reads as a lost sign-in, and Plaud is not asked with it. */
+    @Test
+    fun aDroppedClientStaysALostSignInAfterARestart() = runBlocking<Unit> {
+        val w = World()
+        w.connect()
+        w.plaud.auth.clients.clear()
+        assertFailsWith<PlaudError.NeedsReconnect> { w.tokens.refreshAfter401(w.grant().accessToken) }
+        val calls = w.net.log.size
+        val restarted = PlaudTokenManager(w.http, w.store, w.clock)
+        assertFailsWith<PlaudError.NeedsReconnect> { restarted.bearer() }
+        assertEquals(PlaudAuthState.NeedsReconnect, restarted.state.value)
+        assertEquals(calls, w.net.log.size)
+    }
+
     @Test
     fun rateLimited() = runBlocking<Unit> {
         val w = World()

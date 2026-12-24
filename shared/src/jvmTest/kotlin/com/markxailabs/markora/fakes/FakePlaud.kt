@@ -510,6 +510,7 @@ class FakePlaudAuth {
             if (code.used) return oauthError("invalid_grant")
             code.used = true
             if (f["client_id"] != code.clientId || f["redirect_uri"] != code.redirectUri) return oauthError("invalid_grant")
+            if (!clients.containsKey(code.clientId)) return oauthError("invalid_client") // dropped since the browser step
             if (f["resource"] != PlaudConstants.RESOURCE) return oauthError("invalid_target")
             if (s256(f["code_verifier"].orEmpty()) != code.challenge) return oauthError("invalid_grant")
             Family(code.clientId).also { mint(it); families += it }
@@ -520,6 +521,7 @@ class FakePlaudAuth {
     private suspend fun MockRequestHandleScope.refreshGrant(f: Parameters): HttpResponseData {
         val rt = f["refresh_token"] ?: return oauthError("invalid_request")
         val fam = families.firstOrNull { it.rt == rt || it.prevRt == rt } ?: return oauthError("invalid_grant")
+        if (!clients.containsKey(fam.clientId)) return oauthError("invalid_client") // Plaud dropped the registration (P3-WR-05)
         if (f["client_id"] != fam.clientId) return oauthError("invalid_grant")
         if (f["resource"] != PlaudConstants.RESOURCE) return oauthError("invalid_target")
         synchronized(lock) {
