@@ -19,6 +19,9 @@ repos:
           - '--exclude-lines=^\s*-?\s*uses:\s+[\w.-]+/[\w./-]+@[0-9a-f]{40}\b'
           - '--exclude-lines=^\s*rev:\s+[0-9a-f]{40}\s*(#.*)?$'
           - '--exclude-lines=\b[0-9a-f]{64}  [\w.+-]+\.(tar\.gz|tgz|zip)\b'
+          # Room's exported schema identity hash (shared/schemas/**/<n>.json, generated, frozen on main: T-13).
+          - '--exclude-lines=^\s*"identityHash": "[0-9a-f]{32}",?\s*$'
+          - '--exclude-lines=^\s*"INSERT OR REPLACE INTO room_master_table \(id,identity_hash\) VALUES\(42, ''[0-9a-f]{32}''\)"\s*$'
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
@@ -32,7 +35,7 @@ repos:
         language: fail
         # Case-insensitive (REC.MP3 via git add -f); same extension list as .gitignore.
         files: (?i)\.(opus|ogg|oga|mp3|m4a|mp4|wav|flac|aac|aif|aiff|webm|amr|3gp|caf|wma)$
-        exclude: ^fixtures/
+        exclude: ^fixtures/audio/
       - id: privacy-scan
         name: privacy-scan
         entry: scripts/privacy-scan.sh

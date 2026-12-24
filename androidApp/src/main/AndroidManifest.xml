@@ -1,29 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- C12: the SDK spike's instrumentation runs in the app process. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- D-20: the one foreground service is the media session service (mediaPlayback). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- T-17: auth loss posts a system notification (asked for right after a Plaud connect, Android 13+). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- T-14: one process. No component anywhere (ManifestContractTest reads the merged manifest) sets android:process. -->
     <application
+        android:name=".MainApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:hasFragileUserData="true"
         android:label="${appName}"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- D-25: a fold or unfold reflows Compose without recreating the activity. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- D-26: share target for audio files. -->
+            <!-- D-17: share target for one audio file or several (Ogg/Opus is often sent as application/ogg). Never */*. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+            <!-- D-01: the Plaud sign-in redirect com.markxailabs.markora:/oauth/callback. Host-less, so the path is
+                 checked in MainActivity; any app can fire it, and PlaudOAuth checks state first (T-02-12-1). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.markxailabs.markora" />
             </intent-filter>
         </activity>
+        <!-- D-20: playback lives here, not in an Activity, so a fold/unfold never stops audio. Same process (T-14).
+             Exported because system UI and Bluetooth controllers bind to it (T-02-09-2, accepted): Media3 1.11 gives
+             untrusted controllers read-only player commands; only this app, the system and notification listeners
+             may control playback. -->
+        <service
+            android:name=".player.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>
