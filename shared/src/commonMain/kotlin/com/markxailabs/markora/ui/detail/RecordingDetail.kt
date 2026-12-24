@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.library.FolderResult
@@ -66,6 +67,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -108,7 +110,25 @@ class DetailActions(
     val onMove: suspend (String?) -> Unit = {},
     /** Move to folder's "Add folder…"; returns the new folder for the radio list to select. */
     val onAddFolder: suspend (String) -> FolderResult = { FolderResult.NotEditable },
+    /** The stored file behind "Show file details"; null hides the menu item. Asked only for a recording whose file is here. */
+    val onFileDetails: (suspend () -> FileDetails?)? = null,
 )
+
+/** UI-SPEC "File details": the format by magic bytes (the vault's extension), the size and the SHA-256. Never a path or file name. */
+data class FileDetails(val ext: String, val sizeBytes: Long, val sha256: String)
+
+/** "812 KB", "4.2 MB", "1.5 GB". */
+fun formatSize(bytes: Long): String {
+    val kb = 1024L
+    val mb = kb * 1024
+    val gb = mb * 1024
+    fun tenths(unit: Long) = ((bytes * 10 + unit / 2) / unit).let { "${it / 10}.${it % 10}" }
+    return when {
+        bytes < mb -> "${(bytes + kb - 1) / kb} KB"
+        bytes < gb -> "${tenths(mb)} MB"
+        else -> "${tenths(gb)} GB"
+    }
+}
 
 /** The status card that replaces the player bar (UI-SPEC "Detail status card"); [action] is a label or null. */
 data class StatusCardCopy(val glyph: ImageVector, val headline: String, val body: String, val action: String?)
@@ -199,6 +219,8 @@ fun RecordingDetail(
 ) {
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var details by remember(row?.id) { mutableStateOf<FileDetails?>(null) }
+    val scope = rememberCoroutineScope()
     val card = row?.let { statusCardCopy(it, player) }
     // IDLE: this recording is not in the engine (another one may be, and may be playing), so there is nothing
     // here to move; only Play loads it (P3-WR-20).
@@ -213,7 +235,7 @@ fun RecordingDetail(
             return@Surface
         }
         Column(Modifier.fillMaxSize()) {
-            // UI-SPEC detail top bar: Back on compact only; the overflow (Rename, Move to folder…) at every width.
+            // UI-SPEC detail top bar: Back on compact only; the overflow (Rename, Move to folder…, Show file details) at every width.
             if (onBack != null || actions.onRename != null) {
                 TopAppBar(
                     title = {},
@@ -228,6 +250,13 @@ fun RecordingDetail(
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                                     DropdownMenuItem(text = { Text("Move to folder…") }, onClick = { menu = false; moving = true })
+                                    val fileDetails = actions.onFileDetails
+                                    if (fileDetails != null && row.verifiedAtMs != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Show file details") },
+                                            onClick = { menu = false; scope.launch { details = fileDetails() } },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -259,6 +288,7 @@ fun RecordingDetail(
             }
         }
     }
+    details?.let { FileDetailsDialog(it) { details = null } }
     val rename = actions.onRename
     if (renaming && row != null && rename != null) {
         NameDialog(
@@ -335,6 +365,29 @@ private fun Modifier.playerKeys(onPlayPause: () -> Unit, onSkip: (Long) -> Unit)
         }
         .then(if (clicked) Modifier else Modifier.activeLanguage(interaction))
         .focusable(enabled = keyboard || presses > 0, interactionSource = interaction)
+}
+
+/** UI-SPEC "File details" dialog. The hash is shown short and copied whole. */
+@Suppress("DEPRECATION") // LocalClipboardManager: LocalClipboard has no plain-text entry in common code
+@Composable
+private fun FileDetailsDialog(d: FileDetails, onClose: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("File details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                for ((label, value) in listOf("Format" to d.ext.uppercase(), "Size" to formatSize(d.sizeBytes), "SHA-256" to d.sha256.take(12))) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(value, style = MaterialTheme.typography.bodyLarge.merge(TabularNumbers))
+                    }
+                }
+            }
+        },
+        dismissButton = { QuietTextButton(onClick = { clipboard.setText(AnnotatedString(d.sha256)) }, label = "Copy hash") },
+        confirmButton = { QuietTextButton(onClick = onClose, label = "Close details") },
+    )
 }
 
 /**
