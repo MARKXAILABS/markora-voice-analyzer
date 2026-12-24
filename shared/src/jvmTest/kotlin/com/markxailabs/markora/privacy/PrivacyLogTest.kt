@@ -225,6 +225,7 @@ class PrivacyLogTest {
             assertEquals(2, lib.rows.value.size, "the Plaud recording and the import")
         } finally {
             scope.cancel()
+            kotlinx.coroutines.runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             graph.db.close()
         }
 

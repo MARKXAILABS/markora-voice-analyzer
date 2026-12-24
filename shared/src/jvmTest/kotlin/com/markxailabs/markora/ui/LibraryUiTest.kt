@@ -570,6 +570,7 @@ class LibraryUiTest {
             block(w)
         } finally {
             w.scope.cancel()
+            kotlinx.coroutines.runBlocking { w.scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             w.graph.db.close()
         }
     }
@@ -634,6 +635,7 @@ class LibraryUiTest {
             assertEquals(1.5f, LocalPrefs(w.platform.dataDir).playbackSpeed, "written to the per-device prefs")
         } finally {
             w.scope.cancel()
+            kotlinx.coroutines.runBlocking { w.scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             w.graph.db.close()
         }
         // A shell on a graph whose prefs hold 1.75x sets it on the fresh player before any load.
@@ -653,6 +655,7 @@ class LibraryUiTest {
             }
         } finally {
             w3.scope.cancel()
+            kotlinx.coroutines.runBlocking { w3.scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             w3.graph.db.close()
         }
     }

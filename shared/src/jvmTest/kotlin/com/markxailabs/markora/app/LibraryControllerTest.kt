@@ -69,6 +69,7 @@ class LibraryControllerTest {
         fun close() {
             scope.cancel()
             real.cancel()
+            kotlinx.coroutines.runBlocking { real.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             db.close()
         }
     }

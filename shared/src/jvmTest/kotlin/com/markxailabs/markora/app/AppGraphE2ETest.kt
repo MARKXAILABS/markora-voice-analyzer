@@ -106,6 +106,7 @@ class AppGraphE2ETest {
 
     private fun World.close() {
         scope.cancel()
+        kotlinx.coroutines.runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
         graph.db.close()
     }
 
@@ -535,6 +536,7 @@ class AppGraphE2ETest {
             assertEquals(0, net.log.size)
         } finally {
             scope.cancel()
+            kotlinx.coroutines.runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             graph.db.close()
         }
     }

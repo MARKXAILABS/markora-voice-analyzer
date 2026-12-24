@@ -81,6 +81,7 @@ class SyncBannerUiTest {
     private class World(val platform: JvmTestPlatform, val graph: AppGraph, val scope: CoroutineScope, val net: FakeNet, val clock: TestClock) {
         fun close() {
             scope.cancel()
+            kotlinx.coroutines.runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             graph.db.close()
         }
     }

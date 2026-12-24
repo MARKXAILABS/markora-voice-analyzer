@@ -63,6 +63,7 @@ class SettingsControllerTest {
             w.block()
         } finally {
             w.scope.cancel()
+            kotlinx.coroutines.runBlocking { w.scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             w.graph.db.close()
         }
     }

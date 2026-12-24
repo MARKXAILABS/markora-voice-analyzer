@@ -404,7 +404,10 @@ class RenderBackstopTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(message), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             val l = onNode(hasText(message), useUnmergedTree = true).layout()
             l.whole("$width: snackbar line")
-            if (width <= 400) assertEquals(2, l.lineCount, "$width: the partial-import line wraps to 2 lines")
+            // UI-SPEC E9 pins 2 lines at 400 dp. At the measured 360 dp cover the count depends on the font (2 on macOS,
+            // 3 on the Linux runner); what must hold there is that it wraps and stays whole (checked above).
+            if (width == 400) assertEquals(2, l.lineCount, "$width: the partial-import line wraps to 2 lines")
+            if (width < 400) assertTrue(l.lineCount in 2..3, "$width: the partial-import line wraps to 2 or 3 lines, was ${l.lineCount}")
             onNode(hasText("Show refused files") and hasClickAction()).assertExists()
             val action = onNode(hasText("Show refused files"), useUnmergedTree = true).layout()
             action.whole("$width: snackbar action")

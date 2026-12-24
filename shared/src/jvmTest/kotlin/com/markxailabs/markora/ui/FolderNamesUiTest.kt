@@ -43,6 +43,7 @@ class FolderNamesUiTest {
             block(graph)
         } finally {
             scope.cancel()
+            kotlinx.coroutines.runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
             graph.db.close()
         }
     }
