@@ -31,7 +31,7 @@ import java.io.IOException
  * single-flight: a waiter re-reads the grant after the lock and uses a token another caller already
  * rotated instead of presenting a spent refresh token (which Plaud treats as a replay and revokes the
  * whole grant). A rotated grant is persisted BEFORE its access token is returned. Auth loss is never
- * silent: `invalid_grant` moves [state] to NeedsReconnect.
+ * silent: `invalid_grant`, or a 401 to a token just issued, moves [state] to NeedsReconnect.
  */
 // ponytail: one Mutex per manager and one manager per process (T-14: Android single process, Mac single instance).
 class PlaudTokenManager(
@@ -66,6 +66,16 @@ class PlaudTokenManager(
     override suspend fun refreshAfter401(stale: String): String = mutex.withLock {
         val g = usable(read()) // re-read under the lock (check-after-acquire)
         if (g.accessToken != stale) g.accessToken else refreshLocked(g)
+    }
+
+    /**
+     * `/token` still renews the grant but Plaud's API takes none of its tokens, so every sync would fail with nothing on
+     * screen (T-17). The stored grant is kept, so a restart tries it once more. A sign-in finished meanwhile stands.
+     */
+    override suspend fun refusedAfterRefresh(fresh: String) = mutex.withLock {
+        if (grant?.accessToken != fresh) return@withLock
+        _state.value = PlaudAuthState.NeedsReconnect
+        AppLog.event("plaud.auth", "outcome" to "NEEDS_RECONNECT")
     }
 
     /**

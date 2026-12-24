@@ -330,6 +330,24 @@ class PlaudTokenManagerTest {
         assertEquals(calls, w.net.log.size)
     }
 
+    /** P5-WR-09: a refused fresh token ends the sign-in only while it is the current one, and never costs the stored grant. */
+    @Test
+    fun aRefusedFreshTokenEndsOnlyItsOwnSignIn() = runBlocking<Unit> {
+        val w = World()
+        w.connect()
+        val old = w.tokens.bearer()
+        w.connect() // the user signed in again while the call was out
+        w.tokens.refusedAfterRefresh(old)
+        assertIs<PlaudAuthState.Connected>(w.tokens.state.value)
+
+        val stored = w.rawGrant()
+        w.tokens.refusedAfterRefresh(w.tokens.bearer())
+        assertEquals(PlaudAuthState.NeedsReconnect, w.tokens.state.value)
+        assertFailsWith<PlaudError.NeedsReconnect> { w.tokens.bearer() }
+        assertEquals(stored, w.rawGrant())
+        assertEquals(w.grant().accessToken, PlaudTokenManager(w.http, w.store, w.clock).bearer(), "a restart tries it once more")
+    }
+
     @Test
     fun rateLimited() = runBlocking<Unit> {
         val w = World()

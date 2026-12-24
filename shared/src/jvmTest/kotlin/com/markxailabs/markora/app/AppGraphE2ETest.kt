@@ -539,6 +539,30 @@ class AppGraphE2ETest {
         }
     }
 
+    /**
+     * P5-WR-09, T-17: Plaud renews the sign-in but then refuses the fresh token too. No sync can work until the user
+     * reconnects, so the alert says so; reconnecting clears it.
+     */
+    @Test
+    fun aRefusedFreshTokenIsVisible() {
+        val w = world(grant = false)
+        fun alerted() = AppAlert(AlertKind.NEEDS_RECONNECT, null) in w.graph.library.alerts.value
+        try {
+            w.graph.settings.connectPlaud()
+            eventually("synced and downloaded") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+            w.net.plaud.mcpStatuses += listOf(401, 401)
+            runBlocking { w.graph.wake(WakeReason.TIMER) }
+            assertTrue(w.net.plaud.mcpStatuses.isEmpty(), "control: both were answered")
+            eventually("NEEDS_RECONNECT alert") { alerted() }
+            eventually("notifier call") { "notify:NEEDS_RECONNECT:null" in w.platform.alerts }
+
+            w.graph.settings.connectPlaud()
+            eventually("alert cleared") { !alerted() }
+        } finally {
+            w.close()
+        }
+    }
+
     /** P3-WR-03, WINDOWS #34: the first sign-in syncs and downloads by itself. */
     @Test
     fun connectingPlaudStartsASync() {

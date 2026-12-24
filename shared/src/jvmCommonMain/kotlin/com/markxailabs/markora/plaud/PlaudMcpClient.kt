@@ -295,7 +295,10 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         if (reply.status == HttpStatusCode.Unauthorized.value) {
             token = auth.refreshAfter401(token)
             reply = post(body, token)
-            if (reply.status == HttpStatusCode.Unauthorized.value) throw PlaudError.NeedsReconnect()
+            if (reply.status == HttpStatusCode.Unauthorized.value) {
+                auth.refusedAfterRefresh(token)
+                throw PlaudError.NeedsReconnect()
+            }
         }
         when {
             reply.status == HttpStatusCode.TooManyRequests.value -> throw PlaudError.RateLimited(reply.retryAfterMs)

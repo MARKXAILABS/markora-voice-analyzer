@@ -12,6 +12,9 @@ interface PlaudAuth {
     /** Called once after a 401 carrying [stale]; returns a fresh token or throws `PlaudError.NeedsReconnect`. */
     suspend fun refreshAfter401(stale: String): String
 
+    /** Plaud answered 401 to [fresh] too, the token [refreshAfter401] had just returned: the sign-in is lost. */
+    suspend fun refusedAfterRefresh(fresh: String) = Unit
+
     val state: StateFlow<PlaudAuthState>
 }
 
