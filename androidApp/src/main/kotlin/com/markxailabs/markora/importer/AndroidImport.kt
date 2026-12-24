@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.markxailabs.markora.isShareableScheme
 import java.io.IOException
+import java.io.InputStream
 
 /** What the share sheet or the SAF picker handed us may be read (D-17). */
 sealed interface UriVerdict {
@@ -46,8 +47,7 @@ object AndroidImport {
 
     /**
      * One [ImportSource] per accepted URI, in order, and one reason per refused one. Queries the provider (name and
-     * size), so call it off the main thread. Nothing is opened here: the importer opens each stream once, at once,
-     * while the grant is live.
+     * size) and opens every file ([source]), so call it off the main thread, at once, while the grant is live.
      */
     fun sourcesFor(context: Context, uris: List<Uri>): Pair<List<ImportSource>, List<RefuseReason>> {
         val resolver = context.contentResolver
@@ -59,12 +59,24 @@ object AndroidImport {
             when (val verdict = classify(uri.scheme, authority, context.packageName, provider)) {
                 UriVerdict.Accept -> {
                     val (name, size) = describe(resolver, uri)
-                    sources += ImportSource(open = { resolver.openInputStream(uri) ?: throw IOException() }, displayName = name, sizeBytes = size)
+                    sources += source(name, size) { resolver.openInputStream(uri) ?: throw IOException() }
                 }
                 is UriVerdict.Refuse -> refused += verdict.reason
             }
         }
         return sources to refused
+    }
+
+    /**
+     * Opens the file now, not when the importer reaches it (one file at a time, minutes later in a big batch): the read
+     * grant ends when the user leaves the screen, an open stream does not (P1-WR-05). A failed open is kept for the
+     * importer, which reports that file as GRANT_LOST. It opens and closes every source except one listed over its size
+     * cap, so that one is not opened here either. At most [Importer.MAX_BATCH] streams are open at once.
+     */
+    internal fun source(name: String?, size: Long?, open: () -> InputStream): ImportSource {
+        if (size != null && size > Importer.MAX_FILE_BYTES) return ImportSource(open, name, size)
+        val stream = runCatching(open)
+        return ImportSource({ stream.getOrThrow() }, name, size)
     }
 
     /** DISPLAY_NAME and SIZE, each null when the provider leaves it out or refuses the query. */

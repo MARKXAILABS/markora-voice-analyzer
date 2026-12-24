@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
 
     /**
      * The toolbar Import button (C-13): the SAF picker, several files, audio only. It lists the Google Drive documents
-     * provider with no OAuth (D-18 fallback leg). The grants are transient, so the picked files are copied at once.
+     * provider with no OAuth (D-18 fallback leg). The grants are transient, so the picked files are opened at once.
      */
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) importUris(AndroidImport.cap(uris))
@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
 
     /**
      * Off the main thread (the provider queries), in the app scope: leaving the screen never cuts a copy short, and
-     * the grant is still live because the importer copies at once (C-11). Files past the batch cap are refused,
+     * every file is opened first, while the grant is live (C-11, P1-WR-05). Files past the batch cap are refused,
      * not dropped (T-02-14-3); refusals and results come back as one import snackbar.
      */
     private fun importUris(uris: Capped<Uri>) {

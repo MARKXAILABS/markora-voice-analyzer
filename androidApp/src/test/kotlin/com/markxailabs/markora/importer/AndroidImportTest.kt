@@ -1,7 +1,9 @@
 package com.markxailabs.markora.importer
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.InputStream
 
 /** D-17 / T-02-14-1..3: which URIs the share sheet and SAF may hand the importer, and how many at once. */
 class AndroidImportTest {
@@ -57,6 +59,43 @@ class AndroidImportTest {
     @Test fun otherActionEmpty() {
         assertEquals(Capped(emptyList<String>(), 0), AndroidImport.streamUris("android.intent.action.VIEW", "u1", listOf("u2")))
         assertEquals(Capped(emptyList<String>(), 0), AndroidImport.streamUris(null, "u1", listOf("u2")))
+    }
+
+    /** P1-WR-05: leaving the screen ends the grant after the sources are made; every file of the batch still reads. */
+    @Test fun aGrantThatEndsAfterTheShareStillReadsEveryFile() {
+        val provider = Provider()
+        val sources = List(3) { i -> AndroidImport.source("f$i", 1L) { provider.open(i) } }
+        provider.granted = false
+        assertEquals(listOf(0, 1, 2), sources.map { s -> s.open().use { it.read() } })
+        assertEquals("each file is opened once", listOf(0, 1, 2), provider.opened)
+    }
+
+    /** One file whose grant is already gone fails when the importer opens it (GRANT_LOST); the others are unaffected. */
+    @Test fun aRefusedOpenIsThatFilesAlone() {
+        val provider = Provider()
+        val first = AndroidImport.source("a", null) { provider.open(0) }
+        provider.granted = false
+        val second = AndroidImport.source("b", null) { provider.open(1) }
+        assertEquals(0, first.open().use { it.read() })
+        assertThrows(SecurityException::class.java) { second.open() }
+    }
+
+    /** The importer refuses an over-cap file without opening it, so a stream opened for it would never be closed. */
+    @Test fun aFileTheImporterRefusesUnopenedIsNotOpened() {
+        val provider = Provider()
+        AndroidImport.source("big", Importer.MAX_FILE_BYTES + 1) { provider.open(0) }
+        assertEquals(emptyList<Int>(), provider.opened)
+    }
+
+    private class Provider {
+        var granted = true
+        val opened = mutableListOf<Int>()
+
+        fun open(i: Int): InputStream {
+            if (!granted) throw SecurityException("grant gone")
+            opened += i
+            return byteArrayOf(i.toByte()).inputStream()
+        }
     }
 
     private companion object {
