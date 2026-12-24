@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -41,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -175,6 +179,9 @@ const val LIBRARY_LIST_TAG = "library-list"
 /** Below this pane width the top bar gives Filters its icon form so the view name keeps some room. */
 private val NARROW_BAR = 480.dp
 
+/** The height the list (or its empty state) always keeps: a day header and two 72 dp rows. */
+private val LIST_MIN_HEIGHT = 184.dp
+
 /**
  * The library list pane (UI-SPEC Layout › Library list pane, D-24). Stateless. Top bar: title (ellipsizes
  * first), Filters, Import (always last, always with its word). Then the alert banners (02-10), the sync strip,
@@ -199,6 +206,7 @@ fun LibraryScreen(
     var refused by remember { mutableStateOf<List<RefusedFile>?>(null) }
     var filtersOpen by remember { mutableStateOf(false) }
     var calendarSheet by remember { mutableStateOf(false) }
+    var revealCalendar by remember { mutableStateOf(false) }
     val onQuery = actions.onQuery
     val dates = LocalDateText.current
     val pickDay: (Long) -> Unit = { epoch ->
@@ -242,7 +250,12 @@ fun LibraryScreen(
                     state.calendar?.let {
                         val open = if (compact) calendarSheet else state.calendarOpen
                         IconAction(Glyphs.CalendarMonth, if (open) "Hide calendar" else "Show calendar") {
-                            if (compact) calendarSheet = !calendarSheet else actions.onToggleCalendar()
+                            if (compact) {
+                                calendarSheet = !calendarSheet
+                            } else {
+                                revealCalendar = !open // opened by hand: it may sit below the alerts
+                                actions.onToggleCalendar()
+                            }
                         }
                     }
                     if (actions.onFilters != null || onQuery != null) {
@@ -274,16 +287,35 @@ fun LibraryScreen(
             }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            banners()
-            syncStrip()
-            if (!compact && state.calendarOpen) state.calendar?.let { CalendarMonth(it, pickDay, actions.onCalendarMonth) }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (onQuery != null) ActiveFilters(state.query, dates::day, onQuery)
-            if (state.rows.isEmpty()) {
-                EmptyState(state.empty, actions)
-            } else {
-                Timeline(state.groups, state.rows, state.selectedId, actions.onOpen, actions.onRetry, listState = listState)
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
+            // Everything above the list scrolls inside what the list leaves over, so the list never loses its room
+            // to open alerts, the calendar or the chips (P4-WR-05).
+            val headerMax = maxOf(maxHeight - LIST_MIN_HEIGHT, maxHeight / 2)
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.heightIn(max = headerMax).verticalScroll(rememberScrollState())) {
+                    banners()
+                    syncStrip()
+                    if (!compact && state.calendarOpen) {
+                        state.calendar?.let {
+                            val reveal = remember { BringIntoViewRequester() }
+                            CalendarMonth(it, pickDay, actions.onCalendarMonth, Modifier.bringIntoViewRequester(reveal))
+                            LaunchedEffect(reveal) {
+                                if (revealCalendar) {
+                                    withFrameNanos {} // laid out first: the header cannot scroll to what it has not measured
+                                    reveal.bringIntoView()
+                                }
+                                revealCalendar = false
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (onQuery != null) ActiveFilters(state.query, dates::day, onQuery)
+                }
+                if (state.rows.isEmpty()) {
+                    EmptyState(state.empty, actions)
+                } else {
+                    Timeline(state.groups, state.rows, state.selectedId, actions.onOpen, actions.onRetry, listState = listState)
+                }
             }
         }
     }
@@ -375,7 +407,7 @@ private fun EmptyState(kind: LibraryEmpty, actions: LibraryActions) {
         )
         LibraryEmpty.FOLDER_EMPTY -> Triple("This folder is empty", "Move recordings here from a recording's menu.", null)
     }
-    Box(Modifier.fillMaxSize().padding(horizontal = Space.lg), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 480.dp).padding(top = Space.xxl),
             horizontalAlignment = Alignment.CenterHorizontally,

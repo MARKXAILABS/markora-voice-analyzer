@@ -132,7 +132,7 @@ const val MAX_VISIBLE_ALERTS = 2
 
 /**
  * The library's lasting alerts (UI-SPEC Library list pane item 2, C-13): one Surface banner per alert, at most
- * [MAX_VISIBLE_ALERTS], then a "{n} more alerts" row that expands to all. No dismiss "×": a banner stays until its
+ * [MAX_VISIBLE_ALERTS], then a "{n} more alerts" row that expands to all and back. No dismiss "×": a banner stays until its
  * condition clears. [actionFor] returns the act behind an [AlertAction], or null to hide that button (an act the
  * host has not wired yet is never drawn). On [compact] widths the actions stack under the body (E5-long-text).
  */
@@ -155,6 +155,8 @@ fun AlertBanners(
                 label = if (hidden == 1) "1 more alert" else "$hidden more alerts",
                 modifier = Modifier.testTag(MORE_ALERTS_TAG),
             )
+        } else if (alerts.size > MAX_VISIBLE_ALERTS) {
+            QuietTextButton(onClick = { expanded = false }, label = "Show fewer alerts")
         }
     }
 }
