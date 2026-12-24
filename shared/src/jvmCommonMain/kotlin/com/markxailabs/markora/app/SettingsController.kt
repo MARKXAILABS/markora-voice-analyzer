@@ -69,6 +69,8 @@ class SettingsController(
     /** The host's directory dialog (Mac); null = no watched folder on this host. */
     private val folderChooser: (() -> Path?)? = null,
     private val wake: suspend (WakeReason) -> Unit = {},
+    /** AppGraph's SecretStore health: true while the last read answered Unavailable. */
+    private val secretsUnavailable: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     private val keys = MutableStateFlow(Provider.entries.map { ProviderKeyRow(it, null, KeyStatus(KeyStatusKind.NO_KEY)) })
 
@@ -128,6 +130,8 @@ class SettingsController(
 
     init {
         scope.launch { Provider.entries.forEach { refresh(it) } }
+        // A locked row offers no act, so it must leave that state by itself once the store answers again.
+        scope.launch { secretsUnavailable.collect { locked -> if (!locked) Provider.entries.forEach { recheckLocked(it) } } }
         scope.launch { driveAuth?.restore() }
         scope.launch {
             var lost = false
@@ -261,7 +265,7 @@ class SettingsController(
 
     /** "Save and test key": stored only when it passes the save rule (the dialog already showed why not), then tested. */
     fun saveKey(p: Provider, raw: String) {
-        scope.launch {
+        keyAct(p) {
             if (providerKeys.save(p, raw) == SaveResult.SAVED) {
                 refresh(p)
                 runTest(p)
@@ -270,14 +274,38 @@ class SettingsController(
     }
 
     fun testKey(p: Provider) {
-        scope.launch { runTest(p) }
+        keyAct(p) { runTest(p) }
     }
 
     fun removeKey(p: Provider) {
-        scope.launch {
+        keyAct(p) {
             providerKeys.remove(p)
             refresh(p)
         }
+    }
+
+    /**
+     * Runs one key act. A store that refuses it (a locked Keychain, a Keystore that cannot be written) shows on the row,
+     * with the key stored before still named (P3-WR-09). A store may refuse a write and still answer reads, so the row
+     * is read once more after [REFUSED_SHOWN_MS], which gives its buttons back.
+     */
+    private fun keyAct(p: Provider, act: suspend () -> Unit) {
+        scope.launch {
+            try {
+                act()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.event("settings.key", "provider" to p, "error" to e::class.simpleName)
+                setStatus(p, KeyStatus(KeyStatusKind.STORAGE_LOCKED))
+                delay(REFUSED_SHOWN_MS)
+                recheckLocked(p)
+            }
+        }
+    }
+
+    private suspend fun recheckLocked(p: Provider) {
+        if (keys.value.any { it.provider == p && it.status.kind == KeyStatusKind.STORAGE_LOCKED }) refresh(p)
     }
 
     private suspend fun runTest(p: Provider) {
@@ -302,6 +330,7 @@ class SettingsController(
     }
 
     internal companion object {
+        const val REFUSED_SHOWN_MS = 30_000L
         /** No DriveAuth (or no client id in this build) reads "Drive not configured"; a locked store, "Keychain locked". */
         fun driveRowState(s: DriveAuthState?): DriveRowState = when (s) {
             null, DriveAuthState.NotConfigured -> DriveRowState.NOT_CONFIGURED

@@ -103,6 +103,7 @@ class AppGraph(
         prefs = prefs,
         folderChooser = platform.folderChooser,
         wake = ::wake,
+        secretsUnavailable = secretsUnavailable,
     )
 
     private val wakeMutex = Mutex()
