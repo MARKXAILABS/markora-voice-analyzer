@@ -35,7 +35,8 @@ import java.security.MessageDigest
  *
  * - Resume: a partial plus the ETag in `job.remoteRef` → `Range: bytes=<size>-` + `If-Match`; 206 appends,
  *   200 (range ignored) discards and writes fresh, 412 (object changed) or 416 discards, clears the ETag
- *   and restarts from zero; a 416 saying the partial is already whole goes straight to verify.
+ *   and restarts from zero; a 416 saying the partial is already whole goes straight to verify. A partial that
+ *   verification could not check (a multipart ETag, not Ogg) is not resumed: it starts from zero.
  * - 403 (URL expired) re-resolves up to twice inside the attempt, then `Retry(URL_EXPIRED)` not counted.
  * - Disk full (pre-flight or a write that fails with no space) → `Blocked(DISK_FULL)`, partial kept.
  * - Upload unfinished or account needing reconnect → `WaitRemote` (never fails, T-17).
@@ -98,7 +99,7 @@ class DownloadJob(
         val expect = Expectation(fetched.total, fetched.etag, rec.durationMs, SourceKind.PLAUD, fetched.sha256, apiDurationRaw = durationRaw)
         val result = vault.commit(staging, expect)
         // C-01 `FACT O-5 etag_plain_md5`: only when a plain 32-hex ETag was actually compared with the bytes' MD5.
-        if (fetched.etag?.trim()?.trim('"')?.lowercase()?.matches(PLAIN_ETAG) == true) {
+        if (fetched.etag?.let(::isPlainMd5) == true) {
             when {
                 result is CommitResult.Committed -> AppLog.fact("O-5 etag_plain_md5", "yes")
                 (result as CommitResult.Rejected).reason == RejectReason.ETAG_MISMATCH -> AppLog.fact("O-5 etag_plain_md5", "no")
@@ -118,7 +119,7 @@ class DownloadJob(
                 )
             }
             is CommitResult.Rejected -> when (result.reason) {
-                RejectReason.UNSUPPORTED_FORMAT -> AppLog.fact("PLAUD audio container", if (startsWithZip(staging)) "zip" else "unsupported")
+                RejectReason.UNSUPPORTED_FORMAT -> AppLog.fact("PLAUD audio container", if (startsWith(staging, ZIP_MAGIC)) "zip" else "unsupported")
                 RejectReason.DURATION_MISMATCH -> AppLog.fact("PLAUD duration_unit", "none")
                 else -> Unit
             }
@@ -206,7 +207,9 @@ class DownloadJob(
     private suspend fun fetch(job: JobEntity, id: String, url: String, etag: String?): Fetch {
         val staging = vault.stagingFile(id)
         var have = if (Files.exists(staging)) Files.size(staging) else 0L
-        if (have > 0 && etag == null) { // a partial whose object we cannot pin cannot be resumed safely
+        // Resumed only when its object can be pinned (the ETag) and damage to it would show: by a plain-MD5 ETag or the Ogg
+        // page checksums. Without either (a multipart ETag, not Ogg) a damaged partial would be stored as Safe.
+        if (have > 0 && (etag == null || !(isPlainMd5(etag) || startsWith(staging, OGG_MAGIC)))) {
             vault.discardStaging(id)
             have = 0
         }
@@ -316,9 +319,10 @@ class DownloadJob(
         }
     }
 
-    /** Read before quarantine: whether the rejected body is a zip (`PK\u0003\u0004`), for the container fact. */
-    private fun startsWithZip(staging: java.nio.file.Path): Boolean =
-        Files.newInputStream(staging).use { it.readNBytes(4) }.contentEquals(ZIP_MAGIC)
+    private fun isPlainMd5(etag: String): Boolean = etag.trim().trim('"').lowercase().matches(PLAIN_ETAG)
+
+    private fun startsWith(staging: java.nio.file.Path, magic: ByteArray): Boolean =
+        Files.newInputStream(staging).use { it.readNBytes(magic.size) }.contentEquals(magic)
 
     private suspend fun phase(job: JobEntity, phase: String) {
         db.jobDao().setPhase(job.id, phase, clock.nowMs())
@@ -333,6 +337,7 @@ class DownloadJob(
         val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
         val UNSATISFIABLE = Regex("""bytes \*/(\d+)""")
         val PLAIN_ETAG = Regex("[0-9a-f]{32}")
-        val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+        val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04) // `PK\u0003\u0004`: names the container of a rejected body
+        val OGG_MAGIC = "OggS".encodeToByteArray()
     }
 }

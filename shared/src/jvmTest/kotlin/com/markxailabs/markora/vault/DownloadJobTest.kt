@@ -360,6 +360,32 @@ class DownloadJobTest {
         }
     }
 
+    /**
+     * The same damage where nothing could tell: an MP3 has no page checksums and a `-N` ETag is no MD5, so a resumed
+     * copy of it would be stored as Safe. That partial starts over; with a plain MD5 to check against, it resumes.
+     */
+    @Test
+    fun aPartialNothingCanCheckIsNotResumed() {
+        val mp3 = Files.readAllBytes(fixture.resolveSibling("cbr.mp3"))
+        for (multipart in listOf(true, false)) for (cut in listOf(mp3.size / 2, mp3.size)) world { // mp3.size: killed before the commit
+            val id = recording("f1")
+            s3.put("/audio/f1.ogg", mp3)
+            s3.multipartEtag = multipart
+            val partial = mp3.copyOf(cut)
+            if (multipart) partial[cut / 2] = (partial[cut / 2].toInt() xor 0x01).toByte()
+            Files.createDirectories(staging(id).parent)
+            Files.write(staging(id), partial)
+            db.jobDao().setRemoteRef(job(id).id, s3.etagOf(mp3), clock.now)
+            runAt(clock.now)
+
+            assertEquals("DONE", job(id).state)
+            val sha = assertNotNull(db.recordingDao().getById(id)?.audioSha256)
+            assertTrue(Files.readAllBytes(vault.pathFor(sha, "mp3")).contentEquals(mp3), "damaged bytes were stored as Safe")
+            assertFalse(staging(id).exists())
+            assertEquals(if (multipart) null else "bytes=$cut-", header(s3Gets().single(), "Range"), "multipart=$multipart cut=$cut")
+        }
+    }
+
     private suspend fun World.assertRejected(id: String) {
         val j = job(id)
         assertEquals("FAILED" to "VERIFY_FAILED", j.state to j.errorKind)
