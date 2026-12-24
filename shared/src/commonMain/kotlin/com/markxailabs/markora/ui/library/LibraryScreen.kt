@@ -47,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -291,18 +293,20 @@ fun LibraryScreen(
             // Everything above the list scrolls inside what the list leaves over, so the list never loses its room
             // to open alerts, the calendar or the chips (P4-WR-05).
             val headerMax = maxOf(maxHeight - LIST_MIN_HEIGHT, maxHeight / 2)
+            val header = rememberScrollState()
             Column(Modifier.fillMaxSize()) {
-                Column(Modifier.heightIn(max = headerMax).verticalScroll(rememberScrollState())) {
+                Column(Modifier.heightIn(max = headerMax).verticalScroll(header)) {
                     banners()
                     syncStrip()
                     if (!compact && state.calendarOpen) {
                         state.calendar?.let {
                             val reveal = remember { BringIntoViewRequester() }
+                            val topPart = with(LocalDensity.current) { Rect(0f, 0f, 1f, headerMax.toPx()) } // the calendar can be taller than the header
                             CalendarMonth(it, pickDay, actions.onCalendarMonth, Modifier.bringIntoViewRequester(reveal))
                             LaunchedEffect(reveal) {
                                 if (revealCalendar) {
                                     withFrameNanos {} // laid out first: the header cannot scroll to what it has not measured
-                                    reveal.bringIntoView()
+                                    reveal.bringIntoView(topPart)
                                 }
                                 revealCalendar = false
                             }
@@ -311,6 +315,8 @@ fun LibraryScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     if (onQuery != null) ActiveFilters(state.query, dates::day, onQuery)
                 }
+                // A header cut off by the list needs an edge, or its last line reads as part of the first row.
+                if (header.canScrollForward || header.canScrollBackward) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 if (state.rows.isEmpty()) {
                     EmptyState(state.empty, actions)
                 } else {

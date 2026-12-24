@@ -115,6 +115,8 @@ class LibraryListRoomUiTest {
         waitForIdle()
         assertListHasRoom("open", 480)
         onNodeWithText("November 2026").assertIsDisplayed() // opening it brings it into view past the alerts
+        val title = onNodeWithText("November 2026").getUnclippedBoundsInRoot()
+        assertTrue(title.top >= 64.dp, "the month's name is cut off under the top bar (top ${title.top})")
         onNodeWithContentDescription("30").performScrollTo().assertIsDisplayed()
         onNodeWithText("Clear filters").performScrollTo().assertIsDisplayed()
     }
