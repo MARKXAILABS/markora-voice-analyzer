@@ -66,19 +66,41 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
 
     /**
      * Google's consent / Picker screen for a Drive authorization (D-19, C-14). Registered here so a recreated
-     * activity still receives the reply; it goes straight back to the waiting [AndroidDriveAuth] call.
+     * activity still receives the reply; it goes straight back to the waiting [AndroidDriveAuth] call. With none
+     * waiting (the process died behind the screen) the files picked there are imported from here (P1-WR-08).
      */
     private val driveResolution = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (!AndroidDriveAuth.deliver(result)) AppLog.event("drive.auth", "resolution" to "NOT_WAITING")
+        driveScreenOpen = false
+        if (AndroidDriveAuth.deliver(result)) return@registerForActivityResult
+        AppLog.event("drive.auth", "resolution" to "NOT_WAITING")
+        val data = result.data
+        if (!accepted || data == null) return@registerForActivityResult // the graph is never built before consent (D-26)
+        app.appScope.launch {
+            val auth = app.graph.platform.driveAuth as? AndroidDriveAuth
+            app.graph.driveInbox?.let { auth?.importLate(data, it) }
+        }
     }
 
-    override fun launchDriveResolution(request: IntentSenderRequest) = driveResolution.launch(request)
+    /** Google's screen is open above this activity, or was when it was recreated. */
+    private var driveScreenOpen = false
+
+    override fun launchDriveResolution(request: IntentSenderRequest) {
+        driveResolution.launch(request)
+        driveScreenOpen = true
+    }
+
+    /** Swiped away from Recents with Google's screen open: no result will come, though playback may keep the process. */
+    override fun onDestroy() {
+        if (isFinishing && driveScreenOpen && AndroidDriveAuth.abandon()) AppLog.event("drive.auth", "resolution" to "ABANDONED")
+        super.onDestroy()
+    }
 
     /** A share that arrived before consent; nothing is read from it until onAccept (LEGAL-01). */
     private var pendingShare: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        driveScreenOpen = savedInstanceState?.getBoolean(KEY_DRIVE_SCREEN) == true
         val marker = File(filesDir, "consent-v$CONSENT_VERSION")
         accepted = marker.exists() // decided before the first composition (C-03)
         // Only a fresh launch can carry an unhandled redirect; a recreated activity's intent was already handled.
@@ -202,6 +224,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_HANDLED, pendingShare == null)
+        outState.putBoolean(KEY_DRIVE_SCREEN, driveScreenOpen)
     }
 
     private fun isShare(intent: Intent) = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
@@ -248,6 +271,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
 
     private companion object {
         const val KEY_HANDLED = "shareHandled"
+        const val KEY_DRIVE_SCREEN = "driveScreenOpen"
         const val CALLBACK_SCHEME = "com.markxailabs.markora"
         const val CALLBACK_PATH = "/oauth/callback"
         const val EXTRA_AFTER_SIGN_IN = "afterSignIn"

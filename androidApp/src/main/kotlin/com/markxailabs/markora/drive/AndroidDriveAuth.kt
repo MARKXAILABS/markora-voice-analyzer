@@ -2,6 +2,7 @@ package com.markxailabs.markora.drive
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -22,9 +23,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /** The Activity that can show Google's consent and Picker screens (MainActivity): launches a resolution intent. */
 interface DriveResolutionHost {
@@ -94,6 +98,11 @@ internal suspend fun <A : Any> revokeGrant(account: A?, revoke: suspend (A) -> U
     if (account == null) return "LOCAL_ONLY"
     revoke(account)
     return "REVOKED"
+}
+
+/** [auth] whose Picker has already answered [ids]: `DriveInbox.importPicked` then records and fetches them as any pick. */
+internal fun alreadyPicked(auth: DriveAuth, ids: List<String>): DriveAuth = object : DriveAuth by auth {
+    override suspend fun pick(allowMultiple: Boolean, allowFolders: Boolean, mimeTypes: List<String>): List<String> = ids
 }
 
 /**
@@ -186,10 +195,33 @@ class AndroidDriveAuth(private val context: Context, private val activityRef: ()
         if (mimeTypes.isNotEmpty()) builder.addResourceParameter(ResourceParameter.PICKER_MIMETYPES, mimeTypes.joinToString(","))
         val r = authorizeInteractive(builder.build())
         requireDriveFile(r)
-        val ids = pickedIds { r.tokenResponseParams?.getString(it) }
+        val ids = idsIn(r)
         AppLog.event("drive.auth", "pick" to ids.size)
         return ids
     }
+
+    /**
+     * An answer nobody waits for any more: the process died behind Google's screen, or the wait timed out. The consent
+     * counts, and picked files go into [inbox] exactly as an awaited pick's do (P1-WR-08). Never throws.
+     */
+    suspend fun importLate(data: Intent, inbox: DriveInbox) {
+        val outcome = try {
+            val r = client.getAuthorizationResultFromIntent(data)
+            requireDriveFile(r)
+            val ids = idsIn(r)
+            if (ids.isNotEmpty()) inbox.importPicked(alreadyPicked(this, ids))
+            "OK ${ids.size}"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DriveAuthError) {
+            e.reason
+        } catch (e: Exception) { // also the user's Back or Cancel, which Play services reports as an ApiException
+            "FAILED " + e.javaClass.simpleName
+        }
+        AppLog.event("drive.auth", "late" to outcome)
+    }
+
+    private fun idsIn(r: AuthorizationResult): List<String> = pickedIds { r.tokenResponseParams?.getString(it) }
 
     private fun request(): AuthorizationRequest = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE))).build()
 
@@ -213,29 +245,47 @@ class AndroidDriveAuth(private val context: Context, private val activityRef: ()
         if (!first.hasResolution()) return first
         val pending = first.pendingIntent ?: throw DriveAuthError("no-resolution")
         val host = activityRef() as? DriveResolutionHost ?: throw DriveAuthError("no-activity")
-        val reply = CompletableDeferred<ActivityResult>()
-        waiting.getAndSet(reply)?.cancel()
-        try {
+        val result = awaitReply(RESOLUTION_TIMEOUT) {
             withContext(Dispatchers.Main) { host.launchDriveResolution(IntentSenderRequest.Builder(pending.intentSender).build()) }
-            val data = reply.await().data ?: throw DriveAuthError("cancelled")
-            return try {
-                client.getAuthorizationResultFromIntent(data)
-            } catch (e: ApiException) {
-                AppLog.event("drive.auth", "resolution" to "CANCELLED", "status" to e.statusCode)
-                throw DriveAuthError("cancelled")
-            }
-        } finally {
-            waiting.compareAndSet(reply, null)
+        }
+        val data = result.data ?: throw DriveAuthError("cancelled")
+        return try {
+            client.getAuthorizationResultFromIntent(data)
+        } catch (e: ApiException) {
+            AppLog.event("drive.auth", "resolution" to "CANCELLED", "status" to e.statusCode)
+            throw DriveAuthError("cancelled")
         }
     }
 
     companion object {
+        /** As long as the Plaud sign-in may take; the Picker can be browsed that long. */
+        private val RESOLUTION_TIMEOUT = 10.minutes
         private const val DISCONNECTED_BY_USER = "disconnectedByUser"
 
         private val waiting = AtomicReference<CompletableDeferred<ActivityResult>?>(null)
 
         /** MainActivity's result callback: completes the waiting resolution; false when nothing is waiting. */
         fun deliver(result: ActivityResult): Boolean = waiting.getAndSet(null)?.complete(result) == true
+
+        /** The activity that had Google's screen open is gone for good: the wait ends, so Drive can be asked again. */
+        fun abandon(): Boolean = waiting.getAndSet(null)?.completeExceptionally(DriveAuthError("cancelled")) == true
+
+        /**
+         * Runs [launch] and waits for [deliver] or [abandon], at most [timeout] (P1-WR-08): an answer that never comes
+         * must not block "Import from Drive" until the process dies. One that comes later still counts ([importLate]).
+         */
+        internal suspend fun awaitReply(timeout: Duration, launch: suspend () -> Unit): ActivityResult {
+            val reply = CompletableDeferred<ActivityResult>()
+            waiting.getAndSet(reply)?.cancel()
+            try {
+                launch()
+                withTimeoutOrNull(timeout) { reply.await() }?.let { return it }
+                if (waiting.compareAndSet(reply, null)) throw DriveAuthError("timed-out")
+                return reply.await() // it was taken for an answer in the same instant
+            } finally {
+                waiting.compareAndSet(reply, null)
+            }
+        }
     }
 }
 
