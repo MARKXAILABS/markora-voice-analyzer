@@ -223,6 +223,11 @@ class DesktopPlayer(
                 val played = written - (out?.queuedFrames() ?: 0)
                 return (anchor + (played * streamSpeed).toLong()).coerceIn(0, dec.totalFrames)
             }
+            fun publishPosition() = lock.withLock {
+                if (gen == generation && seekTarget == null && _state.value.status == PlayerStatus.PLAYING) {
+                    _state.update { it.copy(positionMs = frameNow() * 1000 / dec.sampleRate) }
+                }
+            }
             while (true) {
                 var seek: Long?
                 var want: Float
@@ -266,6 +271,7 @@ class DesktopPlayer(
                 if (p == null) {
                     if (!chunks.hasNext()) {
                         if (o.queuedFrames() > 0) {
+                            publishPosition() // the last half second is still being heard
                             Thread.sleep(IDLE_MS)
                             continue
                         }
@@ -285,11 +291,7 @@ class DesktopPlayer(
                 pendingOff += n
                 written += n
                 if (pendingOff == frames) pending = null
-                lock.withLock {
-                    if (gen == generation && seekTarget == null && _state.value.status == PlayerStatus.PLAYING) {
-                        _state.update { it.copy(positionMs = frameNow() * 1000 / dec.sampleRate) }
-                    }
-                }
+                publishPosition()
                 if (n == 0) Thread.sleep(IDLE_MS)
             }
         } catch (e: InterruptedException) {

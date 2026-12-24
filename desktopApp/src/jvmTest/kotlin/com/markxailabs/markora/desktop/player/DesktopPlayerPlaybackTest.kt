@@ -117,6 +117,24 @@ class DesktopPlayerPlaybackTest {
         assertEquals(1, out.closes())
     }
 
+    /** ENDED waits for the queued tail to be heard, and the position keeps moving while it plays out. */
+    @Test
+    fun endedOnlyAfterTheQueuedTailIsPlayed() {
+        val out = BoundedOutput(capacity = 100_000)
+        play(RampDecoder(4_000), out) { p -> // 500 ms, all of it queued at once
+            p.play()
+            await("everything queued") { out.taken().size == 4_000 }
+            Thread.sleep(50)
+            assertEquals(PlayerStatus.PLAYING, p.state.value.status, "ended with the whole file still queued")
+            assertEquals(0L, p.state.value.positionMs, "nothing has been heard yet")
+            out.drain(2_000)
+            await("the position follows what was heard") { p.state.value.positionMs == 250L }
+            assertEquals(PlayerStatus.PLAYING, p.state.value.status)
+            out.drain(2_000)
+            assertEquals(500L, p.reach(PlayerStatus.ENDED).positionMs)
+        }
+    }
+
     @Test
     fun pauseStopsTheLineAndResumeContinuesWithoutALostSample() {
         val out = BoundedOutput(capacity = 700)
