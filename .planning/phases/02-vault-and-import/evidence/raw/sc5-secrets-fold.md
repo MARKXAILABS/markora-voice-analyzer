@@ -101,3 +101,15 @@ secretstore.v1
 ```
 exit=0
 
+### SC-5 secret shapes Fold
+- utc: 2026-12-24T07:32:41Z
+- git: fa6d6ac-dirty
+
+$ tools/secret-shape-count.sh log=/var/folders/w0/58c0yl4n0m1_s59x2xwgm1180000gn/T/mk-fold-logs app=/var/folders/w0/58c0yl4n0m1_s59x2xwgm1180000gn/T/mk-fold-data
+
+```text
+SECRETS log files=3 hits=0
+SECRETS app files=17 hits=0
+```
+exit=0
+
