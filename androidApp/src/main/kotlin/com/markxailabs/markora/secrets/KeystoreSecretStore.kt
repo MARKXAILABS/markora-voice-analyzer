@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -17,6 +18,8 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.KeyStoreException
+import java.security.ProviderException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey as JceKey
@@ -28,9 +31,10 @@ import javax.crypto.spec.GCMParameterSpec
  * ciphertext), with the entry name bound as AAD so two entries' ciphertexts cannot be swapped. The file is
  * replaced only through [AtomicFile] (`startWrite`/`finishWrite`); removing an entry rewrites the map without it.
  *
- * Reads: no file or no entry → Missing; an unreadable map, an entry that fails to decrypt, or an entry whose
- * Keystore key is gone → Corrupt; a Keystore that cannot be opened → Unavailable. [alias] and [fileName] are
- * parameters only so device tests run on their own key and file, never the production ones.
+ * Reads: no file or no entry → Missing; an unreadable map, an entry that is malformed or fails its GCM tag, or an
+ * entry whose Keystore key is gone → Corrupt; a Keystore that cannot be opened or does not answer, twice
+ * ([readFromKeystore]) → Unavailable. [alias] and [fileName] are parameters only so device tests run on their own
+ * key and file, never the production ones.
  */
 class KeystoreSecretStore(
     context: Context,
@@ -49,13 +53,11 @@ class KeystoreSecretStore(
             is MapRead.Ok -> m.map
         }
         val blob = map.optString(key.name, "").ifEmpty { return@io SecretRead.Missing }
-        val keystore = openKeystore() ?: return@io SecretRead.Unavailable
-        val secretKey = try {
-            keystore.getKey(alias, null) as? JceKey
-        } catch (e: GeneralSecurityException) {
-            null // an unrecoverable key reads like a missing one: the entry can never be decrypted
-        } ?: return@io SecretRead.Corrupt
-        decrypt(secretKey, key, blob)?.let { SecretRead.Present(Secret(it)) } ?: SecretRead.Corrupt
+        readFromKeystore {
+            val keystore = openKeystore() ?: return@readFromKeystore SecretRead.Unavailable
+            val secretKey = keystore.getKey(alias, null) as? JceKey ?: return@readFromKeystore SecretRead.Corrupt
+            decrypt(secretKey, key, blob)?.let { SecretRead.Present(Secret(it)) } ?: SecretRead.Corrupt
+        }
     }
 
     override suspend fun put(key: SecretKey, value: String) = io {
@@ -136,21 +138,18 @@ class KeystoreSecretStore(
         return Base64.encodeToString(iv + ct, Base64.NO_WRAP)
     }
 
-    /** Null on any failure (bad base64, short blob, wrong AAD, flipped byte): the caller reads Corrupt. */
-    private fun decrypt(secretKey: JceKey, key: SecretKey, blob: String): String? = try {
-        val bytes = Base64.decode(blob, Base64.NO_WRAP)
-        if (bytes.size <= IV_BYTES) {
-            null
-        } else {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(TAG_BITS, bytes, 0, IV_BYTES))
-            cipher.updateAAD(key.name.toByteArray(Charsets.UTF_8))
-            String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
+    /** Null when the entry itself is bad (bad base64, short blob); a refused decryption is thrown ([readFromKeystore]). */
+    private fun decrypt(secretKey: JceKey, key: SecretKey, blob: String): String? {
+        val bytes = try {
+            Base64.decode(blob, Base64.NO_WRAP)
+        } catch (e: IllegalArgumentException) {
+            return null
         }
-    } catch (e: IllegalArgumentException) {
-        null
-    } catch (e: GeneralSecurityException) {
-        null
+        if (bytes.size < IV_BYTES + TAG_BITS / 8) return null
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(TAG_BITS, bytes, 0, IV_BYTES))
+        cipher.updateAAD(key.name.toByteArray(Charsets.UTF_8))
+        return String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
     }
 
     companion object {
@@ -164,4 +163,28 @@ class KeystoreSecretStore(
         private const val IV_BYTES = 12
         private const val TAG_BITS = 128
     }
+}
+
+/**
+ * One read of an entry, tried again once after [retryAfterMs] when the Keystore did not answer (P1-WR-11). Corrupt makes
+ * the app ask the user to reconnect, so it is only for what can never be read again: [attempt] returns it for a missing
+ * key or a malformed entry, and a wrong GCM tag means it here. Any other failure of the Keystore, its unchecked
+ * [ProviderException] included, says nothing about the entry: Unavailable.
+ */
+// ponytail: a Keystore key that is itself damaged also reads Unavailable, for good; android.security.KeyStoreException's
+// numericErrorCode (API 33) tells the two apart if that is ever seen.
+internal suspend fun readFromKeystore(retryAfterMs: Long = 200, attempt: () -> SecretRead): SecretRead {
+    fun once(): SecretRead = try {
+        attempt()
+    } catch (e: AEADBadTagException) {
+        SecretRead.Corrupt
+    } catch (e: GeneralSecurityException) {
+        SecretRead.Unavailable
+    } catch (e: ProviderException) {
+        SecretRead.Unavailable
+    }
+    val first = once()
+    if (first != SecretRead.Unavailable) return first
+    delay(retryAfterMs)
+    return once()
 }
