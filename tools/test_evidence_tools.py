@@ -76,6 +76,19 @@ def case_block_absent(shell):
         fail("block_absent", f"missing file: rc={p.returncode}")
 
 
+def case_block_cut_off_does_not_borrow(shell):
+    d = fresh("cutoff")
+    f = os.path.join(d, "ev.md")
+    cut = "### a\n- utc: 2026-12-05T00:00:00Z\n- git: abc1234\n\n$ cmd\n\n```text\npartial\n"
+    write(f, cut + block("b", ["b-1"], 0))
+    p = run(shell, BLOCK, f, "a")
+    if p.returncode != 1 or p.stdout:
+        fail("block_cut_off", f"claim a: rc={p.returncode} out={p.stdout!r}")
+    p = run(shell, BLOCK, f, "b")
+    if p.returncode != 0 or p.stdout != "b-1\nEXIT=0\n":
+        fail("block_cut_off", f"claim b: rc={p.returncode} out={p.stdout!r}")
+
+
 def case_block_claims_not_mixed(shell):
     d = fresh("mixed")
     f = os.path.join(d, "ev.md")
@@ -207,6 +220,7 @@ def case_evidence_roundtrip(shell):
 CASES = [
     ("block_last_wins", case_block_last_wins),
     ("block_absent", case_block_absent),
+    ("block_cut_off_does_not_borrow", case_block_cut_off_does_not_borrow),
     ("block_claims_not_mixed", case_block_claims_not_mixed),
     ("count_clean", case_count_clean),
     ("count_hit", case_count_hit),

@@ -18,7 +18,8 @@ fi
 # The claim goes through ENVIRON (not -v) so backslashes stay literal, and is compared with ==, never as a regex.
 # A block: "### <claim>" heading, a ```text fence, the output, the closing ``` fence, then exit=<n>. The fence is
 # only closed by a ``` line directly followed by exit=<n>, so an output line that is itself ``` (or "### …")
-# stays output. Outside a fence any "### " heading ends the current block.
+# stays output, unless that "### …" line is followed by evidence.sh's "- utc: " header (a cut-off block).
+# Outside a fence any "### " heading ends the current block.
 status=0
 CLAIM=$2 awk '
   BEGIN { want = "### " ENVIRON["CLAIM"]; mine = 0; fence = 0; n = 0; found = 0 }
@@ -31,6 +32,12 @@ CLAIM=$2 awk '
         found = 1
       }
       fence = 0; mine = 0; n = 0
+      next
+    }
+    # A block cut off before its closing fence must not run on into the next one: a "### " line followed by
+    # the "- utc: " header line evidence.sh writes starts a new block and drops the open one.
+    if ($0 ~ /^- utc: / && n > 0 && substr(buf[n - 1], 1, 4) == "### ") {
+      mine = (buf[n - 1] == want); fence = 0; n = 0
       next
     }
     buf[n++] = $0
