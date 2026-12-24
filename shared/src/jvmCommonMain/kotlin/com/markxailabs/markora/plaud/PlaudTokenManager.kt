@@ -12,11 +12,13 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Parameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -92,8 +94,14 @@ class PlaudTokenManager(
         return g
     }
 
-    /** Called with the lock held. */
-    private suspend fun refreshLocked(g: PlaudGrant): String {
+    /**
+     * Called with the lock held. Plaud spends the old refresh token when it answers, so once the request is out the
+     * new pair must reach the store even when the caller is cancelled (the Android worker's 9 minutes, Quit): the
+     * HTTP client's timeouts bound the wait.
+     */
+    private suspend fun refreshLocked(g: PlaudGrant): String = withContext(NonCancellable) { rotate(g) }
+
+    private suspend fun rotate(g: PlaudGrant): String {
         val form = listOf(
             "grant_type" to "refresh_token",
             "refresh_token" to g.refreshToken,

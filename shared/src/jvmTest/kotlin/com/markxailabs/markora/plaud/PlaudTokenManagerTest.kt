@@ -19,11 +19,14 @@ import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncOutcome
 import io.ktor.http.Url
 import io.ktor.http.parseQueryString
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
@@ -225,6 +228,33 @@ class PlaudTokenManagerTest {
         assertEquals(2, v.refreshCalls().size, "exactly one retry")
         assertEquals(before, v.rawGrant())
         assertIs<PlaudAuthState.Connected>(v.tokens.state.value)
+    }
+
+    /**
+     * P3-WR-04: the caller is cancelled (the Android worker's 9 minutes) after Plaud rotated and before the reply is
+     * stored. The new pair is kept, so the next refresh is not a replay that costs the user the sign-in.
+     */
+    @Test
+    fun cancelledRefreshKeepsTheRotatedToken() = runBlocking<Unit> {
+        val w = World()
+        w.connect()
+        val g1 = w.grant()
+        val reply = CompletableDeferred<Unit>()
+        w.plaud.auth.holdRefreshReply = reply
+        val worker = async(Dispatchers.Default) { w.tokens.refreshAfter401(g1.accessToken) }
+        withTimeout(5_000) { while (w.plaud.auth.events.count { it.startsWith("token-issued:") } < 2) delay(5) }
+
+        worker.cancel()
+        reply.complete(Unit)
+        worker.join()
+        assertTrue(worker.isCancelled, "control: the caller really was cancelled")
+        w.plaud.auth.holdRefreshReply = null
+
+        assertNotEquals(g1.refreshToken, w.grant().refreshToken, "the rotated refresh token is stored")
+        w.clock.now += FakePlaudAuth.REUSE_WINDOW_MS + 1_000
+        w.tokens.refreshAfter401(w.grant().accessToken)
+        assertEquals(0, w.plaud.auth.replayDetections)
+        assertIs<PlaudAuthState.Connected>(w.tokens.state.value)
     }
 
     @Test

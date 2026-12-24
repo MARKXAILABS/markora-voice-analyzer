@@ -12,6 +12,7 @@ import io.ktor.http.Url
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -393,6 +394,9 @@ class FakePlaudAuth {
     /** The next N successful refresh replies are lost after the server committed them (IOException). */
     @Volatile var dropRefreshResponses = 0
 
+    /** Refresh replies wait for it after the server committed the rotation (a slow reply). */
+    @Volatile var holdRefreshReply: CompletableDeferred<Unit>? = null
+
     /** The next `/token` request is answered with this status (429 carries `Retry-After: 7`). One shot. */
     @Volatile var nextTokenStatus: Int? = null
     @Volatile var accessTtlSec: Long? = 3600
@@ -534,6 +538,7 @@ class FakePlaudAuth {
             fam.reuseLeft = 1
             mint(fam)
         }
+        holdRefreshReply?.await()
         return deliver(fam)
     }
 
