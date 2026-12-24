@@ -212,6 +212,25 @@ class AdaptiveShellUiTest {
         assertEquals(listOf("seekTo(4000)", "skipBy(-15000)"), moves())
     }
 
+    /** P3-WR-20: Settings is a look elsewhere, not a stop: one player for the shell, still playing on the way back. */
+    @Test
+    fun openingSettingsKeepsThePlayerAndItsPlace() = shellTest(1000, 800) { w ->
+        onNode(rowMatcher).performClick()
+        onNodeWithContentDescription("Play").performClick()
+        val player = w.platform.players.single()
+        waitUntil(timeoutMillis = 5_000) { player.loads.size == 1 }
+        player.state.value = PlayerState(PlayerStatus.PLAYING, 2_000, 5_006, 1.0f, null)
+        waitForIdle()
+        navItem("Settings").performClick()
+        waitForIdle()
+        assertTrue("close" !in player.calls, "opening Settings closed the player")
+        navItem("Library").performClick()
+        waitForIdle()
+        assertEquals(1, w.platform.players.size, "a second player was made")
+        onNodeWithContentDescription("Pause").performClick()
+        assertEquals("pause", player.calls.last())
+    }
+
     /** SELECTED language on the destinations: filled glyph (+ weight 600) on the current one only. */
     @Test
     fun navLabelsAndFilledGlyphOnTheSelectedDestination() {

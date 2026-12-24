@@ -692,6 +692,28 @@ class AppGraphE2ETest {
     }
 
     /** C-01: exactly one `FACT PLAY started` per load, once the player first reports PLAYING past 0. */
+    /** P4-WR-02: Play on a file that vanished since the last check marks it lost instead of playing nothing. */
+    @Test
+    fun playOnAVanishedFileMarksItLost() {
+        val w = world()
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            eventually("row Safe") { w.graph.library.rows.value.singleOrNull()?.vaultState == VaultState.SAFE }
+            val id = w.graph.library.rows.value.single().id
+            val probe = FakePlayer()
+            w.graph.library.play(id, probe)
+            eventually("path known") { probe.loads.isNotEmpty() }
+            w.net.s3.hold = CompletableDeferred() // the re-download must not put the file back before the check below
+            Files.delete(java.nio.file.Paths.get(probe.loads.first()))
+            val player = FakePlayer(PlayerState(PlayerStatus.ERROR, 0, null, 1.0f, com.markxailabs.markora.player.PlayerError.FILE_MISSING))
+            w.graph.library.play(id, player)
+            eventually("row no longer Safe") { w.graph.library.rows.value.single().vaultState != VaultState.SAFE }
+            assertTrue("play" !in player.calls, "play() was called on a missing file")
+        } finally {
+            w.close()
+        }
+    }
+
     @Test
     fun playFactEmitted() {
         val w = world()

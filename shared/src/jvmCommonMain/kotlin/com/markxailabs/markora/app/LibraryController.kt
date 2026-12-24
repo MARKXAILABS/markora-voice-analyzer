@@ -23,10 +23,12 @@ import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.LibraryView
 import com.markxailabs.markora.library.StateFilter
 import com.markxailabs.markora.player.Player
+import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncFailure
 import com.markxailabs.markora.sync.SyncOutcome
+import com.markxailabs.markora.ui.detail.FileDetails
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.LibraryEmpty
 import com.markxailabs.markora.ui.library.RecordingRowModel
@@ -266,8 +268,8 @@ class LibraryController(
             val dao = db.folderDao()
             if (dao.liveUserNamed(n, null) != null) return@saving FolderResult.DuplicateName
             val id = Ids.newV7()
-            dao.insertUser(id, n, hlc(), clock.nowMs())
-            FolderResult.Ok(id)
+            // The check above is for the copy; this one, in the insert's own transaction, decides (P4-WR-03).
+            if (dao.insertUser(id, n, hlc(), clock.nowMs()) == -1L) FolderResult.DuplicateName else FolderResult.Ok(id)
         }
     }
 
@@ -279,7 +281,7 @@ class LibraryController(
         if (f == null || f.sourceKind != "USER" || f.deletedAtMs != null) return@saving FolderResult.NotEditable
         if (n.isEmpty()) return@saving FolderResult.EmptyName
         if (dao.liveUserNamed(n, id) != null) return@saving FolderResult.DuplicateName
-        if (n != f.name) dao.rename(id, n, hlc())
+        if (n != f.name && dao.rename(id, n, hlc()) == 0) return@saving FolderResult.DuplicateName
         FolderResult.Ok(id)
     }
 
@@ -376,10 +378,21 @@ class LibraryController(
         playWatch?.cancel()
         playWatch = scope.launch {
             player.load(vault.pathFor(sha, ext).toString(), row.blobDurationMs ?: row.durationMs)
+            if (player.state.value.error == PlayerError.FILE_MISSING) {
+                vault.startupCheck(db) // the file went after the last check: marked lost, its Plaud download queued again (P4-WR-02)
+                wake(WakeReason.SYNC_NOW)
+                return@launch
+            }
             player.play()
             player.state.first { it.status == PlayerStatus.PLAYING && it.positionMs > 0 }
             AppLog.fact("PLAY started", "source=$source ext=$ext")
         }
+    }
+
+    /** "Show file details": the stored file's facts, never its path or name; null when no file is here. */
+    suspend fun fileDetails(id: String): FileDetails? {
+        val sha = db.recordingDao().getById(id)?.audioSha256 ?: return null
+        return db.audioBlobDao().get(sha)?.takeIf { it.localLostAtMs == null }?.let { FileDetails(it.ext, it.sizeBytes, it.sha256) }
     }
 
     internal fun raiseAlert(alert: AppAlert) {

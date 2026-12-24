@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -129,6 +130,16 @@ fun AdaptiveShell(
     val onSettings = entry?.destination?.hasRoute<SettingsRoute>() == true
     val twoPane = isTwoPane(windowAdaptiveInfo)
 
+    // Above the NavHost: a destination leaves composition when another opens, and Settings must not stop playback (P3-WR-20).
+    val player = remember { newPlayer() }
+    DisposableEffect(player) { onDispose { player.close() } }
+    // The last speed survives a restart (UI-SPEC assumption 12); both engines keep it across loads.
+    LaunchedEffect(player) {
+        val saved = library.playbackSpeed.value
+        if (player.state.value.speed != saved) player.setSpeed(saved)
+    }
+    val loadedId = remember { mutableStateOf<String?>(null) }
+
     fun goTo(route: Any) = nav.navigate(route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
@@ -156,11 +167,11 @@ fun AdaptiveShell(
             layoutType = if (twoPane) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
         ) {
             NavHost(nav, startDestination = LibraryRoute) {
-                composable<LibraryRoute> { LibraryPanes(library, settings, newPlayer, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
+                composable<LibraryRoute> { LibraryPanes(library, settings, player, loadedId, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
                 composable<RecordingRoute> { e ->
                     val id = e.toRoute<RecordingRoute>().id
                     LaunchedEffect(id) { library.select(id) }
-                    LibraryPanes(library, settings, newPlayer, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
+                    LibraryPanes(library, settings, player, loadedId, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
                 }
                 composable<SettingsRoute> {
                     val state by settings.state.collectAsState()
@@ -180,7 +191,8 @@ private fun NavGlyph(g: androidx.compose.ui.graphics.vector.ImageVector) =
 private fun LibraryPanes(
     library: LibraryController,
     settings: SettingsController,
-    newPlayer: () -> Player,
+    player: Player,
+    loaded: MutableState<String?>,
     onImportRequest: () -> Unit,
     info: WindowAdaptiveInfo,
     onShowSyncDetails: () -> Unit,
@@ -212,15 +224,8 @@ private fun LibraryPanes(
         is FolderFilter.Id -> folders.firstOrNull { it.id == f.id }?.name ?: "All recordings"
     }
 
-    val player = remember { newPlayer() }
-    DisposableEffect(player) { onDispose { player.close() } }
-    // The last speed survives a restart (UI-SPEC assumption 12); both engines keep it across loads.
-    LaunchedEffect(player) {
-        val saved = library.playbackSpeed.value
-        if (player.state.value.speed != saved) player.setSpeed(saved)
-    }
     val playerState by player.state.collectAsState()
-    var loadedId by remember { mutableStateOf<String?>(null) }
+    var loadedId by loaded
     // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
     val shown = if (selected != null && selected.id == loadedId) {
         playerState
@@ -343,6 +348,7 @@ private fun LibraryPanes(
                             onUseOriginalTitle = { selected?.id?.let { library.useOriginalTitle(it) } },
                             onMove = { folder -> selected?.id?.let { library.moveRecording(it, folder) } },
                             onAddFolder = library::createFolder,
+                            onFileDetails = selected?.id?.let { id -> { library.fileDetails(id) } },
                         ),
                         onBack = if (twoPane) null else ({ library.select(null) }),
                         folders = folders,
