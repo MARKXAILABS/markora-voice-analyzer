@@ -9,15 +9,17 @@ import kotlin.system.exitProcess
 /**
  * `:desktopApp:audioCheck -Pfile=<path>`, also run inside the packaged runtime (D-21 spike gate, D-32).
  * Prints one line, numbers and enum words only, never the file name (T-12):
- * `AUDIOCHECK ext=<ext> path=<CONCENTUS_OPUS|AUDIOTOOLBOX> durationMs=<n> decodedMs=<n> seeks=<n> maxSeekErrMs=<n> maxSeekMs=<n> ok=<true|false>`.
+ * `AUDIOCHECK ext=<ext> path=<CONCENTUS_OPUS|AUDIOTOOLBOX|n/a> durationMs=<n> decodedMs=<n> seeks=<n> maxSeekErrMs=<n> maxSeekMs=<n> ok=<true|false>`.
  * No external tool is called: the reference for each seek is this decoder's own full decode.
  */
 fun main(args: Array<String>) {
     require(args.size == 1) { "usage: AudioCheck <file>" }
     val path = Paths.get(args[0])
-    val ext = path.fileName.toString().substringAfterLast('.', "").lowercase()
+    // Only a known extension is printed: in "Call with Dr. Example" the text after the dot is part of the name.
+    val ext = path.fileName.toString().substringAfterLast('.', "").lowercase().takeIf { it in DesktopPlayer.SUPPORTED_EXTS } ?: "other"
     val r = runCatching { AudioCheck.run(path) }.getOrElse {
-        println("AUDIOCHECK ext=$ext path=${decodePathFor(path)} durationMs=n/a decodedMs=n/a seeks=0 maxSeekErrMs=n/a maxSeekMs=n/a ok=false")
+        val route = runCatching { decodePathFor(path).name }.getOrDefault("n/a") // reads an Ogg file: it can be what failed
+        println("AUDIOCHECK ext=$ext path=$route durationMs=n/a decodedMs=n/a seeks=0 maxSeekErrMs=n/a maxSeekMs=n/a ok=false")
         System.err.println("decode failed: ${it.javaClass.simpleName} ${(it as? DecodeException)?.message ?: ""}")
         exitProcess(1)
     }
