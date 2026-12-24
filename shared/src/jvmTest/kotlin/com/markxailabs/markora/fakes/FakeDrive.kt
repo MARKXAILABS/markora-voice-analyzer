@@ -11,6 +11,7 @@ import io.ktor.http.Url
 import io.ktor.http.headersOf
 import io.ktor.http.parseQueryString
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,6 +62,18 @@ class FakeDrive(
 
     /** Media (`alt=media`) requests left to fail with a 500 before serving again (02-17 network fault). */
     val mediaFailures = AtomicInteger()
+
+    /** P5-WR-10, one-shot: the next media body breaks (the connection is reset) after N bytes. */
+    @Volatile var mediaBreakAt: Int? = null
+
+    /** P5-WR-10, one-shot: the next media body just ends after N bytes, although its headers declare the whole size. */
+    @Volatile var mediaCutAt: Int? = null
+
+    /** P5-WR-10: media requests wait for it before their first byte (an app killed while it fetches). */
+    @Volatile var mediaHold: CompletableDeferred<Unit>? = null
+
+    /** P5-WR-10: metadata requests left to fail with a 500 before serving again. */
+    val metaFailures = AtomicInteger()
     var issueAccess: (Int) -> String = { "at_drive_$it" }
     var issueRefresh: (Int) -> String = { "rt_drive_$it" }
 
@@ -147,7 +160,7 @@ class FakeDrive(
         put("token_type", "Bearer")
     }.toString()
 
-    private fun MockRequestHandleScope.api(r: FakeNet.Request): HttpResponseData {
+    private suspend fun MockRequestHandleScope.api(r: FakeNet.Request): HttpResponseData {
         val auth = r.headers.entries.firstOrNull { it.key.equals(HttpHeaders.Authorization, true) }?.value?.singleOrNull()
         if (auth == null || auth.removePrefix("Bearer ") !in liveAccess) return respond("", HttpStatusCode.Unauthorized)
         val q = parseQueryString(r.query)
@@ -164,8 +177,13 @@ class FakeDrive(
                 if (q["alt"] == "media") {
                     if (mediaFailures.getAndUpdate { maxOf(0, it - 1) } > 0) return respond("", HttpStatusCode.InternalServerError)
                     val bytes = f.bytes ?: return respond("", HttpStatusCode.Forbidden)
-                    respond(ByteReadChannel(bytes), HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, bytes.size.toString()))
+                    mediaHold?.await()
+                    val body = mediaBreakAt?.let { at -> brokenBody(bytes, at) { true } } ?: ByteReadChannel(bytes.copyOf(mediaCutAt ?: bytes.size))
+                    mediaBreakAt = null
+                    mediaCutAt = null
+                    respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, bytes.size.toString()))
                 } else {
+                    if (metaFailures.getAndUpdate { maxOf(0, it - 1) } > 0) return respond("", HttpStatusCode.InternalServerError)
                     json(meta(f).toString())
                 }
             }

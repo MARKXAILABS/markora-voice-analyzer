@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -407,6 +408,81 @@ class DriveInboxTest {
         assertEquals(6, media().size, "no third download")
         assertEquals(3, quarantined().size, "one kept copy per damaged file, the retry's identical one adds none")
     }
+
+    // ---- P5-WR-10: a picked file is never listed again, so no interruption may settle or lose it ----
+
+    private suspend fun World.pick(id: String, file: String) {
+        drive.addFile(id, file, listOf("anywhere"), fixture(file))
+        drive.pickedIds = listOf(id)
+    }
+
+    private suspend fun World.assertNothingLeftBehind() {
+        assertEquals(0, recordings())
+        assertEquals(emptyList(), quarantined(), "an interrupted copy is not evidence of a bad file")
+        assertEquals(emptyList(), dataDir.resolve("vault/staging").listDirectoryEntries(), "no half copy takes up space")
+    }
+
+    private suspend fun World.assertNextWakeImports(id: String, file: String) {
+        assertEquals(InboxRunResult(1, 0, 0, 0), inbox.retryPending())
+        val row = assertNotNull(dao.byId(id))
+        assertEquals(DriveInboxState.IMPORTED.name to null, row.state to row.reason)
+        assertEquals(sha256(fixture(file)), db.recordingDao().getById(row.recordingId!!)?.audioSha256, "the whole file")
+        assertEquals(InboxRunResult(0, 0, 0, 0), inbox.retryPending(), "settled")
+    }
+
+    @Test
+    fun aDownloadThatBreaksMidBodyIsRetried() = world {
+        pick("pk1", "cbr.mp3")
+        drive.mediaBreakAt = fixture("cbr.mp3").size / 2
+        assertEquals(InboxRunResult(0, 0, 1, 0), inbox.importPicked(auth))
+        assertEquals(DriveInboxState.NEEDS_ATTENTION.name to DriveInbox.NETWORK, dao.byId("pk1")!!.let { it.state to it.reason })
+        assertNothingLeftBehind()
+        assertNextWakeImports("pk1", "cbr.mp3")
+    }
+
+    /** A body that ends early with no error looks like a file of the wrong size: refused, but tried again. */
+    @Test
+    fun aDownloadThatEndsEarlyIsRetried() = world {
+        pick("pk1", "cbr.mp3")
+        drive.mediaCutAt = fixture("cbr.mp3").size / 2
+        assertEquals(InboxRunResult(0, 1, 0, 0), inbox.importPicked(auth))
+        assertEquals("SIZE_MISMATCH", dao.byId("pk1")?.reason)
+        assertEquals(0, recordings(), "half a file is never a recording")
+        assertNextWakeImports("pk1", "cbr.mp3")
+    }
+
+    /** Killed while the file is being fetched: the row stays FETCHING, and the restarted app fetches it again. */
+    @Test
+    fun aPickKilledWhileFetchingIsRetried() = world {
+        pick("pk1", "cbr.mp3")
+        drive.mediaHold = CompletableDeferred()
+        coroutineScope {
+            val pick = launch(Dispatchers.Default) { inbox.importPicked(auth) }
+            withTimeout(5_000) { while (media().isEmpty()) delay(5) }
+            pick.cancelAndJoin()
+        }
+        assertEquals(DriveInboxState.FETCHING.name, dao.byId("pk1")?.state)
+        assertEquals(0, recordings())
+        drive.mediaHold = null
+        val restarted = DriveInbox(client, importer, dao, clock)
+        assertEquals(InboxRunResult(1, 0, 0, 0), restarted.retryPending())
+        assertEquals(DriveInboxState.IMPORTED.name, dao.byId("pk1")?.state)
+        assertEquals(1, recordings())
+    }
+
+    /** Drive fails on the file's details, twice: the pick waits, and nothing is downloaded until they can be read. */
+    @Test
+    fun aPickWhoseMetadataFailsIsRetried() = world {
+        pick("pk1", "cbr.mp3")
+        drive.metaFailures.set(2)
+        assertEquals(InboxRunResult(0, 0, 1, 0), inbox.importPicked(auth))
+        assertEquals(DriveInboxState.NEEDS_ATTENTION.name to DriveInbox.NETWORK, dao.byId("pk1")!!.let { it.state to it.reason })
+        assertEquals(InboxRunResult(0, 0, 1, 0), inbox.retryPending())
+        assertEquals(0, media().size)
+        assertNextWakeImports("pk1", "cbr.mp3")
+    }
+
+    private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).toHexString()
 
     private fun md5(b: ByteArray) = MessageDigest.getInstance("MD5").digest(b).toHexString()
 
