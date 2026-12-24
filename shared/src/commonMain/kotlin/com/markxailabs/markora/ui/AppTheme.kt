@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -154,6 +155,7 @@ fun QuietButton(
     glyph: ImageVector? = null,
     destructive: Boolean = false,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
 ) {
     val c = MaterialTheme.colorScheme
     OutlinedButton(
@@ -161,6 +163,7 @@ fun QuietButton(
         modifier = modifier,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) c.error else c.onSurface),
         border = BorderStroke(1.dp, c.outline),
+        contentPadding = contentPadding,
     ) {
         if (glyph != null) {
             Icon(glyph, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))

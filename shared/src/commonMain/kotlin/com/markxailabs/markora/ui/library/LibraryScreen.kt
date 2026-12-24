@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -227,7 +228,9 @@ fun LibraryScreen(
     }
 
     // The bar collapses Filters by the pane's own width, not the window class: a two-pane list pane
-    // (Fold inner screen, 334dp) is narrower than a compact window and squeezed the title to nothing.
+    // (Fold inner screen, 334dp) is narrower than a compact window and squeezed the title to nothing. There
+    // Import is its word alone and the two labelled buttons take M3's extra-small padding, so the title keeps room
+    // next to the calendar and an active filter count.
     BoxWithConstraints(modifier) {
     val narrowBar = compact || maxWidth < NARROW_BAR
     Scaffold(
@@ -254,7 +257,12 @@ fun LibraryScreen(
                         }
                     }
                     Spacer(Modifier.size(Space.sm))
-                    QuietButton(onClick = actions.onImport, label = "Import", glyph = Glyphs.FileOpen)
+                    QuietButton(
+                        onClick = actions.onImport,
+                        label = "Import",
+                        glyph = Glyphs.FileOpen.takeUnless { narrowBar },
+                        contentPadding = if (narrowBar) ButtonDefaults.ExtraSmallContentPadding else ButtonDefaults.ContentPadding,
+                    )
                     Spacer(Modifier.size(Space.sm))
                 },
             )
@@ -334,6 +342,7 @@ private fun FiltersButton(count: Int, compact: Boolean, onClick: () -> Unit) {
             label = "· $count",
             glyph = Glyphs.FilterList,
             modifier = Modifier.semantics { contentDescription = full },
+            contentPadding = ButtonDefaults.ExtraSmallContentPadding,
         )
         else -> TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
