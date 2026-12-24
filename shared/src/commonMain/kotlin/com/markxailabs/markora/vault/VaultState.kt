@@ -7,9 +7,11 @@ enum class VaultState {
 
 /**
  * Derives the badge state from the row's columns (C-04). Strings, not DB enums, so commonMain UI has no
- * Room dependency; job values are the C-05 names. First match wins, in the UI-SPEC order:
- * Damaged → Missing → Needs attention → Paused → Downloading → Verifying → Waiting for Plaud → Waiting
- * → Can't play here → Safe. A `DONE` or unknown job state counts as no job.
+ * Room dependency; job values are the C-05 names. The stored file decides first (T-03): present and verified is
+ * Safe (or Can't play here) whatever its download job says, because audio that came back another way (imported
+ * again, or downloaded by a twin) leaves the old failed job behind and nothing requeues it. Otherwise first match
+ * wins, in the UI-SPEC order: Damaged → Missing → Needs attention → Paused → Downloading → Verifying → Waiting for
+ * Plaud → Waiting. A `DONE` or unknown job state counts as no job.
  */
 fun deriveVaultState(
     audioSha256: String?,
@@ -21,16 +23,16 @@ fun deriveVaultState(
 ): VaultState {
     val stored = audioSha256 != null
     return when {
+        stored && localLostAtMs == null ->
+            if (decodeStatus == "UNPLAYABLE_HERE") VaultState.CANT_PLAY_HERE else VaultState.SAFE
         jobState == "FAILED" && jobErrorKind == "VERIFY_FAILED" -> VaultState.DAMAGED
-        stored && localLostAtMs != null -> VaultState.MISSING
+        stored -> VaultState.MISSING
         jobState == "FAILED" -> VaultState.NEEDS_ATTENTION
         jobState == "BLOCKED" -> VaultState.PAUSED
         // RESOLVING (URL fetch) and an unset phase read as Downloading; COMMITTING is still pre-safe checking.
         jobState == "RUNNING" && jobPhase != "VERIFYING" && jobPhase != "COMMITTING" -> VaultState.DOWNLOADING
         jobState == "RUNNING" -> VaultState.VERIFYING
         jobState == "WAITING_REMOTE" -> VaultState.WAITING_FOR_PLAUD
-        jobState == "QUEUED" || !stored -> VaultState.WAITING
-        decodeStatus == "UNPLAYABLE_HERE" -> VaultState.CANT_PLAY_HERE
-        else -> VaultState.SAFE
+        else -> VaultState.WAITING
     }
 }

@@ -44,6 +44,15 @@ class VaultStateTest {
         assertEquals(VaultState.SAFE, derive(sha = sha, decode = "PLAYABLE", job = "DONE"))
     }
 
+    /** P4-WR-01: the audio came back another way (imported again, or by a twin); its old job stays as it ended. */
+    @Test fun storedAndPresentIsSafeWhateverItsOldJobSays() {
+        for (job in listOf("FAILED", "BLOCKED", "QUEUED", "RUNNING", "WAITING_REMOTE")) {
+            assertEquals(VaultState.SAFE, derive(sha = sha, job = job, kind = "VERIFY_FAILED"), "job=$job")
+            assertEquals(VaultState.CANT_PLAY_HERE, derive(sha = sha, decode = "UNPLAYABLE_HERE", job = job), "job=$job")
+        }
+        assertEquals(VaultState.SAFE, derive(sha = sha, job = "FAILED", kind = "NETWORK"))
+    }
+
     @Test fun waitingRemoteIsWaitingForPlaud() = assertEquals(VaultState.WAITING_FOR_PLAUD, derive(job = "WAITING_REMOTE"))
 
     @Test fun blockedIsPaused() = assertEquals(VaultState.PAUSED, derive(job = "BLOCKED", kind = "DISK_FULL"))
