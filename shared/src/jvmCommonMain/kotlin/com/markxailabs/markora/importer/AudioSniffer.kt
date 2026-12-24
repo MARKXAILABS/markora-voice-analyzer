@@ -79,8 +79,9 @@ object AudioSniffer {
                 }
                 return if (tag == 1 || tag == 3) WAV else Sniffed.Unsupported(UnsupportedKind.WAV_CODEC)
             }
-            off += 8 + len.toInt() + (len and 1).toInt()
-            if (off < 0) return null
+            val next = off + 8L + len + (len and 1) // Long: a u32 length wraps an Int and would stall the walk
+            if (next > head.size) return null
+            off = next.toInt()
         }
         return null
     }

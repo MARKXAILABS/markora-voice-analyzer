@@ -5,10 +5,12 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import kotlin.concurrent.thread
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.writeBytes
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -93,6 +95,20 @@ class AudioSnifferTest {
         }
         assertEquals(Sniffed.Audio("wav", "audio/wav"), AudioSniffer.sniff(wav(1), 68))
         assertEquals(Sniffed.Unsupported(UnsupportedKind.WAV_CODEC), AudioSniffer.sniff(wav(0x55), 68))
+    }
+
+    /** P3-CR-01: a chunk length that is negative as an Int must end the walk, not stall it at the same offset. */
+    @Test
+    fun wavHugeChunkLengthEnds() {
+        for (len in listOf(0xFFFFFFF8L, 0xFFFFFFF0L, 0xFFFFFFFFL, 0x7FFFFFFFL)) {
+            val b = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN)
+            b.put("RIFF".toByteArray()).putInt(56).put("WAVE".toByteArray()).put("JUNK".toByteArray()).putInt(len.toInt())
+            var result: Result<Sniffed?>? = null
+            val t = thread(isDaemon = true) { result = runCatching { AudioSniffer.sniff(b.array(), 64) } }
+            t.join(2_000)
+            assertFalse(t.isAlive, "sniff still looping for chunk length 0x${len.toString(16)}")
+            assertNull(result!!.getOrThrow(), "chunk length 0x${len.toString(16)}")
+        }
     }
 
     private companion object {
