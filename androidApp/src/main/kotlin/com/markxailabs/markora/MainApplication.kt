@@ -10,6 +10,7 @@ import com.markxailabs.markora.work.WakeWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.ref.WeakReference
 
@@ -26,6 +27,7 @@ class MainApplication : Application() {
     val graph: AppGraph by lazy {
         check(consentAccepted) { "the graph was asked for before consent" }
         AppGraph.create(AndroidPlatform(this) { current?.get() }, appScope)
+            .also { g -> appScope.launch { WakeWorker.runOnceOnEnqueue(this@MainApplication, g.library.rows) } }
     }
 
     /** The consent marker MainActivity writes (C-03); the graph is never built while this is false. */

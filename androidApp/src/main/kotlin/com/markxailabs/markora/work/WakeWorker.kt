@@ -7,14 +7,21 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.markxailabs.markora.MainApplication
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
@@ -50,6 +57,7 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     companion object {
         const val UNIQUE_NAME = "markora-wake"
+        private const val ONCE_NAME = "markora-wake-once"
 
         /** UI-SPEC Copywriting Contract: the worker channel (older Android only). */
         const val CHANNEL_NAME = "Downloads"
@@ -64,5 +72,20 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 .build()
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
         }
+
+        /**
+         * C-05 "one-time on enqueue": when downloads appear, one more run as soon as there is a network, so they do not
+         * wait up to 30 minutes if the user leaves the app or the network drops. KEEP: at most one is queued or running.
+         */
+        suspend fun runOnceOnEnqueue(ctx: Context, rows: Flow<List<RecordingRowModel>>) = downloadsAppear(rows).collect {
+            val request = OneTimeWorkRequestBuilder<WakeWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /** One signal each time the library goes from no download outstanding to at least one. */
+        internal fun downloadsAppear(rows: Flow<List<RecordingRowModel>>): Flow<Unit> =
+            rows.map { list -> list.any { it.vaultState in IN_FLIGHT } }.distinctUntilChanged().filter { it }.map { }
     }
 }
