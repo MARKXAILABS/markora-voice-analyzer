@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +21,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +50,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,11 +76,13 @@ import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.player.SKIP_MS
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
 import com.markxailabs.markora.ui.VaultStateBadge
+import com.markxailabs.markora.ui.activeLanguage
 import com.markxailabs.markora.ui.glyph
 import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.library.RecordingRowModel
@@ -177,7 +199,13 @@ fun RecordingDetail(
 ) {
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
-    Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    val card = row?.let { statusCardCopy(it, player) }
+    // IDLE: this recording is not in the engine (another one may be, and may be playing), so there is nothing
+    // here to move; only Play loads it (P3-WR-20).
+    val loaded = player.status != PlayerStatus.IDLE
+    val onSkip: (Long) -> Unit = { if (loaded) actions.onSkip(it) }
+    val keys = if (row != null && card == null) Modifier.playerKeys(actions.onPlayPause, onSkip) else Modifier
+    Surface(modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         if (row == null) {
             Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
                 Text("Select a recording to play it.", style = MaterialTheme.typography.bodyLarge)
@@ -222,12 +250,8 @@ fun RecordingDetail(
                     Metadata(row, detailState(row, player), folders)
                 }
             }
-            // IDLE: this recording is not in the engine (another one may be, and may be playing), so there is nothing
-            // here to move; only Play loads it (P3-WR-20).
-            val loaded = player.status != PlayerStatus.IDLE
-            val card = statusCardCopy(row, player)
             if (card == null) {
-                PlayerBar(player, actions.onPlayPause, { if (loaded) actions.onSeek(it) }, { if (loaded) actions.onSkip(it) }, actions.onSpeed)
+                PlayerBar(player, actions.onPlayPause, { if (loaded) actions.onSeek(it) }, onSkip, actions.onSpeed)
             } else {
                 StatusCard(card) {
                     if (card.action == "Retry playback") actions.onRetryPlayback() else actions.onRetryDownload(row.id)
@@ -256,6 +280,61 @@ fun RecordingDetail(
     if (moving && row != null) {
         MoveDialog(row.folderId, folders, actions.onAddFolder, onDismiss = { moving = false }) { actions.onMove(it) }
     }
+}
+
+/**
+ * UI-SPEC "Mac keys when the detail has focus": Space = play/pause, left / right = -15 s / +15 s. A mouse press anywhere
+ * in the detail, or Tab, gives it focus; the focus ring shows only when the keyboard did. Where only touch is used the
+ * pane is not focusable at all, so a screen reader meets the same nodes as before.
+ */
+@Composable
+private fun Modifier.playerKeys(onPlayPause: () -> Unit, onSkip: (Long) -> Unit): Modifier {
+    val focus = remember { FocusRequester() }
+    val interaction = remember { MutableInteractionSource() }
+    val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    var presses by remember { mutableStateOf(0) } // mouse presses in the pane (Compose calls the input mode Touch after one)
+    var clicked by remember { mutableStateOf(false) }
+    var spaceDown by remember { mutableStateOf(false) }
+    LaunchedEffect(presses) { if (presses > 0) focus.requestFocus() } // after the frame that makes the pane focusable
+    return this
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent()
+                    if (e.type == PointerEventType.Press && e.changes.any { it.type == PointerType.Mouse }) {
+                        clicked = true
+                        presses++
+                    }
+                }
+            }
+        }
+        .onKeyEvent { e ->
+            val plain = !e.isMetaPressed && !e.isCtrlPressed && !e.isAltPressed && !e.isShiftPressed
+            val down = e.type == KeyEventType.KeyDown
+            when {
+                !plain -> false
+                e.key == Key.Spacebar -> {
+                    // On release, like a button: a held key repeats its press.
+                    if (!down && spaceDown) onPlayPause()
+                    spaceDown = down
+                    true
+                }
+                e.key == Key.DirectionLeft || e.key == Key.DirectionRight -> {
+                    if (down) onSkip(if (e.key == Key.DirectionLeft) -SKIP_MS else SKIP_MS)
+                    true
+                }
+                else -> false
+            }
+        }
+        .focusRequester(focus)
+        .onFocusChanged {
+            if (!it.isFocused) {
+                clicked = false
+                spaceDown = false
+            }
+        }
+        .then(if (clicked) Modifier else Modifier.activeLanguage(interaction))
+        .focusable(enabled = keyboard || presses > 0, interactionSource = interaction)
 }
 
 /**
