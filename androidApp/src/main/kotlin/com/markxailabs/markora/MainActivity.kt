@@ -33,6 +33,7 @@ import com.markxailabs.markora.importer.Capped
 import com.markxailabs.markora.importer.RefuseReason
 import com.markxailabs.markora.plaud.PlaudAuthState
 import com.markxailabs.markora.plaud.PlaudConnectResult
+import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.ui.shell.AdaptiveShell
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -95,8 +96,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
         super.onDestroy()
     }
 
-    /** A share that arrived before consent; nothing is read from it until onAccept (LEGAL-01). */
-    private var pendingShare: Intent? = null
+    private val heldShare = HeldShare<Intent>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
 
         // A recreation re-delivers the same intent: import it only once. The import itself runs in the app scope,
         // so a recreation never cuts it short; its result is the library's import snackbar (02-08).
-        if (savedInstanceState?.getBoolean(KEY_HANDLED) != true) pendingShare = intent.takeIf(::isShare)
+        if (savedInstanceState?.getBoolean(KEY_HANDLED) != true) intent.takeIf(::isShare)?.let(heldShare::hold)
         if (accepted) {
             importPending()
             wake()
@@ -174,8 +174,11 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
      */
     private fun handleOAuthCallback(intent: Intent?): Boolean {
         val data = intent?.data ?: return false
-        if (intent.action != Intent.ACTION_VIEW || data.scheme != CALLBACK_SCHEME || data.path != CALLBACK_PATH) return false
-        if (!accepted) return true // no sign-in can be pending before consent; nothing is read
+        when (redirectOf(intent.action, data.scheme, data.path, accepted)) {
+            Redirect.NOT_OURS -> return false
+            Redirect.BEFORE_CONSENT -> return true
+            Redirect.SIGN_IN -> Unit
+        }
         val params = data.queryParameterNames.associateWith { data.getQueryParameter(it).orEmpty() }
         if (CustomTabsAuthBrowser.deliver(params)) {
             AppLog.event("auth.customtabs", "callback" to "DELIVERED")
@@ -217,22 +220,21 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
         }
         setIntent(intent)
         if (!isShare(intent)) return
-        pendingShare = intent
-        if (accepted) importPending()
+        heldShare.hold(intent)
+        importPending()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_HANDLED, pendingShare == null)
+        outState.putBoolean(KEY_HANDLED, heldShare.isEmpty)
         outState.putBoolean(KEY_DRIVE_SCREEN, driveScreenOpen)
     }
 
     private fun isShare(intent: Intent) = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
 
-    /** One shared file or several (D-17) → the shared importer. The share is read once, then dropped. */
+    /** One shared file or several (D-17) → the shared importer; nothing happens before consent ([HeldShare]). */
     private fun importPending() {
-        val share = pendingShare ?: return
-        pendingShare = null
+        val share = heldShare.take(accepted) ?: return
         val multiple = share.action == Intent.ACTION_SEND_MULTIPLE
         importUris(AndroidImport.streamUris(share.action, if (multiple) null else share.stream(), if (multiple) share.streams() else null))
     }
@@ -272,13 +274,42 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
     private companion object {
         const val KEY_HANDLED = "shareHandled"
         const val KEY_DRIVE_SCREEN = "driveScreenOpen"
-        const val CALLBACK_SCHEME = "com.markxailabs.markora"
-        const val CALLBACK_PATH = "/oauth/callback"
         const val EXTRA_AFTER_SIGN_IN = "afterSignIn"
 
         /** The same types the share filters take (AndroidManifest.xml); the importer sniffs the bytes anyway (D-16). */
         val PICK_TYPES = arrayOf("audio/*", "application/ogg")
     }
+}
+
+/** A share waits here until consent, and is taken once; nothing is read from it before (LEGAL-01, D-17). */
+internal class HeldShare<T : Any> {
+    private var held: T? = null
+    val isEmpty: Boolean get() = held == null
+
+    /** A newer share replaces one still waiting. */
+    fun hold(share: T) {
+        held = share
+    }
+
+    fun take(accepted: Boolean): T? = if (accepted) held.also { held = null } else null
+}
+
+/** What an incoming intent is to the Plaud sign-in (T-02-12-1). */
+internal enum class Redirect {
+    NOT_OURS,
+
+    /** Redirect-shaped, but no sign-in can be pending before consent: nothing is read from it (LEGAL-01). */
+    BEFORE_CONSENT,
+
+    /** For the waiting sign-in, or, after a process death, the stored pending one. `state` is checked there. */
+    SIGN_IN,
+}
+
+/** Every part must match exactly: a host-less filter ignores path attributes, and any app can send the scheme. */
+internal fun redirectOf(action: String?, scheme: String?, path: String?, accepted: Boolean): Redirect = when {
+    action != Intent.ACTION_VIEW || "$scheme:$path" != PlaudConstants.ANDROID_REDIRECT -> Redirect.NOT_OURS
+    !accepted -> Redirect.BEFORE_CONSENT
+    else -> Redirect.SIGN_IN
 }
 
 /**

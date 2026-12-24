@@ -18,10 +18,11 @@ import java.util.concurrent.atomic.AtomicReference
  * the redirect and hands its query to [deliver]; when no session is waiting (the process died while the tab was in
  * front) it returns false and the activity calls `PlaudOAuth.handleCallback` itself.
  */
-class CustomTabsAuthBrowser(
-    private val activityRef: () -> Activity?,
-    private val timeoutMs: Long = PlaudConstants.PENDING_TTL_MS,
+class CustomTabsAuthBrowser internal constructor(
+    private val timeoutMs: Long,
+    private val openTab: suspend (url: String) -> Unit,
 ) : AuthBrowser {
+    constructor(activityRef: () -> Activity?) : this(PlaudConstants.PENDING_TTL_MS, { url -> openCustomTab(activityRef, url) })
 
     override suspend fun begin(preferredRedirect: String?): AuthSession = Session()
 
@@ -32,12 +33,7 @@ class CustomTabsAuthBrowser(
 
         override suspend fun open(authorizeUrl: String): Map<String, String> {
             waiting.getAndSet(result)?.completeExceptionally(IOException("sign-in replaced"))
-            val activity = activityRef() ?: throw IOException("no activity to open the sign-in from")
-            try {
-                withContext(Dispatchers.Main) { CustomTabsIntent.Builder().build().launchUrl(activity, Uri.parse(authorizeUrl)) }
-            } catch (e: ActivityNotFoundException) {
-                throw IOException("no browser installed")
-            }
+            openTab(authorizeUrl)
             // The pending sign-in expires after PENDING_TTL_MS anyway (C-06); never wait longer than it lives.
             return withTimeoutOrNull(timeoutMs) { result.await() } ?: throw IOException("sign-in timed out")
         }
@@ -48,6 +44,15 @@ class CustomTabsAuthBrowser(
     }
 
     companion object {
+        private suspend fun openCustomTab(activityRef: () -> Activity?, url: String) {
+            val activity = activityRef() ?: throw IOException("no activity to open the sign-in from")
+            try {
+                withContext(Dispatchers.Main) { CustomTabsIntent.Builder().build().launchUrl(activity, Uri.parse(url)) }
+            } catch (e: ActivityNotFoundException) {
+                throw IOException("no browser installed")
+            }
+        }
+
         private val waiting = AtomicReference<CompletableDeferred<Map<String, String>>?>(null)
 
         /** True while a sign-in tab is open and its redirect has not arrived. */

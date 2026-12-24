@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -36,7 +37,7 @@ import kotlin.time.Duration.Companion.minutes
 class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as MainApplication
-        if (app.consentAccepted) withTimeoutOrNull(9.minutes) { app.graph.wakeAndWait(WakeReason.WORKER) }
+        wakeIfConsented(app.consentAccepted) { app.graph.wakeAndWait(WakeReason.WORKER) }
         return Result.success()
     }
 
@@ -64,6 +65,11 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 1000 // clear of the alert ids (AlertKind ordinals)
         private val IN_FLIGHT = setOf(VaultState.WAITING, VaultState.DOWNLOADING, VaultState.VERIFYING)
+
+        /** Before consent [wake], and the graph it would build, is never touched (D-26); after it, at most [limit]. */
+        internal suspend fun wakeIfConsented(accepted: Boolean, limit: Duration = 9.minutes, wake: suspend () -> Unit) {
+            if (accepted) withTimeoutOrNull(limit) { wake() }
+        }
 
         /** Every app start calls this; KEEP leaves an existing schedule (and its next run time) alone. */
         fun schedule(ctx: Context) {
