@@ -59,7 +59,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 
-/** D-25 / E8: the shell at the Fold cover (400 dp), the Fold inner (1000 dp) and a wide Mac window (1280 dp). */
+/**
+ * D-25 / E8: the shell at the Fold's measured window sizes (cover 360 x 840, inner 752 x 835; evidence/raw/sc4-render.md),
+ * at the sizes assumed before the device was measured (400 and 1000 dp), and in a wide Mac window (1280 dp).
+ */
 @OptIn(ExperimentalTestApi::class)
 class AdaptiveShellUiTest {
     private val window = Size(1400f, 1000f) // density 1: dp == px, and every frame fits inside the root
@@ -122,7 +125,12 @@ class AdaptiveShellUiTest {
     private fun near(a: Dp, b: Dp) = abs(a.value - b.value) <= 1f
 
     @Test
-    fun coverScreenOnePaneBottomBarAndBack() = shellTest(400, 880) {
+    fun coverScreenOnePaneBottomBarAndBack() = onePane(400, 880)
+
+    @Test
+    fun measuredCoverOnePaneBottomBarAndBack() = onePane(360, 840)
+
+    private fun onePane(width: Int, height: Int) = shellTest(width, height) {
         val lib = navItem("Library").getUnclippedBoundsInRoot()
         assertTrue(lib.top > 700.dp, "compact: the destinations sit in a bottom bar (Library top = ${lib.top})")
         onNodeWithTag(LIST_PANE_TAG).assertExists()
@@ -137,12 +145,21 @@ class AdaptiveShellUiTest {
     }
 
     @Test
-    fun innerScreenTwoPanesRailList360() = shellTest(1000, 800) {
+    fun innerScreenTwoPanesRailList360() = twoPanes(1000, 800, list = 360.dp)
+
+    /**
+     * The 672 dp beside the rail cannot hold a 360 dp list and a detail, so the scaffold halves them. This layout has no
+     * fold: the device reported about 334 dp (review P5-WR-02), and the top bar cases below use that narrower width.
+     */
+    @Test
+    fun measuredInnerTwoPanesRail() = twoPanes(752, 835, list = 336.dp)
+
+    private fun twoPanes(width: Int, height: Int, list: Dp) = shellTest(width, height) {
         val lib = navItem("Library").getUnclippedBoundsInRoot()
         assertTrue(lib.left < 120.dp && lib.top < 500.dp, "medium+: the destinations sit in a rail (Library at ${lib.left}, ${lib.top})")
         onNodeWithTag(LIST_PANE_TAG).assertExists()
         onNodeWithTag(DETAIL_PANE_TAG).assertExists()
-        assertTrue(near(width(LIST_PANE_TAG), 360.dp), "list pane is 360 dp, was ${width(LIST_PANE_TAG)}")
+        assertTrue(near(width(LIST_PANE_TAG), list), "list pane is $list, was ${width(LIST_PANE_TAG)}, detail ${width(DETAIL_PANE_TAG)}")
         onNodeWithText("Select a recording to play it.").assertExists()
         onNode(rowMatcher).performClick()
         onNodeWithTag(LIST_PANE_TAG).assertExists() // the list stays beside the detail
@@ -197,7 +214,11 @@ class AdaptiveShellUiTest {
 
     /** SELECTED language on the destinations: filled glyph (+ weight 600) on the current one only. */
     @Test
-    fun navLabelsAndFilledGlyphOnTheSelectedDestination() = shellTest(1000, 800) {
+    fun navLabelsAndFilledGlyphOnTheSelectedDestination() {
+        for ((w, h) in listOf(1000 to 800, 752 to 835, 360 to 840)) destinations(w, h)
+    }
+
+    private fun destinations(width: Int, height: Int) = shellTest(width, height) {
         navItem("Library").assertExists()
         navItem("Settings").assertExists()
         onNodeWithTag(glyphTag(Glyphs.LibraryMusicFilled), useUnmergedTree = true).assertExists()
@@ -230,7 +251,11 @@ class AdaptiveShellUiTest {
 
     /** E8-loading: the shell draws at once, before any sync; the pane shows its own empty state. */
     @Test
-    fun shellRendersBeforeAnyData() = shellTest(400, 880, grant = false) {
+    fun shellRendersBeforeAnyData() {
+        for ((w, h) in listOf(400 to 880, 360 to 840, 752 to 835)) beforeAnyData(w, h)
+    }
+
+    private fun beforeAnyData(width: Int, height: Int) = shellTest(width, height, grant = false) {
         navItem("Library").assertExists()
         onNodeWithText("No recordings yet").assertExists()
         onNodeWithText("Import").assertExists()

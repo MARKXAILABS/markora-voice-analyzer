@@ -92,8 +92,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * The nine UI-SPEC "resolved (backstop)" rows (D-24, D-25; 02-18 Task 1). Each case renders at the Fold cover
- * (400 dp), a Fold-inner-like 840 dp and a wide Mac window (1200 dp), asserts geometry through semantics bounds and
+ * The nine UI-SPEC "resolved (backstop)" rows (D-24, D-25; 02-18 Task 1). Each case renders at the Fold's measured
+ * cover (360 dp) and inner (752 dp) widths, at the widths assumed before (400 and 840 dp) and at a wide Mac window (1200 dp), asserts geometry through semantics bounds and
  * [TextLayoutResult], and writes `build/renders/<case>-<width>.png` (shared/build, git-ignored, C-01). The PNGs are
  * for review only (recorded as ATTESTED in the evidence); the assertions here are the measured check.
  */
@@ -283,7 +283,7 @@ class RenderBackstopTest {
                 assertTrue(chip.right <= width + 0.5f, "$width: $label chip leaves the frame (${chip.right})")
                 chip.top
             }
-            if (width == 400) assertTrue(tops.distinct().size > 1, "400: four chips use more than one row: $tops")
+            if (width <= 400) assertTrue(tops.distinct().size > 1, "$width: four chips use more than one row: $tops")
         }
     }
 
@@ -359,7 +359,7 @@ class RenderBackstopTest {
         if (!l.isLineEllipsized(l.lineCount - 1)) l.whole("$width: heading")
         l.roomyLines("$width: heading")
         title.inkInsideBox("$width: heading")
-        if (width == 400) assertTrue(l.lineCount >= 2, "400: the long heading is under test (wraps)")
+        if (width <= 400) assertTrue(l.lineCount >= 2, "$width: the long heading is under test (wraps)")
     }
 
     // ---- E7 -------------------------------------------------------------------------------------------------
@@ -378,7 +378,7 @@ class RenderBackstopTest {
             val text = onNode(hasText(email, substring = true), useUnmergedTree = true)
             val l = text.layout()
             assertEquals(1, l.lineCount, "$width: one line")
-            if (width == 400) assertTrue(l.isLineEllipsized(0), "400: the e-mail ellipsizes")
+            if (width <= 400) assertTrue(l.isLineEllipsized(0), "$width: the e-mail ellipsizes")
             val column = onNodeWithTag(SETTINGS_COLUMN_TAG).bounds()
             assertTrue(text.bounds().right <= column.right + 0.5f, "$width: the e-mail leaves the column")
             onNode(hasText("Connected"), useUnmergedTree = true).assertExists() // the state word stays visible
@@ -404,7 +404,7 @@ class RenderBackstopTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(message), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             val l = onNode(hasText(message), useUnmergedTree = true).layout()
             l.whole("$width: snackbar line")
-            if (width == 400) assertEquals(2, l.lineCount, "400: the partial-import line wraps to 2 lines")
+            if (width <= 400) assertEquals(2, l.lineCount, "$width: the partial-import line wraps to 2 lines")
             onNode(hasText("Show refused files") and hasClickAction()).assertExists()
             val action = onNode(hasText("Show refused files"), useUnmergedTree = true).layout()
             action.whole("$width: snackbar action")
@@ -412,7 +412,7 @@ class RenderBackstopTest {
     }
 
     private companion object {
-        val WIDTHS = listOf(400, 840, 1200)
+        val WIDTHS = listOf(360, 400, 752, 840, 1200) // 360 and 752: the Fold's cover and inner screens as measured
         const val HEIGHT = 900
         const val COMPACT = 600 // UI-SPEC: compact below 600 dp
         const val FRAME = "render-frame"
