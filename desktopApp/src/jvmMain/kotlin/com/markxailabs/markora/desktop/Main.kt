@@ -155,7 +155,7 @@ fun main(args: Array<String>) {
                         isVisible = true // modal: returns once the user picks or cancels
                     }
                     val uris = dialog.files.map { it.toURI().toString() }
-                    if (uris.isNotEmpty()) g.library.import(importSourcesFor(uris))
+                    if (uris.isNotEmpty()) importBatchFor(uris).let { (sources, refused) -> g.library.import(sources, refused) }
                 }
             }
             if (graph != null) {
@@ -179,7 +179,7 @@ fun main(args: Array<String>) {
                 },
                 content = {
                     graph?.let { g ->
-                        DropArea(onDrop = { uris -> g.library.import(importSourcesFor(uris)) }) {
+                        DropArea(onDrop = { uris -> importBatchFor(uris).let { (sources, refused) -> g.library.import(sources, refused) } }) {
                             AdaptiveShell(
                                 g.library, g.settings, newPlayer = g.platform::newPlayer,
                                 onImportRequest = openImport, openSettings = settingsRequests,
