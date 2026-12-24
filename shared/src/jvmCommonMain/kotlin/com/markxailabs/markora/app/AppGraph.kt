@@ -112,7 +112,7 @@ class AppGraph(
 
     /**
      * One pass (D-30, T-02-08-3): on the first wake the vault startup check and the Phase-1 import adoption run
-     * once; then one sync if a Plaud grant exists, then the due jobs. Concurrent wakes coalesce: a wake that
+     * once; then one sync if Plaud was ever connected, then the due jobs. Concurrent wakes coalesce: a wake that
      * arrives while one runs only marks [pending], and the running pass goes round once more, so no reason is
      * lost and sync never runs twice at once. Each step fails alone (P3-WR-07): it is logged by class name, the
      * later steps still run, and nothing escapes (a wake comes from a timer, a worker or a tap: there is nobody
@@ -164,7 +164,10 @@ class AppGraph(
             if (started) AppLog.event("wake.start", "lost" to lost, "legacy" to adopted)
         }
         step(reason, "sync") {
-            if (secrets.get(SecretKey.PLAUD_GRANT) is SecretRead.Present) {
+            // Missing = never connected; Unavailable = a locked keychain, which has its own alert. A Corrupt grant is a
+            // lost sign-in: the sync asks the token manager for it, which raises NeedsReconnect (T-17).
+            val grant = secrets.get(SecretKey.PLAUD_GRANT)
+            if (grant is SecretRead.Present || grant is SecretRead.Corrupt) {
                 library.syncStarted()
                 try {
                     syncEngine.syncOnce() // every outcome lands in sync_state, which the library reads

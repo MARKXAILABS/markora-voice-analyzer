@@ -46,6 +46,7 @@ import com.markxailabs.markora.plaud.PlaudAuthState
 import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
+import com.markxailabs.markora.secrets.SecretStore
 import com.markxailabs.markora.ui.AppTheme
 import com.markxailabs.markora.ui.detail.STATUS_CARD_TAG
 import com.markxailabs.markora.ui.shell.AdaptiveShell
@@ -466,6 +467,36 @@ class AppGraphE2ETest {
             }
         } finally {
             w.close()
+        }
+    }
+
+    /**
+     * P3-WR-06, T-17: a grant that cannot be read (a lost Android Keystore key) is a lost sign-in and says so, even
+     * with every recording safe and nothing to download. Plaud is never called with it.
+     */
+    @Test
+    fun unreadableGrantRaisesNeedsReconnect() {
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val net = FakeNet(FakePlaud(bearer = TOKEN, s3Host = s3.host), s3)
+        val base = JvmTestPlatform(net, TOKEN, clock.now)
+        val platform = object : PlatformServices by base {
+            override val secretStore = object : SecretStore by base.secretStore {
+                override suspend fun get(key: SecretKey): SecretRead =
+                    if (key == SecretKey.PLAUD_GRANT) SecretRead.Corrupt else base.secretStore.get(key)
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(platform, net.engine, scope, clock)
+        try {
+            runBlocking { graph.wake(WakeReason.TIMER) }
+            assertEquals(PlaudAuthState.NeedsReconnect, graph.plaudAuth.state.value)
+            eventually("NEEDS_RECONNECT alert") { AppAlert(AlertKind.NEEDS_RECONNECT, null) in graph.library.alerts.value }
+            eventually("notifier call") { "notify:NEEDS_RECONNECT:null" in base.alerts }
+            assertEquals(0, net.log.size)
+        } finally {
+            scope.cancel()
+            graph.db.close()
         }
     }
 
