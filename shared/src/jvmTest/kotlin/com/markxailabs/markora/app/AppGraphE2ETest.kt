@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.room3.useWriterConnection
 import com.markxailabs.markora.core.AppLog
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,13 +50,16 @@ import com.markxailabs.markora.ui.AppTheme
 import com.markxailabs.markora.ui.detail.STATUS_CARD_TAG
 import com.markxailabs.markora.ui.shell.AdaptiveShell
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -175,6 +179,61 @@ class AppGraphE2ETest {
                 w.clock.now += 1_000
             }
             eventually("row Safe with no further wake") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+        } finally {
+            w.close()
+        }
+    }
+
+    /**
+     * P3-WR-01: Android stops the worker's wake after 9 minutes, here in the middle of a download, after the opened
+     * app's own wake has only marked itself pending. The download finishes and the pending wake is served, with no
+     * further wake.
+     */
+    @Test
+    fun cancelledWakeStillFinishesTheDownloadAndServesThePendingWake() {
+        val w = world()
+        val gate = CompletableDeferred<Unit>()
+        w.net.s3.hold = gate
+        fun syncs() = w.net.log.count { it.body.contains("\"list_files\"") }
+        try {
+            runBlocking(Dispatchers.Default) {
+                val worker = launch { w.graph.wake(WakeReason.WORKER) }
+                eventually("download in flight") { w.net.log.any { it.host == w.net.s3.host } }
+                w.graph.wake(WakeReason.APP_OPEN)
+                assertEquals(1, syncs(), "control: the second wake is still pending")
+                withTimeout(5_000) { worker.cancelAndJoin() } // the worker itself must stop when it is told to
+            }
+            gate.complete(Unit)
+            eventually("row Safe with no further wake") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+            eventually("the pending wake served") { syncs() == 2 }
+            assertEquals(1, w.net.log.count { it.host == w.net.s3.host }, "the download was not started twice")
+        } finally {
+            w.close()
+        }
+    }
+
+    /** P3-WR-01: a database error that ends a run must not leave a killed runner's job without its retry. */
+    @Test
+    fun leaseRetryIsArmedWhenTheRunFails() {
+        val w = world { recordings += FakePlaud.Rec("f2", "Fixture recording two", 1_763_990_100_000L, 4_000L) } // no S3 object: 404
+        val f1 = Ids.fromNaturalKey("plaud:u1/f1")
+        val f2 = Ids.fromNaturalKey("plaud:u1/f2")
+        try {
+            runBlocking {
+                w.graph.syncEngine.syncOnce()
+                val dao = w.graph.db.jobDao()
+                assertEquals(1, dao.claim(dao.byDedupe("DOWNLOAD_AUDIO", f1)!!.id, "killed-runner", w.clock.now, w.clock.now + 200))
+                w.graph.db.useWriterConnection { c ->
+                    c.usePrepared(
+                        """CREATE TRIGGER finish_fails BEFORE UPDATE OF state ON job
+                           WHEN OLD.dedupeKey = '$f2' AND OLD.state = 'RUNNING' BEGIN SELECT RAISE(ABORT, 'disk error'); END""",
+                    ) { it.step() }
+                }
+                w.graph.wake(WakeReason.APP_OPEN)
+                assertEquals("RUNNING", dao.byDedupe("DOWNLOAD_AUDIO", f2)!!.state, "control: the run ended on the database error")
+                w.clock.now += 1_000
+            }
+            eventually("f1 safe with no further wake") { runBlocking { f1 in w.graph.db.recordingDao().safeRecordingIds() } }
         } finally {
             w.close()
         }

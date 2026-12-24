@@ -7,6 +7,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CompletableDeferred
 import java.security.MessageDigest
 
 /**
@@ -17,7 +18,8 @@ import java.security.MessageDigest
  * stops after N bytes while the headers declare the full length, as a dropped connection), [flipByteAt]
  * (every response flips that byte; the ETag stays the original's), [wrongContentLength] (declared length),
  * [fail500] (next N requests 500), [ifMatchFails] (next N conditional requests 412, as a changed object),
- * [ignoreRange] (answer a Range request with 200 and the whole object), [multipartEtag] (a `-N` ETag).
+ * [ignoreRange] (answer a Range request with 200 and the whole object), [multipartEtag] (a `-N` ETag),
+ * [hold] (requests wait for it, as a slow download).
  */
 class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") {
     val objects = mutableMapOf<String, ByteArray>()
@@ -32,6 +34,7 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
     @Volatile var ifMatchFails = 0
     @Volatile var ignoreRange = false
     @Volatile var multipartEtag = false
+    @Volatile var hold: CompletableDeferred<Unit>? = null
 
     fun put(path: String, bytes: ByteArray) {
         objects[path] = bytes
@@ -42,7 +45,8 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
         return if (multipartEtag) "\"$md5-2\"" else "\"$md5\""
     }
 
-    fun handle(scope: MockRequestHandleScope, r: FakeNet.Request): HttpResponseData = with(scope) {
+    suspend fun handle(scope: MockRequestHandleScope, r: FakeNet.Request): HttpResponseData = with(scope) {
+        hold?.await()
         if (r.headers.keys.any { it.equals(HttpHeaders.Authorization, ignoreCase = true) }) {
             authorizationSeen++
             return respond("", HttpStatusCode.BadRequest)

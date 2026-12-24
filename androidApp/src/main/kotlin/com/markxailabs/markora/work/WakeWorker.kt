@@ -22,7 +22,8 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * The Android background wake (D-04, D-30, C-05): WorkManager runs this every 30 minutes on any network and it only
  * calls [com.markxailabs.markora.app.AppGraph.wake]; the job table is the scheduler of record. No foreground service:
- * Range resume makes WorkManager's ~10-minute window harmless, so a pass stops at 9 minutes and the next one resumes.
+ * Range resume makes WorkManager's ~10-minute window harmless: the worker stops waiting at 9 minutes, the pass goes on
+ * in the app's scope while the process lives, and if the process dies the next wake resumes.
  * Before consent it opens nothing (D-26). WorkManager reschedules after a reboot by itself.
  */
 class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {

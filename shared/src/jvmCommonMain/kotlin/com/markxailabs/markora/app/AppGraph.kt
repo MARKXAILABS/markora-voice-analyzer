@@ -31,6 +31,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -115,16 +116,21 @@ class AppGraph(
      * arrives while one runs only marks [pending], and the running pass goes round once more, so no reason is
      * lost and sync never runs twice at once. Failures are logged by class name and never escape (a wake comes
      * from a timer, a worker or a tap: there is nobody to throw to).
+     *
+     * The pass runs in the app's scope and the caller only waits for it: Android cancels the worker's wake after
+     * 9 minutes, and a pass cancelled with it would strand its download under a live lease and lose [pending].
      */
     suspend fun wake(reason: WakeReason) {
         pending.set(true)
-        while (pending.get() && wakeMutex.tryLock()) {
-            try {
-                while (pending.getAndSet(false)) runOnce(reason)
-            } finally {
-                wakeMutex.unlock()
+        scope.async {
+            while (pending.get() && wakeMutex.tryLock()) {
+                try {
+                    while (pending.getAndSet(false)) runOnce(reason)
+                } finally {
+                    wakeMutex.unlock()
+                }
             }
-        }
+        }.await()
     }
 
     private val leaseRetry = AtomicReference<Job?>(null)
@@ -160,8 +166,11 @@ class AppGraph(
                     library.syncFinished()
                 }
             }
-            jobRunner.runDue()
-            retryAfterLease()
+            try {
+                jobRunner.runDue()
+            } finally {
+                retryAfterLease() // also when the run ends on an error, which leaves its own jobs leased
+            }
             driveInbox?.let { runDriveInbox(it) }
         } catch (e: CancellationException) {
             throw e
