@@ -37,10 +37,15 @@ interface DriveInboxDao {
     )
     suspend fun setState(driveFileId: String, state: String, reason: String?, recordingId: String?, atMs: Long): Int
 
-    /** Drive rows not yet settled (FALLBACK picks are never listed again, so the wake retries them); local keys excluded. */
+    /**
+     * Drive rows not yet settled (FALLBACK picks are never listed again, so the wake retries them); local keys excluded.
+     * A first checksum or size mismatch counts as unsettled: it gets one more download.
+     */
     @Query(
-        """SELECT driveFileId FROM drive_inbox_item WHERE state IN ('NEW', 'FETCHING', 'NEEDS_ATTENTION')
-             AND driveFileId NOT LIKE 'local:%' ORDER BY driveFileId""",
+        """SELECT driveFileId FROM drive_inbox_item WHERE driveFileId NOT LIKE 'local:%'
+             AND (state IN ('NEW', 'FETCHING', 'NEEDS_ATTENTION')
+               OR (state = 'REJECTED' AND reason IN ('MD5_MISMATCH', 'SIZE_MISMATCH')))
+           ORDER BY driveFileId""",
     )
     suspend fun pendingDriveIds(): List<String>
 

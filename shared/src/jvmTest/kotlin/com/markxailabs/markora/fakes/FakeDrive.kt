@@ -37,7 +37,7 @@ class FakeDrive(
     val clientId: String = "fake-client.apps.googleusercontent.com",
     val clientSecret: String = "fake-desktop-client-value", // pragma: allowlist secret gitleaks:allow
 ) {
-    /** [listedMd5] overrides the `md5Checksum` Drive reports (a corrupted or swapped file, 02-17). */
+    /** [listedMd5] and [listedSize] override the `md5Checksum` and `size` Drive reports (a corrupted or swapped file, 02-17). */
     class FakeFile(
         val id: String,
         val name: String,
@@ -45,6 +45,7 @@ class FakeDrive(
         val parents: List<String>,
         val bytes: ByteArray?,
         val listedMd5: String? = null,
+        val listedSize: Int? = null,
     ) {
         val md5: String? get() = listedMd5 ?: bytes?.let { MessageDigest.getInstance("MD5").digest(it).toHexString() }
     }
@@ -78,7 +79,8 @@ class FakeDrive(
         bytes: ByteArray?,
         mimeType: String = "audio/mpeg",
         listedMd5: String? = null,
-    ): FakeFile = FakeFile(id, name, mimeType, parents, bytes, listedMd5).also { files[id] = it }
+        listedSize: Int? = null,
+    ): FakeFile = FakeFile(id, name, mimeType, parents, bytes, listedMd5, listedSize).also { files[id] = it }
 
     /** Google's consent page (and the Picker when `trigger_onepick=true`): returns the redirect's query. */
     fun approve(authorizeUrl: String): Map<String, String> {
@@ -199,7 +201,7 @@ class FakeDrive(
         put("name", f.name)
         put("mimeType", f.mimeType)
         f.md5?.let { put("md5Checksum", it) }
-        f.bytes?.let { put("size", it.size.toString()) }
+        f.bytes?.let { put("size", (f.listedSize ?: it.size).toString()) }
     }
 
     private fun MockRequestHandleScope.json(text: String, status: Int = 200) =

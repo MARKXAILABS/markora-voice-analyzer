@@ -33,8 +33,8 @@ data class InboxRunResult(val imported: Int, val rejected: Int, val needsAttenti
  * `drive_inbox_item` row (NEW), is streamed into the importer (FETCHING) with Drive's `md5Checksum` and size as
  * the vault's expectation, and ends IMPORTED, REJECTED(reason) or NEEDS_ATTENTION. "Processed" lives only in
  * that local ledger: nothing is written back to Drive. A file already IMPORTED or REJECTED with the same MD5 is
- * never fetched again; a changed MD5 starts over; NEEDS_ATTENTION (network, disk) and an interrupted FETCHING
- * retry on the next run. Google-native files (Docs, Sheets, folders) are REJECTED NOT_AUDIO without a download.
+ * never fetched again, except that [retryPending] gives a mismatch one more download; a changed MD5 starts over;
+ * NEEDS_ATTENTION (network, disk) and an interrupted FETCHING retry on the next run. Google-native files (Docs, Sheets, folders) are REJECTED NOT_AUDIO without a download.
  * Names and ids are never logged. raw/drive-spike.md chose DRIVE-BUILD: FALLBACK, so the callers are [importPicked]
  * (Settings "Import from Drive"), [retryPending] and [scanLocalFolder] (the Mac's watched folder), both on every wake.
  */
@@ -44,9 +44,11 @@ class DriveInbox(
     private val dao: DriveInboxDao,
     private val clock: Clock,
 ) {
-    suspend fun importFiles(files: List<DriveFile>): InboxRunResult {
+    suspend fun importFiles(files: List<DriveFile>): InboxRunResult = importFiles(files, retryMismatch = false)
+
+    private suspend fun importFiles(files: List<DriveFile>, retryMismatch: Boolean): InboxRunResult {
         val tally = Tally()
-        for (f in files) tally += ledger(f.id, f.md5Checksum, f.size) { fetch(f) }
+        for (f in files) tally += ledger(f.id, f.md5Checksum, f.size, retryMismatch) { fetch(f) }
         return tally.done("drive.inbox", files.size)
     }
 
@@ -68,8 +70,10 @@ class DriveInbox(
 
     /**
      * A picked file is never listed again, so a ledger row left NEW, FETCHING or NEEDS_ATTENTION (a network error,
-     * a full disk, a killed process) is retried from its id on every wake while Drive is connected. While a pick
-     * runs it does nothing: the pick has those files, and the wake must not wait for them.
+     * a full disk, a killed process) is retried from its id on every wake while Drive is connected. So is, once, one
+     * whose bytes did not match Drive's checksum or size: a bad transfer, or a file replaced in Drive between its
+     * metadata and its download. While a pick runs it does nothing: the pick has those files, and the wake must not
+     * wait for them.
      */
     suspend fun retryPending(): InboxRunResult {
         if (!idsMutex.tryLock()) return InboxRunResult(0, 0, 0, 0)
@@ -98,7 +102,7 @@ class DriveInbox(
                 null
             }
         }
-        val r = if (metas.isEmpty()) InboxRunResult(0, 0, 0, 0) else importFiles(metas)
+        val r = if (metas.isEmpty()) InboxRunResult(0, 0, 0, 0) else importFiles(metas, retryMismatch = true)
         return r.copy(needsAttention = r.needsAttention + failed)
     }
 
@@ -146,12 +150,16 @@ class DriveInbox(
         return found
     }
 
-    /** One ledger pass for one key: an unchanged IMPORTED or REJECTED row is skipped (null), anything else runs [run]. */
-    private suspend fun ledger(key: String, md5: String?, size: Long?, run: suspend () -> End): End? {
+    /**
+     * One ledger pass for one key: an unchanged IMPORTED or REJECTED row is skipped (null), anything else runs [run].
+     * [retryMismatch]: a first checksum or size mismatch runs again; the second in a row is final ([MISMATCH_TWICE]).
+     */
+    private suspend fun ledger(key: String, md5: String?, size: Long?, retryMismatch: Boolean = false, run: suspend () -> End): End? {
         val row = dao.byId(key)
-        if (row != null && row.md5 == md5 && row.state in DONE) return null
+        val mismatched = row != null && row.md5 == md5 && row.reason in MISMATCH
+        if (row != null && row.md5 == md5 && row.state in DONE && !(retryMismatch && mismatched)) return null
         dao.upsertSeen(key, md5, size, clock.nowMs())
-        val end = run()
+        val end = run().let { if (mismatched && it is End.Rejected && it.reason in MISMATCH) End.Rejected(MISMATCH_TWICE) else it }
         when (end) {
             is End.Imported -> dao.setState(key, DriveInboxState.IMPORTED.name, null, end.recordingId, clock.nowMs())
             is End.Rejected -> dao.setState(key, DriveInboxState.REJECTED.name, end.reason, null, clock.nowMs())
@@ -228,6 +236,10 @@ class DriveInbox(
 
     companion object {
         const val MD5_MISMATCH = "MD5_MISMATCH"
+        const val MISMATCH_TWICE = "MISMATCH_TWICE"
+
+        /** The reasons `DriveInboxDao.pendingDriveIds` still lists. */
+        private val MISMATCH = setOf(MD5_MISMATCH, RejectReason.SIZE_MISMATCH.name)
         const val NETWORK = "NETWORK"
         private const val GOOGLE_NATIVE = "application/vnd.google-apps."
 

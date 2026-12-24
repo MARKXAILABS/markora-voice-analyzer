@@ -377,6 +377,39 @@ class DriveInboxTest {
         assertEquals(DriveInboxState.IMPORTED.name, dao.byId("pk1")?.state)
     }
 
+    /**
+     * P3-WR-15: a picked file is never listed again, so a mismatch that was only a bad transfer (pk1), or a file replaced
+     * between Drive's metadata and its download (pk2), must not be final: the next wake downloads it once more. A file
+     * that is wrong twice (bad1) stays rejected and is not downloaded again.
+     */
+    @Test
+    fun checksumMismatchOfAPickedFileIsTriedOnceMore() = world {
+        val good = fixture("cbr.mp3")
+        val damaged = good.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }
+        drive.addFile("pk1", "a.mp3", listOf("anywhere"), damaged, listedMd5 = md5(good))
+        val old = fixture("opus.ogg")
+        drive.addFile("pk2", "b.wav", listOf("anywhere"), fixture("s16.wav"), listedMd5 = md5(old), listedSize = old.size)
+        drive.addFile("bad1", "c.mp3", listOf("anywhere"), fixture("vbr-id3.mp3"), listedMd5 = WRONG_MD5)
+        drive.pickedIds = listOf("pk1", "pk2", "bad1")
+        assertEquals(InboxRunResult(0, 3, 0, 0), inbox.importPicked(auth))
+        assertEquals(DriveInbox.MD5_MISMATCH, dao.byId("pk1")?.reason, "control")
+        assertEquals("SIZE_MISMATCH", dao.byId("pk2")?.reason, "control")
+
+        drive.addFile("pk1", "a.mp3", listOf("anywhere"), good)
+        drive.addFile("pk2", "b.wav", listOf("anywhere"), fixture("s16.wav"))
+        assertEquals(InboxRunResult(2, 1, 0, 0), inbox.retryPending())
+        assertEquals(DriveInboxState.IMPORTED.name, dao.byId("pk1")?.state)
+        assertEquals(DriveInboxState.IMPORTED.name, dao.byId("pk2")?.state)
+        assertEquals(DriveInboxState.REJECTED.name, dao.byId("bad1")?.state)
+
+        assertEquals(6, media().size)
+        assertEquals(InboxRunResult(0, 0, 0, 0), inbox.retryPending(), "wrong twice is final")
+        assertEquals(6, media().size, "no third download")
+        assertEquals(3, quarantined().size, "one kept copy per damaged file, the retry's identical one adds none")
+    }
+
+    private fun md5(b: ByteArray) = MessageDigest.getInstance("MD5").digest(b).toHexString()
+
     @Test
     fun watchedLocalFolder() = world {
         val dir = createTempDirectory("watched")
