@@ -91,7 +91,11 @@ data class LibraryUiState(
     val calendar: MonthGrid? = null,
     /** Medium/expanded: the inline calendar is expanded (kept per device). Compact uses a sheet instead. */
     val calendarOpen: Boolean = false,
-)
+) {
+    // T-12: [title] can be a folder name.
+    override fun toString() = "LibraryUiState(rows=${rows.size}, selectedId=$selectedId, syncing=$syncing, empty=$empty, " +
+        "totalCount=$totalCount, safeCount=$safeCount, alerts=$alerts, filterCount=$filterCount)"
+}
 
 /** A null act hides its control: a button is never drawn before the act behind it exists. */
 class LibraryActions(

@@ -197,4 +197,8 @@ data class LibraryRow(
     val jobErrorKind: String?,
     val progressDone: Long?,
     val progressTotal: Long?,
-)
+) {
+    // T-12: never the titles.
+    override fun toString() = "LibraryRow(id=$id, sourceKind=$sourceKind, folderId=$folderId, stored=${audioSha256 != null}, " +
+        "localLostAtMs=$localLostAtMs, decodeStatus=$decodeStatus, jobState=$jobState, jobPhase=$jobPhase, jobErrorKind=$jobErrorKind)"
+}

@@ -62,7 +62,9 @@ enum class AccountState { NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT }
 enum class DriveRowState { NOT_CONFIGURED, NOT_CONNECTED, CONNECTED, NEEDS_RECONNECT, STORAGE_LOCKED }
 
 /** The Mac's watched Drive-for-desktop folder (DRIVE-BUILD: FALLBACK): [name] is its last path segment, null until chosen. */
-data class WatchedFolderRow(val name: String?)
+data class WatchedFolderRow(val name: String?) {
+    override fun toString() = "WatchedFolderRow(chosen=${name != null})" // T-12: never the folder's name
+}
 
 /** [maskedAccount] arrives already masked (e.g. "a•••@gmail.com"); [region] is display only (D-01). */
 data class AccountRow(val state: AccountState, val maskedAccount: String? = null, val region: String? = null)

@@ -63,7 +63,10 @@ data class FolderEntity(
     val createdAtMs: Long,
     val deletedAtMs: Long?,
     val deletedHlc: String?,
-)
+) {
+    // T-12: a folder name is user data; never in a log line or crash report.
+    override fun toString() = "FolderEntity(id=$id, sourceKind=$sourceKind, deletedAtMs=$deletedAtMs)"
+}
 
 @Entity(tableName = "audio_blob")
 data class AudioBlobEntity(
@@ -119,7 +122,11 @@ data class RecordingEntity(
     @ColumnInfo(defaultValue = "0") val missedListCount: Int,
     val remoteGoneAtMs: Long?,
     val discoveredAtMs: Long,
-)
+) {
+    // T-12: never the titles, the source key or the source metadata.
+    override fun toString() = "RecordingEntity(id=$id, sourceKind=$sourceKind, stored=${audioSha256 != null}, " +
+        "duplicateOfId=$duplicateOfId, folderId=$folderId, missedListCount=$missedListCount, remoteGoneAtMs=$remoteGoneAtMs)"
+}
 
 @Entity(
     tableName = "drive_inbox_item",
@@ -137,7 +144,10 @@ data class DriveInboxItemEntity(
     val state: String,
     val reason: String?,
     val updatedAtMs: Long,
-)
+) {
+    // T-12: never the Drive file id (the inbox never logs it either).
+    override fun toString() = "DriveInboxItemEntity(recordingId=$recordingId, state=$state, reason=$reason, updatedAtMs=$updatedAtMs)"
+}
 
 @Entity(
     tableName = "job",
