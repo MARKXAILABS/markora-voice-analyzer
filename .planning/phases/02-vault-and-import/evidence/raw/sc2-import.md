@@ -1,4 +1,4 @@
-VERDICT: PENDING — device proofs in progress (02-18 Task 2)
+VERDICT: GO — four formats and a Drive file imported and played on Mac and Fold
 
 ### SC-2 import counts Mac
 - utc: 2026-12-23T08:53:19Z

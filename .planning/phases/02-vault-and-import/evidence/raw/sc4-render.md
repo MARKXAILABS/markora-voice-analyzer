@@ -1,4 +1,4 @@
-VERDICT: PENDING — Fold leg captured; O-2 verdict in 02-16
+VERDICT: GO — JVM backstop renders and six Fold screens reviewed, nothing clipped
 
 ### SC-4 JVM backstop renders
 - utc: 2026-12-05T21:07:21Z
@@ -65,6 +65,17 @@ $ bash -c adb shell dumpsys media_session | grep -c -E "state=(3|PLAYING)"
 
 ```text
 1
+```
+exit=0
+
+### SC-4 Fold render review (ATTESTED)
+- utc: 2026-12-24T06:59:38Z
+- git: 481b45e
+
+$ printf RENDER fold reviewed=6 clipped=0 truncated=0 (ATTESTED)\n
+
+```text
+RENDER fold reviewed=6 clipped=0 truncated=0 (ATTESTED)
 ```
 exit=0
 

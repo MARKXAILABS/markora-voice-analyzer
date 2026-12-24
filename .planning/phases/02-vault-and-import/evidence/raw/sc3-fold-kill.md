@@ -1,4 +1,4 @@
-VERDICT: PENDING — device proofs in progress (02-18 Task 2)
+VERDICT: GO — Fold download killed at 56 %, resumed by Range (206), safe 29 to 30
 
 ### SC-3 safe before Fold
 - utc: 2026-12-23T09:29:52Z
