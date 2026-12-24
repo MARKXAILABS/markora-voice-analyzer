@@ -551,7 +551,7 @@ class AppGraphE2ETest {
             w.graph.settings.connectPlaud()
             eventually("synced and downloaded") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
             w.net.plaud.mcpStatuses += listOf(401, 401)
-            runBlocking { w.graph.wake(WakeReason.TIMER) }
+            runBlocking { w.graph.wakeAndWait(WakeReason.TIMER) } // the sign-in's own pass may still be running
             assertTrue(w.net.plaud.mcpStatuses.isEmpty(), "control: both were answered")
             eventually("NEEDS_RECONNECT alert") { alerted() }
             eventually("notifier call") { "notify:NEEDS_RECONNECT:null" in w.platform.alerts }
