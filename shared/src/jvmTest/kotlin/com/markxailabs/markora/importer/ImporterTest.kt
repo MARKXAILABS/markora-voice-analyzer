@@ -33,6 +33,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -122,11 +123,47 @@ class ImporterTest {
         val src = fixture("s16.wav")
         val id = assertIs<ImportOutcome.Imported>(importer.import(listOf(source(src))).outcomes.single()).recordingId
         val digest = sha(Files.readAllBytes(src))
-        db.audioBlobDao().markLost(digest, clock.nowMs())
+        val stored = vault.pathFor(digest, "wav")
+        Files.move(stored, dir.resolve("lost.wav")) // the file is really gone from the vault
+        assertEquals(1, vault.startupCheck(db), "the app notices the missing file by itself")
         assertEquals(emptyList(), db.recordingDao().safeRecordingIds())
         assertEquals(ImportOutcome.AlreadyInLibrary(id), importer.import(listOf(source(src))).outcomes.single())
         assertEquals(listOf(id), db.recordingDao().safeRecordingIds())
+        assertEquals(listOf(stored), audioFiles())
+        assertContentEquals(Files.readAllBytes(src), Files.readAllBytes(stored), "Safe means the bytes are back in the vault")
+        assertEquals(0, vault.startupCheck(db), "and the next start agrees")
+        assertEquals(1L, count("recording"))
     }
+
+    /** P5-WR-08: the app dying at any commit step leaves no row or a safe one, never a false Safe; importing again works. */
+    @Test
+    fun crashAtEveryCommitStepIsRecoverable() = runBlocking {
+        for (step in CommitStep.entries) {
+            val root = createTempDirectory("importer-crash")
+            val crashDb = openVaultDatabase(root.resolve("vault.db"))
+            try {
+                val src = fixture("cbr.mp3")
+                val digest = sha(Files.readAllBytes(src))
+                val data = root.resolve("data")
+                val dying = VaultStore(data, clock) { if (it == step) throw Crash() } // an Error: nothing may catch it
+                assertFailsWith<Crash>("$step") { Importer(dying, crashDb, decode, clock, appScope).import(listOf(source(src))) }
+                assertEquals(emptyList(), crashDb.recordingDao().safeRecordingIds(), "$step: nothing is Safe before the commit")
+                assertNull(crashDb.recordingDao().getById(Ids.fromNaturalKey("file:$digest")), "$step: no half-made row")
+
+                val healthy = VaultStore(data, clock)
+                val again = Importer(healthy, crashDb, decode, clock, appScope).import(listOf(source(src))).outcomes.single()
+                val id = assertIs<ImportOutcome.Imported>(again, "$step").recordingId
+                assertEquals(listOf(id), crashDb.recordingDao().safeRecordingIds(), "$step")
+                val stored = healthy.pathFor(digest, "mp3")
+                assertEquals(listOf(stored), data.resolve("vault/audio").listDirectoryEntries(), "$step: one copy")
+                assertContentEquals(Files.readAllBytes(src), Files.readAllBytes(stored), "$step")
+            } finally {
+                crashDb.close()
+            }
+        }
+    }
+
+    private class Crash : Error("simulated kill")
 
     @Test
     fun refusals() = runBlocking {
