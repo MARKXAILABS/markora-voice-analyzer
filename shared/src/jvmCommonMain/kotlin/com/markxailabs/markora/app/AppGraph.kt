@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -135,6 +136,17 @@ class AppGraph(
                     wakeMutex.unlock()
                 }
             }
+        }.await()
+    }
+
+    /**
+     * [wake], but the caller waits until no pass is running and none is pending: Android's worker must hold its
+     * run time while a pass it joined is still downloading (P1-WR-01). Cancelling the caller leaves the pass running.
+     */
+    suspend fun wakeAndWait(reason: WakeReason) {
+        scope.async {
+            pending.set(true)
+            do wakeMutex.withLock { while (pending.getAndSet(false)) runOnce(reason) } while (pending.get())
         }.await()
     }
 

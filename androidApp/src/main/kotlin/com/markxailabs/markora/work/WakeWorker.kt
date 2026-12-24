@@ -36,7 +36,7 @@ import kotlin.time.Duration.Companion.minutes
 class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as MainApplication
-        if (app.consentAccepted) withTimeoutOrNull(9.minutes) { app.graph.wake(WakeReason.WORKER) }
+        if (app.consentAccepted) withTimeoutOrNull(9.minutes) { app.graph.wakeAndWait(WakeReason.WORKER) }
         return Result.success()
     }
 

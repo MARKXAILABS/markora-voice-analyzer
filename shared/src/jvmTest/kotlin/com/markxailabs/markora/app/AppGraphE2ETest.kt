@@ -214,6 +214,28 @@ class AppGraphE2ETest {
         }
     }
 
+    /** P1-WR-01: the background worker must hold its run time until the pass it joined has finished. */
+    @Test
+    fun workerWaitsForAPassAlreadyRunning() {
+        val w = world()
+        val gate = CompletableDeferred<Unit>()
+        w.net.s3.hold = gate
+        try {
+            runBlocking(Dispatchers.Default) {
+                val first = launch { w.graph.wake(WakeReason.APP_OPEN) }
+                eventually("download in flight") { w.net.log.any { it.host == w.net.s3.host } }
+                val worker = launch { w.graph.wakeAndWait(WakeReason.WORKER) }
+                delay(300)
+                assertTrue(worker.isActive, "the worker returned while the pass it joined was still downloading")
+                gate.complete(Unit)
+                withTimeout(10_000) { worker.join(); first.join() }
+            }
+            assertTrue(w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE })
+        } finally {
+            w.close()
+        }
+    }
+
     /** P3-WR-18: a killed app's half-copied import is cleared on the first wake; a download's partial (it resumes) is not. */
     @Test
     fun firstWakeClearsAbandonedImportPartials() {
