@@ -250,8 +250,15 @@ class Importer(
             val outcome = record(committed, playable.durationMs, sanitiseTitle(src.displayName), origin)
             AppLog.event("import", "outcome" to outcome::class.simpleName, "bytes" to bytes, "sha256" to committed.sha256.take(12))
             return outcome
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Any other failure (fsync, the move, SQLite) is this file's outcome alone: thrown, it would drop the rest of
+            // the batch and crash the Android app. No recording row was written, so importing the file again is safe.
+            return refuse(if (e is IOException) RefuseReason.TOO_LARGE else RefuseReason.GRANT_LOST, src.sizeBytes ?: 0, e)
         } finally {
-            vault.discardStaging(id) // a no-op once committed: the commit moved or discarded it
+            // A no-op once committed (the commit moved or discarded it); a disk that refuses it must not replace the outcome.
+            runCatching { vault.discardStaging(id) }
         }
     }
 

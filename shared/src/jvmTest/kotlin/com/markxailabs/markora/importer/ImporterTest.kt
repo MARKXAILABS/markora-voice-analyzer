@@ -1,12 +1,14 @@
 package com.markxailabs.markora.importer
 
 import androidx.room3.useReaderConnection
+import androidx.room3.useWriterConnection
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.FakeDecodeCheck
 import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.vault.CommitStep
 import com.markxailabs.markora.vault.VaultStore
 import com.markxailabs.markora.core.AppLog
 import kotlinx.coroutines.CoroutineScope
@@ -179,6 +181,40 @@ class ImporterTest {
         assertEquals("Not a supported audio format (m4a, mp3, wav, ogg, opus).", RefuseReason.NOT_AUDIO.copy)
         assertEquals(RefuseReason.NOT_AUDIO.copy, RefuseReason.UNSUPPORTED_FORMAT.copy, "UI-SPEC has one format line")
         for (r in RefuseReason.entries) assertTrue(r.copy.isNotBlank() && '\n' !in r.copy, "$r has one line of copy")
+    }
+
+    /** P3-WR-08: a disk or database error on one file is that file's refusal; the rest of the batch still imports. */
+    @Test
+    fun errorOnOneFileNeverDropsTheRestOfTheBatch() = runBlocking {
+        val lines = CopyOnWriteArrayList<String>()
+        val old = AppLog.sink
+        AppLog.sink = { lines += it }
+        var commits = 0
+        val failing = VaultStore(dataDir, clock) { if (it == CommitStep.FSYNC_FILE && ++commits == 2) throw IOException("disk $SENTINEL_NAME") }
+        val imp = Importer(failing, db, decode, clock, appScope)
+        try {
+            db.useWriterConnection { c ->
+                c.usePrepared(
+                    """CREATE TRIGGER record_fails BEFORE INSERT ON recording WHEN NEW.title = 'vbr-id3'
+                       BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END""",
+                ) { it.step() }
+            }
+            val r = imp.import(listOf("cbr.mp3", "s16.wav", "vbr-id3.mp3", "opus.ogg").map { source(fixture(it)) })
+            assertIs<ImportOutcome.Imported>(r.outcomes[0])
+            assertEquals(ImportOutcome.Refused(RefuseReason.TOO_LARGE), r.outcomes[1], "fsync failed: the disk")
+            assertEquals(ImportOutcome.Refused(RefuseReason.GRANT_LOST), r.outcomes[2], "the database write failed")
+            assertIs<ImportOutcome.Imported>(r.outcomes[3])
+            assertEquals(4, r.outcomes.size)
+            assertEquals(2L, count("recording"), "a failed file leaves no row")
+            assertEquals(emptyList(), stagingFiles())
+            assertFalse(lines.any { SENTINEL_NAME in it }, "an exception message reached the log")
+
+            db.useWriterConnection { c -> c.usePrepared("DROP TRIGGER record_fails") { it.step() } }
+            val again = imp.import(listOf("s16.wav", "vbr-id3.mp3").map { source(fixture(it)) }).outcomes
+            assertTrue(again.all { it is ImportOutcome.Imported }, "sharing the files again imports them: $again")
+        } finally {
+            AppLog.sink = old
+        }
     }
 
     /** 02-12: ALAC on a device with no ALAC decoder is refused with its own line, and the source is untouched. */
