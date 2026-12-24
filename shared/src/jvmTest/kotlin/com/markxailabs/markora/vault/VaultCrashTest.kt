@@ -16,6 +16,7 @@ import com.markxailabs.markora.plaud.PlaudDownload
 import com.markxailabs.markora.plaud.PlaudPage
 import com.markxailabs.markora.plaud.PlaudSource
 import kotlinx.coroutines.runBlocking
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.Path
@@ -33,6 +34,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** Process death while bytes are streaming (P5-WR-04): an Error too, thrown by the staging write. */
+class KilledMidStream : Error("simulated kill mid-stream")
+
 /** Stands for process death: an Error, so the JobRunner does not catch it and the job stays RUNNING. */
 class SimulatedCrash(val step: CommitStep) : Error("simulated crash at $step")
 
@@ -43,8 +47,10 @@ class SimulatedCrash(val step: CommitStep) : Error("simulated crash at $step")
  * MISSING by the startup check, re-queued, and restored by a byte-identical re-download.
  */
 class VaultCrashTest {
-    private val bytes: ByteArray = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
-    private val fixtureSha = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
+    private fun fixture(name: String): ByteArray = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve(name))
+    private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).toHexString()
+    private val bytes: ByteArray = fixture("opus.ogg")
+    private val fixtureSha = sha(bytes)
     private val dir: Path = createTempDirectory("crash")
     private val clock = TestClock()
     private val s3 = FakeS3().also { it.put("/audio/f1.ogg", bytes) }
@@ -60,15 +66,32 @@ class VaultCrashTest {
     }
 
     /** One process lifetime: its own VaultStore and DB handle on the same data directory. */
-    private inner class Process(crashAt: CommitStep?) {
+    private inner class Process(crashAt: CommitStep?, killAfterBytes: Int? = null) {
         var armed = crashAt != null
-        val vault = VaultStore(dir, clock) { step -> if (armed && step == crashAt) { armed = false; throw SimulatedCrash(step) } }
+        val vault = object : VaultStore(dir, clock, { step -> if (armed && step == crashAt) { armed = false; throw SimulatedCrash(step) } }) {
+            override fun openStaging(id: String, append: Boolean): OutputStream {
+                val real = super.openStaging(id, append)
+                return if (killAfterBytes == null) real else KilledStream(real, killAfterBytes)
+            }
+        }
         val db: VaultDatabase = openVaultDatabase(dir.resolve("vault.db"))
         val runner = JobRunner(db, mapOf(JobKind.DOWNLOAD_AUDIO to DownloadJob(db, vault, plaud, http, clock)), clock)
     }
 
-    private fun process(crashAt: CommitStep? = null, block: suspend Process.() -> Unit) = runBlocking {
-        val p = Process(crashAt)
+    /** Writes exactly [left] bytes, then the process is gone. */
+    private class KilledStream(private val out: OutputStream, private var left: Int) : OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            val n = minOf(len, left)
+            out.write(b, off, n)
+            left -= n
+            if (left == 0) throw KilledMidStream()
+        }
+        override fun close() = out.close()
+    }
+
+    private fun process(crashAt: CommitStep? = null, killAfterBytes: Int? = null, block: suspend Process.() -> Unit) = runBlocking {
+        val p = Process(crashAt, killAfterBytes)
         try { p.block() } finally { p.db.close() }
     }
 
@@ -138,6 +161,59 @@ class VaultCrashTest {
     @Test fun crashAtFsyncDir() = crashThenRestart(CommitStep.FSYNC_DIR, expectResumeWithoutRedownload = false)
 
     @Test fun crashAtDbCommit() = crashThenRestart(CommitStep.DB_COMMIT, expectResumeWithoutRedownload = false)
+
+    // ---- P5-WR-04: killed while the bytes are streaming ----
+
+    private val partial get() = dir.resolve("vault/staging/$id.part")
+
+    private fun killMidStream(at: Int) = process(killAfterBytes = at) {
+        seed()
+        assertFailsWith<KilledMidStream> { runner.runDue() }
+        val job = assertNotNull(db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, id))
+        assertEquals("RUNNING", job.state, "the dead process keeps its lease")
+        assertEquals(s3.etagOf(bytes), job.remoteRef, "the object was pinned before its first byte")
+        assertContentEquals(bytes.copyOf(at), Files.readAllBytes(partial))
+        assertFalse(id in db.recordingDao().safeRecordingIds())
+    }
+
+    private fun Process.lastS3Get() = net.log.last { it.host == s3.host }.headers
+
+    @Test
+    fun killedMidStreamResumesTheSameObject() {
+        for (at in listOf(1, bytes.size / 2, bytes.size - 1)) VaultCrashTest().run {
+            killMidStream(at)
+            process {
+                assertEquals(0, vault.startupCheck(db))
+                clock.now += 300_001
+                runner.runDue()
+                assertEquals("bytes=$at-", lastS3Get()["Range"]?.single(), "only the rest is fetched")
+                assertEquals(s3.etagOf(bytes), lastS3Get()["If-Match"]?.single(), "and only of the same object")
+                assertEquals(2, net.log.count { it.host == s3.host })
+                assertEquals(fixtureSha, db.recordingDao().getById(id)?.audioSha256)
+                assertTrue(id in db.recordingDao().safeRecordingIds())
+                assertContentEquals(bytes, Files.readAllBytes(target))
+                assertFalse(partial.exists())
+            }
+        }
+    }
+
+    /** Plaud replaced the object while the app was dead: none of the old bytes end up in the new recording. */
+    @Test
+    fun killedMidStreamStartsOverWhenTheObjectChanged() {
+        killMidStream(bytes.size / 2)
+        val other = fixture("vorbis.ogg")
+        s3.put("/audio/f1.ogg", other)
+        process {
+            clock.now += 300_001
+            runner.runDue()
+            assertNull(lastS3Get()["Range"], "412, then the whole new object from zero")
+            val otherSha = sha(other)
+            assertEquals(otherSha, db.recordingDao().getById(id)?.audioSha256)
+            assertTrue(id in db.recordingDao().safeRecordingIds())
+            assertContentEquals(other, Files.readAllBytes(dir.resolve("vault/audio/$otherSha.ogg")))
+            assertFalse(partial.exists())
+        }
+    }
 
     @Test
     fun startupCheckDemotesMissingFileAndRedownloadRestores() {
