@@ -19,7 +19,9 @@ import java.security.MessageDigest
  * (every response flips that byte; the ETag stays the original's), [wrongContentLength] (declared length),
  * [fail500] (next N requests 500), [ifMatchFails] (next N conditional requests 412, as a changed object),
  * [ignoreRange] (answer a Range request with 200 and the whole object), [multipartEtag] (a `-N` ETag),
- * [hold] (requests wait for it, as a slow download).
+ * [hold] (requests wait for it, as a slow download), [refuse412] (next N requests 412, conditional or not),
+ * [omitContentLength] (a 200 declares no length), [contentRangeOverride] (one-shot: the next 206 carries this
+ * `Content-Range`, or none when it returns null).
  */
 class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") {
     val objects = mutableMapOf<String, ByteArray>()
@@ -35,6 +37,9 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
     @Volatile var ignoreRange = false
     @Volatile var multipartEtag = false
     @Volatile var hold: CompletableDeferred<Unit>? = null
+    @Volatile var refuse412 = 0
+    @Volatile var omitContentLength = false
+    @Volatile var contentRangeOverride: (() -> String?)? = null
 
     fun put(path: String, bytes: ByteArray) {
         objects[path] = bytes
@@ -54,6 +59,7 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
         if (r.method != "GET" || !r.query.contains("X-Amz-Signature=")) return respond("", HttpStatusCode.Forbidden)
         if (expire403 > 0) { expire403--; return respond("", HttpStatusCode.Forbidden) }
         if (fail500 > 0) { fail500--; return respond("", HttpStatusCode.InternalServerError) }
+        if (refuse412 > 0) { refuse412--; return respond("", HttpStatusCode.PreconditionFailed) }
         val original = objects[r.path] ?: return respond("", HttpStatusCode.NotFound)
         val etag = etagOf(original)
         val served = flipByteAt?.let { at -> original.copyOf().also { it[at] = (it[at].toInt() xor 0x01).toByte() } } ?: original
@@ -69,12 +75,15 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
                 return respond("", HttpStatusCode.RequestedRangeNotSatisfiable, headersOf(HttpHeaders.ContentRange, "bytes */${served.size}"))
             }
             val part = served.copyOfRange(from, served.size)
+            val override = contentRangeOverride
+            contentRangeOverride = null
+            val range = if (override != null) override() else "bytes $from-${served.size - 1}/${served.size}"
             return respond(
                 ByteReadChannel(cut(part)),
                 HttpStatusCode.PartialContent,
                 headersOf(
                     HttpHeaders.ContentLength to listOf((wrongContentLength ?: part.size.toLong()).toString()),
-                    HttpHeaders.ContentRange to listOf("bytes $from-${served.size - 1}/${served.size}"),
+                    HttpHeaders.ContentRange to listOfNotNull(range),
                     HttpHeaders.ETag to listOf(etag),
                     HttpHeaders.ContentType to listOf("audio/ogg"),
                 ),
@@ -84,7 +93,7 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
             ByteReadChannel(cut(served)),
             HttpStatusCode.OK,
             headersOf(
-                HttpHeaders.ContentLength to listOf((wrongContentLength ?: served.size.toLong()).toString()),
+                HttpHeaders.ContentLength to if (omitContentLength) emptyList() else listOf((wrongContentLength ?: served.size.toLong()).toString()),
                 HttpHeaders.ETag to listOf(etag),
                 HttpHeaders.ContentType to listOf("audio/ogg"),
             ),

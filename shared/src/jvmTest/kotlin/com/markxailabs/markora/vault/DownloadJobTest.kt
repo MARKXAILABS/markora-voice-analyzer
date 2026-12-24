@@ -193,6 +193,141 @@ class DownloadJobTest {
         assertEquals(1, job(id).attempt, "only the dropped connection counted")
     }
 
+    // ---- P5-WR-05: every way a resume could splice the wrong bytes onto a partial ----
+
+    /** A partial whose object cannot be pinned (no stored ETag) is never resumed. */
+    @Test
+    fun partialWithoutAnEtagStartsOver() = world {
+        val id = recording("f1")
+        s3.truncateNextAt = bytes.size / 2
+        runAt(clock.now)
+        db.jobDao().setRemoteRef(job(id).id, null, clock.now)
+        runAt(job(id).nextRunAtMs)
+        assertNull(header(s3Gets().last(), "Range"), "nothing to pin the partial to: a fresh GET")
+        assertEquals(2, s3Gets().size)
+        assertSafeWithFixture(id)
+    }
+
+    /** A 206 that does not say it continues exactly where the partial ends is not appended. */
+    @Test
+    fun wrongContentRangeStartsOver() {
+        val n = bytes.size
+        for (range in listOf(null, "bytes 0-${n - 1}/$n", "bytes ${n / 2 + 1}-${n - 1}/$n", "bytes ${n / 2}-${n - 1}/*", "nonsense")) {
+            world {
+                val id = recording("f1")
+                s3.truncateNextAt = n / 2
+                runAt(clock.now)
+                s3.contentRangeOverride = { range }
+                runAt(job(id).nextRunAtMs)
+                val gets = s3Gets()
+                assertEquals(3, gets.size, "Content-Range $range")
+                assertEquals("bytes=${n / 2}-", header(gets[1], "Range"))
+                assertNull(header(gets[2], "Range"), "Content-Range $range: from zero")
+                assertNull(header(gets[2], "If-Match"))
+                assertSafeWithFixture(id)
+                assertEquals(1, job(id).attempt, "only the dropped connection counted")
+            }
+        }
+    }
+
+    /** A 416 for an object of another size than the partial: the partial is not that object, so it starts over. */
+    @Test
+    fun rangeNotSatisfiableForAnotherSizeStartsOver() = world {
+        val id = recording("f1")
+        Files.createDirectories(staging(id).parent)
+        Files.write(staging(id), bytes + ByteArray(10)) // longer than the object
+        db.jobDao().setRemoteRef(job(id).id, s3.etagOf(bytes), clock.now)
+        runAt(clock.now)
+        val gets = s3Gets()
+        assertEquals(2, gets.size)
+        assertEquals("bytes=${bytes.size + 10}-", header(gets[0], "Range"))
+        assertNull(header(gets[1], "Range"))
+        assertSafeWithFixture(id)
+    }
+
+    /** A server that refuses every start ends the attempt after two restarts, and the next attempt starts clean. */
+    @Test
+    fun restartsAreBounded() = world {
+        val id = recording("f1")
+        s3.refuse412 = 1_000
+        runAt(clock.now)
+        val j = job(id)
+        assertEquals(3, s3Gets().size, "one GET and two restarts")
+        assertEquals(listOf("QUEUED", "HTTP_4XX", 1), listOf(j.state, j.errorKind, j.attempt))
+        assertNull(j.remoteRef)
+        assertFalse(staging(id).exists())
+        s3.refuse412 = 0
+        runAt(j.nextRunAtMs)
+        assertSafeWithFixture(id)
+    }
+
+    /** A whole-object reply of unknown length cannot be checked for completeness: nothing is written, a partial stays. */
+    @Test
+    fun missingContentLengthIsRetried() = world {
+        val id = recording("f1")
+        s3.omitContentLength = true
+        runAt(clock.now)
+        assertEquals("QUEUED" to "HTTP_5XX", job(id).let { it.state to it.errorKind })
+        assertFalse(staging(id).exists())
+
+        s3.omitContentLength = false
+        s3.truncateNextAt = bytes.size / 2
+        runAt(job(id).nextRunAtMs)
+        s3.omitContentLength = true
+        s3.ignoreRange = true
+        runAt(job(id).nextRunAtMs)
+        assertEquals((bytes.size / 2).toLong(), Files.size(staging(id)), "the partial is kept")
+        s3.omitContentLength = false
+        s3.ignoreRange = false
+        runAt(job(id).nextRunAtMs)
+        assertEquals("bytes=${bytes.size / 2}-", header(s3Gets().last(), "Range"), "and resumed")
+        assertSafeWithFixture(id)
+    }
+
+    /** A body longer than its declared length is not the object it claims to be. */
+    @Test
+    fun longerBodyThanDeclaredIsRejected() = world {
+        val id = recording("f1")
+        s3.wrongContentLength = bytes.size - 100L
+        runAt(clock.now)
+        assertRejected(id)
+    }
+
+    /** Bytes that rotted in the partial between two attempts are caught by verify, whatever kind of ETag S3 gave. */
+    @Test
+    fun corruptedPartialIsNeverStored() {
+        for (multipart in listOf(false, true)) {
+            world {
+                val id = recording("f1")
+                s3.multipartEtag = multipart // a `-N` ETag is no MD5: only the Ogg page checksums can tell
+                s3.truncateNextAt = bytes.size / 2
+                runAt(clock.now)
+                val partial = Files.readAllBytes(staging(id))
+                partial[200] = (partial[200].toInt() xor 0x01).toByte()
+                Files.write(staging(id), partial)
+                runAt(job(id).nextRunAtMs)
+                assertEquals("bytes=${bytes.size / 2}-", header(s3Gets().last(), "Range"), "control: it did resume")
+                assertRejected(id)
+
+                db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, clock.now)
+                runAt(clock.now)
+                assertNull(header(s3Gets().last(), "Range"), "the retry starts from zero")
+                assertSafeWithFixture(id)
+            }
+        }
+    }
+
+    private suspend fun World.assertRejected(id: String) {
+        val j = job(id)
+        assertEquals("FAILED" to "VERIFY_FAILED", j.state to j.errorKind)
+        assertNull(j.remoteRef, "the ETag goes with the rejected bytes")
+        assertNull(db.recordingDao().getById(id)?.audioSha256)
+        assertEquals(emptyList(), db.recordingDao().safeRecordingIds())
+        assertFalse(staging(id).exists())
+        assertEquals(1, dir.resolve("vault/quarantine").listDirectoryEntries().size, "kept in quarantine, not deleted")
+        assertTrue(dir.resolve("vault/audio").let { !it.exists() || it.listDirectoryEntries().isEmpty() })
+    }
+
     @Test
     fun urlExpired() = world {
         val id = recording("f1")
