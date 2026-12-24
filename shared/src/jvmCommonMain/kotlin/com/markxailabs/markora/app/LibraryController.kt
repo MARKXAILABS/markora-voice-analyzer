@@ -155,6 +155,20 @@ class LibraryController(
         }
     }
 
+    /** When the database last refused something the user asked for ([saving]); null once a later one went through. */
+    private val refusedAtMs = MutableStateFlow<Long?>(null)
+
+    /**
+     * Downloads paused for space, or a refused save (0 downloads then: a full disk is what refuses one in practice, and
+     * the UI-SPEC has no other words for it). A complete sync after the refusal wrote to the database, so it ends it too.
+     */
+    private val storageAlert = combine(stored, refusedAtMs, syncState) { raw, refused, sync ->
+        // Safe audio needs no download, whatever an old job says (T-03, as in deriveVaultState).
+        val paused = raw.count { it.jobState == "BLOCKED" && it.jobErrorKind == "DISK_FULL" && (it.audioSha256 == null || it.localLostAtMs != null) }
+        val refusing = refused != null && (sync?.lastCompletedAtMs ?: 0) <= refused
+        if (paused > 0 || refusing) AppAlert(AlertKind.STORAGE_FULL, paused) else null
+    }
+
     /**
      * Every lasting alert (C-13), at most one per [AlertKind], in the UI-SPEC order: account/auth (Plaud, a locked
      * Mac keychain, Drive access removed) → API changed →
@@ -162,13 +176,11 @@ class LibraryController(
      * raises (02-20), never derived a second time here; the sync ones come from `sync_state`; storage and needs
      * attention from the same row Flow the list shows.
      */
-    val alerts: StateFlow<List<AppAlert>> = combine(raised, syncAlerts, stored, rows, platformAlerts) { up, sync, raw, list, platform ->
+    val alerts: StateFlow<List<AppAlert>> = combine(raised, syncAlerts, storageAlert, rows, platformAlerts) { up, sync, storage, list, platform ->
         val derived = buildList {
             addAll(platform)
             addAll(sync)
-            // Safe audio needs no download, whatever an old job says (T-03, as in deriveVaultState).
-            val paused = raw.count { it.jobState == "BLOCKED" && it.jobErrorKind == "DISK_FULL" && (it.audioSha256 == null || it.localLostAtMs != null) }
-            if (paused > 0) add(AppAlert(AlertKind.STORAGE_FULL, paused))
+            storage?.let(::add)
             val n = list.count { it.vaultState in ATTENTION }
             if (n > 0) add(AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, n))
         }
@@ -232,27 +244,43 @@ class LibraryController(
     /** One per folder delete: the Undo snackbar's message and token (UI-SPEC "Delete folder"). */
     val folderDeletes: SharedFlow<FolderDeleted> = _folderDeletes.asSharedFlow()
 
+    /**
+     * Runs one change the user asked for. A database that refuses it (a full disk) must not end the app: these run in the
+     * screen's own scopes, where an uncaught exception is a crash. The storage alert says so and the answer is [refused].
+     */
+    private suspend fun <T> saving(refused: T, change: suspend () -> T): T = try {
+        change().also { refusedAtMs.value = null }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("library.save", "outcome" to "REFUSED", "error" to e::class.simpleName)
+        refusedAtMs.value = clock.nowMs()
+        refused
+    }
+
     /** "Create folder" (D-23): a flat USER folder; empty or duplicate names are refused for the dialog's inline copy. */
     suspend fun createFolder(name: String): FolderResult {
         val n = name.trim()
         if (n.isEmpty()) return FolderResult.EmptyName
-        val dao = db.folderDao()
-        if (dao.liveUserNamed(n, null) != null) return FolderResult.DuplicateName
-        val id = Ids.newV7()
-        dao.insertUser(id, n, hlc(), clock.nowMs())
-        return FolderResult.Ok(id)
+        return saving(FolderResult.NotEditable) {
+            val dao = db.folderDao()
+            if (dao.liveUserNamed(n, null) != null) return@saving FolderResult.DuplicateName
+            val id = Ids.newV7()
+            dao.insertUser(id, n, hlc(), clock.nowMs())
+            FolderResult.Ok(id)
+        }
     }
 
     /** "Rename folder": USER folders only (a PLAUD folder is read-only, UI-SPEC assumption 8). */
-    suspend fun renameFolder(id: String, name: String): FolderResult {
+    suspend fun renameFolder(id: String, name: String): FolderResult = saving(FolderResult.NotEditable) {
         val n = name.trim()
         val dao = db.folderDao()
         val f = dao.byId(id)
-        if (f == null || f.sourceKind != "USER" || f.deletedAtMs != null) return FolderResult.NotEditable
-        if (n.isEmpty()) return FolderResult.EmptyName
-        if (dao.liveUserNamed(n, id) != null) return FolderResult.DuplicateName
+        if (f == null || f.sourceKind != "USER" || f.deletedAtMs != null) return@saving FolderResult.NotEditable
+        if (n.isEmpty()) return@saving FolderResult.EmptyName
+        if (dao.liveUserNamed(n, id) != null) return@saving FolderResult.DuplicateName
         if (n != f.name) dao.rename(id, n, hlc())
-        return FolderResult.Ok(id)
+        FolderResult.Ok(id)
     }
 
     /**
@@ -260,31 +288,34 @@ class LibraryController(
      * recordings show as Unfiled and [undoDeleteFolder] restores them; no recording, audio_blob or file is written.
      * Posts the Undo token on [folderDeletes] and returns it; null when the folder is not a live USER folder.
      */
-    suspend fun deleteFolder(id: String): FolderDeleted? {
+    suspend fun deleteFolder(id: String): FolderDeleted? = saving(null) {
         val count = db.recordingDao().countInFolder(id)
-        if (db.folderDao().softDelete(id, clock.nowMs(), hlc()) == 0) return null
+        if (db.folderDao().softDelete(id, clock.nowMs(), hlc()) == 0) return@saving null
         if (_query.value.folder == FolderFilter.Id(id)) setQuery(_query.value.copy(folder = FolderFilter.All))
-        return FolderDeleted(id, count).also { _folderDeletes.emit(it) }
+        FolderDeleted(id, count).also { _folderDeletes.emit(it) }
     }
 
-    suspend fun undoDeleteFolder(token: FolderDeleted) {
+    suspend fun undoDeleteFolder(token: FolderDeleted) = saving(Unit) {
         db.folderDao().undoDelete(token.folderId)
+        Unit
     }
 
     /** "Move recording" (D-23): [folderId] null = Unfiled, stamped with an HLC. Sync never writes a recording's folder. */
-    suspend fun moveRecording(id: String, folderId: String?) {
+    suspend fun moveRecording(id: String, folderId: String?) = saving(Unit) {
         db.recordingDao().moveToFolder(id, folderId, hlc())
+        Unit
     }
 
     /** "Save title" (D-10): sync never overwrites it. An empty title means the original one. */
     suspend fun renameRecording(id: String, title: String) {
         val t = title.trim()
-        if (t.isEmpty()) useOriginalTitle(id) else db.recordingDao().setUserTitle(id, t, hlc())
+        if (t.isEmpty()) useOriginalTitle(id) else saving(Unit) { db.recordingDao().setUserTitle(id, t, hlc()); Unit }
     }
 
     /** "Use original title" (D-10). */
-    suspend fun useOriginalTitle(id: String) {
+    suspend fun useOriginalTitle(id: String) = saving(Unit) {
         db.recordingDao().clearUserTitle(id, hlc())
+        Unit
     }
 
     private val _calendarOpen = MutableStateFlow(prefs.calendarOpen)
@@ -314,8 +345,8 @@ class LibraryController(
     /** "Retry download" / "Download audio again": back to QUEUED with attempt 0 (C-05), then run the jobs. */
     fun retryDownload(id: String) {
         scope.launch {
-            db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, clock.nowMs())
-            wake(WakeReason.SYNC_NOW)
+            val queued = saving(false) { db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, clock.nowMs()); true }
+            if (queued) wake(WakeReason.SYNC_NOW)
         }
     }
 

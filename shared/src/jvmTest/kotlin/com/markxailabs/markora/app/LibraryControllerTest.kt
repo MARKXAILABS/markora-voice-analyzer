@@ -4,6 +4,8 @@ import androidx.room3.useWriterConnection
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.RecordingEntity
+import com.markxailabs.markora.db.SourceAccountEntity
+import com.markxailabs.markora.db.SyncStateEntity
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
 import com.markxailabs.markora.fakes.FakeS3
@@ -12,6 +14,8 @@ import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.library.FolderDeleted
+import com.markxailabs.markora.library.FolderResult
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -150,6 +154,71 @@ class LibraryControllerTest {
 
         runBlocking { db.audioBlobDao().markLost(sha, clock.now) } // the file is gone: its download waits for space again
         eventually("paused again") { shown() == VaultState.MISSING && storage() == listOf(AppAlert(AlertKind.STORAGE_FULL, 1)) }
+    }
+
+    /**
+     * The database refuses writes (a full disk): each thing the user can ask for changes nothing, raises the storage alert
+     * and escapes to nobody (on Android an escaped one is a crash). The alert leaves with the next write that works.
+     */
+    @Test
+    fun aRefusedWriteIsShownAndNeverFatal() = world {
+        fun storage() = library.alerts.value.filter { it.kind == AlertKind.STORAGE_FULL }
+        lateinit var folder: String
+        lateinit var deleted: FolderDeleted
+        runBlocking {
+            db.recordingDao().insertIgnore(recording(clock.now))
+            db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, "r1", clock.now)
+            sql("UPDATE job SET state = 'FAILED', errorKind = 'NETWORK'")
+            folder = (library.createFolder("Work") as FolderResult.Ok).id
+            deleted = library.deleteFolder((library.createFolder("Old") as FolderResult.Ok).id)!!
+            for (t in listOf("job", "folder", "recording")) for (op in listOf("INSERT", "UPDATE")) {
+                sql("CREATE TRIGGER full_${t}_$op BEFORE $op ON $t BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+            }
+        }
+        suspend fun state() = listOf(db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, "r1"), db.recordingDao().getById("r1"), db.folderDao().byId(folder), db.folderDao().byId(deleted.folderId))
+        val before = runBlocking { state() }
+        val results = CopyOnWriteArrayList<Any?>()
+        val asks = listOf<Pair<String, suspend () -> Any?>>(
+            "retry download" to { library.retryDownload("r1") },
+            "create folder" to { library.createFolder("Home") },
+            "rename folder" to { library.renameFolder(folder, "Office") },
+            "delete folder" to { library.deleteFolder(folder) },
+            "undo delete" to { library.undoDeleteFolder(deleted) },
+            "move recording" to { library.moveRecording("r1", folder) },
+            "rename recording" to { library.renameRecording("r1", "Mine") },
+            "original title" to { library.useOriginalTitle("r1") },
+        )
+        for ((what, ask) in asks) {
+            results.clear()
+            scope.launch { results += ask() }
+            eventually("$what: answered or crashed") { results.isNotEmpty() || escaped.isNotEmpty() }
+            eventually("$what: shown or crashed") { storage() == listOf(AppAlert(AlertKind.STORAGE_FULL, 0)) || escaped.isNotEmpty() }
+            assertEquals(emptyList<Throwable>(), escaped, what)
+            assertTrue(results.single() !is FolderResult.Ok && results.single() !is FolderDeleted, "$what claimed to work")
+            assertEquals(before, runBlocking { state() }, what)
+
+            scope.launch { library.createFolder("  ") } // refused by itself: proves nothing about the database
+            time.scheduler.runCurrent()
+            assertEquals(1, storage().size, what)
+
+            runBlocking { sql("DROP TRIGGER full_folder_INSERT") } // space again: the next write clears the alert
+            scope.launch { library.createFolder("after $what") }
+            eventually("$what: the alert left") { storage().isEmpty() }
+            runBlocking { sql("CREATE TRIGGER full_folder_INSERT BEFORE INSERT ON folder BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END") }
+        }
+
+        // The user asks for nothing more: a sync that completed after the refusal says the database works again.
+        runBlocking {
+            db.sourceAccountDao().insertIgnore(SourceAccountEntity("acc", "PLAUD", "ext", null, 1, null))
+            db.syncStateDao().upsert(SyncStateEntity("acc", 1, clock.now, "OK", 1, 1, null, null))
+        }
+        eventually("control: the sync is known") { library.lastSyncedAtMs.value == clock.now }
+        clock.now += 1_000
+        library.retryDownload("r1")
+        eventually("refused after that sync") { storage().isNotEmpty() }
+        clock.now += 1_000
+        runBlocking { db.syncStateDao().upsert(SyncStateEntity("acc", 1, clock.now, "OK", 1, 1, null, null)) }
+        eventually("the next sync ends the alert") { storage().isEmpty() }
     }
 
     private fun recording(recordedAtMs: Long) = RecordingEntity(
