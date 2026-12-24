@@ -170,7 +170,8 @@ class AppGraph(
         }
         step(reason, "downloads") {
             try {
-                jobRunner.runDue()
+                // The queued downloads belong to the bound account: another one is never asked for their files.
+                if (syncEngine.lastFailure.value?.errorKind != SyncEngine.DIFFERENT_ACCOUNT) jobRunner.runDue()
             } finally {
                 retryAfterLease() // also when the run ends on an error, which leaves its own jobs leased
             }

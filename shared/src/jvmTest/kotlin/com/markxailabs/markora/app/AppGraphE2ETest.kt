@@ -302,6 +302,31 @@ class AppGraphE2ETest {
         }
     }
 
+    /** P3-WR-13: account A's queued downloads are never asked of account B; they run once A is back. */
+    @Test
+    fun differentAccountRunsNoDownloads() {
+        val w = world()
+        val f1 = Ids.fromNaturalKey("plaud:u1/f1")
+        fun getFiles() = w.net.log.count { it.body.contains("\"get_file\"") }
+        try {
+            runBlocking {
+                w.graph.syncEngine.syncOnce() // queues f1 for u1 without running it
+                w.sql("UPDATE source_account SET externalUserId = 'someone-else'") // the sign-in now answers another id
+                w.graph.wake(WakeReason.APP_OPEN)
+                assertEquals("DIFFERENT_ACCOUNT", w.graph.syncEngine.lastFailure.value?.errorKind, "control")
+                assertEquals(0, getFiles(), "the other account was asked for a file")
+                val job = w.graph.db.jobDao().byDedupe("DOWNLOAD_AUDIO", f1)!!
+                assertEquals("QUEUED" to 0, job.state to job.attempt)
+
+                w.sql("UPDATE source_account SET externalUserId = 'u1'")
+                w.graph.wake(WakeReason.TIMER)
+                assertEquals(listOf(f1), w.graph.db.recordingDao().safeRecordingIds(), "the right account downloads it")
+            }
+        } finally {
+            w.close()
+        }
+    }
+
     /** No grant (never connected): wake does the startup work and the jobs, and never calls Plaud. */
     @Test
     fun wakeWithoutGrantNeverCallsPlaud() {
