@@ -22,6 +22,11 @@ import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.assertTrue
@@ -111,6 +116,29 @@ class PlayerBarUiTest {
         bar(player)
         onNodeWithContentDescription("Seek").performSemanticsAction(SemanticsActions.SetProgress) { it(120_000f) }
         assertEquals(listOf("seekTo(120000)"), player.calls)
+    }
+
+    /** P4-WR-06: with no known duration the elapsed time still runs, no made-up remaining time shows, and no touch can seek. */
+    @Test
+    fun unknownDurationKeepsTheTimeAndNeverSeeks() {
+        for (duration in listOf<Long?>(null, 0L)) runComposeUiTest {
+            val player = FakePlayer(PlayerState(PlayerStatus.PLAYING, 600_000, duration, 1.0f, null))
+            bar(player)
+            onNodeWithText("10:00").assertExists()
+            onNode(hasText("−", substring = true) and hasText(":", substring = true)).assertDoesNotExist()
+            val slider = onNodeWithContentDescription("Seek")
+            slider.assertIsNotEnabled()
+            slider.performTouchInput { click(center) }
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) } // a screen reader's way in: M3 keeps it on a disabled slider
+            assertEquals(emptyList(), player.calls, "duration $duration: touching the slider moved playback")
+            onNodeWithText("+15 s").performClick() // a skip needs no duration
+            assertEquals(listOf("skipBy(15000)"), player.calls)
+            // The engine reports the duration later: the whole bar is back.
+            player.state.value = PlayerState(PlayerStatus.PLAYING, 600_000, 1_200_000, 1.0f, null)
+            waitForIdle()
+            onNodeWithText("−10:00").assertExists()
+            slider.assertIsEnabled()
+        }
     }
 
     /**

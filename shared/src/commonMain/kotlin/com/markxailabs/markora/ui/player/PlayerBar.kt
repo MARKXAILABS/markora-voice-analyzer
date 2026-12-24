@@ -51,7 +51,8 @@ import com.markxailabs.markora.ui.TabularNumbers
 /**
  * The one player bar over both engines (C-10, D-22, UI-SPEC "Player bar"). Row 1: the seek slider (the
  * accent's track and thumb) with elapsed and remaining in Caption tabular figures under its ends; while
- * dragging, elapsed shows the drag target. Row 2: "−15 s" · Play/Pause · "+15 s", centred, with the speed
+ * dragging, elapsed shows the drag target. While the duration is unknown the elapsed time still runs, the slider is
+ * disabled and no remaining time shows (P4-WR-06). Row 2: "−15 s" · Play/Pause · "+15 s", centred, with the speed
  * button at the trailing edge. Play/Pause is the only L2 (56 dp tonal face, 32 dp glyph); every other act is
  * a QuietButton (UI-SPEC Emphasis Map, D-24). Play state = glyph shape plus the moving time; LOADING puts a
  * 24 dp spinner inside the same face.
@@ -66,9 +67,10 @@ fun PlayerBar(
     onSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val duration = maxOf(0L, state.durationMs ?: 0L)
+    // Unknown until the engine reports it, or for good when the file has none: nothing is clamped to it then.
+    val duration = state.durationMs?.takeIf { it > 0 }
     var dragMs by remember { mutableStateOf<Long?>(null) }
-    val shownMs = (dragMs ?: state.positionMs).coerceIn(0L, duration)
+    val shownMs = (dragMs ?: state.positionMs).coerceIn(0L, duration ?: Long.MAX_VALUE)
     val caption = MaterialTheme.typography.bodySmall.merge(TabularNumbers)
 
     Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -76,18 +78,20 @@ fun PlayerBar(
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Column(Modifier.padding(horizontal = Space.md, vertical = Space.sm)) {
                 Slider(
-                    value = shownMs.toFloat(),
-                    onValueChange = { dragMs = it.toLong() },
+                    value = if (duration == null) 0f else shownMs.toFloat(),
+                    // M3 keeps the screen reader's SetProgress on a disabled slider, so the guard is here too.
+                    onValueChange = { if (duration != null) dragMs = it.toLong() },
                     onValueChangeFinished = {
                         dragMs?.let(onSeek)
                         dragMs = null
                     },
-                    valueRange = 0f..maxOf(1f, duration.toFloat()),
+                    enabled = duration != null, // no scale to seek on; the remaining time is absent too
+                    valueRange = 0f..(duration?.toFloat() ?: 1f),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Seek" },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatTime(shownMs), style = caption)
-                    Text("−" + formatTime(duration - shownMs), style = caption)
+                    if (duration != null) Text("−" + formatTime(duration - shownMs), style = caption)
                 }
                 ControlsRow(
                     cluster = {
