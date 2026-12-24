@@ -122,8 +122,10 @@ class AppGraph(
      * 9 minutes, and a pass cancelled with it would strand its download under a live lease and lose [pending].
      */
     suspend fun wake(reason: WakeReason) {
-        pending.set(true)
         scope.async {
+            // Here, not in the pass: a wake that joins a running pass has no pass of its own to carry its reason.
+            if (reason == WakeReason.SYNC_NOW) step(reason, "runNow") { db.jobDao().runNow(clock.nowMs()) }
+            pending.set(true)
             while (pending.get() && wakeMutex.tryLock()) {
                 try {
                     while (pending.getAndSet(false)) runOnce(reason)
@@ -134,21 +136,24 @@ class AppGraph(
         }.await()
     }
 
-    private val leaseRetry = AtomicReference<Job?>(null)
+    private val nextWake = AtomicReference<Job?>(null)
 
     /**
-     * A runner killed mid-job leaves its job RUNNING under a lease nobody renews (C-05). Nothing else wakes the
-     * app when that lease runs out, so the download sat until the next tap or background sync. One timer, set
-     * for the earliest live lease, wakes once more; a lease a living runner keeps renewing just re-arms it.
+     * Nothing else wakes the app when a retry's backoff runs out, or the lease of a job whose runner was killed
+     * (C-05), so the download sat until the next tap or background sync. One timer wakes it for the earliest of
+     * them; every pass sets it afresh, so an earlier time always replaces a later one.
      */
-    private suspend fun retryAfterLease() {
-        val until = db.jobDao().nextLeaseExpiry(clock.nowMs()) ?: return
-        val retry = scope.launch(start = CoroutineStart.LAZY) {
-            delay(until - clock.nowMs() + 1_000)
-            leaseRetry.set(null)
-            wake(WakeReason.TIMER)
+    private suspend fun armNextWake() {
+        val at = db.jobDao().nextWakeAt()
+        val next = at?.let {
+            scope.launch(start = CoroutineStart.LAZY) {
+                delay(wakeDelayMs(at, clock.nowMs()))
+                nextWake.compareAndSet(coroutineContext[Job], null) // the pass it starts must not cancel this wake
+                wake(WakeReason.TIMER)
+            }
         }
-        if (leaseRetry.compareAndSet(null, retry)) retry.start() else retry.cancel()
+        nextWake.getAndSet(next)?.cancel()
+        next?.start()
     }
 
     private suspend fun runOnce(reason: WakeReason) {
@@ -168,12 +173,14 @@ class AppGraph(
                 }
             }
         }
-        step(reason, "downloads") {
-            try {
-                // The queued downloads belong to the bound account: another one is never asked for their files.
-                if (syncEngine.lastFailure.value?.errorKind != SyncEngine.DIFFERENT_ACCOUNT) jobRunner.runDue()
-            } finally {
-                retryAfterLease() // also when the run ends on an error, which leaves its own jobs leased
+        // The queued downloads belong to the bound account: another one is never asked for their files.
+        if (syncEngine.lastFailure.value?.errorKind != SyncEngine.DIFFERENT_ACCOUNT) {
+            step(reason, "downloads") {
+                try {
+                    jobRunner.runDue()
+                } finally {
+                    armNextWake() // also when the run ends on an error, which leaves its own jobs leased
+                }
             }
         }
         driveInbox?.let { runDriveInbox(reason, it) }
@@ -203,6 +210,13 @@ class AppGraph(
         /** What the hosts call: the production HTTP engine stays inside :shared (C-02, T-02-08-2). */
         fun create(platform: PlatformServices, scope: CoroutineScope, clock: Clock = SystemClock): AppGraph =
             AppGraph(platform, OkHttp.create(), scope, clock)
+
+        /**
+         * A second past [atMs]. A job already due (its backoff ran out during the pass that had tried it) waits one
+         * base backoff, so a database that keeps refusing writes cannot make the app sync in a tight loop.
+         */
+        internal fun wakeDelayMs(atMs: Long, nowMs: Long): Long =
+            if (atMs > nowMs) atMs - nowMs + 1_000 else JobRunner.BASE_BACKOFF_MS
     }
 }
 

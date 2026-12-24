@@ -84,9 +84,19 @@ interface JobDao {
     )
     suspend fun due(nowMs: Long, limit: Int = 50): List<JobEntity>
 
-    /** The earliest live lease on a RUNNING job, or null: when a killed runner's job becomes claimable again. */
-    @Query("SELECT MIN(leaseUntilMs) FROM job WHERE state = 'RUNNING' AND leaseUntilMs >= :nowMs")
-    suspend fun nextLeaseExpiry(nowMs: Long): Long?
+    /**
+     * When the next unfinished job can run, or null: the end of a retry's backoff or of a remote wait, or the lease of
+     * a RUNNING job whose runner may be dead. In the past when a job came due while a pass ran.
+     */
+    @Query(
+        """SELECT MIN(CASE state WHEN 'RUNNING' THEN leaseUntilMs ELSE nextRunAtMs END) FROM job
+           WHERE state IN ('QUEUED', 'WAITING_REMOTE', 'RUNNING')""",
+    )
+    suspend fun nextWakeAt(): Long?
+
+    /** The user asked for a sync or a retry: a queued job stops waiting out its backoff (its attempts still count). */
+    @Query("UPDATE job SET nextRunAtMs = :nowMs, updatedAtMs = :nowMs WHERE state = 'QUEUED' AND nextRunAtMs > :nowMs")
+    suspend fun runNow(nowMs: Long): Int
 
     /** C-05 claim: ONE update; returns 1 when this owner won the lease, 0 when another runner holds it. */
     @Query(

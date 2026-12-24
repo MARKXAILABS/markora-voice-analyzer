@@ -327,6 +327,69 @@ class AppGraphE2ETest {
         }
     }
 
+    /**
+     * P3-WR-02: a stored backoff wakes the app when it runs out, with no tap and no background sync, even when the
+     * timer was first armed for a later time.
+     */
+    @Test
+    fun backoffWakesTheAppWhenItRunsOut() {
+        val w = world()
+        try {
+            runBlocking {
+                w.graph.syncEngine.syncOnce()
+                w.sql("UPDATE job SET state = 'WAITING_REMOTE', nextRunAtMs = ${w.clock.now + 1_800_000}")
+                w.graph.wake(WakeReason.APP_OPEN) // the timer is armed for 30 minutes from now
+                w.sql("UPDATE job SET state = 'QUEUED', attempt = 1, nextRunAtMs = ${w.clock.now + 200}")
+                w.graph.wake(WakeReason.TIMER)
+                assertEquals(emptyList(), w.graph.db.recordingDao().safeRecordingIds(), "control: the backoff is respected")
+                w.clock.now += 1_000
+            }
+            eventually("row Safe with no further wake") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** P3-WR-02: a job that came due while a pass ran is still woken for, one base backoff later, never in a loop. */
+    @Test
+    fun aJobThatCameDueDuringThePassIsStillWokenFor() {
+        val w = world()
+        try {
+            runBlocking {
+                assertEquals(null, w.graph.db.jobDao().nextWakeAt(), "nothing queued: no timer")
+                w.graph.syncEngine.syncOnce()
+                val past = w.clock.now - 60_000
+                w.sql("UPDATE job SET nextRunAtMs = $past")
+                assertEquals(past, w.graph.db.jobDao().nextWakeAt())
+                assertEquals(30_000, AppGraph.wakeDelayMs(past, w.clock.now))
+                assertEquals(6_000, AppGraph.wakeDelayMs(w.clock.now + 5_000, w.clock.now))
+                w.graph.wake(WakeReason.APP_OPEN)
+                assertEquals(null, w.graph.db.jobDao().nextWakeAt(), "a finished job arms nothing")
+            }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** P3-WR-02: "Sync now" and "Retry download" do not wait out a backoff; a background wake does. */
+    @Test
+    fun syncNowRunsAJobInBackoff() {
+        val w = world()
+        val f1 = Ids.fromNaturalKey("plaud:u1/f1")
+        try {
+            runBlocking {
+                w.graph.syncEngine.syncOnce()
+                w.sql("UPDATE job SET attempt = 9, errorKind = 'NETWORK', nextRunAtMs = ${w.clock.now + 4 * 3_600_000}")
+                w.graph.wake(WakeReason.TIMER)
+                assertEquals(emptyList(), w.graph.db.recordingDao().safeRecordingIds(), "control: a background wake respects it")
+                w.graph.wake(WakeReason.SYNC_NOW)
+                assertEquals(listOf(f1), w.graph.db.recordingDao().safeRecordingIds())
+            }
+        } finally {
+            w.close()
+        }
+    }
+
     /** No grant (never connected): wake does the startup work and the jobs, and never calls Plaud. */
     @Test
     fun wakeWithoutGrantNeverCallsPlaud() {
