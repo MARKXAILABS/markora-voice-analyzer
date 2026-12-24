@@ -1,5 +1,6 @@
 package com.markxailabs.markora.desktop
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -124,6 +125,37 @@ class LoopbackAuthBrowserTest {
             assertEquals(200, get(s.redirectUri + "?code=first&state=a").statusCode())
             assertEquals(200, get(s.redirectUri + "?code=second&state=b").statusCode())
             assertEquals(mapOf("code" to "first", "state" to "a"), withTimeout(5_000) { s.open("https://auth.invalid/a") })
+        }
+    }
+
+    /** P2-WR-03: a reloaded old tab or a stray request must not use up the one answer the sign-in waits for. */
+    @Test
+    fun callbackWithoutTheRightStateIsIgnored() = runBlocking<Unit> {
+        val opened = CompletableDeferred<Unit>()
+        LoopbackAuthBrowser(openUrl = { opened.complete(Unit) }).begin(null).use { s ->
+            val params = async(Dispatchers.IO) { s.open("https://auth.invalid/a?client_id=c&state=right%2D1&scope=x") }
+            withTimeout(5_000) { opened.await() }
+            for (query in listOf("", "?code=old", "?code=old&state=", "?code=old&state=old", "?error=access_denied&state=right-12")) {
+                val r = get(s.redirectUri + query)
+                assertEquals(400, r.statusCode(), "stray callback '$query'")
+                assertEquals("Bad request", r.body())
+            }
+            assertFalse(params.isCompleted, "a stray callback ended the sign-in")
+            assertEquals(200, get(s.redirectUri + "?code=real&state=right-1").statusCode())
+            assertEquals(mapOf("code" to "real", "state" to "right-1"), withTimeout(5_000) { params.await() })
+        }
+    }
+
+    /** P2-WR-03: the listener is up before the browser opens (client registration runs in between). */
+    @Test
+    fun strayCallbackBeforeTheBrowserOpensIsIgnored() = runBlocking<Unit> {
+        val opened = CompletableDeferred<Unit>()
+        LoopbackAuthBrowser(openUrl = { opened.complete(Unit) }).begin(null).use { s ->
+            get(s.redirectUri + "?code=old&state=old")
+            val params = async(Dispatchers.IO) { s.open("https://auth.invalid/a?state=right-1") }
+            withTimeout(5_000) { opened.await() }
+            assertEquals(200, get(s.redirectUri + "?code=real&state=right-1").statusCode())
+            assertEquals(mapOf("code" to "real", "state" to "right-1"), withTimeout(5_000) { params.await() })
         }
     }
 
