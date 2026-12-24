@@ -1,6 +1,7 @@
 package com.markxailabs.markora.sync
 
 import androidx.room3.withWriteTransaction
+import androidx.sqlite.SQLiteException
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.Ids
@@ -56,6 +57,9 @@ class SyncEngine(
     /** The last attempt's failure, null after a complete list (in memory; see [SyncFailure]). */
     val lastFailure: StateFlow<SyncFailure?> = _lastFailure.asStateFlow()
 
+    /** The page [run] is on, for [storageFailed] (single-flight: only one run writes it). */
+    @Volatile private var atPage = 1
+
     suspend fun syncOnce(): SyncOutcome {
         val mine = CompletableDeferred<SyncOutcome>()
         while (true) {
@@ -63,7 +67,12 @@ class SyncEngine(
             if (running.compareAndSet(null, mine)) break
         }
         try {
-            return run().also { mine.complete(it) }
+            val outcome = try {
+                run()
+            } catch (e: SQLiteException) {
+                storageFailed()
+            }
+            return outcome.also { mine.complete(it) }
         } catch (t: Throwable) {
             mine.completeExceptionally(t)
             throw t
@@ -73,6 +82,7 @@ class SyncEngine(
     }
 
     private suspend fun run(): SyncOutcome {
+        atPage = 1
         val accounts = db.sourceAccountDao()
         val account = try {
             plaud.account()
@@ -104,6 +114,7 @@ class SyncEngine(
         var lastMeta: PlaudListMeta? = null
         try {
             do {
+                atPage = pages + 1
                 val page = plaud.listPage(cursor)
                 savePage(accountId, account.externalUserId, page)
                 received += page.items.size
@@ -187,6 +198,24 @@ class SyncEngine(
         return SyncOutcome.INCOMPLETE
     }
 
+    /**
+     * The database refused a read or a write (a full or failing disk). The failed transaction rolled back, so nothing
+     * is half-applied. The same disk may refuse the `sync_state` row too: [lastFailure] then carries STORAGE alone.
+     */
+    private suspend fun storageFailed(): SyncOutcome {
+        _lastFailure.value = SyncFailure(STORAGE, atPage)
+        val stored = try {
+            for (a in db.sourceAccountDao().activeByKind(SourceKind.PLAUD.name)) {
+                writeState(a.id) { it.copy(lastOutcome = SyncOutcome.INCOMPLETE.name, lastErrorKind = STORAGE) }
+            }
+            true
+        } catch (e: SQLiteException) {
+            false
+        }
+        AppLog.event("sync", "outcome" to SyncOutcome.INCOMPLETE.name, "error" to STORAGE, "page" to atPage, "stored" to stored)
+        return SyncOutcome.INCOMPLETE
+    }
+
     /** One transaction per page: upsert Plaud fields (user fields never), then enqueue every not-safe recording (one that failed verification waits [VERIFY_RETRY_MS]). */
     private suspend fun savePage(accountId: String, externalUserId: String, page: PlaudPage) {
         val now = clock.nowMs()
@@ -240,6 +269,7 @@ class SyncEngine(
     companion object {
         const val DIFFERENT_ACCOUNT = "DIFFERENT_ACCOUNT"
         const val TOOL_MISSING = "TOOL_MISSING"
+        const val STORAGE = "STORAGE"
 
         /** D-07: a sync re-queues a download that failed verification only this long after it failed. */
         const val VERIFY_RETRY_MS = 24 * 3_600_000L

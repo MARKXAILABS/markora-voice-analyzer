@@ -419,14 +419,16 @@ class LibraryController(
         /**
          * The sync alerts one `sync_state` row (plus the engine's in-memory failure) implies (C-07, D-06). Counts are
          * DB values: ZERO names the recordings still listed here, DROP the known ones the list lacked (stored in
-         * `lastListMetaJson.missing`), MISMATCH Plaud's total and the count here. Pure.
+         * `lastListMetaJson.missing`), MISMATCH Plaud's total and the count here. A STORAGE [failure] wins over the
+         * row: the database that failed the sync may have refused the row too, which then shows an older result. Pure.
          */
         fun syncAlerts(state: SyncStateEntity?, failure: SyncFailure?, inLibrary: Int): List<AppAlert> = buildList {
-            val error = state?.lastErrorKind ?: failure?.errorKind
+            val storage = failure?.errorKind == SyncEngine.STORAGE
+            val error = if (storage) SyncEngine.STORAGE else state?.lastErrorKind ?: failure?.errorKind
             if (error == SyncEngine.DIFFERENT_ACCOUNT) add(AppAlert(AlertKind.DIFFERENT_ACCOUNT))
             if (error == "API_CHANGED") add(AppAlert(AlertKind.API_CHANGED))
             if (error == SyncEngine.TOOL_MISSING) add(AppAlert(AlertKind.TOOL_MISSING))
-            when (state?.lastOutcome ?: failure?.let { SyncOutcome.INCOMPLETE.name }) {
+            when (if (storage) SyncOutcome.INCOMPLETE.name else state?.lastOutcome ?: failure?.let { SyncOutcome.INCOMPLETE.name }) {
                 SyncOutcome.ZERO_ALERT.name -> add(AppAlert(AlertKind.ZERO_LIST, inLibrary))
                 SyncOutcome.DROP_ALERT.name -> add(AppAlert(AlertKind.DROP_LIST, missing(state?.lastListMetaJson)))
                 SyncOutcome.MISMATCH.name -> add(AppAlert(AlertKind.MISMATCH, state?.lastRemoteCount, inLibrary))

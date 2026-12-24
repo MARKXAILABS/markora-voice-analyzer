@@ -114,8 +114,9 @@ class AppGraph(
      * One pass (D-30, T-02-08-3): on the first wake the vault startup check and the Phase-1 import adoption run
      * once; then one sync if a Plaud grant exists, then the due jobs. Concurrent wakes coalesce: a wake that
      * arrives while one runs only marks [pending], and the running pass goes round once more, so no reason is
-     * lost and sync never runs twice at once. Failures are logged by class name and never escape (a wake comes
-     * from a timer, a worker or a tap: there is nobody to throw to).
+     * lost and sync never runs twice at once. Each step fails alone (P3-WR-07): it is logged by class name, the
+     * later steps still run, and nothing escapes (a wake comes from a timer, a worker or a tap: there is nobody
+     * to throw to). A startup step that failed is tried again on the next wake.
      *
      * The pass runs in the app's scope and the caller only waits for it: Android cancels the worker's wake after
      * 9 minutes, and a pass cancelled with it would strand its download under a live lease and lose [pending].
@@ -151,13 +152,13 @@ class AppGraph(
     }
 
     private suspend fun runOnce(reason: WakeReason) {
-        try {
-            if (!started) {
-                val lost = vault.startupCheck(db)
-                val adopted = importer.adoptLegacyImports(platform.dataDir.resolve("import"))
-                started = true
-                AppLog.event("wake.start", "lost" to lost, "legacy" to adopted.outcomes.size)
-            }
+        if (!started) {
+            val lost = step(reason, "startupCheck") { vault.startupCheck(db) }
+            val adopted = step(reason, "legacy") { importer.adoptLegacyImports(platform.dataDir.resolve("import")).outcomes.size }
+            started = lost != null && adopted != null
+            if (started) AppLog.event("wake.start", "lost" to lost, "legacy" to adopted)
+        }
+        step(reason, "sync") {
             if (secrets.get(SecretKey.PLAUD_GRANT) is SecretRead.Present) {
                 library.syncStarted()
                 try {
@@ -166,17 +167,25 @@ class AppGraph(
                     library.syncFinished()
                 }
             }
+        }
+        step(reason, "downloads") {
             try {
                 jobRunner.runDue()
             } finally {
                 retryAfterLease() // also when the run ends on an error, which leaves its own jobs leased
             }
-            driveInbox?.let { runDriveInbox(it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLog.event("wake", "reason" to reason, "error" to e::class.simpleName)
         }
+        driveInbox?.let { runDriveInbox(reason, it) }
+    }
+
+    /** Runs one step of a pass; null when it failed (logged by class name only). */
+    private suspend fun <T : Any> step(reason: WakeReason, name: String, block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("wake", "reason" to reason, "step" to name, "error" to e::class.simpleName)
+        null
     }
 
     /**
@@ -184,15 +193,9 @@ class AppGraph(
      * (when one is chosen) is scanned, and picked Drive files left unsettled are retried while Drive is connected.
      * Per-file failures become NEEDS_ATTENTION rows inside the inbox; anything else is logged and never fails the wake.
      */
-    private suspend fun runDriveInbox(inbox: DriveInbox) {
-        try {
-            prefs.watchedFolder?.let { inbox.scanLocalFolder(it) }
-            if (platform.driveAuth?.state?.value == DriveAuthState.Connected) inbox.retryPending()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLog.event("wake.drive", "error" to e::class.simpleName)
-        }
+    private suspend fun runDriveInbox(reason: WakeReason, inbox: DriveInbox) {
+        prefs.watchedFolder?.let { dir -> step(reason, "watchedFolder") { inbox.scanLocalFolder(dir) } }
+        if (platform.driveAuth?.state?.value == DriveAuthState.Connected) step(reason, "drive") { inbox.retryPending() }
     }
 
     companion object {

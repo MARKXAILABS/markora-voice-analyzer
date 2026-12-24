@@ -239,6 +239,69 @@ class AppGraphE2ETest {
         }
     }
 
+    private suspend fun World.sql(statement: String) {
+        graph.db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }
+    }
+
+    /** P3-WR-07 (the shape of WINDOWS #48): a startup check that fails on every wake never stops sync or downloads. */
+    @Test
+    fun failingStartupStepNeverBlocksSyncOrDownloads() {
+        val w = world()
+        try {
+            runBlocking {
+                // An extension this build does not know makes the check throw on this row, on every wake.
+                w.sql(
+                    """INSERT INTO audio_blob (sha256, md5, sizeBytes, ext, mime, decodeStatus, verifiedAtMs, verifyMethod)
+                       VALUES ('${"a".repeat(64)}', '${"0".repeat(32)}', 1, 'zzz', 'audio/zzz', 'UNCHECKED', 1, 'SHA')""",
+                )
+                w.graph.wake(WakeReason.APP_OPEN)
+                assertEquals(listOf(Ids.fromNaturalKey("plaud:u1/f1")), w.graph.db.recordingDao().safeRecordingIds())
+            }
+        } finally {
+            w.close()
+        }
+    }
+
+    /**
+     * P3-WR-07: a database that refuses writes ends the sync as STORAGE. The due downloads still run, and the user
+     * sees the stopped sync even when `sync_state` itself cannot be written and still shows the last good result.
+     */
+    @Test
+    fun syncDatabaseErrorIsVisibleAndDownloadsStillRun() {
+        val w = world()
+        val account = Ids.fromNaturalKey("plaud-account:u1")
+        val f1 = Ids.fromNaturalKey("plaud:u1/f1")
+        fun incomplete() = AppAlert(AlertKind.INCOMPLETE, 1) in w.graph.library.alerts.value
+        suspend fun state() = w.graph.db.syncStateDao().get(account)!!
+        try {
+            runBlocking {
+                w.graph.syncEngine.syncOnce() // queues f1 without running it
+                for (op in listOf("INSERT", "UPDATE")) {
+                    w.sql("CREATE TRIGGER state_$op BEFORE $op ON sync_state BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+                }
+                w.graph.wake(WakeReason.APP_OPEN)
+                assertEquals("OK", state().lastOutcome, "control: the last good result is still stored")
+                assertEquals(listOf(f1), w.graph.db.recordingDao().safeRecordingIds(), "the due download ran")
+            }
+            eventually("the stopped sync shows") { incomplete() }
+
+            runBlocking {
+                for (op in listOf("INSERT", "UPDATE")) w.sql("DROP TRIGGER state_$op")
+                w.graph.wake(WakeReason.TIMER)
+            }
+            eventually("a good sync clears it") { !incomplete() }
+
+            runBlocking {
+                w.sql("CREATE TRIGGER rec_fails BEFORE UPDATE ON recording BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+                w.graph.wake(WakeReason.TIMER)
+                assertEquals("INCOMPLETE" to "STORAGE", state().let { it.lastOutcome to it.lastErrorKind }, "stored when it can be")
+            }
+            eventually("the stopped sync shows again") { incomplete() }
+        } finally {
+            w.close()
+        }
+    }
+
     /** No grant (never connected): wake does the startup work and the jobs, and never calls Plaud. */
     @Test
     fun wakeWithoutGrantNeverCallsPlaud() {
