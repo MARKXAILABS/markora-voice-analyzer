@@ -2,6 +2,8 @@ package com.markxailabs.markora.vault
 
 import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
+import com.markxailabs.markora.audio.OggDemux
+import com.markxailabs.markora.audio.OggOpusReader
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.JobEntity
@@ -54,6 +56,7 @@ class DownloadJobTest {
         var resolves = 0
         var available = true
         var error: PlaudError? = null
+        var durationRaw: Long? = null
         override suspend fun account(): PlaudAccount = error("unused")
         override suspend fun listPage(cursor: String?): PlaudPage = error("unused")
         override suspend fun resolveDownload(fileId: String): PlaudDownload {
@@ -61,7 +64,7 @@ class DownloadJobTest {
             error?.let { throw it }
             return PlaudDownload(
                 "https://$s3Host/audio/$fileId.ogg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600&X-Amz-Signature=$SIG",
-                null, "AUDIO", available,
+                null, "AUDIO", available, durationRaw,
             )
         }
     }
@@ -94,10 +97,10 @@ class DownloadJobTest {
         val handler = DownloadJob(db, vault, plaud, http, clock)
         val runner = JobRunner(db, mapOf(JobKind.DOWNLOAD_AUDIO to handler), clock, freeBytes = vault::freeBytes)
 
-        suspend fun recording(fileId: String, discoveredAtMs: Long = clock.now): String {
+        suspend fun recording(fileId: String, discoveredAtMs: Long = clock.now, durationMs: Long = FIXTURE_DURATION_MS): String {
             val id = Ids.fromNaturalKey("plaud:u1/$fileId")
             s3.objects.putIfAbsent("/audio/$fileId.ogg", bytes)
-            db.recordingDao().insertIgnore(rec(id, fileId, discoveredAtMs))
+            db.recordingDao().insertIgnore(rec(id, fileId, discoveredAtMs, durationMs))
             db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, clock.now)
             return id
         }
@@ -533,6 +536,43 @@ class DownloadJobTest {
         assertEquals(b, db.recordingDao().firstByAudio(fixtureSha)?.id, "the original is preferred over an earlier duplicate")
     }
 
+    /**
+     * P5-WR-12: a file laid out like Plaud's own (the Opus stream grouped with a non-audio one), broken halfway and
+     * resumed, ends Safe with the right length; what the Android player is given (the demuxed copy) and what the Mac reads
+     * hold the whole audio.
+     */
+    @Test
+    fun plaudShapedRecordingEndsSafeAndPlayable() = world {
+        val shape = fixture.resolveSibling("plaud-shape.ogg")
+        val shapeBytes = Files.readAllBytes(shape)
+        val shapeSha = MessageDigest.getInstance("SHA-256").digest(shapeBytes).toHexString()
+        s3.put("/audio/p1.ogg", shapeBytes)
+        plaud.durationRaw = 2 // seconds: `get_file`'s unit is not known, either is accepted
+        val id = recording("p1", durationMs = 2_002)
+        s3.truncateNextAt = shapeBytes.size / 2
+        runAt(clock.now)
+        runAt(job(id).nextRunAtMs)
+
+        assertEquals("bytes=${shapeBytes.size / 2}-", header(s3Gets().last(), "Range"), "control: resumed inside a page")
+        assertEquals("DONE" to shapeSha, job(id).let { it.state to it.resultRef })
+        assertEquals(listOf(id), db.recordingDao().safeRecordingIds())
+        val blob = assertNotNull(db.audioBlobDao().get(shapeSha))
+        assertEquals(listOf("ogg", 2_002L, "SHA+LEN+ETAG+OGGCRC+DUR"), listOf(blob.ext, blob.durationMs, blob.verifyMethod))
+        val stored = vault.pathFor(shapeSha, blob.ext)
+        assertTrue(Files.readAllBytes(stored).contentEquals(shapeBytes), "stored as Plaud sent it, both streams")
+
+        val demuxed = dir.resolve("play.ogg")
+        assertTrue(OggDemux.opusOnly(stored, demuxed), "grouped streams: Android plays the demuxed copy")
+        assertEquals(shapeBytes.size - 635L, Files.size(demuxed), "without the 7 pages of the other stream, which Android cannot play")
+        val want = OggOpusReader(shape).use { r -> r.packets().map { it.data.toList() }.toList() }
+        assertEquals(101, want.size, "control: 2 s of 20 ms packets")
+        for (played in listOf(stored, demuxed)) OggOpusReader(played).use { r ->
+            assertFalse(r.truncated)
+            assertEquals(want, r.packets().map { it.data.toList() }.toList())
+            assertEquals(96_120, r.lastGranule)
+        }
+    }
+
     @Test
     fun verifyRejected() = world {
         val id = recording("f1")
@@ -597,9 +637,9 @@ class DownloadJobTest {
         }
     }
 
-    private fun rec(id: String, fileId: String, discoveredAtMs: Long) = RecordingEntity(
+    private fun rec(id: String, fileId: String, discoveredAtMs: Long, durationMs: Long) = RecordingEntity(
         id = id, sourceKind = "PLAUD", sourceAccountId = null, sourceKey = fileId, title = "Fixture", userTitle = null,
-        userTitleHlc = null, recordedAtMs = 1, durationMs = FIXTURE_DURATION_MS, audioVariant = "AUDIO", audioSha256 = null,
+        userTitleHlc = null, recordedAtMs = 1, durationMs = durationMs, audioVariant = "AUDIO", audioSha256 = null,
         duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
         sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = discoveredAtMs,
     )

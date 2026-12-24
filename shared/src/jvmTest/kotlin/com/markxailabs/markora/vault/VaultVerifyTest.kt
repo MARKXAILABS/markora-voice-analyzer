@@ -28,6 +28,7 @@ class VaultVerifyTest {
     private val fixtures: Path = Paths.get(System.getProperty("markora.fixtures"))
     private val opus: ByteArray = Files.readAllBytes(fixtures.resolve("opus.ogg"))
     private val vorbis: ByteArray = Files.readAllBytes(fixtures.resolve("vorbis.ogg"))
+    private val plaudShape: ByteArray = Files.readAllBytes(fixtures.resolve("plaud-shape.ogg"))
     private val dir: Path = createTempDirectory("verify")
 
     private fun file(bytes: ByteArray, name: String = "x.part"): Path = dir.resolve(name).also { it.writeBytes(bytes) }
@@ -58,6 +59,57 @@ class VaultVerifyTest {
     fun opusWithPlainEtagAddsEtag() {
         val r = ok(VaultVerify.verify(file(opus), plaud(opus, etag = "\"${md5(opus)}\"")))
         assertEquals("SHA+LEN+ETAG+OGGCRC+DUR", r.verifyMethod)
+    }
+
+    /** P5-WR-12: Plaud's real layout, the Opus stream grouped with a non-audio one, passes every check like a plain file. */
+    @Test
+    fun plaudShapedFilePasses() {
+        val r = ok(VaultVerify.verify(file(plaudShape), plaud(plaudShape, etag = "\"${md5(plaudShape)}\"", api = PLAUD_SHAPE_MS)))
+        assertEquals("SHA+LEN+ETAG+OGGCRC+DUR", r.verifyMethod)
+        assertEquals("ogg", r.ext)
+        assertEquals(PLAUD_SHAPE_MS, r.durationMs, "the length of the Opus stream")
+        assertNull(r.verifyWarning)
+    }
+
+    /**
+     * The same file cut at every page boundary. With the size Plaud declared, every cut is refused. Without it (an
+     * import), a cut that lost audio is refused; only the cut of the last page, which is not audio, may pass.
+     */
+    @Test
+    fun plaudShapedFileMissingItsEndIsRefused() {
+        val boundaries = pageOffsets(plaudShape)
+        assertEquals(15, boundaries.size, "fixture shape")
+        for (at in boundaries.drop(1)) {
+            val cut = plaudShape.copyOf(at)
+            fail(VaultVerify.verify(file(cut), plaud(cut, size = plaudShape.size.toLong(), api = null)), RejectReason.SIZE_MISMATCH)
+            if (at != boundaries.last()) fail(VaultVerify.verify(file(cut), plaud(cut, api = null)), RejectReason.OGG_NO_EOS)
+        }
+        val audioWhole = file(plaudShape.copyOf(boundaries.last()))
+        OggOpusReader(audioWhole).use { cut ->
+            OggOpusReader(fixtures.resolve("plaud-shape.ogg")).use { whole ->
+                assertEquals(whole.packets().map { sha(it.data) }.toList(), cut.packets().map { sha(it.data) }.toList(), "the last page holds no audio")
+            }
+        }
+    }
+
+    /** A flipped byte in either stream is caught: the page checksums cover the non-audio pages too. */
+    @Test
+    fun plaudShapedFileFlippedByteFails() {
+        for (page in pageOffsets(plaudShape)) {
+            val bad = flip(plaudShape, page + 40) // inside every page's body
+            fail(VaultVerify.verify(file(bad), plaud(bad, api = null)), RejectReason.OGG_CRC)
+        }
+    }
+
+    private fun pageOffsets(b: ByteArray): List<Int> {
+        val out = ArrayList<Int>()
+        var pos = 0
+        while (pos < b.size) {
+            out += pos
+            val segments = b[pos + 26].toInt() and 0xff
+            pos += 27 + segments + (0 until segments).sumOf { b[pos + 27 + it].toInt() and 0xff }
+        }
+        return out
     }
 
     @Test
@@ -243,6 +295,7 @@ class VaultVerifyTest {
     @Test fun ported_ImportCopierTest_corruptExistingCopyIsReplaced() = corruptExistingReplacedOnlyThroughQuarantine()
 
     private companion object {
+        const val PLAUD_SHAPE_MS = 2_002L // the Opus stream's last granule, 96120 / 48, pre-skip 0
         const val OPUS_MS = 5_006L // ffprobe: 5.0065 s (5 s sweep + Opus pre-skip/end trimming)
     }
 }
