@@ -35,6 +35,16 @@ class AndroidImportTest {
     /** An authority that does not look like ours but resolves to a provider this app ships. */
     @Test fun ownProviderByPackage() = assertEquals(refuse, classify("content", "media.cache", provider = OWN))
 
+    /** P1-WR-06: Android drops a `<user id>@` before the authority when it finds the provider; so must the check. */
+    @Test fun ownProviderBehindAUserIdRefused() {
+        for (user in listOf("0@", "10@", "0@0@", "@")) {
+            assertEquals(user, refuse, classify("content", "$user$OWN.fileprovider"))
+            assertEquals(user, "media.cache", AndroidImport.providerAuthority("${user}media.cache")) // what the package lookup is asked
+        }
+        assertEquals(null, AndroidImport.providerAuthority(null))
+        assertEquals(UriVerdict.Accept, classify("content", "10@" + "com.android.providers.media.documents"))
+    }
+
     @Test fun foreignProviderOk() {
         assertEquals(UriVerdict.Accept, classify("content", "com.google.android.apps.docs.storage", provider = "com.google.android.apps.docs"))
         // Package visibility (Android 11+) can hide another app's provider: unresolved is not ours.

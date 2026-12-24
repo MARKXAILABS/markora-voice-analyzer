@@ -27,12 +27,20 @@ data class Capped<T>(val kept: List<T>, val overflow: Int)
  * which the importer sanitises into a title; it is never logged and never part of a path.
  */
 object AndroidImport {
-    fun classify(scheme: String?, authority: String?, ownPackage: String, providerPackage: String?): UriVerdict =
-        if (isShareableScheme(scheme) && authority != null && !authority.startsWith(ownPackage) && providerPackage != ownPackage) {
+    fun classify(scheme: String?, authority: String?, ownPackage: String, providerPackage: String?): UriVerdict {
+        val provider = providerAuthority(authority)
+        return if (isShareableScheme(scheme) && provider != null && !provider.startsWith(ownPackage) && providerPackage != ownPackage) {
             UriVerdict.Accept
         } else {
             UriVerdict.Refuse(RefuseReason.OWN_APP_URI)
         }
+    }
+
+    /**
+     * The authority Android looks the provider up by: `content://<user id>@<authority>` reaches the same provider, so a
+     * raw comparison would let this app's own through (P1-WR-06). Cut at the last `@`, as `ContentProvider` does.
+     */
+    internal fun providerAuthority(authority: String?): String? = authority?.substringAfterLast('@')
 
     /** The streams an intent carries: SEND has one, SEND_MULTIPLE a list; any other action has none. */
     fun <T> streamUris(action: String?, single: T?, multiple: List<T?>?): Capped<T> = cap(
@@ -54,7 +62,7 @@ object AndroidImport {
         val sources = mutableListOf<ImportSource>()
         val refused = mutableListOf<RefuseReason>()
         for (uri in uris) {
-            val authority = uri.authority
+            val authority = providerAuthority(uri.authority)
             val provider = authority?.let { runCatching { context.packageManager.resolveContentProvider(it, 0)?.packageName }.getOrNull() }
             when (val verdict = classify(uri.scheme, authority, context.packageName, provider)) {
                 UriVerdict.Accept -> {
