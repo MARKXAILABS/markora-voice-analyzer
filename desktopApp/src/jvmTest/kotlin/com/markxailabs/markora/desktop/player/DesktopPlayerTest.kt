@@ -5,7 +5,11 @@ import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.player.SKIP_MS
 import com.markxailabs.markora.player.SPEED_PRESETS
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.AssumptionViolatedException
@@ -36,7 +40,7 @@ class CountingOutput : AudioOutput {
 }
 
 /** Records who closes it and any use after that; [inRead] / [release] hold a read open, as a slow ExtAudioFileRead would. */
-private class TrackedDecoder(private val blockReads: Boolean) : PcmDecoder {
+private class TrackedDecoder(private val blockReads: Boolean, override val totalFrames: Long = 8000L * 60) : PcmDecoder {
     val inRead = CountDownLatch(1)
     val release = CountDownLatch(1)
     val closed = CountDownLatch(1)
@@ -44,7 +48,6 @@ private class TrackedDecoder(private val blockReads: Boolean) : PcmDecoder {
     val usesAfterClose = AtomicInteger()
     override val sampleRate = 8000
     override val channels = 1
-    override val totalFrames = 8000L * 60
 
     private fun touch() { if (closers.isNotEmpty()) usesAfterClose.incrementAndGet() }
 
@@ -191,6 +194,97 @@ class DesktopPlayerTest {
         open.countDown()
         assertReleasedByPlaybackThread(dec)
         assertEquals(0, started.get(), "a stopped player started the audio line")
+    }
+
+    /** A decoder factory whose open for [heldFile] waits for [release], as a long Ogg scan does. */
+    private class HeldOpen(private val heldFile: String, private val held: () -> PcmDecoder, private val other: () -> PcmDecoder) {
+        val opening = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fun open(path: Path): PcmDecoder {
+            if (path.fileName.toString() != heldFile) return other()
+            opening.countDown()
+            assertTrue(release.await(20, TimeUnit.SECONDS))
+            return held()
+        }
+    }
+
+    private fun CoroutineScope.loadAndPlay(p: DesktopPlayer, name: String): Job = launch(Dispatchers.Default) {
+        p.load(fx(name).toString(), null)
+        p.play() // as LibraryController.play does
+    }
+
+    /** P2-WR-01: close() while the file is still being opened wins: nothing is installed, nothing plays, the handle is released. */
+    @Test
+    fun closeDuringALoadInstallsNothing() = runBlocking<Unit> {
+        val dec = TrackedDecoder(blockReads = false)
+        val held = HeldOpen("opus.ogg", { dec }, { error("one file only") })
+        val outputs = AtomicInteger()
+        val p = DesktopPlayer(outputFactory = { outputs.incrementAndGet(); CountingOutput() }, decoderFactory = held::open)
+        val load = loadAndPlay(p, "opus.ogg")
+        assertTrue(held.opening.await(10, TimeUnit.SECONDS))
+        p.close()
+        held.release.countDown()
+        load.join()
+        val after = p.state.value
+        p.close()
+        assertEquals(PlayerStatus.IDLE, after.status, "a closed player came back to life")
+        assertTrue(dec.closed.await(10, TimeUnit.SECONDS), "the opened decoder was never closed")
+        assertEquals(1, dec.closers.size)
+        assertEquals(0, outputs.get(), "a closed player opened the audio line")
+    }
+
+    /** P2-WR-01: the same race when the open fails: the error belongs to a load nobody waits for. */
+    @Test
+    fun closeDuringALoadThatFailsStaysIdle() = runBlocking<Unit> {
+        val held = HeldOpen("opus.ogg", { throw java.io.IOException("malformed") }, { error("one file only") })
+        val p = DesktopPlayer(outputFactory = ::CountingOutput, decoderFactory = held::open)
+        val load = loadAndPlay(p, "opus.ogg")
+        assertTrue(held.opening.await(10, TimeUnit.SECONDS))
+        p.close()
+        held.release.countDown()
+        load.join()
+        assertEquals(PlayerStatus.IDLE, p.state.value.status)
+        assertEquals(null, p.state.value.error)
+    }
+
+    /** P2-WR-01: the newer of two overlapping loads owns the player, whichever file opens first. */
+    @Test
+    fun anOlderLoadNeverReplacesANewerOne() = runBlocking<Unit> {
+        val old = TrackedDecoder(blockReads = false, totalFrames = 8000L * 10)
+        val new = TrackedDecoder(blockReads = true, totalFrames = 8000L * 20)
+        val held = HeldOpen("opus.ogg", { old }, { new })
+        val outputs = AtomicInteger()
+        val p = DesktopPlayer(outputFactory = { outputs.incrementAndGet(); CountingOutput() }, decoderFactory = held::open)
+        val first = loadAndPlay(p, "opus.ogg")
+        assertTrue(held.opening.await(10, TimeUnit.SECONDS))
+        p.load(fx("opus.opus").toString(), null)
+        held.release.countDown()
+        first.join()
+        val after = p.state.value
+        assertTrue(new.inRead.await(10, TimeUnit.SECONDS))
+        assertEquals(20_000L, after.durationMs, "the older file replaced the newer one")
+        assertTrue(old.closed.await(10, TimeUnit.SECONDS), "the superseded decoder was never closed")
+        assertEquals(emptyList(), new.closers.toList(), "the current decoder must stay open")
+        p.close()
+        new.release.countDown()
+        assertReleasedByPlaybackThread(new)
+        assertTrue(outputs.get() <= 1, "two recordings opened an audio line")
+    }
+
+    /** P2-WR-01: a load cancelled while the file opens still closes what it opened (AudioToolbox has no cleaner). */
+    @Test
+    fun aCancelledLoadClosesItsDecoder() = runBlocking<Unit> {
+        val dec = TrackedDecoder(blockReads = false)
+        val held = HeldOpen("opus.ogg", { dec }, { error("one file only") })
+        val p = DesktopPlayer(outputFactory = ::CountingOutput, decoderFactory = held::open)
+        val load = loadAndPlay(p, "opus.ogg")
+        assertTrue(held.opening.await(10, TimeUnit.SECONDS))
+        load.cancel()
+        held.release.countDown()
+        load.join()
+        assertTrue(dec.closed.await(2, TimeUnit.SECONDS), "the opened decoder leaked")
+        assertEquals(1, dec.closers.size)
+        p.close()
     }
 
     @Test

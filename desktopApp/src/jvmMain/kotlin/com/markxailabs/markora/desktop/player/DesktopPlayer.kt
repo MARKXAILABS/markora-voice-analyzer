@@ -96,35 +96,47 @@ class DesktopPlayer(
     private var decoder: PcmDecoder? = null // for its duration and rate only; read, seek and close belong to [run]
     private var worker: Thread? = null
 
+    /**
+     * The newest [load] or [close] wins (P2-WR-01): this load installs its decoder and publishes a state only while
+     * no later one has started, and closes the decoder itself on every path that does not install it.
+     */
     override suspend fun load(path: String, durationHintMs: Long?) {
-        stop()
-        _state.value = PlayerState(PlayerStatus.LOADING, 0, durationHintMs, speed, null)
+        val gen = stop(PlayerStatus.LOADING, durationHintMs)
         val file = Paths.get(path)
         val ext = file.fileName.toString().substringAfterLast('.', "").lowercase()
-        val opened: Any = withContext(Dispatchers.IO) {
-            when {
-                !Files.isRegularFile(file) -> PlayerError.FILE_MISSING
-                ext !in SUPPORTED_EXTS -> PlayerError.UNSUPPORTED_FORMAT
-                else -> try {
-                    decoderFactory(file)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) { // DecodeException (OSStatus), IOException, malformed Ogg: T-02-05-1
-                    PlayerError.DECODE_FAILED
+        var dec: PcmDecoder? = null // not the block's result: a cancelled withContext would drop that with its handle open
+        var route: DecodePath? = null
+        var error: PlayerError? = null
+        try {
+            withContext(Dispatchers.IO) {
+                when {
+                    !Files.isRegularFile(file) -> error = PlayerError.FILE_MISSING
+                    ext !in SUPPORTED_EXTS -> error = PlayerError.UNSUPPORTED_FORMAT
+                    else -> try {
+                        dec = decoderFactory(file)
+                        route = decodePathFor(file)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) { // DecodeException (OSStatus), IOException, malformed Ogg: T-02-05-1
+                        error = PlayerError.DECODE_FAILED
+                    }
                 }
             }
-        }
-        if (opened is PlayerError) {
-            _state.value = PlayerState(PlayerStatus.ERROR, 0, durationHintMs, speed, opened)
-            return
-        }
-        val dec = opened as PcmDecoder
-        decodePath = decodePathFor(file)
-        lock.withLock {
-            decoder = dec
-            val gen = generation
-            worker = thread(name = "desktop-player", isDaemon = true) { run(dec, gen) }
-            _state.value = PlayerState(PlayerStatus.READY, 0, dec.durationMs, speed, null)
+            lock.withLock {
+                if (gen != generation) return // closed, or a newer load owns the player
+                val d = dec
+                if (error != null || d == null) {
+                    _state.value = PlayerState(PlayerStatus.ERROR, 0, durationHintMs, speed, error)
+                    return
+                }
+                decoder = d
+                decodePath = route
+                worker = thread(name = "desktop-player", isDaemon = true) { run(d, gen) }
+                dec = null // the playback thread owns it now
+                _state.value = PlayerState(PlayerStatus.READY, 0, d.durationMs, speed, null)
+            }
+        } finally {
+            dec?.close()
         }
     }
 
@@ -176,21 +188,24 @@ class DesktopPlayer(
     }
 
     override fun close() {
-        stop()
-        _state.value = PlayerState(PlayerStatus.IDLE, 0, null, speed, null)
+        stop(PlayerStatus.IDLE, null)
     }
 
-    private fun stop() {
+    /** Retires the current load and shows [next]; returns the generation the caller now owns. */
+    private fun stop(next: PlayerStatus, durationMs: Long?): Int {
+        val gen: Int
         val t = lock.withLock {
-            generation++
+            gen = ++generation
             playing = false
             seekTarget = null
             decoder = null
+            decodePath = null
+            _state.value = PlayerState(next, 0, durationMs, speed, null)
             changed.signalAll()
             worker.also { worker = null }
         }
         t?.join(JOIN_MS) // only so the old file is silent before the next one; nothing is freed here
-        decodePath = null
+        return gen
     }
 
     /** The playback thread: applies seeks and speed changes, streams PCM through Sonic, publishes position. */
