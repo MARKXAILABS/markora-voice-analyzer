@@ -4,7 +4,10 @@ import com.markxailabs.markora.desktop.requireMacOs
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerStatus
 import kotlinx.coroutines.runBlocking
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
+import kotlin.io.path.createTempFile
 import java.nio.file.Path
 import java.nio.file.Paths
 import kotlin.io.path.createTempDirectory
@@ -101,6 +104,25 @@ class AudioToolboxPlayerTest {
             p.load(fx("text.mp3").toString(), null)
             assertEquals(PlayerStatus.ERROR, p.state.value.status)
             assertEquals(PlayerError.DECODE_FAILED, p.state.value.error)
+        }
+    }
+
+    /** P4-WR-02: a sound file in a data format this Mac path cannot play is not "damaged": the detail says "Can't play here". */
+    @Test
+    fun aValidFileInAnUnplayableFormatIsUnsupported() = runBlocking<Unit> {
+        requireMacOs()
+        val frames = 800
+        val pcm = ByteArray(frames * 3 * 2) // silence, three channels
+        val head = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(3).putInt(8000).putInt(8000 * 6).putShort(6).putShort(16)
+            .put("data".toByteArray()).putInt(pcm.size)
+        val wav = createTempFile("three-channels", ".wav")
+        Files.write(wav, head.array() + pcm)
+        DesktopPlayer(outputFactory = ::CountingOutput).use { p ->
+            p.load(wav.toString(), null)
+            assertEquals(PlayerStatus.ERROR, p.state.value.status)
+            assertEquals(PlayerError.UNSUPPORTED_FORMAT, p.state.value.error)
         }
     }
 

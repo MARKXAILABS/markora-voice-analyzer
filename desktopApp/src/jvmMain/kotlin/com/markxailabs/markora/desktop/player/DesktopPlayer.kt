@@ -118,7 +118,7 @@ class DesktopPlayer(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) { // DecodeException (OSStatus), IOException, malformed Ogg: T-02-05-1
-                        error = PlayerError.DECODE_FAILED
+                        error = if ((e as? DecodeException)?.unsupportedFormat == true) PlayerError.UNSUPPORTED_FORMAT else PlayerError.DECODE_FAILED
                     }
                 }
             }

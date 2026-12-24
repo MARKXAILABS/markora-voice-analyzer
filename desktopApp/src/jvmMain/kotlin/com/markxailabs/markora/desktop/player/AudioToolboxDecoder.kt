@@ -9,7 +9,10 @@ import com.sun.jna.ptr.PointerByReference
 import java.nio.file.Path
 
 /** An AudioToolbox call returned [status] (an OSStatus, often a four-char code). Never carries the path. */
-class DecodeException(val status: Int) : Exception("AudioToolbox status $status (${fourCc(status)})")
+class DecodeException(val status: Int) : Exception("AudioToolbox status $status (${fourCc(status)})") {
+    /** `fmt?` (kAudioFileUnsupportedDataFormatError): the file parses, its data format cannot be played here. */
+    val unsupportedFormat: Boolean get() = fourCc(status) == "fmt?"
+}
 
 private fun fourCc(v: Int): String {
     val b = ByteArray(4) { (v ushr (24 - 8 * it)).toByte() }
