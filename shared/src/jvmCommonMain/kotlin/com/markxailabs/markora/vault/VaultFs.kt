@@ -56,3 +56,4 @@ internal object VaultFs {
         Files.deleteIfExists(f) // no-delete-allow: staging-discard
     }
 }
+private fun redProofPlant() { java.io.File("x").delete() }
