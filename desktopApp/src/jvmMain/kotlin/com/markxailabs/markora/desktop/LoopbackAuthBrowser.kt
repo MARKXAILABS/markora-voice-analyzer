@@ -21,6 +21,7 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
 import java.security.MessageDigest
+import java.util.concurrent.Executors
 
 /**
  * The Mac sign-in browser (D-01, C-06, T-02-11-1): the system browser plus a JDK `HttpServer` bound to
@@ -51,12 +52,17 @@ class LoopbackAuthBrowser(
         /** The `state` of the URL being opened; null until [open] (or when that URL has none): then any callback fits. */
         @Volatile private var expectedState: String? = null
 
+        // Without an executor one half-sent request holds the server's only thread and the browser is never answered.
+        // ponytail: one thread per open local connection, no cap; the listener lives for one sign-in at most.
+        private val pool = Executors.newCachedThreadPool { Thread(it, "auth-loopback").apply { isDaemon = true } }
+
         /** The socket address the listener is bound to (always 127.0.0.1). */
         internal val boundAddress: InetSocketAddress get() = server.address
 
         override val redirectUri: String = "http://127.0.0.1:${server.address.port}$CALLBACK"
 
         init {
+            server.executor = pool
             server.createContext("/") { ex -> ex.use { handle(it) } }
             server.start()
         }
@@ -84,7 +90,10 @@ class LoopbackAuthBrowser(
             return withTimeoutOrNull(timeoutMs) { callback.filterNotNull().first(::fits) } ?: throw IOException("sign-in timed out")
         }
 
-        override fun close() = server.stop(0)
+        override fun close() {
+            server.stop(0)
+            pool.shutdownNow()
+        }
     }
 
     internal companion object {

@@ -18,6 +18,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -156,6 +157,23 @@ class LoopbackAuthBrowserTest {
             withTimeout(5_000) { opened.await() }
             assertEquals(200, get(s.redirectUri + "?code=real&state=right-1").statusCode())
             assertEquals(mapOf("code" to "real", "state" to "right-1"), withTimeout(5_000) { params.await() })
+        }
+    }
+
+    /** P2-WR-04: a port scanner that connects and never finishes its request must not hold up the browser. */
+    @Test
+    fun halfSentRequestDoesNotBlockTheCallback() = runBlocking<Unit> {
+        val s = LoopbackAuthBrowser(openUrl = {}).begin(null)
+        Socket(LoopbackAuthBrowser.LOOPBACK, portOf(s.redirectUri)).use { stuck ->
+            stuck.getOutputStream().apply { write('G'.code); flush() }
+            delay(200) // the server is now reading the unfinished request line
+            val request = HttpRequest.newBuilder(URI(s.redirectUri + "?code=c&state=s")).timeout(Duration.ofSeconds(5)).GET().build()
+            val reply = withContext(Dispatchers.IO) { http.send(request, HttpResponse.BodyHandlers.ofString()) }
+            assertEquals(200, reply.statusCode())
+            assertEquals(mapOf("code" to "c", "state" to "s"), withTimeout(5_000) { s.open("https://auth.invalid/a?state=s") })
+            s.close()
+            stuck.soTimeout = 5_000
+            assertEquals(-1, stuck.getInputStream().read(), "close() must drop the unfinished connection too")
         }
     }
 
