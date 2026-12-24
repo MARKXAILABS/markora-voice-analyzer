@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.Paths
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
@@ -71,9 +72,13 @@ class SourceDataLineOutput : AudioOutput {
 /**
  * The Mac [Player] (D-21, D-22): [openDecoder] picks Concentus for Ogg/Opus and AudioToolbox for everything
  * else, Sonic changes speed with pitch kept ([stream]), and one playback thread per loaded file feeds the
- * [AudioOutput]. Controls only set state under [lock]; the playback thread owns the decoder and the output.
+ * [AudioOutput]. Controls only set state under [lock]; the playback thread owns the decoder and the output, and
+ * only it closes them: a native handle freed while that thread reads it would kill the JVM.
  */
-class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataLineOutput) : Player {
+class DesktopPlayer(
+    private val outputFactory: () -> AudioOutput = ::SourceDataLineOutput,
+    private val decoderFactory: (Path) -> PcmDecoder = { openDecoder(it) },
+) : Player {
     private val _state = MutableStateFlow(PlayerState(PlayerStatus.IDLE, 0, null, 1.0f, null))
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
 
@@ -88,7 +93,7 @@ class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataL
     private var playing = false
     private var seekTarget: Long? = null // frame, applied by the playback thread
     private var speed = 1.0f
-    private var decoder: PcmDecoder? = null
+    private var decoder: PcmDecoder? = null // for its duration and rate only; read, seek and close belong to [run]
     private var worker: Thread? = null
 
     override suspend fun load(path: String, durationHintMs: Long?) {
@@ -101,7 +106,7 @@ class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataL
                 !Files.isRegularFile(file) -> PlayerError.FILE_MISSING
                 ext !in SUPPORTED_EXTS -> PlayerError.UNSUPPORTED_FORMAT
                 else -> try {
-                    openDecoder(file)
+                    decoderFactory(file)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) { // DecodeException (OSStatus), IOException, malformed Ogg: T-02-05-1
@@ -180,14 +185,11 @@ class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataL
             generation++
             playing = false
             seekTarget = null
+            decoder = null
             changed.signalAll()
             worker.also { worker = null }
         }
-        t?.join(JOIN_MS)
-        lock.withLock {
-            decoder?.close()
-            decoder = null
-        }
+        t?.join(JOIN_MS) // only so the old file is silent before the next one; nothing is freed here
         decodePath = null
     }
 
@@ -231,11 +233,15 @@ class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataL
                     pending = null
                     continue
                 }
-                val o = out ?: try {
-                    outputFactory().also { it.open(dec.sampleRate, dec.channels); out = it }
-                } catch (e: Exception) {
-                    fail(gen, PlayerError.OUTPUT_UNAVAILABLE)
-                    return
+                val o = out
+                if (o == null) {
+                    try {
+                        outputFactory().also { it.open(dec.sampleRate, dec.channels); out = it }
+                    } catch (e: Exception) {
+                        fail(gen, PlayerError.OUTPUT_UNAVAILABLE)
+                        return
+                    }
+                    continue // an open can be slow: check for a stop before the line starts
                 }
                 if (!started) {
                     o.start()
@@ -276,7 +282,11 @@ class DesktopPlayer(private val outputFactory: () -> AudioOutput = ::SourceDataL
         } catch (e: Exception) { // a decode failure mid-stream (DecodeException from AudioToolbox)
             fail(gen, PlayerError.DECODE_FAILED)
         } finally {
-            out?.close()
+            try {
+                out?.close()
+            } finally {
+                dec.close()
+            }
         }
     }
 

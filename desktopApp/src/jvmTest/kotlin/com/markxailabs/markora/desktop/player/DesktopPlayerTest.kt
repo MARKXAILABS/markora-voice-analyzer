@@ -11,6 +11,11 @@ import kotlinx.coroutines.withTimeout
 import org.junit.AssumptionViolatedException
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,6 +33,35 @@ class CountingOutput : AudioOutput {
     override fun stop() = Unit
     override fun flush() = Unit
     override fun close() = Unit
+}
+
+/** Records who closes it and any use after that; [inRead] / [release] hold a read open, as a slow ExtAudioFileRead would. */
+private class TrackedDecoder(private val blockReads: Boolean) : PcmDecoder {
+    val inRead = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val closed = CountDownLatch(1)
+    val closers = CopyOnWriteArrayList<String>()
+    val usesAfterClose = AtomicInteger()
+    override val sampleRate = 8000
+    override val channels = 1
+    override val totalFrames = 8000L * 60
+
+    private fun touch() { if (closers.isNotEmpty()) usesAfterClose.incrementAndGet() }
+
+    override fun read(): ShortArray {
+        touch()
+        inRead.countDown()
+        if (blockReads) release.await(20, TimeUnit.SECONDS)
+        touch() // the native call is still using the handle when it returns
+        return ShortArray(4096)
+    }
+
+    override fun seekToFrame(frame: Long): Long = frame.also { touch() }
+
+    override fun close() {
+        closers += Thread.currentThread().name
+        closed.countDown()
+    }
 }
 
 /**
@@ -108,6 +142,55 @@ class DesktopPlayerTest {
             withTimeout(10_000) { p.state.first { it.status == PlayerStatus.ENDED } }
             assertTrue(abs(out.frames - 120_000L) <= 1200, "2x output ${out.frames} frames, want 120000 within 1%")
         }
+    }
+
+    private fun assertReleasedByPlaybackThread(dec: TrackedDecoder) {
+        assertTrue(dec.closed.await(10, TimeUnit.SECONDS), "the decoder was never closed")
+        assertEquals(listOf("desktop-player"), dec.closers.toList(), "closed once, by the thread that reads it")
+        assertEquals(0, dec.usesAfterClose.get(), "the decoder was used after close (a freed native handle)")
+    }
+
+    /** P2-CR-01 route 1: a second stop, while the first waits for the thread, must not free what the thread is reading. */
+    @Test
+    fun concurrentStopsNeverCloseTheDecoderMidRead() = runBlocking<Unit> {
+        val dec = TrackedDecoder(blockReads = true)
+        val p = DesktopPlayer(outputFactory = ::CountingOutput, decoderFactory = { dec })
+        p.load(fx("opus.ogg").toString(), null)
+        p.play()
+        assertTrue(dec.inRead.await(10, TimeUnit.SECONDS))
+        val first = thread { p.close() }
+        while (first.state != Thread.State.TIMED_WAITING && first.isAlive) Thread.sleep(1) // it has taken the worker and joins it
+        p.close()
+        assertEquals(emptyList(), dec.closers.toList(), "closed while the playback thread was inside read()")
+        dec.release.countDown()
+        first.join()
+        p.close() // a later stop is a no-op
+        assertReleasedByPlaybackThread(dec)
+    }
+
+    /** P2-CR-01 route 2: an output that opens slower than stop() waits; the handle outlives the wait and the line never starts. */
+    @Test
+    fun stopDuringASlowOutputOpenLeavesTheDecoderToItsThread() = runBlocking<Unit> {
+        val dec = TrackedDecoder(blockReads = false)
+        val opening = CountDownLatch(1)
+        val open = CountDownLatch(1)
+        val started = AtomicInteger()
+        val out = object : AudioOutput by CountingOutput() {
+            override fun open(sampleRate: Int, channels: Int) {
+                opening.countDown()
+                open.await(20, TimeUnit.SECONDS)
+            }
+            override fun start() { started.incrementAndGet() }
+        }
+        val p = DesktopPlayer(outputFactory = { out }, decoderFactory = { dec })
+        p.load(fx("opus.ogg").toString(), null)
+        p.play()
+        assertTrue(opening.await(10, TimeUnit.SECONDS))
+        p.close() // returns when its wait for the thread runs out
+        assertEquals(emptyList(), dec.closers.toList(), "closed while the playback thread was still alive")
+        open.countDown()
+        assertReleasedByPlaybackThread(dec)
+        assertEquals(0, started.get(), "a stopped player started the audio line")
     }
 
     @Test
