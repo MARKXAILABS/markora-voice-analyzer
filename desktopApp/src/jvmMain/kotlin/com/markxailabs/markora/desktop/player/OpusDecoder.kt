@@ -88,11 +88,7 @@ class OpusDecoder(path: Path) : PcmDecoder {
             val pk = packets.next()
             val n = OggOpusReader.samplesIn(pk.data)
             if (n == 0) continue
-            try {
-                decoder.decode(pk.data, 0, pk.data.size, frame, 0, n, false)
-            } catch (e: OpusException) {
-                conceal(n)
-            }
+            if (!decode(pk.data, n) && !decode(null, n)) frame.fill(0, 0, n * channels) // silence if even PLC fails
             val from = maxOf(pos, emitFrom)
             val to = minOf(pos + n, end)
             val start = pos
@@ -103,12 +99,22 @@ class OpusDecoder(path: Path) : PcmDecoder {
         return null
     }
 
-    private fun conceal(n: Int) {
-        try {
-            decoder.decode(null, 0, 0, frame, 0, n, false)
-        } catch (e: OpusException) {
-            frame.fill(0, 0, n * channels) // silence if even PLC fails
-        }
+    /**
+     * One packet (null = conceal a lost one) into [frame]; false when Concentus cannot. Besides [OpusException] a
+     * malformed packet can trip its internal asserts (`AssertionError`, an Error no caller catches) or an index
+     * check half-way through a frame: the decoder's state is then unknown, so a new one takes over.
+     */
+    private fun decode(packet: ByteArray?, n: Int): Boolean = try {
+        decoder.decode(packet, 0, packet?.size ?: 0, frame, 0, n, false)
+        true
+    } catch (e: OpusException) {
+        false
+    } catch (e: RuntimeException) {
+        decoder = ConcentusDecoder(RATE, channels)
+        false
+    } catch (e: AssertionError) {
+        decoder = ConcentusDecoder(RATE, channels)
+        false
     }
 
     /**
