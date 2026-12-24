@@ -74,6 +74,10 @@ jobs:
         run: cd fixtures/audio && sha256sum -c SHA256SUMS
       - name: Gradle check and debug APK (Licensee, licence header scan, APP_NAME scan, all tests)
         run: ./gradlew check :androidApp:assembleDebug
+      - name: exported schema equals the committed schema (the build rewrites it; T-13)
+        run: |
+          git diff --exit-code -- shared/schemas
+          test -z "$(git ls-files --others --exclude-standard -- shared/schemas)"
       - name: stt-eval self-test
         run: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/test_eval.py
       - name: public golden-set fetch self-test
