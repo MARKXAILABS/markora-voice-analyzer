@@ -20,7 +20,7 @@ interface JobDao {
     /**
      * C-05: one row per (kind, recording) via `dedupeKey = recordingId` (insert IGNORE). An existing
      * FAILED/BLOCKED row of a recording that is not safe returns to QUEUED with attempt 0, so every
-     * sync re-queues anything not safe (D-07). A DONE row whose recording is no longer safe (its file was
+     * sync re-queues anything not safe (D-07; the sync itself holds back [verifyFailedSince]). A DONE row whose recording is no longer safe (its file was
      * found missing by the startup check, D-13) is re-queued the same way.
      */
     @OptIn(ExperimentalUuidApi::class)
@@ -60,6 +60,16 @@ interface JobDao {
                WHERE NOT (r.audioSha256 IS NOT NULL AND b.localLostAtMs IS NULL))""",
     )
     suspend fun requeueIfNotSafe(kind: String, recordingId: String, nowMs: Long): Int
+
+    /**
+     * Recordings whose download failed verification after [sinceMs]. Such a failure is usually permanent and costs
+     * a whole download, so a sync leaves these alone for a while; the user's own retry calls [enqueue] at once.
+     */
+    @Query(
+        """SELECT dedupeKey FROM job WHERE kind = :kind AND state = 'FAILED' AND errorKind = 'VERIFY_FAILED'
+           AND updatedAtMs > :sinceMs""",
+    )
+    suspend fun verifyFailedSince(kind: String, sinceMs: Long): List<String>
 
     @Query("SELECT * FROM job WHERE id = :id")
     suspend fun get(id: String): JobEntity?

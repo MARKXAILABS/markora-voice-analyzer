@@ -198,6 +198,50 @@ class SyncReconcileTest {
     }
 
     /**
+     * P3-CR-03: an object that fails verification every time costs one download a day, not one per sync, and one
+     * quarantined copy. The user's "Download audio again" still runs at once, and other failures are still
+     * re-queued by every sync ([reQueueNotSafe]).
+     */
+    @Test
+    fun badObjectIsNotRefetchedOnEverySync() = world {
+        s3.put("/audio/f1.ogg", bytes)
+        s3.flipByteAt = 200 // every response is damaged the same way
+        plaud.recordings += rec("f1", 1_763_000_000_000L, available = true)
+        fun gets() = net.log.count { it.host == s3.host }
+        fun quarantined() = Files.list(dir.resolve("vault/quarantine")).use { it.toList() }
+        val start = clock.now
+
+        for (n in 0..2) {
+            clock.now = start + n * 30 * 60_000L
+            assertEquals(SyncOutcome.OK, sync.syncOnce())
+            runner.runDue()
+        }
+        assertEquals("VERIFY_FAILED", db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, id("f1"))?.errorKind)
+        assertEquals(1, gets(), "three syncs downloaded the bad object more than once")
+        assertEquals(1, quarantined().size)
+
+        // What LibraryController.retryDownload does: immediate, and the same bytes are not kept twice.
+        db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id("f1"), clock.now)
+        runner.runDue()
+        assertEquals(2, gets(), "the user's retry must not wait")
+        assertEquals(1, quarantined().size, "an identical copy was quarantined twice")
+        val kept = quarantined().single()
+
+        s3.flipByteAt = 201 // different bad bytes: a new copy, and the old one stays
+        db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id("f1"), clock.now)
+        runner.runDue()
+        assertEquals(2, quarantined().size, "different bytes are always kept")
+        assertTrue(Files.exists(kept), "a quarantined file was removed")
+
+        s3.flipByteAt = null // Plaud serves good bytes again: the sync a day later picks them up by itself
+        clock.now += 24 * 3_600_000L
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        runner.runDue()
+        assertTrue(id("f1") in db.recordingDao().safeRecordingIds(), "never retried after the delay")
+        assertEquals(2, quarantined().size, "quarantined audio is never removed")
+    }
+
+    /**
      * C-01 FACT producers: a complete 3-item list and downloads with plain ETags write exactly the PLAUD tools, list_files
      * page-1, O-2, PAGE and O-5 lines; a resumed download writes its Range status (206, or 200 when the server ignores Range). The first
      * not-ready `get_file` reply writes its shape once per client (C-01 amendment 2026-12-06); it runs beside the first

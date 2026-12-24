@@ -14,6 +14,7 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import kotlin.io.path.listDirectoryEntries
 
 /** What the caller knows about the bytes before commit (C-04). Null = not known, not checked. */
 data class Expectation(
@@ -175,8 +176,10 @@ open class VaultStore(
 
     /**
      * Moves [path] (a staging partial or a committed vault file) into `quarantine/<utcMillis>-<name>` and
-     * returns the new path (C-04, D-13). Never deletes and never overwrites: an existing name gets the next
-     * millisecond. The reason is logged as an enum word only.
+     * returns the new path (C-04, D-13). Never deletes a quarantined file and never overwrites: an existing name
+     * gets the next millisecond. A staging file whose exact bytes (size and SHA-256) are already in quarantine is
+     * discarded and the kept copy returned, so a download that is bad every time cannot fill the disk. The reason
+     * is logged as an enum word only.
      */
     fun quarantine(path: Path, reason: RejectReason): Path {
         val file = path.toAbsolutePath().normalize()
@@ -184,6 +187,13 @@ open class VaultStore(
             "not a vault file"
         }
         Files.createDirectories(quarantineDir)
+        if (file.parent == stagingDir.toAbsolutePath().normalize()) {
+            identicalInQuarantine(file)?.let { kept ->
+                VaultFs.discardStaging(stagingDir, file)
+                AppLog.event("vault.quarantine", "reason" to reason.name, "kept" to "identical")
+                return kept
+            }
+        }
         var ms = clock.nowMs()
         var target = quarantineDir.resolve("$ms-${file.fileName}")
         while (Files.exists(target)) target = quarantineDir.resolve("${++ms}-${file.fileName}")
@@ -191,6 +201,13 @@ open class VaultStore(
         VaultFs.fsyncDir(quarantineDir)
         AppLog.event("vault.quarantine", "reason" to reason.name)
         return target
+    }
+
+    private fun identicalInQuarantine(file: Path): Path? {
+        val sameSize = quarantineDir.listDirectoryEntries().filter { Files.isRegularFile(it) && Files.size(it) == Files.size(file) }
+        if (sameSize.isEmpty()) return null
+        val sha = VaultVerify.readBack(file).sha256
+        return sameSize.firstOrNull { VaultVerify.readBack(it).sha256 == sha }
     }
 
     private companion object {

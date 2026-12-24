@@ -187,7 +187,7 @@ class SyncEngine(
         return SyncOutcome.INCOMPLETE
     }
 
-    /** One transaction per page: upsert Plaud fields (user fields never), then enqueue every not-safe recording. */
+    /** One transaction per page: upsert Plaud fields (user fields never), then enqueue every not-safe recording (one that failed verification waits [VERIFY_RETRY_MS]). */
     private suspend fun savePage(accountId: String, externalUserId: String, page: PlaudPage) {
         val now = clock.nowMs()
         val recordings = db.recordingDao()
@@ -217,7 +217,8 @@ class SyncEngine(
             }
             // ponytail: re-enqueues the account's whole not-safe set per page (idempotent, insert IGNORE);
             // fine at personal scale, narrow to the page's ids if lists ever reach thousands of rows.
-            for (id in recordings.notSafeIds(accountId)) db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, now)
+            val heldBack = db.jobDao().verifyFailedSince(JobKind.DOWNLOAD_AUDIO.name, now - VERIFY_RETRY_MS).toSet()
+            for (id in recordings.notSafeIds(accountId)) if (id !in heldBack) db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, now)
         }
     }
 
@@ -239,6 +240,9 @@ class SyncEngine(
     companion object {
         const val DIFFERENT_ACCOUNT = "DIFFERENT_ACCOUNT"
         const val TOOL_MISSING = "TOOL_MISSING"
+
+        /** D-07: a sync re-queues a download that failed verification only this long after it failed. */
+        const val VERIFY_RETRY_MS = 24 * 3_600_000L
 
         /**
          * `FACT O-2 coverage` (C-01): the key names of the list's `coverage` and `sources` (an object's keys, or the
