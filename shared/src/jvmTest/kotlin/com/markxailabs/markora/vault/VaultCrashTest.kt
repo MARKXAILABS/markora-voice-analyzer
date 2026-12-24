@@ -228,6 +228,39 @@ class VaultCrashTest {
         }
     }
 
+    /**
+     * P5-WR-06: the file is lost and Plaud now serves other, equally valid audio. The recording keeps the hash of what
+     * it was and reads Damaged; the new bytes are kept in the vault but never shown as this recording. When the
+     * original bytes come back, a retry makes it Safe again.
+     */
+    @Test
+    fun otherBytesForALostFileNeverMakeItSafe() {
+        process { seed(); runner.runDue(); assertTrue(id in db.recordingDao().safeRecordingIds()) }
+        Files.delete(target)
+        val other = fixture("vorbis.ogg")
+        val otherSha = sha(other)
+        s3.put("/audio/f1.ogg", other)
+        process {
+            assertEquals(1, vault.startupCheck(db))
+            runner.runDue()
+            val job = assertNotNull(db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, id))
+            assertEquals("FAILED" to "VERIFY_FAILED", job.state to job.errorKind)
+            val rec = assertNotNull(db.recordingDao().getById(id))
+            assertEquals(fixtureSha, rec.audioSha256, "never rebound to other audio")
+            val lost = assertNotNull(assertNotNull(db.audioBlobDao().get(fixtureSha)).localLostAtMs, "the original is still lost")
+            assertEquals(emptyList(), db.recordingDao().safeRecordingIds())
+            assertEquals(VaultState.DAMAGED, deriveVaultState(rec.audioSha256, lost, "UNCHECKED", job.state, job.phase, job.errorKind))
+            assertFalse(target.exists(), "the new bytes are not stored under the old name")
+            assertContentEquals(other, Files.readAllBytes(dir.resolve("vault/audio/$otherSha.ogg")), "the new bytes are kept")
+            assertNotNull(db.audioBlobDao().get(otherSha))
+
+            s3.put("/audio/f1.ogg", bytes)
+            db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, id, clock.now) // "Download audio again"
+            runner.runDue()
+            assertRestored()
+        }
+    }
+
     @Test
     fun startupCheckDemotesTruncatedFileAndRepairsThroughQuarantine() {
         process { seed(); runner.runDue() }
