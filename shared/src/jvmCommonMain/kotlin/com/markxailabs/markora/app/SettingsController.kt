@@ -145,7 +145,10 @@ class SettingsController(
         }
     }
 
-    /** "Connect Plaud": the browser sign-in (D-01). The outcome shows through [PlaudTokenManager.state]. */
+    /**
+     * "Connect Plaud": the browser sign-in (D-01). The outcome shows through [PlaudTokenManager.state]. A new grant
+     * starts a sync, and frees the downloads that were waiting for it, as "Sync now" would (P3-WR-03).
+     */
     fun connectPlaud() {
         if (connecting?.isActive == true) return
         connecting = scope.launch {
@@ -160,6 +163,8 @@ class SettingsController(
                 "FAILED " + e::class.simpleName
             }
             AppLog.event("settings.plaud", "connect" to outcome)
+            // Its own coroutine: [connecting] would otherwise stay active, and ignore a tap, until the downloads end.
+            if (outcome == "CONNECTED") scope.launch { wake(WakeReason.SYNC_NOW) }
         }
     }
 
@@ -198,6 +203,7 @@ class SettingsController(
                 "FAILED " + e::class.simpleName
             }
             AppLog.event("settings.drive", "connect" to outcome)
+            if (outcome == "CONNECTED") scope.launch { wake(WakeReason.IMPORT) } // picked files that waited for Drive
         }
     }
 

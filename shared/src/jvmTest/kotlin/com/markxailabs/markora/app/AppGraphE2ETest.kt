@@ -469,6 +469,62 @@ class AppGraphE2ETest {
         }
     }
 
+    /** P3-WR-03, WINDOWS #34: the first sign-in syncs and downloads by itself. */
+    @Test
+    fun connectingPlaudStartsASync() {
+        val w = world(grant = false)
+        try {
+            w.graph.settings.connectPlaud()
+            eventually("synced and downloaded") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** P3-WR-03: a reconnect frees the downloads that were waiting for the sign-in, without their 30 minutes. */
+    @Test
+    fun reconnectingPlaudFreesTheParkedDownloads() {
+        val w = world()
+        w.net.plaud.auth.clients["client-test"] = listOf(PlaudConstants.ANDROID_REDIRECT)
+        try {
+            runBlocking {
+                w.graph.syncEngine.syncOnce()
+                w.sql("UPDATE job SET state = 'WAITING_REMOTE', errorKind = 'AUTH', nextRunAtMs = ${w.clock.now + 1_800_000}")
+            }
+            w.graph.settings.reconnectPlaud()
+            eventually("the parked download ran") { w.graph.library.rows.value.any { it.vaultState == VaultState.SAFE } }
+        } finally {
+            w.close()
+        }
+    }
+
+    /** P3-WR-03, the Drive half: connecting Drive retries the picked files that were waiting for it. */
+    @Test
+    fun connectingDriveRetriesItsPendingFiles() {
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val net = FakeNet(FakePlaud(bearer = TOKEN, s3Host = s3.host), s3)
+        val auth = LoopbackDriveAuth(
+            FakeAuthBrowser(redirect = "http://127.0.0.1:53682/callback") { net.drive.approve(it) },
+            InMemorySecretStore(),
+            HttpClients(net.engine),
+            net.drive.clientId,
+            net.drive.clientSecret,
+            clock,
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(JvmTestPlatform(net, TOKEN, clock.now, grant = false, driveAuth = auth), net.engine, scope, clock)
+        try {
+            net.drive.addFile("pk1", "Picked.ogg", listOf("anywhere"), bytes, "audio/ogg")
+            runBlocking { graph.db.driveInboxDao().upsertSeen("pk1", null, null, clock.now) }
+            graph.settings.connectDrive()
+            eventually("the pending file imported") { runBlocking { graph.db.driveInboxDao().byId("pk1")?.state } == DriveInboxState.IMPORTED.name }
+        } finally {
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            graph.db.close()
+        }
+    }
+
     /** D-02, D-28: disconnect revokes and forgets the grant; the recording, its blob row and the vault file stay. */
     @Test
     fun disconnectKeepsRecordings() {

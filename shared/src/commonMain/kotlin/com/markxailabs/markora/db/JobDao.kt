@@ -94,8 +94,14 @@ interface JobDao {
     )
     suspend fun nextWakeAt(): Long?
 
-    /** The user asked for a sync or a retry: a queued job stops waiting out its backoff (its attempts still count). */
-    @Query("UPDATE job SET nextRunAtMs = :nowMs, updatedAtMs = :nowMs WHERE state = 'QUEUED' AND nextRunAtMs > :nowMs")
+    /**
+     * The user asked for a sync or a retry, or has just signed in: a queued job stops waiting out its backoff (its
+     * attempts still count), and one parked on the sign-in tries again; still signed out, it parks again.
+     */
+    @Query(
+        """UPDATE job SET nextRunAtMs = :nowMs, updatedAtMs = :nowMs WHERE nextRunAtMs > :nowMs
+           AND (state = 'QUEUED' OR (state = 'WAITING_REMOTE' AND errorKind = 'AUTH'))""",
+    )
     suspend fun runNow(nowMs: Long): Int
 
     /** C-05 claim: ONE update; returns 1 when this owner won the lease, 0 when another runner holds it. */
