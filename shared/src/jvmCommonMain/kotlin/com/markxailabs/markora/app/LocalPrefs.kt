@@ -39,7 +39,7 @@ class LocalPrefs(dataDir: Path) {
     operator fun set(key: PrefKey, value: String) {
         props.setProperty(key.name, value)
         Files.createDirectories(file.parent)
-        Files.writeString(file, StringWriter().also { props.store(it, null) }.toString())
+        Files.writeString(file, StringWriter().also { props.store(it, null) }.toString()) // no-delete-allow: prefs-write
     }
 
     val deviceId: String = synchronized(this) { get(PrefKey.DEVICE_ID) ?: Ids.newV7().also { set(PrefKey.DEVICE_ID, it) } }

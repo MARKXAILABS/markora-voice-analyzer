@@ -6,7 +6,15 @@
 # Scope: tracked + untracked-not-ignored files of the main source sets (shared/src/*Main*,
 # androidApp/src/main, desktopApp/src/*Main*) minus the vendored Concentus and Sonic decoders. The globs
 # use git's :(glob) magic so `*` never crosses a `/`: plain `shared/src/*Main*` would also scan a test
-# file whose name contains "Main". Lines whose first non-space characters are `//` or `*` are comments.
+# file whose name contains "Main". Comment lines are skipped: `// ...`, `/* ...` and `* text` (KDoc body),
+# but never `*code` or a line with code after `*/`.
+# Beyond the delete spellings, every truncating or in-place writer is banned outside the allowlist
+# (outputStream(, FileOutputStream(, newOutputStream(, writeBytes(, writeText(, Files.write(, Files.writeString(,
+# openFileOutput, AtomicFile.startWrite), as are method references (::delete), a bare delete( call, any
+# .move(, the SQL word DELETE on its own (so a statement split over two lines is still a hit; the
+# `BEFORE DELETE ON` of the no_delete_* trigger definitions is the one spelling let through), ALTER ... DROP
+# COLUMN and `onConflict = REPLACE` with an imported constant. A grep gate cannot be complete: the database
+# triggers (C-03) and VaultFs being the only mover of bytes (C-04) are the other layers.
 # SQL keywords match in any case, and `INSERT OR REPLACE` / `REPLACE INTO` are banned too: SQLite's REPLACE
 # deletes the conflicting row without firing DELETE triggers (recursive_triggers is off), so it would
 # bypass the no_delete_* triggers (C-03).
@@ -29,7 +37,27 @@ ALLOW=scripts/no-delete-allowlist.txt
 [ -f "$ALLOW" ] || { echo "no-delete: error missing $ALLOW"; exit 2; }
 
 hits=$(git grep --untracked -n -I -E \
-  -e '\.delete\(' \
+  -e '\.delete[[:space:]]*\(' \
+  -e '::delete' \
+  -e '(^|[^A-Za-z0-9_.])delete[[:space:]]*\(' \
+  -e 'deleteExisting' \
+  -e 'deleteFile[[:space:]]*\(' \
+  -e 'DELETE_ON_CLOSE' \
+  -e '\.truncate[[:space:]]*\(' \
+  -e 'Os\.(remove|rename)' \
+  -e 'moveToTrash' \
+  -e '"rm"' \
+  -e '[Oo]utputStream[[:space:]]*\(' \
+  -e 'writeBytes[[:space:]]*\(' \
+  -e 'writeText[[:space:]]*\(' \
+  -e 'Files\.write[[:space:]]*\(' \
+  -e 'copyTo[[:space:]]*\([^)]*,[[:space:]]*true' \
+  -e '\.move[[:space:]]*\(' \
+  -e '(^|[^A-Za-z0-9_ ]|[^E] |^ )DELETE([^A-Za-z0-9_]|$)' \
+  -e 'Files\.writeString[[:space:]]*\(' \
+  -e 'openFileOutput|startWrite[[:space:]]*\(' \
+  -e 'onConflict[[:space:]]*=[[:space:]]*REPLACE' \
+  -e '[Dd][Rr][Oo][Pp][[:space:]]+[Cc][Oo][Ll][Uu][Mm][Nn]' \
   -e 'deleteIfExists' \
   -e 'Files\.delete' \
   -e 'deleteRecursively' \
@@ -92,7 +120,10 @@ printf '%s\n' "$hits" | NO_DELETE_REG="$counts" awk '
     c1 = index($0, ":"); p = substr($0, 1, c1 - 1); rest = substr($0, c1 + 1)
     c2 = index(rest, ":"); ln = substr(rest, 1, c2 - 1); text = substr(rest, c2 + 1)
     t = text; sub(/^[ \t]+/, "", t)
-    if (substr(t, 1, 2) == "//" || substr(t, 1, 1) == "*") next
+    # A comment line is `// ...`, a bare `*` or `*/`, or `* text`. `*x` and `*/ code` are code.
+    # `/* ...` is a comment line too unless code follows its closing `*/`.
+    if (substr(t, 1, 2) == "//" || t ~ /^\*( |\/?[ \t]*$)/ || t == "*") next
+    if (substr(t, 1, 2) == "/*" && (index(t, "*/") == 0 || t ~ /\*\/[ \t]*$/)) next
     if (match(text, /\/\/ no-delete-allow: [A-Za-z0-9._-]+/)) {
       site = substr(text, RSTART + 20, RLENGTH - 20)
       if (!(site in path) || path[site] != p) { print "FOREIGN " site " " p; bad = 1; next }

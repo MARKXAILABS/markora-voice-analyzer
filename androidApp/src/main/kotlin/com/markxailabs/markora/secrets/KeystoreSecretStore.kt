@@ -94,7 +94,7 @@ class KeystoreSecretStore(
     }
 
     private fun writeMap(map: JSONObject) {
-        val out = file.startWrite()
+        val out = file.startWrite() // no-delete-allow: secretstore-write
         try {
             out.write(map.toString().toByteArray(Charsets.UTF_8))
             file.finishWrite(out)

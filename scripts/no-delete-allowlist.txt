@@ -7,3 +7,10 @@ http-guard-delete shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/net/Ht
 # 02-12: app-cache copies only, never the vault: the demuxed Opus copy of a grouped Ogg moved into place, and the decode check's own temp copy.
 playback-copy-move androidApp/src/main/kotlin/com/markxailabs/markora/player/PlaybackService.kt 1
 decodecheck-temp-delete androidApp/src/main/kotlin/com/markxailabs/markora/importer/AndroidDecodeCheck.kt 1
+# Review P4-CR-03: writers are banned too. Staging is append or create-new only, never a stored file; the demux
+# copy is a new cache file; prefs hold no user data.
+staging-write shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultStore.kt 2
+demux-copy-write shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/audio/OggDemux.kt 1
+prefs-write shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LocalPrefs.kt 1
+# The encrypted secret map, rewritten whole through AtomicFile; never audio.
+secretstore-write androidApp/src/main/kotlin/com/markxailabs/markora/secrets/KeystoreSecretStore.kt 1

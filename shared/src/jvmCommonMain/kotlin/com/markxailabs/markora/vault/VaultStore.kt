@@ -167,8 +167,8 @@ open class VaultStore(
      * exist yet (`CREATE_NEW`, the caller discards first). Unbuffered, so a write error surfaces at once.
      */
     open fun openStaging(id: String, append: Boolean): OutputStream =
-        if (append) Files.newOutputStream(stagingFile(id), StandardOpenOption.WRITE, StandardOpenOption.APPEND)
-        else Files.newOutputStream(stagingFile(id), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        if (append) Files.newOutputStream(stagingFile(id), StandardOpenOption.WRITE, StandardOpenOption.APPEND) // no-delete-allow: staging-write
+        else Files.newOutputStream(stagingFile(id), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE) // no-delete-allow: staging-write
 
     /** Usable bytes on the vault's file store (D-07 disk pre-flight, `JobRunner.unblockIfSpace`). */
     // java.io.File (statvfs) answers on both hosts; Files.getFileStore throws SecurityException on Android.

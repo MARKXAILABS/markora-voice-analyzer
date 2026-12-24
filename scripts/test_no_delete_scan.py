@@ -76,6 +76,37 @@ PLANTS = [
     'call("revoke_share_link")',
     'val scope = "files-write"',
     'val scope = "share-write"',
+    # Review P4-CR-03: spellings the first list missed.
+    "files.forEach(File::delete)",
+    "paths.forEach(Files::delete)",
+    "path.deleteExisting()",
+    "with(file) { delete() }",
+    "file.apply { delete() }",
+    "file.run(File::delete)",
+    "file.delete ()",
+    "Files.newByteChannel(p, StandardOpenOption.DELETE_ON_CLOSE)",
+    "android.system.Os.remove(path)",
+    "android.system.Os.rename(a, b)",
+    'ctx.deleteFile("x")',
+    "Desktop.getDesktop().moveToTrash(file)",
+    'ProcessBuilder("rm", "-rf", dir).start()',
+    "channel.truncate(0)",
+    "file.outputStream().use { }",
+    "FileOutputStream(file).use { }",
+    "file.writeBytes(ByteArray(0))",
+    'file.writeText("")',
+    "Files.newOutputStream(p).use { }",
+    "Files.write(p, bytes)",
+    'Files.writeString(p, "")',
+    "src.copyTo(dst, true)",
+    'ctx.openFileOutput("x", 0)',
+    "atomic.startWrite()",
+    "@Insert(onConflict = REPLACE)",
+    'c.execSQL("ALTER TABLE recording DROP COLUMN title")',
+    '@Query("""DELETE\n        FROM recording""") suspend fun wipe3()',
+    "*files.map { it.delete() }",
+    "*/ file.delete()",
+    "/* c */ file.delete()",
 ]
 
 failures = []
@@ -134,6 +165,16 @@ for i, plant in enumerate(PLANTS, 1):
     rel = f"{ROOTS[i % len(ROOTS)]}/Plant.kt"
     write(d, rel, f"package p\n\nprivate fun plant() {{\n    {plant}\n}}\n")  # untracked, not ignored
     case(f"plant_{i}", d, 1, f"UNMARKED {rel}:4")
+
+d = repo()
+rel = f"{ROOTS[0]}/Split.kt"
+write(d, rel, "package p\n\nprivate fun plant() {\n    Files\n        .move(a, b)\n}\n")
+case("plant_move_split_over_two_lines", d, 1, f"UNMARKED {rel}:5")
+
+d = repo(files={"shared/src/jvmCommonMain/kotlin/p/T.kt":
+                'val t = """CREATE TRIGGER IF NOT EXISTS no_delete_recording BEFORE DELETE ON recording\n'
+                '    BEGIN SELECT RAISE(ABORT, \'no delete\'); END"""\n/** Soft delete: the row stays. */\n'})
+case("trigger_definition_and_kdoc_line_allowed", d, 0, "no-delete: ok (0 allowed hits, 0 pending)")
 
 d = repo()
 case("clean_tree", d, 0, "no-delete: ok (0 allowed hits, 0 pending)")

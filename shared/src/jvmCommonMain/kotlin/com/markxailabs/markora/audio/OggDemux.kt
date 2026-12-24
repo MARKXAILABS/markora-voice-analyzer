@@ -30,7 +30,7 @@ object OggDemux {
             if (bos.size < 2) return false
             val head = bos.firstOrNull { startsWith(it, OPUS_HEAD) } ?: return false
             val serial = serial(head)
-            Files.newOutputStream(dst).buffered().use { out ->
+            Files.newOutputStream(dst).buffered().use { out -> // no-delete-allow: demux-copy-write
                 out.write(head)
                 while (page != null) {
                     if (serial(page) == serial) out.write(page)
