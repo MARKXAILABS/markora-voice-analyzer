@@ -1,5 +1,6 @@
 package com.markxailabs.markora.app
 
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.library.DurationBand
@@ -11,11 +12,13 @@ import com.markxailabs.markora.library.StateFilter
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.io.StringReader
 import java.io.StringWriter
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardOpenOption
 import java.util.Properties
 
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
@@ -24,12 +27,15 @@ enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, CAL
 /**
  * Per-device settings outside the DB (C-02): one `prefs.properties` in `dataDir`, rewritten whole with
  * `Files.writeString` (no move or delete verb). Not synced. [deviceId] (UUIDv7) is created once; it feeds HLCs.
+ * A write that fails is logged and never thrown (the setters run in click handlers): the value lasts for this run, and
+ * the next write that succeeds stores it too (P3-WR-19).
  */
 // ponytail: one synchronized file rewrite per change; fine for a handful of keys written on user action.
 class LocalPrefs(dataDir: Path) {
     private val file: Path = dataDir.resolve("prefs.properties")
     private val props = Properties().apply {
-        if (Files.isRegularFile(file)) load(StringReader(Files.readString(file)))
+        // Decoded leniently: a file cut off inside a letter must not stop the app from starting.
+        if (Files.isRegularFile(file)) load(StringReader(Files.readAllBytes(file).decodeToString()))
     }
 
     @Synchronized
@@ -38,8 +44,17 @@ class LocalPrefs(dataDir: Path) {
     @Synchronized
     operator fun set(key: PrefKey, value: String) {
         props.setProperty(key.name, value)
-        Files.createDirectories(file.parent)
-        Files.writeString(file, StringWriter().also { props.store(it, null) }.toString()) // no-delete-allow: prefs-write
+        try {
+            Files.createDirectories(file.parent)
+            val text = StringWriter().also { props.store(it, null) }.toString()
+            // Over the old bytes, never emptied first: a full disk or a kill leaves the old settings, not none. Blank lines
+            // cover what is left of a longer file. ponytail: not atomic; a temp file and a move need a C-02/C-16 change.
+            val left = if (Files.exists(file)) Files.size(file) - text.toByteArray().size else 0
+            val whole = text + "\n".repeat(left.coerceAtLeast(0).toInt())
+            Files.writeString(file, whole, StandardOpenOption.CREATE, StandardOpenOption.WRITE) // no-delete-allow: prefs-write
+        } catch (e: IOException) {
+            AppLog.event("prefs", "write" to "FAILED", "error" to e::class.simpleName)
+        }
     }
 
     val deviceId: String = synchronized(this) { get(PrefKey.DEVICE_ID) ?: Ids.newV7().also { set(PrefKey.DEVICE_ID, it) } }
