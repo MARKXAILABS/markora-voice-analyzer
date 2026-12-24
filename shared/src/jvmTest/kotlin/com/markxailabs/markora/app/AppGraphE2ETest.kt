@@ -760,6 +760,55 @@ class AppGraphE2ETest {
         }
     }
 
+    /**
+     * P3-WR-16: a watched folder that was moved away or cannot be read is not an empty one. Settings stops naming it as
+     * watched, the wake logs the failure by class only, and it is watched again as soon as it is back.
+     */
+    @Test
+    fun missingWatchedFolderIsNotAnEmptyOne() {
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val net = FakeNet(FakePlaud(bearer = TOKEN, s3Host = s3.host), s3)
+        val auth = LoopbackDriveAuth(
+            FakeAuthBrowser { net.drive.approve(it) }, InMemorySecretStore(), HttpClients(net.engine),
+            net.drive.clientId, net.drive.clientSecret, clock,
+        )
+        val parent = createTempDirectory("drive-for-desktop")
+        val watched = Files.createDirectories(parent.resolve("Plaud exports"))
+        val platform = JvmTestPlatform(net, TOKEN, clock.now, grant = false, driveAuth = auth, chosenFolder = watched)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(platform, net.engine, scope, clock)
+        val lines = CopyOnWriteArrayList<String>()
+        val previous = AppLog.sink
+        AppLog.sink = { lines += it }
+        fun shown() = graph.settings.state.value.watchedFolder!!.name
+        try {
+            graph.settings.chooseWatchedFolder()
+            eventually("scanned") { lines.any { it.startsWith("drive.local listed=0") } }
+            eventually("control: an empty folder is watched") { shown() == "Plaud exports" }
+
+            Files.move(watched, parent.resolve("moved"))
+            lines.clear()
+            runBlocking { graph.wake(WakeReason.TIMER) }
+            assertTrue(lines.none { it.startsWith("drive.local") }, "a missing folder was reported as an empty one")
+            assertTrue(lines.any { "step=watchedFolder error=NoSuchFileException" in it }, "$lines")
+            assertTrue(lines.none { "Plaud exports" in it || parent.toString() in it }, "a folder name reached the log")
+            eventually("the row stops naming it") { shown() == null }
+            assertEquals(watched, graph.prefs.watchedFolder, "the choice is kept")
+
+            Files.createDirectories(watched).toFile().setReadable(false)
+            runBlocking { graph.wake(WakeReason.TIMER) }
+            if (!Files.isReadable(watched)) assertEquals(null, shown(), "unreadable") // root (a container) reads anything
+            watched.toFile().setReadable(true)
+            runBlocking { graph.wake(WakeReason.TIMER) }
+            eventually("watched again") { shown() == "Plaud exports" }
+        } finally {
+            AppLog.sink = previous
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            graph.db.close()
+        }
+    }
+
     private companion object {
         const val TITLE = "Fixture recording one"
         const val TOKEN = "at_graph_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)

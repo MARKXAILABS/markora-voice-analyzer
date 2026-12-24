@@ -258,9 +258,17 @@ class SettingsController(
         val choose = folderChooser ?: return
         val dir = choose() ?: return
         prefs?.watchedFolder = dir
-        watched.value = WatchedFolderRow(dir.fileName?.toString())
+        watchedFolderScanned(readable = true)
         AppLog.event("settings.drive", "watchedFolder" to "SET")
         scope.launch { wake(WakeReason.IMPORT) }
+    }
+
+    /**
+     * What the wake's scan found (P3-WR-16): while the chosen folder is missing or unreadable the row does not name it as
+     * watched, so only "Choose watched folder…" shows. The choice is kept, and the folder is named again once it is back.
+     */
+    internal fun watchedFolderScanned(readable: Boolean) {
+        if (folderChooser != null) watched.value = WatchedFolderRow(prefs?.watchedFolder?.takeIf { readable }?.fileName?.toString())
     }
 
     /** "Save and test key": stored only when it passes the save rule (the dialog already showed why not), then tested. */

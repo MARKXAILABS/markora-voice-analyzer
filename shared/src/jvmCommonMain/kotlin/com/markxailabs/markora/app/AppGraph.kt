@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -207,7 +208,16 @@ class AppGraph(
      * Per-file failures become NEEDS_ATTENTION rows inside the inbox; anything else is logged and never fails the wake.
      */
     private suspend fun runDriveInbox(reason: WakeReason, inbox: DriveInbox) {
-        prefs.watchedFolder?.let { dir -> step(reason, "watchedFolder") { inbox.scanLocalFolder(dir) } }
+        prefs.watchedFolder?.let { dir ->
+            step(reason, "watchedFolder") {
+                try {
+                    inbox.scanLocalFolder(dir).also { settings.watchedFolderScanned(readable = true) }
+                } catch (e: IOException) {
+                    settings.watchedFolderScanned(readable = false)
+                    throw e
+                }
+            }
+        }
         if (platform.driveAuth?.state?.value == DriveAuthState.Connected) step(reason, "drive") { inbox.retryPending() }
     }
 

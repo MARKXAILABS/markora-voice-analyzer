@@ -111,6 +111,7 @@ class DriveInbox(
      * has been still for [SETTLE_MS] goes through the same ledger under `local:<sha256(relativePath|size|mtimeMs)>`
      * and imports with [ImportOrigin.Local]; the source is only read. Symlinks are never followed, hidden files and
      * folders (Drive for desktop's `.tmp.drivedownload` staging) are skipped, an unreadable subfolder is passed over.
+     * Throws IOException when [dir] itself is missing or cannot be read.
      */
     suspend fun scanLocalFolder(dir: Path): InboxRunResult {
         val now = clock.nowMs()
@@ -144,7 +145,8 @@ class DriveInbox(
                     return FileVisitResult.CONTINUE
                 }
 
-                override fun visitFileFailed(f: Path, e: IOException): FileVisitResult = FileVisitResult.CONTINUE
+                // The chosen folder itself: moved away, not mounted, access denied. That is not "no files" (P3-WR-16).
+                override fun visitFileFailed(f: Path, e: IOException): FileVisitResult = if (f == dir) throw e else FileVisitResult.CONTINUE
             },
         )
         return found
