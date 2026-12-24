@@ -80,7 +80,7 @@ Each act is placed on the frequency × reversibility map, then the assignment ru
 | Play / Pause | frequent | yes | **L2** on the detail screen (the act it exists for) | Largest control: 56 dp `FilledTonalIconButton`, 32 dp glyph, centred in the transport row. Emphasis by size and position only, no extra hue beyond the M3 tonal face. |
 | Skip −15 s / +15 s, speed | frequent | yes | L3 | `QuietButton`, text only ("−15 s", "+15 s", "1.0×"). Quiet. |
 | Seek | frequent | yes | L3 | `Slider`, full width. |
-| Import | moderate | yes (imports are copies; dedupe) | L3 | `QuietButton` with glyph + word "Import", fixed position at the end of the Library top bar. Mac also File › Import… (⌘O) and drop anywhere. |
+| Import | moderate | yes (imports are copies; dedupe) | L3 | `QuietButton` with glyph + word "Import" (word only, no glyph, on compact and on any list pane under 480dp: amendment 2026-12-24, 02-18 review P5-WR-01), fixed position at the end of the Library top bar. Mac also File › Import… (⌘O) and drop anywhere. |
 | Sync now | moderate | yes | L3 | `QuietButton` in the sync status strip. Mac also File › Sync Now (⌘R). |
 | Sort, filter, calendar day | frequent | yes | L3 | Chips and menus. Selected and active use the State languages below. |
 | Retry download / Download audio again | rare | yes | L3 | `QuietButton` beside the badge or in the detail status card. No confirm. |
@@ -112,7 +112,7 @@ Two languages, never two shades of one fill. Both are implemented once as shared
 
 Every state renders **an icon shape plus a word at rest**; the word changes whenever the state changes. Hue only reinforces. The badge exposes the word as semantics text, so Compose tests assert it. Badge: 16 dp glyph, 4 dp gap, word in Label (14 sp). Safe is the resting norm and is drawn the **quietest**; non-safe states are louder (full ink + tinted glyph).
 
-Row badge precedence when several apply (first match wins): Damaged → Missing → Needs attention → Paused → Downloading → Verifying → Waiting for Plaud → Waiting → Can't play here → Safe.
+Row badge precedence when several apply (first match wins; a stored file that is present decides first and reads Safe whatever an old job says: amendment 2026-12-24, 02-18 review P4-WR-01): Damaged → Missing → Needs attention → Paused → Downloading → Verifying → Waiting for Plaud → Waiting → Can't play here → Safe.
 
 | Derived state (D-13) | Glyph (Symbols name) | Word | Word ink | Glyph tint | Extra |
 |---|---|---|---|---|---|
@@ -235,7 +235,7 @@ The default pane directive gives one pane at medium width, so the scaffold direc
 
 ### Library list pane (top to bottom)
 
-1. **Top bar.** Title = current view name ("All recordings", "Unfiled" or a folder name), in Heading; tapping the leading `folder` button opens the drawer (below 1200dp). Actions, in this fixed order: Calendar toggle (icon), Filters (`filter_list` + "Filters", or "Filters · 2" when 2 are active), **Import** (`file_open` + "Import", always last). On compact, Filters collapses to its icon plus the count ("· 2") when space runs out; Import always keeps its word.
+1. **Top bar.** Title = current view name ("All recordings", "Unfiled" or a folder name), in Heading; tapping the leading `folder` button opens the drawer (below 1200dp). Actions, in this fixed order: Calendar toggle (icon), Filters (`filter_list` + "Filters", or "Filters · 2" when 2 are active), **Import** (`file_open` + "Import", always last). On compact, Filters collapses to its icon plus the count ("· 2") when space runs out; Import always keeps its word (and drops its glyph there, amendment 2026-12-24).
 2. **Alert banners** (0–2 visible, then a "{n} more alerts" row that expands). Order: account/auth → API changed → zero/drop → mismatch/incomplete → storage → needs attention. Anatomy: Surface, 16dp padding, leading 24dp glyph, headline in Label 600, body in Body, `QuietButton` actions trailing (stacked under the body on compact). Action-needed banners use `errorContainer` + `warning`; info banners use `surfaceContainerHighest` + `info`. A banner stays until its condition clears; it has no dismiss "×".
 3. **Sync status strip** (one line, Label, `onSurfaceVariant`): state text + "Sync now" `QuietButton`. While syncing, a 16dp spinner leads it.
 4. **Calendar.** Expanded/medium: inline under the strip, collapsible; the collapsed state persists per device. Compact: a `ModalBottomSheet` from the Calendar toggle.

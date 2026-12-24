@@ -5,7 +5,8 @@ depth: standard (part 3: deep)
 diff_base: 14586e02cea728869257fd888723ef1cdcff482a
 head: 87200c7095a3cac5511cbbb855c7af6cb5bfac4a
 files_reviewed: 200
-status: issues_found
+status: fixed
+fixed: 2026-12-24 (criticals 8 distinct of 9 and warnings 62 of 62 fixed on the phase branch, each with a red-then-green test where source changed; info 32 not fixed; green CI run 51557771746 on 7bfc89e)
 critical: 9
 warning: 62
 info: 32
