@@ -160,6 +160,7 @@ fun NameDialog(
 ) {
     var text by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) } // a second click while the first is answered does nothing (P4-WR-03)
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     AlertDialog(
@@ -187,11 +188,15 @@ fun NameDialog(
         confirmButton = {
             QuietTextButton(
                 onClick = {
-                    scope.launch {
-                        when (onConfirm(text)) {
-                            is FolderResult.Ok, FolderResult.NotEditable -> onDismiss()
-                            FolderResult.EmptyName -> error = "Enter a name."
-                            FolderResult.DuplicateName -> error = "A folder with this name already exists."
+                    if (!saving) {
+                        saving = true
+                        scope.launch {
+                            error = when (onConfirm(text)) {
+                                is FolderResult.Ok, FolderResult.NotEditable -> return@launch onDismiss() // stays saving: it is closing
+                                FolderResult.EmptyName -> "Enter a name."
+                                FolderResult.DuplicateName -> "A folder with this name already exists."
+                            }
+                            saving = false
                         }
                     }
                 },
