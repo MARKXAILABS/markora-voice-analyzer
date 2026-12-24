@@ -68,7 +68,7 @@ Device facts: Galaxy Z Fold8 Ultra **SM-F976B on Android 17 (API 37)** (G4-spike
     - On S3 403 (expired URL), re-fetch the URL; this does not count as a retry.
     - On disk full, block the job and keep the partial file.
     - If Plaud has not finished the upload, WAIT. These recordings are retried and never failed.
-    - Backoff runs from 30 s to 6 h. After the cap the job is "needs attention", and every sync re-queues anything not safe.
+    - Backoff runs from 30 s to 6 h. After the cap the job is "needs attention", and every sync re-queues anything not safe, except a download that failed verification: a sync re-queues that one only once 24 h have passed since the failure, and "Download audio again" re-queues it at once. *Amendment 2026-12-24 (02-18, review P3-CR-03):* a rejected download whose exact bytes (size and SHA-256) are already in quarantine is discarded from staging, not kept a second time; quarantined files are never removed (D-13 unchanged otherwise).
   - **Commit order:**
     1. fsync the file.
     2. Verify it (D-13).
