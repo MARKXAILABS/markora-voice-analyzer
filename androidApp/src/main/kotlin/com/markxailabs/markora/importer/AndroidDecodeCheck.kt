@@ -10,9 +10,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.inspector.MediaExtractorCompat
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.player.PART
 import com.markxailabs.markora.player.decodableFile
 import com.markxailabs.markora.player.playerExtractors
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -25,8 +27,8 @@ private const val WINDOW_DEADLINE_NS = 10_000_000_000L // a codec that stops ans
 
 /**
  * The Android test-decode (C-11, D-16, T-09, T-02-09-1): headless MediaExtractor + MediaCodec, no player.
- * Selects the first `audio/` track, decodes its first 2 s and, after a seek, its last second. Any exception or
- * a window with no decoded output is [DecodeCheckResult.Unplayable]; the codec and extractor are always released.
+ * Selects the first `audio/` track, decodes its first 2 s and, after a seek, its last second. Any exception while
+ * decoding, or a window with no decoded output, is [DecodeCheckResult.Unplayable]; the codec and extractor are always released.
  * When the platform extractor names the track `audio/unknown` (ALAC-in-MP4 on the Fold, 02-12), the same decode
  * runs again over ExoPlayer's own extractors ([playerExtractors]), the reader playback uses; that second reader
  * still has to produce decoded audio, so it is never a pass. Logs the ext, route and outcome only, never the path.
@@ -59,19 +61,12 @@ class AndroidDecodeCheck : AudioDecodeCheck {
     /** Decodes what the player would read: a grouped Ogg file's Opus stream ([decodableFile], 02-12), else [path]. */
     private fun decode(path: String): DecodeCheckResult {
         val copy = File(System.getProperty("java.io.tmpdir"), "decodecheck-${UUID.randomUUID()}.ogg")
-        try {
-            val target = try {
-                decodableFile(File(path), copy).path
-            } catch (e: Exception) {
-                return DecodeCheckResult.Unplayable("unreadable")
-            }
+        return withDecodable(File(path), copy) { file ->
             lastMime = null
             lastRoute = "platform"
-            decodeWith(PlatformSamples(), target)?.let { return it }
+            decodeWith(PlatformSamples(), file.path)?.let { return@withDecodable it }
             lastRoute = "media3"
-            return decodeWith(Media3Samples(), target) ?: DecodeCheckResult.Unplayable("unsupported codec")
-        } finally {
-            copy.delete() // no-delete-allow: decodecheck-temp-delete
+            decodeWith(Media3Samples(), file.path) ?: DecodeCheckResult.Unplayable("unsupported codec")
         }
     }
 
@@ -145,6 +140,26 @@ class AndroidDecodeCheck : AudioDecodeCheck {
             }
         }
         return outputs
+    }
+}
+
+/**
+ * [read] on what the player would read for [file] ([decodableFile]); the temp copy, whole or cut short, is gone
+ * afterwards. A copy that fails (a full phone) throws its IOException, which the importer reports as "Not enough
+ * storage": the file itself may be fine, and the user must not be told it is damaged (P1-WR-09).
+ */
+internal fun withDecodable(file: File, copy: File, read: (File) -> DecodeCheckResult): DecodeCheckResult {
+    try {
+        val target = try {
+            decodableFile(file, copy)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            return DecodeCheckResult.Unplayable("unreadable")
+        }
+        return read(target)
+    } finally {
+        for (temp in listOf(copy, File(copy.path + PART))) temp.delete() // no-delete-allow: decodecheck-temp-delete
     }
 }
 

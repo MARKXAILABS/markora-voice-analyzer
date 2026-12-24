@@ -27,6 +27,9 @@ internal fun playerExtractors(): DefaultExtractorsFactory =
     // RESEARCH pitfall 11: without index seeking a VBR MP3 with no TOC seeks approximately.
     DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
 
+/** What [decodableFile]'s copy is called until it is whole; a copy that failed is left under this name. */
+internal const val PART = ".part"
+
 /**
  * The file this player and the decode check read for [file] (02-12). A grouped Ogg file (Plaud's: Opus plus a
  * non-audio stream) is copied page for page to [out] with only its Opus stream ([OggDemux.opusOnly]): Android's
@@ -35,7 +38,7 @@ internal fun playerExtractors(): DefaultExtractorsFactory =
  */
 internal fun decodableFile(file: File, out: File): File {
     out.parentFile?.mkdirs()
-    val part = File(out.path + ".part")
+    val part = File(out.path + PART)
     if (!OggDemux.opusOnly(file.toPath(), part.toPath())) return file
     if (!part.renameTo(out)) throw IOException("could not move the demuxed copy into place") // no-delete-allow: playback-copy-move
     return out
