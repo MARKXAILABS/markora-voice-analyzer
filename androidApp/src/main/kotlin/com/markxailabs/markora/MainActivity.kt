@@ -178,8 +178,8 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
 
     /** T-17: right after a successful connect, ask for POST_NOTIFICATIONS (Android 13+) when not granted. */
     private fun askForNotificationsOnceConnected() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val granted = { checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED }
+        if (!mayAskForNotifications(accepted, Build.VERSION.SDK_INT, granted)) return
         lifecycleScope.launch {
             withTimeoutOrNull(2.minutes) { app.graph.plaudAuth.state.first { it is PlaudAuthState.Connected } } ?: return@launch
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -256,6 +256,13 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
         val PICK_TYPES = arrayOf("audio/*", "application/ogg")
     }
 }
+
+/**
+ * Whether a redirect may start the notification prompt, which waits on the graph's Plaud state. Any app or web page
+ * can send that redirect, so before consent the answer is no: the graph is not built yet (D-26, LEGAL-01).
+ */
+internal fun mayAskForNotifications(accepted: Boolean, sdk: Int, granted: () -> Boolean): Boolean =
+    accepted && sdk >= Build.VERSION_CODES.TIRAMISU && !granted()
 
 /** M3 width classes: the same 600 dp line the shell splits into two panes at (D-25). */
 internal fun windowClass(widthDp: Int): String = when {

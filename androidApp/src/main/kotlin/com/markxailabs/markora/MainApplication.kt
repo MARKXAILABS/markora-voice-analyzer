@@ -22,7 +22,11 @@ import java.lang.ref.WeakReference
 class MainApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    val graph: AppGraph by lazy { AppGraph.create(AndroidPlatform(this) { current?.get() }, appScope) }
+    /** Fails before consent, whoever asks (LEGAL-01); a failed read is not remembered, so the next one after consent builds it. */
+    val graph: AppGraph by lazy {
+        check(consentAccepted) { "the graph was asked for before consent" }
+        AppGraph.create(AndroidPlatform(this) { current?.get() }, appScope)
+    }
 
     /** The consent marker MainActivity writes (C-03); the graph is never built while this is false. */
     val consentAccepted: Boolean get() = File(filesDir, "consent-v$CONSENT_VERSION").exists()
