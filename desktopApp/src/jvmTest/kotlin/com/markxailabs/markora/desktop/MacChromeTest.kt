@@ -2,6 +2,7 @@ package com.markxailabs.markora.desktop
 
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.importer.RefuseReason
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -75,6 +76,27 @@ class MacChromeTest {
         assertEquals(3L, s.sizeBytes)
         assertEquals("abc", s.open().use { String(it.readBytes()) })
         assertTrue(Files.exists(file), "the source is copied, never moved")
+    }
+
+    /** P2-WR-05: every dropped item is either a source or a refusal the notice can count; none vanishes. */
+    @Test
+    fun skippedDropsAreRefusals() {
+        val root = Files.createTempDirectory("drop")
+        val file = root.resolve("a.m4a").also { it.writeText("abc") }
+        val folder = Files.createDirectory(root.resolve("folder.mp3"))
+        val link = Files.createSymbolicLink(root.resolve("link.mp3"), file)
+        val folderLink = Files.createSymbolicLink(root.resolve("folder-link"), folder)
+        val gone = root.resolve("gone.mp3")
+        fun batch(vararg paths: Path) = importBatchFor(paths.map { it.toUri().toString() })
+
+        assertEquals(listOf(RefuseReason.NOT_AUDIO), batch(folder).second)
+        for (p in listOf(link, folderLink, gone)) assertEquals(listOf(RefuseReason.OWN_APP_URI), batch(p).second, p.fileName.toString())
+        assertEquals(List(2) { RefuseReason.OWN_APP_URI }, importBatchFor(listOf("https://example.invalid/a.mp3", "not a uri")).second)
+
+        val (sources, refused) = batch(folder, file, link, file, gone)
+        assertEquals(listOf<String?>("a.m4a", "a.m4a"), sources.map { it.displayName })
+        assertEquals(listOf(RefuseReason.NOT_AUDIO, RefuseReason.OWN_APP_URI, RefuseReason.OWN_APP_URI), refused)
+        assertEquals(emptyList<RefuseReason>(), batch(file).second)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

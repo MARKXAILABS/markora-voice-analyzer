@@ -3,6 +3,7 @@ package com.markxailabs.markora.desktop
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.WakeReason
 import com.markxailabs.markora.importer.ImportSource
+import com.markxailabs.markora.importer.RefuseReason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -77,17 +78,30 @@ object SingleInstance {
 /**
  * Dropped or picked URIs → import sources (D-17, T-02-11-4): regular files only, symlinks and directories are
  * skipped (`NOFOLLOW_LINKS` on the check and on the open), non-file URIs too. The display name is the file name,
- * never a path; the bytes are copied by the importer, the source is never moved.
+ * never a path; the bytes are copied by the importer, the source is never moved. The second list has one reason per
+ * skipped item, for `LibraryController.import(sources, refused)`, so the notice counts it (P2-WR-05): a folder is not
+ * an audio format; a symlink, a missing file or a non-file URI can't be imported from here (as on Android).
  */
-fun importSourcesFor(uris: List<String>): List<ImportSource> = uris.mapNotNull { uri ->
-    val p = runCatching { pathFromDropUri(uri) }.getOrNull() ?: return@mapNotNull null
-    if (!Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) return@mapNotNull null
-    ImportSource(
-        open = { Files.newInputStream(p, LinkOption.NOFOLLOW_LINKS) },
-        displayName = p.fileName?.toString(),
-        sizeBytes = runCatching { Files.size(p) }.getOrNull(),
-    )
+fun importBatchFor(uris: List<String>): Pair<List<ImportSource>, List<RefuseReason>> {
+    val sources = mutableListOf<ImportSource>()
+    val refused = mutableListOf<RefuseReason>()
+    for (uri in uris) {
+        val p = runCatching { pathFromDropUri(uri) }.getOrNull()
+        when {
+            p != null && Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) -> sources += ImportSource(
+                open = { Files.newInputStream(p, LinkOption.NOFOLLOW_LINKS) },
+                displayName = p.fileName?.toString(),
+                sizeBytes = runCatching { Files.size(p) }.getOrNull(),
+            )
+            p != null && Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS) -> refused += RefuseReason.NOT_AUDIO
+            else -> refused += RefuseReason.OWN_APP_URI
+        }
+    }
+    return sources to refused
 }
+
+/** The sources alone: the skipped items are lost, so a caller that tells the user takes [importBatchFor]. */
+fun importSourcesFor(uris: List<String>): List<ImportSource> = importBatchFor(uris).first
 
 /** D-04: wakes the graph every [interval] with [WakeReason.TIMER] until the scope ends (window hidden or not). */
 fun CoroutineScope.syncTicker(interval: Duration, wake: suspend (WakeReason) -> Unit): Job = launch {
