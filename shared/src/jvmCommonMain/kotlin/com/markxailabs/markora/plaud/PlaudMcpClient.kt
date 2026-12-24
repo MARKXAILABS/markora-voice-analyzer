@@ -37,7 +37,7 @@ import java.time.format.DateTimeParseException
  * Hand-written MCP client over streamable HTTP (D-03, C-06): JSON-RPC 2.0 POSTs to `/mcp`, replies in
  * `application/json` or `text/event-stream`, `Mcp-Session-Id` echoed, `MCP-Protocol-Version` after
  * initialize, one retry after a 401 through [PlaudAuth.refreshAfter401]. Initialize runs once per sync
- * (each [account] call, which `syncOnce` makes first) and lazily before a job's first call.
+ * (each [account] call, which `syncOnce` makes first), lazily before a job's first call, and when a session expired.
  * A missing required field, an oversized or unparsable reply → ApiChanged:
  * never "0 recordings".
  */
@@ -249,8 +249,21 @@ class PlaudMcpClient(private val http: HttpClients, private val auth: PlaudAuth)
         }
     }
 
+    /**
+     * One [callOnce]. A 404 to a request that carried a session id means the server has dropped that session (MCP
+     * streamable HTTP): a new one is started and the call repeated, once.
+     */
+    private suspend fun callToolRaw(tool: PlaudTool, args: JsonObject): JsonObject = try {
+        callOnce(tool, args)
+    } catch (e: PlaudError.ApiChanged) {
+        if (e.code != "http-404" || session == null) throw e
+        AppLog.event("plaud.mcp", "session" to "EXPIRED")
+        initialize()
+        callOnce(tool, args)
+    }
+
     /** One gated `tools/call`, the whole `result` (content, isError, structuredContent) unparsed. */
-    private suspend fun callToolRaw(tool: PlaudTool, args: JsonObject): JsonObject {
+    private suspend fun callOnce(tool: PlaudTool, args: JsonObject): JsonObject {
         tools?.let { if (tool.wireName !in it) throw PlaudError.ToolMissing(tool.wireName) }
         return rpc("tools/call", buildJsonObject {
             put("name", tool.wireName)

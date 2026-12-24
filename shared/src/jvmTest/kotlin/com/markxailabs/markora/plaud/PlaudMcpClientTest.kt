@@ -94,6 +94,25 @@ class PlaudMcpClientTest {
         for (r in calls.drop(1)) assertEquals("sess-7f1c", header(r, "Mcp-Session-Id"), r.body.take(60))
     }
 
+    /**
+     * P3-WR-11: the server forgets the session between two downloads (404, MCP streamable HTTP). The call starts a new
+     * session once and is answered; a server that keeps answering 404 still ends as an API change, not a loop.
+     */
+    @Test
+    fun expiredSessionStartsANewOne() = world {
+        plaud.recordings += recs("f1", "f2")
+        client.account()
+        plaud.expireSession()
+        assertEquals(false, client.resolveDownload("f1").available, "answered by the new session")
+        assertEquals(false, client.resolveDownload("f2").available)
+        fun initializes() = mcp().count { it.body.contains("\"initialize\"") }
+        assertEquals(2, initializes(), "one new session, kept for the next call")
+
+        plaud.refuseSessions = true
+        assertEquals("http-404", assertFailsWith<PlaudError.ApiChanged> { client.resolveDownload("f1") }.code)
+        assertEquals(3, initializes(), "tried once more, then given up")
+    }
+
     /** C-06: MCP-Protocol-Version is sent on every call after initialize (the version the server answered). */
     @Test
     fun protocolHeader() = world {

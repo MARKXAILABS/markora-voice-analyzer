@@ -137,7 +137,17 @@ class FakePlaud(
 
     /** `tools/list` names (default: the five live tools of 2026-12-06); null = method not supported. */
     @Volatile var toolNames: List<String>? = RESHAPED_TOOLS
-    private val session = "sess-7f1c"
+    @Volatile private var session = "sess-7f1c"
+
+    /** The server forgets the session (the MCP spec's expiry): the old id answers 404, `initialize` hands out a new one. */
+    fun expireSession() {
+        expiredSessions += session
+        session = "sess-${expiredSessions.size}"
+    }
+
+    /** Every later session is dead on arrival too: a 404 that initialising again does not cure. */
+    @Volatile var refuseSessions = false
+    private val expiredSessions = CopyOnWriteArrayList<String>()
 
     fun presignedUrl(fileId: String) =
         "https://$s3Host/audio/$fileId.ogg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600&X-Amz-Signature=SENTINEL"
@@ -156,7 +166,9 @@ class FakePlaud(
         auth.events += "mcp-used:$presented"
         val msg = Json.parseToJsonElement(r.body).jsonObject
         val method = msg["method"]!!.jsonPrimitive.content
-        if (method != "initialize" && r.headers["Mcp-Session-Id"]?.singleOrNull() != session) {
+        val sent = r.headers["Mcp-Session-Id"]?.singleOrNull()
+        if (method != "initialize" && (sent in expiredSessions || (refuseSessions && sent != null))) return respond("", HttpStatusCode.NotFound)
+        if (method != "initialize" && sent != session) {
             return respond("", HttpStatusCode.BadRequest)
         }
         val id = msg["id"]
