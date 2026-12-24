@@ -24,7 +24,7 @@ enum class SaveResult {
     /** Nothing but whitespace was pasted ("Paste a key first."). */
     EMPTY,
 
-    /** Internal whitespace or longer than [ProviderKeys.MAX_KEY_LENGTH]: never stored, never sent (D-27). */
+    /** Anything but printable ASCII, or longer than [ProviderKeys.MAX_KEY_LENGTH]: never stored, never sent (D-27). */
     MALFORMED,
 }
 
@@ -64,14 +64,16 @@ class ProviderKeys(private val store: SecretStore) {
     companion object {
         const val MAX_KEY_LENGTH = 512
         private const val MIN_LENGTH_FOR_LAST4 = 12
-        private val WHITESPACE = Regex("\\s")
 
-        /** The save rule, shared with the key entry dialog so its inline error matches what [save] refuses. */
+        /**
+         * The save rule, shared with the key entry dialog so its inline error matches what [save] refuses. A key is
+         * sent as an HTTP header, so whitespace, control and non-ASCII characters (a pasted U+200B) are refused.
+         */
         fun check(raw: String): SaveResult {
             val key = raw.trim()
             return when {
                 key.isEmpty() -> SaveResult.EMPTY
-                key.length > MAX_KEY_LENGTH || WHITESPACE.containsMatchIn(key) -> SaveResult.MALFORMED
+                key.length > MAX_KEY_LENGTH || key.any { it !in '!'..'~' } -> SaveResult.MALFORMED
                 else -> SaveResult.SAVED
             }
         }

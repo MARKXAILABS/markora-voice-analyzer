@@ -42,6 +42,10 @@ class KeyTestClient(private val http: HttpClients) {
         } catch (e: IOException) {
             AppLog.event("KEY_TEST", "provider" to p, "result" to KeyTestResult.UNREACHABLE, "error" to e::class.simpleName)
             return KeyTestResult.UNREACHABLE
+        } catch (e: IllegalArgumentException) {
+            // The key cannot be an HTTP header, so nothing was sent. The message can hold the whole key: class name only.
+            AppLog.event("KEY_TEST", "provider" to p, "result" to KeyTestResult.REJECTED, "error" to e::class.simpleName)
+            return KeyTestResult.REJECTED
         }
         val result = classify(p, status)
         AppLog.event("KEY_TEST", "provider" to p, "status" to status, "result" to result)

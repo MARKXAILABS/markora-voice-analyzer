@@ -29,6 +29,7 @@ import com.markxailabs.markora.plaud.PlaudMcpClient
 import com.markxailabs.markora.secrets.Secret
 import com.markxailabs.markora.settings.KeyPresence
 import com.markxailabs.markora.settings.KeyTestClient
+import com.markxailabs.markora.settings.KeyTestResult
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.settings.statusKind
@@ -43,6 +44,7 @@ import com.markxailabs.markora.vault.DownloadJob
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
@@ -113,6 +115,24 @@ class PrivacyLogTest {
         assertClean("a log line", logged)
         assertClean("a result/state toString", surfaces)
         assertTrue(surfaces.any { "c0de" in it }, "the last 4 is the only part of the key a surface shows")
+    }
+
+    /**
+     * P3-CR-02 / P4-CR-02: a key with an invisible character that is already stored. The production engine refuses
+     * the header while building the request (nothing is sent), with a message that holds the whole x-api-key value.
+     */
+    @Test
+    fun storedKeyWithInvisibleCharacterNeverEscapes() {
+        val store = InMemorySecretStore()
+        val tester = KeyTestClient(HttpClients(OkHttp.create()))
+        for (p in listOf(Provider.ANTHROPIC, Provider.DEEPGRAM)) { // Anthropic first: its message is the one with the key
+            runBlocking { store.put(p.secretKey, SENTINEL_KEY + "\u200B") }
+            val result = runCatching { recorded { tester.test(p, ProviderKeys(store).read(p)!!) } }
+            assertClean("$p: a throwable's toString", surfaces)
+            assertEquals(KeyTestResult.REJECTED, result.getOrNull(), "$p")
+        }
+        assertEquals(Provider.entries.size, logged.count { it.startsWith("KEY_TEST ") }, "one line per test")
+        assertClean("a log line", logged)
     }
 
     private class World(val dir: Path, val outcome: SyncOutcome)

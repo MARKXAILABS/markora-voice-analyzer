@@ -122,6 +122,18 @@ class KeyTestClientTest {
         assertFalse(SENTINEL_KEY in key.toString(), "Secret must mask itself")
     }
 
+    /** P3-CR-02 / P4-CR-02: only printable ASCII can be an HTTP header, so only that is ever stored. */
+    @Test
+    fun saveRuleRefusesInvisibleCharacters() {
+        for (bad in listOf('\u200B', '\u00A0', '\u201C', '\u00E9', '\u0007', '\u007F')) {
+            val name = "U+%04X".format(bad.code)
+            assertEquals(SaveResult.MALFORMED, ProviderKeys.check("ab${bad}cd"), "$name inside")
+        }
+        // Trailing: trim() takes real whitespace (U+00A0 too); an invisible character it leaves is refused.
+        assertEquals(SaveResult.MALFORMED, ProviderKeys.check("abcd\u200B"))
+        assertEquals(SaveResult.SAVED, ProviderKeys.check(" !abc-_.~ "))
+    }
+
     @Test
     fun noOtherHost() {
         // KeyTestClient takes no URL: its only dependency is the factory, and its URLs are constants.
