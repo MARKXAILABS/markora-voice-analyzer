@@ -7,7 +7,12 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import kotlinx.coroutines.CompletableDeferred
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.SequenceInputStream
 import java.security.MessageDigest
 
 /**
@@ -21,7 +26,8 @@ import java.security.MessageDigest
  * [ignoreRange] (answer a Range request with 200 and the whole object), [multipartEtag] (a `-N` ETag),
  * [hold] (requests wait for it, as a slow download), [refuse412] (next N requests 412, conditional or not),
  * [omitContentLength] (a 200 declares no length), [contentRangeOverride] (one-shot: the next 206 carries this
- * `Content-Range`, or none when it returns null).
+ * `Content-Range`, or none when it returns null), [breakNextAt] (one-shot: the connection is reset after N bytes of
+ * the body, an IOException on the client's side, once [breakWhen] holds), [refuseConnections] (next N requests fail with no answer at all).
  */
 class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") {
     val objects = mutableMapOf<String, ByteArray>()
@@ -40,6 +46,9 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
     @Volatile var refuse412 = 0
     @Volatile var omitContentLength = false
     @Volatile var contentRangeOverride: (() -> String?)? = null
+    @Volatile var breakNextAt: Int? = null
+    @Volatile var breakWhen: () -> Boolean = { true }
+    @Volatile var refuseConnections = 0
 
     fun put(path: String, bytes: ByteArray) {
         objects[path] = bytes
@@ -52,6 +61,7 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
 
     suspend fun handle(scope: MockRequestHandleScope, r: FakeNet.Request): HttpResponseData = with(scope) {
         hold?.await()
+        if (refuseConnections > 0) { refuseConnections--; throw IOException("connection refused") }
         if (r.headers.keys.any { it.equals(HttpHeaders.Authorization, ignoreCase = true) }) {
             authorizationSeen++
             return respond("", HttpStatusCode.BadRequest)
@@ -79,7 +89,7 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
             contentRangeOverride = null
             val range = if (override != null) override() else "bytes $from-${served.size - 1}/${served.size}"
             return respond(
-                ByteReadChannel(cut(part)),
+                body(part),
                 HttpStatusCode.PartialContent,
                 headersOf(
                     HttpHeaders.ContentLength to listOf((wrongContentLength ?: part.size.toLong()).toString()),
@@ -90,7 +100,7 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
             )
         }
         respond(
-            ByteReadChannel(cut(served)),
+            body(served),
             HttpStatusCode.OK,
             headersOf(
                 HttpHeaders.ContentLength to if (omitContentLength) emptyList() else listOf((wrongContentLength ?: served.size.toLong()).toString()),
@@ -98,6 +108,12 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
                 HttpHeaders.ContentType to listOf("audio/ogg"),
             ),
         )
+    }
+
+    private fun body(bytes: ByteArray): ByteReadChannel {
+        val at = breakNextAt ?: return ByteReadChannel(cut(bytes))
+        breakNextAt = null
+        return brokenBody(bytes, at, breakWhen)
     }
 
     private fun cut(body: ByteArray): ByteArray {
@@ -112,4 +128,19 @@ class FakeS3(val host: String = "markora-test.s3.ap-southeast-1.amazonaws.com") 
     private companion object {
         val RANGE = Regex("""bytes=(\d+)-""")
     }
+}
+
+/**
+ * A response body that delivers its first [at] bytes and then fails, as a connection reset while streaming does. The
+ * HTTP client drops what it still has buffered when that happens, so a test that needs all [at] bytes to have arrived
+ * holds the reset back with [ready] (for at most 5 s).
+ */
+fun brokenBody(bytes: ByteArray, at: Int, ready: () -> Boolean): ByteReadChannel {
+    val reset = object : InputStream() {
+        override fun read(): Int {
+            repeat(1_000) { if (!ready()) Thread.sleep(5) }
+            throw IOException("connection reset")
+        }
+    }
+    return SequenceInputStream(ByteArrayInputStream(bytes, 0, at), reset).toByteReadChannel()
 }

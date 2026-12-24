@@ -168,6 +168,44 @@ class DownloadJobTest {
         assertEquals(1, s3Gets().count { header(it, "Range") != null })
     }
 
+    /**
+     * P5-WR-03: a real drop is an exception, not a short body. The body breaks twice (a fresh GET, then a resumed one)
+     * and one connection never opens: each time the bytes received stay, and the next attempt asks only for the rest.
+     */
+    @Test
+    fun brokenConnectionKeepsThePartialAndResumes() = world {
+        val id = recording("f1")
+        val etag = s3.etagOf(bytes)
+        val (a, b) = bytes.size / 4 to bytes.size / 3
+        fun assertWaitingToResume(attempt: Int, have: Int) = runBlocking {
+            assertEquals(listOf("QUEUED", "NETWORK", attempt, etag), job(id).let { listOf(it.state, it.errorKind, it.attempt, it.remoteRef) })
+            assertNull(job(id).errorDetail, "handled as a drop, not caught as an unexpected failure")
+            assertEquals(have.toLong(), job(id).progressDone)
+            assertEquals(clock.now + JobRunner.backoffMs(attempt), job(id).nextRunAtMs)
+            assertTrue(Files.readAllBytes(staging(id)).contentEquals(bytes.copyOf(have)), "the first $have bytes are kept")
+        }
+        fun breakAfter(n: Int, onDisk: Int) {
+            s3.breakNextAt = n
+            s3.breakWhen = { staging(id).let { it.exists() && Files.size(it) >= onDisk } }
+        }
+        breakAfter(a, onDisk = a)
+        runAt(clock.now)
+        assertWaitingToResume(attempt = 1, have = a)
+
+        breakAfter(b, onDisk = a + b)
+        runAt(job(id).nextRunAtMs)
+        assertWaitingToResume(attempt = 2, have = a + b)
+
+        s3.refuseConnections = 1
+        runAt(job(id).nextRunAtMs)
+        assertWaitingToResume(attempt = 3, have = a + b)
+
+        runAt(job(id).nextRunAtMs)
+        assertEquals(listOf(null, "bytes=$a-", "bytes=${a + b}-", "bytes=${a + b}-"), s3Gets().map { header(it, "Range") })
+        assertEquals(listOf(null, etag, etag, etag), s3Gets().map { header(it, "If-Match") })
+        assertSafeWithFixture(id)
+    }
+
     @Test
     fun rangeIgnored() = world {
         val id = recording("f1")
