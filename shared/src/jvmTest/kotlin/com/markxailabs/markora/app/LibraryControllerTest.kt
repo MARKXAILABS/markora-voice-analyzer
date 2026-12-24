@@ -2,6 +2,7 @@ package com.markxailabs.markora.app
 
 import androidx.room3.useWriterConnection
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
@@ -10,7 +11,9 @@ import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
+import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.ui.library.ImportNotice
+import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +59,8 @@ class LibraryControllerTest {
             }
             throw AssertionError("timed out waiting for: $what")
         }
+
+        suspend fun sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }
 
         fun close() {
             scope.cancel()
@@ -118,6 +123,33 @@ class LibraryControllerTest {
         } finally {
             AppLog.sink = saved
         }
+    }
+
+    /**
+     * P4-WR-01's other half: a download paused by a full disk leaves its job behind when the audio arrives another way
+     * (imported again, or a twin's download), and nothing requeues that job. The alert counts what still waits for space.
+     */
+    @Test
+    fun storageFullCountsOnlyDownloadsThatStillWait() = world {
+        fun storage() = library.alerts.value.filter { it.kind == AlertKind.STORAGE_FULL }
+        fun shown() = library.rows.value.singleOrNull()?.vaultState
+        runBlocking {
+            db.recordingDao().insertIgnore(recording(clock.now))
+            db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, "r1", clock.now)
+            sql("UPDATE job SET state = 'BLOCKED', errorKind = 'DISK_FULL'")
+        }
+        eventually("control: paused for space") { storage() == listOf(AppAlert(AlertKind.STORAGE_FULL, 1)) }
+
+        val sha = "a".repeat(64)
+        runBlocking {
+            db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, "b".repeat(32), 9, "ogg", "audio/ogg", 1_000, "PLAYABLE", clock.now, "SHA", null, "r1", null))
+            db.recordingDao().setAudio("r1", sha)
+        }
+        eventually("the recording is Safe") { shown() == VaultState.SAFE }
+        eventually("nothing waits for space") { storage().isEmpty() }
+
+        runBlocking { db.audioBlobDao().markLost(sha, clock.now) } // the file is gone: its download waits for space again
+        eventually("paused again") { shown() == VaultState.MISSING && storage() == listOf(AppAlert(AlertKind.STORAGE_FULL, 1)) }
     }
 
     private fun recording(recordedAtMs: Long) = RecordingEntity(

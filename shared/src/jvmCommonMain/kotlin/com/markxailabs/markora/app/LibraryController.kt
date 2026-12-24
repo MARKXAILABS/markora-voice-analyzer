@@ -166,7 +166,8 @@ class LibraryController(
         val derived = buildList {
             addAll(platform)
             addAll(sync)
-            val paused = raw.count { it.jobState == "BLOCKED" && it.jobErrorKind == "DISK_FULL" }
+            // Safe audio needs no download, whatever an old job says (T-03, as in deriveVaultState).
+            val paused = raw.count { it.jobState == "BLOCKED" && it.jobErrorKind == "DISK_FULL" && (it.audioSha256 == null || it.localLostAtMs != null) }
             if (paused > 0) add(AppAlert(AlertKind.STORAGE_FULL, paused))
             val n = list.count { it.vaultState in ATTENTION }
             if (n > 0) add(AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, n))
