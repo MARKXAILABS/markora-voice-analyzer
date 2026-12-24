@@ -25,10 +25,16 @@ import com.markxailabs.markora.privacy.SENTINEL_NAME
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.http.Url
 import io.ktor.http.parseQueryString
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -330,6 +336,45 @@ class DriveInboxTest {
         assertEquals(InboxRunResult(0, 0, 0, 0), inbox.importPicked(auth))
         assertEquals(calls, api().size)
         assertEquals(3, media().size)
+    }
+
+    /**
+     * P3-WR-14: the app dies while the first picked file is being imported. Every picked file is already in the ledger,
+     * so the next wake brings them all in; a wake during the pick leaves the pick's files to the pick.
+     */
+    @Test
+    fun pickInterruptedMidwayIsFinishedByTheNextWake() = world {
+        val picked = listOf("pk1" to "opus.ogg", "pk2" to "cbr.mp3", "pk3" to "s16.wav")
+        for ((id, f) in picked) drive.addFile(id, f, listOf("anywhere"), fixture(f))
+        drive.pickedIds = picked.map { it.first }
+        val importing = CompletableDeferred<Unit>()
+        decode.probe = { importing.complete(Unit); awaitCancellation() } // the first file never gets past the decoder
+        coroutineScope {
+            val pick = launch(Dispatchers.Default) { inbox.importPicked(auth) }
+            withTimeout(5_000) { importing.await() }
+            assertEquals(listOf("pk1", "pk2", "pk3"), dao.pendingDriveIds(), "every picked file is known from the start")
+            assertEquals(InboxRunResult(0, 0, 0, 0), withTimeout(5_000) { inbox.retryPending() }, "a wake during the pick")
+            assertEquals(1, media().size, "no file is fetched twice at once")
+            pick.cancelAndJoin() // the app is gone
+        }
+        decode.probe = null
+
+        assertEquals(InboxRunResult(3, 0, 0, 0), inbox.retryPending())
+        assertEquals(3, recordings())
+    }
+
+    /** P3-WR-14: a pick whose details cannot be read now is NEEDS_ATTENTION; picking an imported file again never undoes it. */
+    @Test
+    fun pickWithoutMetadataNeedsAttention() = world {
+        drive.addFile("pk1", "a.mp3", listOf("anywhere"), fixture("cbr.mp3"))
+        drive.pickedIds = listOf("pk1", "gone1")
+        assertEquals(InboxRunResult(1, 0, 1, 0), inbox.importPicked(auth))
+        assertEquals(DriveInboxState.NEEDS_ATTENTION.name to DriveInbox.NETWORK, dao.byId("gone1")!!.let { it.state to it.reason })
+
+        drive.files.remove("pk1")
+        drive.pickedIds = listOf("pk1")
+        assertEquals(InboxRunResult(0, 0, 1, 0), inbox.importPicked(auth))
+        assertEquals(DriveInboxState.IMPORTED.name, dao.byId("pk1")?.state)
     }
 
     @Test

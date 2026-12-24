@@ -13,6 +13,8 @@ import com.markxailabs.markora.importer.RefuseReason
 import com.markxailabs.markora.vault.RejectReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -51,22 +53,36 @@ class DriveInbox(
     /**
      * DRIVE-BUILD: FALLBACK, "Import from Drive" on both platforms (D-18, C-14): the Google Picker inside the OAuth
      * flow (files only, audio types), then each picked file's metadata through [importFiles]. A closed Picker
-     * returns no ids and nothing is asked of Drive's API.
+     * returns no ids and nothing is asked of Drive's API. Every picked id gets its NEW row before any is fetched, so an
+     * app killed partway through the batch forgets none of them: [retryPending] brings in the rest.
      */
     suspend fun importPicked(auth: DriveAuth): InboxRunResult {
         val ids = auth.pick(allowMultiple = true, allowFolders = false, mimeTypes = PICKER_AUDIO_TYPES)
-        return importIds(ids)
+        val now = clock.nowMs()
+        for (id in ids) dao.insertIgnore(DriveInboxItemEntity(id, null, null, now, null, DriveInboxState.NEW.name, null, now))
+        return idsMutex.withLock { importIds(ids) }
     }
+
+    /** One batch of ids at a time: a wake during a pick sees the pick's rows and would fetch the same files again. */
+    private val idsMutex = Mutex()
 
     /**
      * A picked file is never listed again, so a ledger row left NEW, FETCHING or NEEDS_ATTENTION (a network error,
-     * a full disk, a killed process) is retried from its id on every wake while Drive is connected.
+     * a full disk, a killed process) is retried from its id on every wake while Drive is connected. While a pick
+     * runs it does nothing: the pick has those files, and the wake must not wait for them.
      */
-    suspend fun retryPending(): InboxRunResult = importIds(dao.pendingDriveIds())
+    suspend fun retryPending(): InboxRunResult {
+        if (!idsMutex.tryLock()) return InboxRunResult(0, 0, 0, 0)
+        try {
+            return importIds(dao.pendingDriveIds())
+        } finally {
+            idsMutex.unlock()
+        }
+    }
 
     /**
-     * Ids → metadata → [importFiles]. An id whose metadata cannot be read now (offline, gone from Drive) still gets
-     * a ledger row, NEEDS_ATTENTION, so [retryPending] tries it again on the next wake instead of losing the pick.
+     * Ids already in the ledger → metadata → [importFiles]. An id whose metadata cannot be read now (offline, gone
+     * from Drive) is NEEDS_ATTENTION, so [retryPending] tries it again on the next wake; a settled row stays settled.
      */
     private suspend fun importIds(ids: List<String>): InboxRunResult {
         var failed = 0
@@ -78,8 +94,7 @@ class DriveInbox(
             } catch (e: Exception) {
                 failed++
                 AppLog.event("drive.inbox", "meta" to "FAILED", "error" to e.javaClass.simpleName, "status" to (e as? DriveError)?.status)
-                val now = clock.nowMs()
-                dao.insertIgnore(DriveInboxItemEntity(id, null, null, now, null, DriveInboxState.NEEDS_ATTENTION.name, NETWORK, now))
+                if (dao.byId(id)?.state !in DONE) dao.setState(id, DriveInboxState.NEEDS_ATTENTION.name, NETWORK, null, clock.nowMs())
                 null
             }
         }
