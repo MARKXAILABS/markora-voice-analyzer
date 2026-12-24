@@ -213,6 +213,22 @@ class AppGraphE2ETest {
         }
     }
 
+    /** P3-WR-18: a killed app's half-copied import is cleared on the first wake; a download's partial (it resumes) is not. */
+    @Test
+    fun firstWakeClearsAbandonedImportPartials() {
+        val w = world(grant = false)
+        val staging = Files.createDirectories(w.platform.dataDir.resolve("vault/staging"))
+        val abandoned = staging.resolve("${Ids.newV7()}.part").also { Files.write(it, bytes) }
+        val download = staging.resolve("${Ids.fromNaturalKey("plaud:u1/f1")}.part").also { Files.write(it, bytes) }
+        try {
+            runBlocking { w.graph.wake(WakeReason.APP_OPEN) }
+            assertTrue(Files.notExists(abandoned), "the abandoned import copy still takes up space")
+            assertTrue(Files.readAllBytes(download).contentEquals(bytes), "a download's partial was touched")
+        } finally {
+            w.close()
+        }
+    }
+
     /** P3-WR-01: a database error that ends a run must not leave a killed runner's job without its retry. */
     @Test
     fun leaseRetryIsArmedWhenTheRunFails() {

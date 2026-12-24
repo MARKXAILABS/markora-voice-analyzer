@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import kotlin.io.path.listDirectoryEntries
@@ -155,6 +156,14 @@ open class VaultStore(
             AppLog.event("vault.lost", "sha256" to blob.sha256.take(12))
         }
         lost
+    }
+
+    /** The id of every `staging/<id>.part` there is now. */
+    fun stagingIds(): List<String> {
+        if (!Files.isDirectory(stagingDir)) return emptyList()
+        return stagingDir.listDirectoryEntries("*.part")
+            .filter { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
+            .map { it.fileName.toString().removeSuffix(".part") }
     }
 
     /** Removes `staging/<id>.part` only (marker `staging-discard` in VaultFs). */

@@ -111,8 +111,8 @@ class AppGraph(
     @Volatile private var started = false
 
     /**
-     * One pass (D-30, T-02-08-3): on the first wake the vault startup check and the Phase-1 import adoption run
-     * once; then one sync if Plaud was ever connected, then the due jobs. Concurrent wakes coalesce: a wake that
+     * One pass (D-30, T-02-08-3): on the first wake the vault startup check, the clearing of a killed app's import
+     * copies and the Phase-1 import adoption run once; then one sync if Plaud was ever connected, then the due jobs. Concurrent wakes coalesce: a wake that
      * arrives while one runs only marks [pending], and the running pass goes round once more, so no reason is
      * lost and sync never runs twice at once. Each step fails alone (P3-WR-07): it is logged by class name, the
      * later steps still run, and nothing escapes (a wake comes from a timer, a worker or a tap: there is nobody
@@ -159,8 +159,9 @@ class AppGraph(
     private suspend fun runOnce(reason: WakeReason) {
         if (!started) {
             val lost = step(reason, "startupCheck") { vault.startupCheck(db) }
+            val swept = step(reason, "staging") { importer.discardAbandonedCopies() } // before anything needs the space
             val adopted = step(reason, "legacy") { importer.adoptLegacyImports(platform.dataDir.resolve("import")).outcomes.size }
-            started = lost != null && adopted != null
+            started = lost != null && swept != null && adopted != null
             if (started) AppLog.event("wake.start", "lost" to lost, "legacy" to adopted)
         }
         step(reason, "sync") {

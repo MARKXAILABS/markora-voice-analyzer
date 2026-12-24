@@ -336,6 +336,51 @@ class ImporterTest {
         override fun close() = inner.close()
     }
 
+    /**
+     * P3-WR-18: only a copy no row refers to and no running import is writing is discarded. Everything else in staging
+     * keeps its bytes: a download's partial, a v7 id that a recording or a job holds, and a file that is not an id.
+     */
+    @Test
+    fun onlyAbandonedCopiesAreDiscarded() = runBlocking<Unit> {
+        val rec = requireNotNull(
+            assertIs<ImportOutcome.Imported>(importer.import(listOf(source(fixture("s16.wav")))).outcomes.single()).recordingId
+                .let { db.recordingDao().getById(it) },
+        )
+        assertEquals(0, importer.discardAbandonedCopies(), "nothing left behind")
+        fun leave(id: String) = vault.stagingFile(id).also { Files.write(it, byteArrayOf(1, 2, 3)) }
+        val held = Ids.newV7().also { db.recordingDao().insertIgnore(rec.copy(id = it, sourceKey = "held", audioSha256 = null)) }
+        val queued = Ids.newV7().also {
+            db.recordingDao().insertIgnore(rec.copy(id = "r-$it", sourceKey = "queued", audioSha256 = null))
+            db.useWriterConnection { c ->
+                c.usePrepared(
+                    """INSERT INTO job (id, kind, recordingId, dedupeKey, state, attempt, nextRunAtMs, createdAtMs, updatedAtMs)
+                       VALUES ('j1', 'DOWNLOAD_AUDIO', 'r-$it', '$it', 'QUEUED', 0, 0, 0, 0)""",
+                ) { st -> st.step() }
+            }
+        }
+        val kept = listOf(leave(held), leave(queued), leave(Ids.fromNaturalKey("plaud:u1/f1")), leave("notes"))
+        val abandoned = leave(Ids.newV7())
+
+        val decoding = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        val slow = object : AudioDecodeCheck {
+            override suspend fun check(path: String, ext: String): DecodeCheckResult {
+                decoding.countDown()
+                gate.await(5, TimeUnit.SECONDS)
+                return decode.check(path, ext)
+            }
+        }
+        val busy = Importer(vault, db, slow, clock, appScope)
+        val running = appScope.async { busy.import(listOf(source(fixture("cbr.mp3")))) }
+        assertTrue(decoding.await(5, TimeUnit.SECONDS), "control: the import's copy is in staging")
+
+        assertEquals(1, busy.discardAbandonedCopies())
+        assertFalse(abandoned.exists())
+        for (f in kept) assertContentEquals(byteArrayOf(1, 2, 3), Files.readAllBytes(f), f.fileName.toString())
+        gate.countDown()
+        assertIs<ImportOutcome.Imported>(running.await().outcomes.single(), "the running import was cut short")
+    }
+
     @Test
     fun concurrentSameBytes() = runBlocking {
         val src = fixture("vbr-id3.mp3")

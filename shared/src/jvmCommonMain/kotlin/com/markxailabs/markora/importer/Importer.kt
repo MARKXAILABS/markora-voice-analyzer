@@ -8,6 +8,7 @@ import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.vault.CommitResult
 import com.markxailabs.markora.vault.CommitStep
 import com.markxailabs.markora.vault.Expectation
@@ -19,12 +20,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * One file handed to the app (share sheet, SAF, drag-drop, Cmd+O, Drive inbox). [open] is called once, while
@@ -165,6 +168,28 @@ class Importer(
         return ImportBatchResult(outcomes)
     }
 
+    /**
+     * Discards the import copies a killed app left in staging: nothing refers to them and an import never resumes, so
+     * each only takes up space (its source was only read and is still where the user has it). Only a file named by a
+     * v7 id is an import's: a download's partial carries its recording's id (v8, [Ids.fromNaturalKey]) and resumes. An
+     * id any recording or job holds, and an import running now, is left alone. Returns how many were discarded.
+     */
+    suspend fun discardAbandonedCopies(): Int = withContext(Dispatchers.IO) {
+        var discarded = 0
+        // Listed before [copying] is read: an import adds its id before its file exists.
+        for (id in vault.stagingIds()) {
+            if (!IMPORT_ID.matches(id) || id in copying) continue
+            if (db.recordingDao().getById(id) != null || db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, id) != null) continue
+            vault.discardStaging(id)
+            discarded++
+        }
+        if (discarded > 0) AppLog.event("import.staging", "discarded" to discarded)
+        discarded
+    }
+
+    /** The staging ids of the imports running now. */
+    private val copying: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     private sealed interface Copied {
         data class Done(val bytes: Long, val sha256: String) : Copied
         data class Refused(val outcome: ImportOutcome.Refused) : Copied
@@ -215,6 +240,7 @@ class Importer(
     private suspend fun importOne(src: ImportSource): ImportOutcome {
         if (src.sizeBytes != null && src.sizeBytes > maxFileBytes) return refuse(RefuseReason.TOO_LARGE, src.sizeBytes)
         val id = Ids.newV7()
+        copying += id
         try {
             val (bytes, digest) = when (val c = copyToStaging(src, id)) {
                 is Copied.Refused -> return c.outcome
@@ -259,6 +285,7 @@ class Importer(
         } finally {
             // A no-op once committed (the commit moved or discarded it); a disk that refuses it must not replace the outcome.
             runCatching { vault.discardStaging(id) }
+            copying -= id
         }
     }
 
@@ -376,6 +403,9 @@ class Importer(
     }
 
     companion object {
+        /** [Ids.newV7]: what an import names its staging copy. */
+        private val IMPORT_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
         const val MAX_BATCH = 50
         const val MAX_FILE_BYTES: Long = 2L shl 30
     }
