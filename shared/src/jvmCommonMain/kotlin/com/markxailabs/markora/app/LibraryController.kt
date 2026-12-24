@@ -40,6 +40,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -62,6 +64,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * The library's state holder (C-13, D-24, D-29): ONE Room Flow (recording ⋈ audio_blob ⋈ job) mapped through
@@ -108,8 +112,16 @@ class LibraryController(
     /** Soft-deleted folder ids: their recordings show as Unfiled (D-23). */
     private val deletedFolderIds = db.folderDao().observeDeletedIds().map { it.toSet() }
 
-    /** What the list pane shows: [rows] filtered, sorted and grouped by [query], in memory (D-24). */
-    val visible: StateFlow<LibraryView> = combine(rows, deletedFolderIds, _query) { all, deleted, q -> engine.view(all, deleted, q) }
+    /** Today and the zone it is in, looked up every minute: midnight or a flight changes the groups with no row changed. */
+    val day: StateFlow<Pair<LocalDate, ZoneId>> = flow {
+        while (true) {
+            emit(engine.today() to engine.zone())
+            delay(60_000)
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, engine.today() to engine.zone())
+
+    /** What the list pane shows: [rows] filtered, sorted and grouped by [query] and [day], in memory (D-24). */
+    val visible: StateFlow<LibraryView> = combine(rows, deletedFolderIds, _query, day) { all, deleted, q, _ -> engine.view(all, deleted, q) }
         .stateIn(scope, SharingStarted.Eagerly, LibraryView(emptyList(), emptyList(), isEmpty = true, isFolderEmpty = false, isFilteredEmpty = false))
 
     /** Lasting alerts raised by other controllers (NEEDS_RECONNECT from Settings, 02-20); one per kind. */

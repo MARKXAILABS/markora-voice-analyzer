@@ -16,21 +16,23 @@ import java.util.Locale
 
 /**
  * The library's sort, filter, day grouping, day counts and month grid (D-24), pure over the row list the one Room
- * Flow emits. Zone, locale and clock are injected so tests pin midnight, DST and "Today".
+ * Flow emits. Zone, locale and clock are injected so tests pin midnight, DST and "Today". The zone is asked for each
+ * time: the user may travel while the app stays open.
  * ponytail: everything runs in memory per emission; fine to ~10k recordings, push filters into SQL above that.
  */
 class LibraryEngine(
     private val clock: Clock,
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    val zone: () -> ZoneId = ZoneId::systemDefault,
     private val locale: Locale = Locale.getDefault(),
 ) {
+    constructor(clock: Clock, zone: ZoneId, locale: Locale = Locale.getDefault()) : this(clock, { zone }, locale)
     private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy", locale)
     private val monthFormat = DateTimeFormatter.ofPattern("LLLL yyyy", locale)
     private val collator = Collator.getInstance(locale)
 
     fun today(): LocalDate = day(clock.nowMs())
 
-    fun day(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    fun day(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(zone()).toLocalDate()
 
     /** Filter, then sort; equal keys order by id ascending in both directions, so the order is total (UI-02 ordering). */
     fun apply(rows: List<RecordingRowModel>, deletedFolderIds: Set<String>, q: LibraryQuery): List<RecordingRowModel> =

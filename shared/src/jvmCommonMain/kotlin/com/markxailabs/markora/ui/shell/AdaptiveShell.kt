@@ -199,7 +199,8 @@ private fun LibraryPanes(
     val engine = library.engine
     var month by remember { mutableStateOf(YearMonth.from(engine.today())) }
     // Counts come from the same Room Flow as the list (E2-loading): no separate query, no spinner.
-    val grid = remember(rows, month, query.dayEpoch) { engine.monthGrid(month, engine.countsByDay(rows), query.dayEpoch) }
+    val day by library.day.collectAsState()
+    val grid = remember(rows, month, query.dayEpoch, day) { engine.monthGrid(month, engine.countsByDay(rows), query.dayEpoch) }
     val selected = rows.firstOrNull { it.id == selectedId }
     val folders by library.folders.collectAsState()
     val column = hasFolderColumn(info)
