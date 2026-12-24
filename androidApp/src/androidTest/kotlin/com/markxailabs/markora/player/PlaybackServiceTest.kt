@@ -6,8 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.markxailabs.markora.MainActivity
 import com.markxailabs.markora.assertScreenOnAndUnlocked
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -15,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Collections
 import kotlin.math.abs
 
 /**
@@ -93,6 +97,51 @@ class PlaybackServiceTest {
             val later = player.state.value
             assertEquals(PlayerStatus.PAUSED, later.status)
             assertTrue("did not advance: ${later.positionMs}", later.positionMs <= 100)
+        } finally {
+            player.close()
+        }
+    }
+
+    /** P1-WR-03: the recording before a missing one stops, and the play() after the load does not erase the error. */
+    @Test
+    fun loadingAMissingFileStopsTheOneBeforeItAndKeepsTheError() = runBlocking {
+        val player = AndroidPlayer(target)
+        try {
+            withTimeout(15_000) { player.load(fixture("cbr.mp3").path, null) }
+            player.play()
+            withTimeout(5_000) { player.state.first { it.status == PlayerStatus.PLAYING } }
+
+            withTimeout(15_000) { player.load(File(target.cacheDir, "no-such-recording.mp3").path, null) }
+            player.play()
+            delay(600)
+            assertEquals(PlayerStatus.ERROR, player.state.value.status)
+            assertEquals(PlayerError.FILE_MISSING, player.state.value.error)
+
+            withTimeout(15_000) { player.load(fixture("aac.m4a").path, null) }
+            assertEquals("the next load clears it", PlayerStatus.PAUSED, player.state.value.status)
+        } finally {
+            player.close()
+        }
+    }
+
+    /** P1-WR-03: from the moment of the switch until the new item is ready, nothing reads PLAYING. */
+    @Test
+    fun switchingWhilePlayingNeverShowsTheOldOnePlaying() = runBlocking {
+        val player = AndroidPlayer(target)
+        try {
+            withTimeout(15_000) { player.load(fixture("cbr.mp3").path, null) }
+            player.play()
+            withTimeout(5_000) { player.state.first { it.status == PlayerStatus.PLAYING } }
+
+            val next = fixture("plaud-shape.ogg").path
+            val seen = Collections.synchronizedList(mutableListOf<PlayerStatus>())
+            val loading = launch(Dispatchers.Default) { player.load(next, null) }
+            withTimeout(5_000) { player.state.first { it.status == PlayerStatus.LOADING } }
+            val watch = launch(Dispatchers.Default) { player.state.collect { seen += it.status } }
+            withTimeout(15_000) { loading.join() }
+            watch.cancelAndJoin()
+            assertTrue("states during the switch: $seen", PlayerStatus.PLAYING !in seen)
+            assertEquals(PlayerStatus.PAUSED, player.state.value.status)
         } finally {
             player.close()
         }

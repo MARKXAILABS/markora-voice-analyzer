@@ -50,6 +50,9 @@ class AndroidPlayer(context: Context) : Player {
     private var controller: MediaController? = null
     private var durationHintMs: Long? = null
 
+    /** What the current load shows until its item is with the controller; a load that failed stays until the next one. */
+    private var load: PlayerState? = null
+
     /** Where a grouped Ogg's Opus stream is copied for playback ([decodableFile]); app cache, never the vault. */
     private val playbackCopy = File(context.cacheDir, "playback/current.ogg")
 
@@ -73,42 +76,34 @@ class AndroidPlayer(context: Context) : Player {
         }, onMainExecutor)
     }
 
-    override suspend fun load(path: String, durationHintMs: Long?) {
-        _state.value = PlayerState(PlayerStatus.LOADING, 0, durationHintMs, _state.value.speed, null)
-        val file = File(path)
-        if (!withContext(Dispatchers.IO) { file.isFile }) {
-            _state.value = PlayerState(PlayerStatus.ERROR, 0, durationHintMs, _state.value.speed, PlayerError.FILE_MISSING)
-            return
-        }
-        // ponytail: one demuxed copy, rewritten on each load (a 1 h Plaud file is ~45 MB); a DataSource that maps
-        // the Opus pages in place avoids the copy if load time ever matters.
-        val source = playbackFile(file, playbackCopy)
-        val connected = suspendCancellableCoroutine { cont ->
-            future.addListener({
-                val c = runCatching { future.get() }.getOrNull()
-                if (c != null) {
-                    this.durationHintMs = durationHintMs
-                    // pause() so the new item never inherits "play" from the last one (lands PAUSED, as on the Mac);
-                    // stop() so prepare() always masks the controller to BUFFERING: no stale READY/ENDED
-                    // from the previous item can end the wait below early.
-                    c.pause()
-                    c.stop()
-                    c.setMediaItem(MediaItem.fromUri(Uri.fromFile(source)))
-                    c.prepare()
-                    refresh()
-                }
-                cont.resume(c != null)
-            }, onMainExecutor)
-        }
-        if (!connected) {
-            _state.value = PlayerState(PlayerStatus.ERROR, 0, durationHintMs, _state.value.speed, PlayerError.OUTPUT_UNAVAILABLE)
-            return
-        }
+    override suspend fun load(path: String, durationHintMs: Long?) = withContext(Dispatchers.Main.immediate) {
+        (this@AndroidPlayer).durationHintMs = durationHintMs
+        showLoad(PlayerStatus.LOADING, null)
+        val c = connected() ?: return@withContext showLoad(PlayerStatus.ERROR, PlayerError.OUTPUT_UNAVAILABLE)
+        val source = switchTo(c, File(path), playbackCopy) ?: return@withContext showLoad(PlayerStatus.ERROR, PlayerError.FILE_MISSING)
+        load = null
+        // Again: a media button can reach the emptied player during the copy. pause() so the new item never inherits
+        // "play" (lands PAUSED, as on the Mac); stop() so prepare() always masks the controller to BUFFERING: no stale
+        // READY/ENDED can end the wait below early.
+        c.pause()
+        c.stop()
+        c.setMediaItem(MediaItem.fromUri(Uri.fromFile(source)))
+        c.prepare()
+        refresh()
         state.first { it.status != PlayerStatus.LOADING } // READY→PAUSED, or ERROR: ExoPlayer always reaches one
+        Unit
+    }
+
+    private suspend fun connected(): MediaController? = suspendCancellableCoroutine { cont ->
+        future.addListener({ cont.resume(runCatching { future.get() }.getOrNull()) }, onMainExecutor)
+    }
+
+    private fun showLoad(status: PlayerStatus, error: PlayerError?) {
+        load = PlayerState(status, 0, durationHintMs, _state.value.speed, error).also { _state.value = it }
     }
 
     override fun play() = control { c ->
-        if (_state.value.error == PlayerError.UNSUPPORTED_FORMAT) return@control // never play an undecodable item as silence
+        if (!mayPlay(load, _state.value)) return@control
         if (c.playbackState == ExoPlayerApi.STATE_ENDED) c.seekTo(0)
         c.play()
     }
@@ -130,6 +125,7 @@ class AndroidPlayer(context: Context) : Player {
             main.removeCallbacks(tick)
             controller?.removeListener(listener)
             controller = null
+            load = null
             MediaController.releaseFuture(future)
         }
         _state.value = PlayerState(PlayerStatus.IDLE, 0, null, _state.value.speed, null)
@@ -163,17 +159,41 @@ class AndroidPlayer(context: Context) : Player {
                 mapped
             }
         }
-        _state.value = PlayerState(
-            status = status,
-            positionMs = c.currentPosition.coerceAtLeast(0),
-            durationMs = knownDuration(c) ?: durationHintMs,
-            speed = c.playbackParameters.speed,
-            error = error,
+        val shown = shownState(
+            load,
+            PlayerState(
+                status = status,
+                positionMs = c.currentPosition.coerceAtLeast(0),
+                durationMs = knownDuration(c) ?: durationHintMs,
+                speed = c.playbackParameters.speed,
+                error = error,
+            ),
         )
+        _state.value = shown
         main.removeCallbacks(tick)
-        if (status == PlayerStatus.PLAYING) main.postDelayed(tick, TICK_MS)
+        if (shown.status == PlayerStatus.PLAYING) main.postDelayed(tick, TICK_MS)
     }
 }
+
+/**
+ * Stops and empties the player before anything that takes time (the copy) or can fail, so the recording before this
+ * one is never heard under the new title (P1-WR-03). Null when [file] is gone, else the file to play ([playbackFile]).
+ */
+// ponytail: one demuxed copy, rewritten on each load (a 1 h Plaud file is ~45 MB); a DataSource that maps
+// the Opus pages in place avoids the copy if load time ever matters.
+internal suspend fun switchTo(c: ExoPlayerApi, file: File, copy: File): File? {
+    c.pause()
+    c.stop()
+    c.clearMediaItems()
+    if (!withContext(Dispatchers.IO) { file.isFile }) return null
+    return playbackFile(file, copy)
+}
+
+/** The state to show: a load under way or failed wins over the controller, which knows nothing of it yet. */
+internal fun shownState(load: PlayerState?, controller: PlayerState): PlayerState = load?.copy(speed = controller.speed) ?: controller
+
+/** Play reaches the controller only when it holds the loaded item, and never one that failed (as on the Mac). */
+internal fun mayPlay(load: PlayerState?, shown: PlayerState): Boolean = load == null && shown.status != PlayerStatus.ERROR
 
 /** Media3 playback state + error code → the shared status (pure, so the JVM unit test covers it). */
 fun mapExoState(playbackState: Int, isPlaying: Boolean, errorCode: Int?): Pair<PlayerStatus, PlayerError?> {
