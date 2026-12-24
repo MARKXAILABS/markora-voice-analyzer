@@ -85,6 +85,8 @@ val fixturesDir: String = rootProject.file("fixtures/audio").absolutePath
 val requireMacosAudio: String = providers.environmentVariable("REQUIRE_MACOS_AUDIO").orElse("").get()
 tasks.withType<Test>().configureEach {
     systemProperty("markora.fixtures", fixturesDir)
+    // The property is only a path: declare the contents, or a changed fixture reuses an old pass.
+    inputs.dir(fixturesDir).withPathSensitivity(PathSensitivity.RELATIVE)
     environment("REQUIRE_MACOS_AUDIO", requireMacosAudio)
 }
 

@@ -114,6 +114,9 @@ room3 {
 val fixturesDir: String = rootProject.file("fixtures/audio").absolutePath
 tasks.withType<Test>().configureEach {
     systemProperty("markora.fixtures", fixturesDir)
+    // The property is only a path: declare the contents, or a changed fixture or schema reuses an old pass.
+    inputs.dir(fixturesDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir("$projectDir/schemas").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 // RenderBackstopTest (02-18) writes its PNGs here; declared so a build-cache hit restores them instead of leaving none.
 tasks.named<Test>("jvmTest") { outputs.dir(layout.buildDirectory.dir("renders")) }
