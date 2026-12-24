@@ -128,6 +128,46 @@ def case_count_binary(shell):
         fail("count_binary", f"rc={p.returncode} out={p.stdout!r}")
 
 
+def case_count_empty(shell):
+    d = fresh("empty")
+    os.makedirs(os.path.join(d, "t"))
+    p = run(shell, COUNT, "x=" + os.path.join(d, "t"))
+    if p.returncode != 2 or p.stdout != "SECRETS x EMPTY\n":
+        fail("count_empty", f"rc={p.returncode} out={p.stdout!r}")
+
+
+def case_count_symlink(shell):
+    d = fresh("symlink")
+    write(os.path.join(d, "real", "a.log"), f"auth {JWT} end\n")
+    os.symlink(os.path.join(d, "real"), os.path.join(d, "link"))
+    p = run(shell, COUNT, "x=" + os.path.join(d, "link"))
+    if p.returncode != 1 or p.stdout != "SECRETS x files=1 hits=1\n":
+        fail("count_symlink", f"rc={p.returncode} out={p.stdout!r}")
+
+
+def case_count_shapes(shell):
+    # Each shape is assembled from pieces so this file never holds one.
+    shapes = {
+        "google-access": "ya" + "29." + "a0Abc",
+        "google-refresh": "1/" + "/" + "0" + "g" * 24,
+        "google-client": "GOC" + "SPX-" + "abc",
+        "access-field": '"access' + '_token": "x"',
+        "lower-bearer": "authorization: bea" + "rer abc",
+        "hex40": "key=" + "0a1b2c3d4e" * 4 + ";",  # pragma: allowlist secret
+    }
+    for name, text in shapes.items():
+        d = fresh("shape-" + name)
+        write(os.path.join(d, "t", "a.log"), text + "\n")
+        p = run(shell, COUNT, "x=" + os.path.join(d, "t"))
+        if p.returncode != 1 or p.stdout != "SECRETS x files=1 hits=1\n":
+            fail("count_shapes", f"{name}: rc={p.returncode} out={p.stdout!r}")
+    d = fresh("shape-hash64")
+    write(os.path.join(d, "t", "a.log"), "sha256=" + "0a1b2c3d" * 8 + "\n")  # pragma: allowlist secret
+    p = run(shell, COUNT, "x=" + os.path.join(d, "t"))
+    if p.returncode != 0 or p.stdout != "SECRETS x files=1 hits=0\n":
+        fail("count_shapes", f"hash64: rc={p.returncode} out={p.stdout!r}")
+
+
 def case_count_missing(shell):
     d = fresh("missing")
     write(os.path.join(d, "t", "a.txt"), "fine\n")
@@ -172,6 +212,9 @@ CASES = [
     ("count_hit", case_count_hit),
     ("count_skips_vault_audio", case_count_skips_vault_audio),
     ("count_binary", case_count_binary),
+    ("count_empty", case_count_empty),
+    ("count_symlink", case_count_symlink),
+    ("count_shapes", case_count_shapes),
     ("count_missing", case_count_missing),
     ("evidence_roundtrip", case_evidence_roundtrip),
 ]
