@@ -48,12 +48,22 @@ interface RecordingDao {
     @Query("UPDATE recording SET audioSha256 = :sha256 WHERE id = :id AND (audioSha256 IS NULL OR audioSha256 = :sha256)")
     suspend fun setAudio(id: String, sha256: String): Int
 
-    /** The earliest-discovered recording already holding [sha256] (D-09 duplicate source), or null. */
-    @Query("SELECT * FROM recording WHERE audioSha256 = :sha256 ORDER BY discoveredAtMs, id LIMIT 1")
+    /** The recording holding [sha256] that is not itself a duplicate, earliest-discovered first (D-09 duplicate source), or null. */
+    @Query(
+        """SELECT * FROM recording WHERE audioSha256 = :sha256
+           ORDER BY duplicateOfId IS NOT NULL, discoveredAtMs, id LIMIT 1""",
+    )
     suspend fun firstByAudio(sha256: String): RecordingEntity?
 
-    /** D-09: a Plaud recording whose bytes equal [otherId]'s is kept, marked, and hidden by default. */
-    @Query("UPDATE recording SET duplicateOfId = :otherId WHERE id = :id AND id <> :otherId")
+    /**
+     * D-09: a Plaud recording whose bytes equal [otherId]'s is kept, marked, and hidden by default. Refused (0 rows)
+     * when [otherId] is itself a duplicate or [id] is another row's original: a cycle would hide every copy.
+     */
+    @Query(
+        """UPDATE recording SET duplicateOfId = :otherId WHERE id = :id AND id <> :otherId
+           AND NOT EXISTS (SELECT 1 FROM recording o WHERE o.id = :otherId AND o.duplicateOfId IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM recording d WHERE d.duplicateOfId = :id)""",
+    )
     suspend fun setDuplicateOf(id: String, otherId: String): Int
 
     /** Plaud recordings holding [sha256]: the ones a lost file can be downloaded again for (D-13). */

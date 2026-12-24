@@ -19,6 +19,7 @@ import com.markxailabs.markora.plaud.PlaudDownload
 import com.markxailabs.markora.plaud.PlaudError
 import com.markxailabs.markora.plaud.PlaudPage
 import com.markxailabs.markora.plaud.PlaudSource
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.io.OutputStream
@@ -335,6 +336,26 @@ class DownloadJobTest {
         assertNull(db.recordingDao().getById(first)?.duplicateOfId)
         assertEquals(listOf(dir.resolve("vault/audio/$fixtureSha.ogg")), dir.resolve("vault/audio").listDirectoryEntries())
         assertEquals(1, db.useReaderConnection { c -> c.usePrepared("SELECT COUNT(*) FROM audio_blob") { it.step(); it.getLong(0) } })
+    }
+
+    /** P4-CR-01 / P3-WR-10: B commits before A, the file is lost, both come back: one of the two stays in the library. */
+    @Test
+    fun duplicatesNeverPointAtEachOther() = world {
+        val (a, b) = listOf(recording("f1"), recording("f2")).sorted() // same discovery time, so the id breaks the tie
+        handler.run(job(b))
+        handler.run(job(a))
+        assertEquals(b, db.recordingDao().getById(a)?.duplicateOfId, "control: the later commit is the duplicate")
+
+        Files.move(dir.resolve("vault/audio/$fixtureSha.ogg"), dir.resolve("lost.ogg"))
+        assertEquals(1, vault.startupCheck(db))
+        handler.run(job(b))
+        handler.run(job(a))
+        assertEquals(setOf(a, b), db.recordingDao().safeRecordingIds().toSet())
+        assertEquals(listOf(b), db.recordingDao().observeLibraryRows().first().map { it.id }, "exactly one row is shown")
+
+        // The query itself refuses both ways into a cycle, whatever a caller passes.
+        assertEquals(0, db.recordingDao().setDuplicateOf(b, a), "a duplicate is never an original")
+        assertEquals(b, db.recordingDao().firstByAudio(fixtureSha)?.id, "the original is preferred over an earlier duplicate")
     }
 
     @Test
