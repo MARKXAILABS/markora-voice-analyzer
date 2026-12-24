@@ -35,7 +35,7 @@ repos:
         language: fail
         # Case-insensitive (REC.MP3 via git add -f); same extension list as .gitignore.
         files: (?i)\.(opus|ogg|oga|mp3|m4a|mp4|wav|flac|aac|aif|aiff|webm|amr|3gp|caf|wma)$
-        exclude: ^fixtures/
+        exclude: ^fixtures/audio/
       - id: privacy-scan
         name: privacy-scan
         entry: scripts/privacy-scan.sh
