@@ -35,6 +35,7 @@ import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.vault.VaultState
 import com.markxailabs.markora.vault.VaultStore
 import com.markxailabs.markora.vault.deriveVaultState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -373,7 +374,17 @@ class LibraryController(
                 is ImportOutcome.Refused -> null
             }
         }
-        val title = landed?.let { db.recordingDao().getById(it) }?.let { it.userTitle ?: it.title }
+        val title = landed?.let { id ->
+            val row = try {
+                db.recordingDao().getById(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) { // the audio is in the vault: say so, with the name the file came with
+                AppLog.event("import.batch", "title" to "UNREADABLE", "error" to e::class.simpleName)
+                null
+            }
+            row?.let { it.userTitle ?: it.title } ?: sanitiseTitle(sources.getOrNull(outcomes.indexOfFirst { it !is ImportOutcome.Refused })?.displayName)
+        }
         val refused = outcomes.mapIndexedNotNull { i, o ->
             (o as? ImportOutcome.Refused)?.let { RefusedFile(sanitiseTitle(sources.getOrNull(i)?.displayName), it.reason.copy) }
         }
