@@ -29,6 +29,7 @@ import com.markxailabs.markora.fakes.FakeS3
 import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.ui.library.LibraryActions
 import com.markxailabs.markora.ui.library.LibraryScreen
 import com.markxailabs.markora.ui.library.LibraryUiState
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -221,25 +223,51 @@ class AdaptiveShellUiTest {
 
     /** Fold inner screen: a 334 dp list pane in a medium (not compact) window still shows the view name. */
     @Test
-    fun narrowListPaneKeepsTheTitle() = runSkikoComposeUiTest(window, Density(1f)) {
+    fun narrowListPaneKeepsTheTitle() = realTopBarKeepsTheTitle(334.dp, compact = false, filterCount = 0)
+
+    @Test
+    fun narrowListPaneWithFiltersKeepsTheTitle() = realTopBarKeepsTheTitle(334.dp, compact = false, filterCount = 2)
+
+    /** Fold cover screen, 360 dp. */
+    @Test
+    fun coverScreenKeepsTheTitle() = realTopBarKeepsTheTitle(360.dp, compact = true, filterCount = 0)
+
+    @Test
+    fun coverScreenWithFiltersKeepsTheTitle() = realTopBarKeepsTheTitle(360.dp, compact = true, filterCount = 2)
+
+    /**
+     * P5-WR-01: the bar with every button the shell gives it (folders, calendar, Filters, Import). E8: Import keeps
+     * its word, the title keeps a readable width, and nothing overlaps or leaves the pane.
+     */
+    private fun realTopBarKeepsTheTitle(width: Dp, compact: Boolean, filterCount: Int) = runSkikoComposeUiTest(window, Density(1f)) {
+        val month = LibraryEngine(TestClock()).monthGrid(YearMonth.of(2026, 12), emptyMap(), null)
         setContent {
             AppTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                    Box(Modifier.requiredSize(334.dp, 835.dp)) {
+                    Box(Modifier.requiredSize(width, 835.dp)) {
                         LibraryScreen(
-                            LibraryUiState(emptyList(), title = "All recordings"),
+                            LibraryUiState(emptyList(), title = "All recordings", filterCount = filterCount, calendar = month),
                             LibraryActions(onFilters = {}, onFolders = {}),
-                            compact = false,
+                            compact = compact,
                         )
                     }
                 }
             }
         }
         onNodeWithText("Filters").assertDoesNotExist()
-        onNodeWithContentDescription("Filters").assertExists()
-        onNodeWithText("Import").assertExists()
+        val filters = if (filterCount > 0) "Filters · $filterCount" else "Filters"
         val title = onNode(hasText("All recordings"), useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue(title.right - title.left >= 48.dp, "the title keeps room (width = ${title.right - title.left})")
+        val row = listOf(
+            "Folders" to onNodeWithContentDescription("Folders").getUnclippedBoundsInRoot(),
+            "title" to title,
+            "calendar" to onNodeWithContentDescription("Show calendar").getUnclippedBoundsInRoot(),
+            "Filters" to onNodeWithContentDescription(filters).getUnclippedBoundsInRoot(),
+            "Import" to onNodeWithText("Import").getUnclippedBoundsInRoot(),
+        )
+        val layout = row.joinToString { (name, b) -> "$name ${b.left}..${b.right}" }
+        assertTrue(title.right - title.left >= 48.dp, "the title keeps room (width = ${title.right - title.left}): $layout")
+        for ((a, b) in row.zipWithNext()) assertTrue(a.second.right <= b.second.left, "${a.first} overlaps ${b.first}: $layout")
+        assertTrue(row.last().second.right <= width, "Import leaves the pane: $layout")
     }
 
     private companion object {
