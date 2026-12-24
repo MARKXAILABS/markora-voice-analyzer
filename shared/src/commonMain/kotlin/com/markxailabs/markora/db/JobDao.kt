@@ -104,6 +104,18 @@ interface JobDao {
     )
     suspend fun runNow(nowMs: Long): Int
 
+    /**
+     * A rate limit: no waiting job of [kind] runs before [untilMs]; one that waits longer keeps its time. A RUNNING job
+     * whose lease ran out has no runner left and waits as QUEUED; a live one is left to finish. The user's [runNow] still wins.
+     */
+    @Query(
+        """UPDATE job SET state = CASE state WHEN 'RUNNING' THEN 'QUEUED' ELSE state END, phase = NULL,
+             leaseOwner = NULL, leaseUntilMs = NULL, nextRunAtMs = :untilMs, updatedAtMs = :nowMs
+           WHERE kind = :kind AND nextRunAtMs < :untilMs
+             AND (state IN ('QUEUED', 'WAITING_REMOTE') OR (state = 'RUNNING' AND leaseUntilMs < :nowMs))""",
+    )
+    suspend fun pauseUntil(kind: String, untilMs: Long, nowMs: Long): Int
+
     /** C-05 claim: ONE update; returns 1 when this owner won the lease, 0 when another runner holds it. */
     @Query(
         """UPDATE job SET state = 'RUNNING', leaseOwner = :owner, leaseUntilMs = :leaseUntilMs, updatedAtMs = :nowMs

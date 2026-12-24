@@ -26,6 +26,9 @@ sealed interface JobOutcome {
     data class WaitRemote(val untilMs: Long, val errorKind: JobErrorKind = JobErrorKind.REMOTE_NOT_READY) : JobOutcome
     data class Blocked(val errorKind: JobErrorKind) : JobOutcome
 
+    /** The server asked for quiet: this job and every other waiting one of its kind run no earlier than [untilMs]; no attempt counts. */
+    data class RateLimited(val untilMs: Long) : JobOutcome
+
     /** FAILED at once, no backoff (used for VERIFY_FAILED). */
     data class Failed(val errorKind: JobErrorKind) : JobOutcome
 }
@@ -83,6 +86,8 @@ class JobRunner(
             }
         }
         val end = clock.nowMs()
+        // Before this job ends, so that the rest of this pass can no longer claim one of them (P3-WR-12).
+        if (outcome is JobOutcome.RateLimited) dao.pauseUntil(job.kind, outcome.untilMs, end)
         val (state, attempt, next, error) = when (outcome) {
             is JobOutcome.Done -> Row(JobState.DONE, job.attempt, end, null)
             is JobOutcome.Retry -> {
@@ -93,6 +98,7 @@ class JobRunner(
             }
             is JobOutcome.WaitRemote -> Row(JobState.WAITING_REMOTE, job.attempt, outcome.untilMs, outcome.errorKind)
             is JobOutcome.Blocked -> Row(JobState.BLOCKED, job.attempt, end, outcome.errorKind)
+            is JobOutcome.RateLimited -> Row(JobState.QUEUED, job.attempt, outcome.untilMs, JobErrorKind.NETWORK)
             is JobOutcome.Failed -> Row(JobState.FAILED, job.attempt + 1, end, outcome.errorKind)
         }
         dao.finish(

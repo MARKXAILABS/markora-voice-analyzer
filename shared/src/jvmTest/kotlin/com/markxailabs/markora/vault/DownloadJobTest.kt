@@ -1,6 +1,7 @@
 package com.markxailabs.markora.vault
 
 import androidx.room3.useReaderConnection
+import androidx.room3.useWriterConnection
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.JobEntity
@@ -101,6 +102,7 @@ class DownloadJobTest {
             return id
         }
 
+        suspend fun sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }
         suspend fun job(id: String): JobEntity = assertNotNull(db.jobDao().byDedupe(JobKind.DOWNLOAD_AUDIO.name, id))
         fun staging(id: String): Path = dir.resolve("vault/staging/$id.part")
         fun s3Gets() = net.log.filter { it.host == s3.host }
@@ -563,6 +565,43 @@ class DownloadJobTest {
         duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
         sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = discoveredAtMs,
     )
+
+    /**
+     * P3-WR-12: one 429 quiets every download until Plaud's Retry-After, not just its own. The calls already in flight
+     * (two at a time) are the only ones made; no attempt is counted, a killed runner's job waits too, a job that waits
+     * longer keeps its time, and all of them download once the time has passed.
+     */
+    @Test
+    fun rateLimitQuietsEveryDownload() = world {
+        val ids = (1..6).map { recording("f$it") }
+        val later = recording("later").also { sql("UPDATE job SET nextRunAtMs = ${clock.now + 3_600_000} WHERE dedupeKey = '$it'") }
+        sql("UPDATE job SET state = 'RUNNING', leaseOwner = 'killed', leaseUntilMs = ${clock.now - 1} WHERE dedupeKey = '${ids[5]}'")
+        val start = clock.now
+        plaud.error = PlaudError.RateLimited(600_000)
+        runner.runDue()
+        assertTrue(plaud.resolves in 1..2, "Plaud was asked ${plaud.resolves} times after it said stop")
+        for (id in ids) job(id).let { assertEquals(Triple("QUEUED", 0, start + 600_000), Triple(it.state, it.attempt, it.nextRunAtMs)) }
+        assertEquals(start + 3_600_000, job(later).nextRunAtMs)
+        assertEquals(start + 600_000, db.jobDao().nextWakeAt(), "the app wakes when the wait is over")
+
+        plaud.error = null
+        val asked = plaud.resolves
+        runAt(start + 599_999)
+        assertEquals(asked, plaud.resolves, "not before the time Plaud gave")
+        runAt(start + 600_000)
+        assertEquals(ids.sorted(), db.recordingDao().safeRecordingIds())
+    }
+
+    /** P3-WR-12: a Retry-After that is missing, absurd or negative waits at least the base backoff and at most the cap. */
+    @Test
+    fun rateLimitWaitIsBounded() = world {
+        val id = recording("f1")
+        for ((given, wait) in listOf(null to 30_000L, 1_000L to 30_000L, -5L to 30_000L, Long.MAX_VALUE to 6 * 3_600_000L)) {
+            plaud.error = PlaudError.RateLimited(given)
+            runAt(job(id).nextRunAtMs)
+            assertEquals(clock.now + wait, job(id).nextRunAtMs, "Retry-After $given")
+        }
+    }
 
     private companion object {
         const val SIG = "SIGSENTINELd0wn" // pragma: allowlist secret (synthetic presigned-URL signature)

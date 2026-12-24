@@ -39,6 +39,7 @@ import java.security.MessageDigest
  * - 403 (URL expired) re-resolves up to twice inside the attempt, then `Retry(URL_EXPIRED)` not counted.
  * - Disk full (pre-flight or a write that fails with no space) → `Blocked(DISK_FULL)`, partial kept.
  * - Upload unfinished or account needing reconnect → `WaitRemote` (never fails, T-17).
+ * - Rate limited (429) → `RateLimited`: every download waits out Plaud's Retry-After.
  * - A body shorter than its declared total keeps the partial and retries (resume next time).
  * - A commit that fails verification quarantines the bytes → `Failed(VERIFY_FAILED)` → DAMAGED.
  * Errors are logged as enum words and HTTP status only (T-12).
@@ -182,7 +183,9 @@ class DownloadJob(
                 when (e) {
                     is PlaudError.NotReady -> JobOutcome.WaitRemote(waitUntil, JobErrorKind.REMOTE_NOT_READY)
                     is PlaudError.NeedsReconnect, is PlaudError.DifferentAccount -> JobOutcome.WaitRemote(waitUntil, JobErrorKind.AUTH)
-                    is PlaudError.RateLimited -> JobOutcome.Retry(JobErrorKind.NETWORK, countsAsAttempt = false)
+                    // Retry-After as sent, never under the base backoff (none, or nonsense) nor over the longest one.
+                    is PlaudError.RateLimited ->
+                        JobOutcome.RateLimited(clock.nowMs() + (e.retryAfterMs ?: 0).coerceIn(JobRunner.BASE_BACKOFF_MS, JobRunner.MAX_BACKOFF_MS))
                     is PlaudError.Network -> JobOutcome.Retry(JobErrorKind.NETWORK)
                     is PlaudError.ApiChanged, is PlaudError.ToolMissing -> JobOutcome.Retry(JobErrorKind.API_CHANGED)
                 },
