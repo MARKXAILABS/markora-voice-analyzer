@@ -81,9 +81,8 @@ class AndroidPlayer(context: Context) : Player {
             return
         }
         // ponytail: one demuxed copy, rewritten on each load (a 1 h Plaud file is ~45 MB); a DataSource that maps
-        // the Opus pages in place avoids the copy if load time ever matters. A failed copy plays the original,
-        // whose error the player then reports.
-        val source = withContext(Dispatchers.IO) { runCatching { decodableFile(file, playbackCopy) }.getOrDefault(file) }
+        // the Opus pages in place avoids the copy if load time ever matters.
+        val source = playbackFile(file, playbackCopy)
         val connected = suspendCancellableCoroutine { cont ->
             future.addListener({
                 val c = runCatching { future.get() }.getOrNull()

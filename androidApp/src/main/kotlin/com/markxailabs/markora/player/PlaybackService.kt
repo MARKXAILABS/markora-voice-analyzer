@@ -11,6 +11,10 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.markxailabs.markora.audio.OggDemux
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 
@@ -35,6 +39,18 @@ internal fun decodableFile(file: File, out: File): File {
     if (!OggDemux.opusOnly(file.toPath(), part.toPath())) return file
     if (!part.renameTo(out)) throw IOException("could not move the demuxed copy into place") // no-delete-allow: playback-copy-move
     return out
+}
+
+/** Every load in the process copies to the same file, whichever [AndroidPlayer] it came from. */
+private val playbackCopyLock = Mutex()
+
+/**
+ * [decodableFile] for the player, one copy at a time: two at once would write the same `.part` file. Cancelling a
+ * load interrupts its copy (which ends at its next read or write), so the next load does not wait for all of it.
+ * A failed copy plays the original, whose error the player then reports.
+ */
+internal suspend fun playbackFile(file: File, out: File): File = playbackCopyLock.withLock {
+    runInterruptible(Dispatchers.IO) { runCatching { decodableFile(file, out) }.getOrDefault(file) }
 }
 
 /**
