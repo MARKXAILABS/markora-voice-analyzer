@@ -174,6 +174,74 @@ class PlaudMcpClientTest {
         assertEquals("RATE_LIMITED", db.syncStateDao().get(accountId)?.lastErrorKind)
     }
 
+    // ---- P5-WR-09: HTTP failures of /mcp itself (a tool error above is a 200) ----
+
+    /** 429 is a wait, for as long as Plaud says when it says so in seconds; never an API change. */
+    @Test
+    fun http429IsRateLimited() = world {
+        plaud.recordings += recs("f1")
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        for ((header, wait) in listOf("7" to 7_000L, null to null, "Wed, 21 Oct 2026 07:28:00 GMT" to null)) {
+            plaud.mcpRetryAfter = header
+            plaud.mcpStatuses += 429
+            assertEquals(wait, assertFailsWith<PlaudError.RateLimited> { client.listPage(null) }.retryAfterMs, "Retry-After: $header")
+        }
+        plaud.mcpStatuses += 429
+        assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+        assertEquals("RATE_LIMITED", db.syncStateDao().get(accountId)?.lastErrorKind)
+        assertEquals(SyncOutcome.OK, sync.syncOnce(), "the next sync works")
+    }
+
+    /** An outage is a network failure that a later sync gets over, not "Plaud's API changed". */
+    @Test
+    fun http5xxIsANetworkFailure() = world {
+        plaud.recordings += recs("f1")
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        for (status in listOf(500, 502, 503, 504)) {
+            plaud.mcpStatuses += status
+            assertFailsWith<PlaudError.Network>("HTTP $status") { client.listPage(null) }
+        }
+        plaud.mcpStatuses += 503
+        assertEquals(SyncOutcome.INCOMPLETE, sync.syncOnce())
+        assertEquals("NETWORK", db.syncStateDao().get(accountId)?.lastErrorKind)
+        assertEquals(SyncOutcome.OK, sync.syncOnce())
+        assertNull(db.syncStateDao().get(accountId)?.lastErrorKind)
+    }
+
+    /** Any other refusal names its status, and with no session to renew (the first call) a 404 is not retried. */
+    @Test
+    fun otherHttpRefusalsNameTheStatus() = world {
+        plaud.mcpStatuses += 404
+        assertEquals("http-404", assertFailsWith<PlaudError.ApiChanged> { client.account() }.code)
+        assertEquals(1, mcp().size)
+        client.account()
+        for (status in listOf(400, 403)) {
+            val before = mcp().size
+            plaud.mcpStatuses += status
+            assertEquals("http-$status", assertFailsWith<PlaudError.ApiChanged> { client.listPage(null) }.code)
+            assertEquals(before + 1, mcp().size, "HTTP $status is not retried")
+        }
+    }
+
+    /** One 401 costs one refresh and is not seen; a second 401, to the fresh token, is a lost sign-in: no loop. */
+    @Test
+    fun aSecond401IsALostSignIn() = world {
+        val refreshed = CopyOnWriteArrayList<String>()
+        val auth = object : PlaudAuth by StaticPlaudAuth(TOKEN) {
+            override suspend fun refreshAfter401(stale: String): String = TOKEN.also { refreshed += stale }
+        }
+        val client = PlaudMcpClient(HttpClients(net.engine), auth)
+        plaud.mcpStatuses += 401
+        client.account()
+        assertEquals(1, refreshed.size)
+
+        val before = mcp().size
+        plaud.mcpStatuses += listOf(401, 401)
+        assertFailsWith<PlaudError.NeedsReconnect> { client.listPage(null) }
+        assertEquals(2, refreshed.size, "one refresh")
+        assertEquals(before + 2, mcp().size, "the call and its one repeat")
+    }
+
     /** C-06: any other tool error → ApiChanged carrying the code word only (never the raw message). */
     @Test
     fun toolErrorOther() = world {

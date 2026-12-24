@@ -37,6 +37,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -149,6 +150,10 @@ class FakePlaud(
     @Volatile var refuseSessions = false
     private val expiredSessions = CopyOnWriteArrayList<String>()
 
+    /** P5-WR-09: the next `/mcp` requests are answered with these statuses, in order, each with [mcpRetryAfter] as its `Retry-After`. */
+    val mcpStatuses = ConcurrentLinkedQueue<Int>()
+    @Volatile var mcpRetryAfter: String? = null
+
     fun presignedUrl(fileId: String) =
         "https://$s3Host/audio/$fileId.ogg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600&X-Amz-Signature=SENTINEL"
 
@@ -159,6 +164,9 @@ class FakePlaud(
             "/revoke" -> return auth.revoke(this, r)
         }
         if (r.method != "POST" || r.path != "/mcp") return respond("", HttpStatusCode.NotFound)
+        mcpStatuses.poll()?.let { status ->
+            return respond("", HttpStatusCode.fromValue(status), mcpRetryAfter?.let { headersOf(HttpHeaders.RetryAfter, it) } ?: headersOf())
+        }
         val presented = r.headers[HttpHeaders.Authorization]?.singleOrNull()?.removePrefix("Bearer ")
         if (presented == null || (presented != bearer && !auth.accessValid(presented))) {
             return respond("", HttpStatusCode.Unauthorized)
