@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.ui.detail.statusCardCopy
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.ui.detail.DETAIL_TITLE_TAG
 import com.markxailabs.markora.ui.detail.DetailActions
@@ -243,6 +245,41 @@ class LibraryScreenUiTest {
         onNodeWithText("Couldn't play this recording").assertExists()
         onNodeWithText("Retry playback").assertExists()
         onNodeWithContentDescription("Play").assertDoesNotExist()
+    }
+
+    /** P4-WR-02: each playback failure on safe audio gets the UI-SPEC card for its own reason, not one shared text. */
+    @Test
+    fun aFormatThisDeviceCannotPlaySaysSoAndOffersNoRetry() = runSkikoComposeUiTest(WINDOW, Density(1f)) {
+        detail(row("f"), PlayerState(PlayerStatus.ERROR, 0, 125_000, 1.0f, PlayerError.UNSUPPORTED_FORMAT))
+        onNodeWithText("Can't play this format on this device").assertExists()
+        onNodeWithText(
+            "The file is safe and kept exactly as it arrived. Open the recording on your other device, or import an m4a, mp3, wav, ogg or opus copy.",
+        ).assertExists()
+        onNodeWithContentDescription("Safe").assertExists()
+        onNodeWithText("Retry playback").assertDoesNotExist()
+        onNodeWithText("Couldn't play this recording").assertDoesNotExist()
+    }
+
+    @Test
+    fun aMissingFileIsNeverCalledSafeByTheCard() {
+        val body = mapOf(SourceKind.PLAUD to "It will download again on the next sync.", SourceKind.IMPORT to "Import the original file again.")
+        for ((source, copy) in body) runSkikoComposeUiTest(WINDOW, Density(1f)) {
+            detail(row("m").copy(source = source), PlayerState(PlayerStatus.ERROR, 0, 125_000, 1.0f, PlayerError.FILE_MISSING))
+            onNodeWithText("Audio file missing on this device").assertExists()
+            onNodeWithText(copy).assertExists()
+            onNodeWithText("The file itself is safe", substring = true).assertDoesNotExist()
+            onNodeWithContentDescription("Missing").assertExists() // the badge agrees with the card
+            onNodeWithContentDescription("Safe").assertDoesNotExist()
+            onNodeWithText("Retry playback").assertExists() // the way back once the file is here again
+        }
+    }
+
+    @Test
+    fun otherPlaybackFailuresKeepTheRetryCard() {
+        for (e in listOf(PlayerError.DECODE_FAILED, PlayerError.OUTPUT_UNAVAILABLE, null)) {
+            val card = statusCardCopy(row("e"), PlayerState(PlayerStatus.ERROR, 0, 125_000, 1.0f, e))
+            assertEquals("Couldn't play this recording" to "Retry playback", card?.headline to card?.action, "$e")
+        }
     }
 
     @Test

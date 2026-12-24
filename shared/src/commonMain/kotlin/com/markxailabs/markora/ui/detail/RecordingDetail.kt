@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.ui.Glyphs
@@ -90,10 +91,26 @@ class DetailActions(
 /** The status card that replaces the player bar (UI-SPEC "Detail status card"); [action] is a label or null. */
 data class StatusCardCopy(val glyph: ImageVector, val headline: String, val body: String, val action: String?)
 
+/**
+ * What the detail shows as this recording's vault state: the stored one, corrected by what the engine just found out
+ * (P4-WR-02). The library learns a lost file only at the next startup check, and nothing else reports a format this
+ * device cannot decode.
+ */
+private fun detailState(row: RecordingRowModel, player: PlayerState): VaultState = when {
+    row.vaultState != VaultState.SAFE || player.status != PlayerStatus.ERROR -> row.vaultState
+    player.error == PlayerError.UNSUPPORTED_FORMAT -> VaultState.CANT_PLAY_HERE
+    player.error == PlayerError.FILE_MISSING -> VaultState.MISSING
+    else -> VaultState.SAFE
+}
+
 /** Null when the player bar is shown: the audio is safe here and the engine has not failed. */
 fun statusCardCopy(row: RecordingRowModel, player: PlayerState): StatusCardCopy? {
     val plaud = row.source == SourceKind.PLAUD
-    return when (row.vaultState) {
+    val state = detailState(row, player)
+    // Found missing by the engine, not yet by the library: a download would be skipped as already done, so the act
+    // is the one that works now and again once the file is back.
+    val foundMissing = state == VaultState.MISSING && row.vaultState != state
+    return when (state) {
         VaultState.SAFE -> if (player.status != PlayerStatus.ERROR) {
             null
         } else {
@@ -105,34 +122,34 @@ fun statusCardCopy(row: RecordingRowModel, player: PlayerState): StatusCardCopy?
             )
         }
         VaultState.CANT_PLAY_HERE -> StatusCardCopy(
-            row.vaultState.glyph,
+            state.glyph,
             "Can't play this format on this device",
             "The file is safe and kept exactly as it arrived. Open the recording on your other device, or import an m4a, mp3, wav, ogg or opus copy.",
             null,
         )
         VaultState.NEEDS_ATTENTION -> StatusCardCopy(
-            row.vaultState.glyph,
+            state.glyph,
             "Download needs attention",
             "The download stopped after several tries. Your recording is still in Plaud.",
             "Retry download",
         )
         VaultState.DAMAGED -> StatusCardCopy(
-            row.vaultState.glyph,
+            state.glyph,
             "This copy is damaged",
             if (plaud) "The downloaded file didn't pass verification. Download it again; Plaud still has it." else "Import the original file again.",
             if (plaud) "Download audio again" else null,
         )
         VaultState.MISSING -> StatusCardCopy(
-            row.vaultState.glyph,
+            state.glyph,
             "Audio file missing on this device",
             if (plaud) "It will download again on the next sync." else "Import the original file again.",
-            if (plaud) "Download audio again" else null,
+            if (foundMissing) "Retry playback" else if (plaud) "Download audio again" else null,
         )
         VaultState.WAITING, VaultState.WAITING_FOR_PLAUD, VaultState.DOWNLOADING, VaultState.PAUSED, VaultState.VERIFYING ->
             StatusCardCopy(
-                row.vaultState.glyph,
+                state.glyph,
                 "Not on this device yet",
-                "${vaultStateWord(row.vaultState, row.progressPct)}. It plays once it's downloaded and verified.",
+                "${vaultStateWord(state, row.progressPct)}. It plays once it's downloaded and verified.",
                 null,
             )
     }
@@ -202,7 +219,7 @@ fun RecordingDetail(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag(DETAIL_TITLE_TAG),
                     )
-                    Metadata(row, folders)
+                    Metadata(row, detailState(row, player), folders)
                 }
             }
             // IDLE: this recording is not in the engine (another one may be, and may be playing), so there is nothing
@@ -305,7 +322,7 @@ private fun IconAction(glyph: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Metadata(row: RecordingRowModel, folders: List<FolderWithCount>) {
+private fun Metadata(row: RecordingRowModel, state: VaultState, folders: List<FolderWithCount>) {
     val c = MaterialTheme.colorScheme
     val label = MaterialTheme.typography.bodyMedium.merge(TabularNumbers)
     val dates = LocalDateText.current
@@ -316,9 +333,9 @@ private fun Metadata(row: RecordingRowModel, folders: List<FolderWithCount>) {
         // A soft-deleted folder is not live, so its recordings read "Unfiled" (D-23).
         GlyphLine(Glyphs.Folder, folders.firstOrNull { it.id == row.folderId }?.name ?: "Unfiled")
         // "Can't play here" is a playback fact, not a vault one: the detail still says Safe (UI-SPEC Vault State Contract).
-        val safe = row.vaultState == VaultState.SAFE || row.vaultState == VaultState.CANT_PLAY_HERE
+        val safe = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            VaultStateBadge(if (safe) VaultState.SAFE else row.vaultState, row.progressPct)
+            VaultStateBadge(if (safe) VaultState.SAFE else state, row.progressPct)
             val verified = row.verifiedAtMs
             if (safe && verified != null) Text("· verified ${dates.dateTime(verified)}", style = label, color = c.onSurfaceVariant)
         }
