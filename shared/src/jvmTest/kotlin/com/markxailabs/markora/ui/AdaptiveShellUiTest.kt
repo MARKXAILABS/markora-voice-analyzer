@@ -53,26 +53,35 @@ import java.nio.file.Paths
 import java.time.YearMonth
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import androidx.compose.ui.test.performSemanticsAction
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
 
 /** D-25 / E8: the shell at the Fold cover (400 dp), the Fold inner (1000 dp) and a wide Mac window (1280 dp). */
 @OptIn(ExperimentalTestApi::class)
 class AdaptiveShellUiTest {
     private val window = Size(1400f, 1000f) // density 1: dp == px, and every frame fits inside the root
 
-    private class World(val graph: AppGraph, val scope: CoroutineScope)
+    private class World(val graph: AppGraph, val scope: CoroutineScope, val platform: JvmTestPlatform)
 
-    private fun world(grant: Boolean = true): World {
+    private fun world(grant: Boolean = true, second: Boolean = false): World {
         val clock = TestClock()
         val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
         val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
         val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
         plaud.recordings += FakePlaud.Rec("f1", TITLE, 1_763_990_000_000L, 5_006L)
+        if (second) {
+            s3.put("/audio/f2.ogg", Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("vorbis.ogg")))
+            plaud.recordings += FakePlaud.Rec("f2", SECOND, 1_763_993_600_000L, 5_000L)
+        }
         val net = FakeNet(plaud, s3)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val graph = AppGraph(JvmTestPlatform(net, TOKEN, clock.now, grant), net.engine, scope, clock)
+        val platform = JvmTestPlatform(net, TOKEN, clock.now, grant)
+        val graph = AppGraph(platform, net.engine, scope, clock)
         if (grant) runBlocking { graph.wake(WakeReason.APP_OPEN) }
-        return World(graph, scope)
+        return World(graph, scope, platform)
     }
 
     private fun shellTest(
@@ -80,10 +89,11 @@ class AdaptiveShellUiTest {
         height: Int,
         grant: Boolean = true,
         openSettings: Flow<Unit> = emptyFlow(),
+        second: Boolean = false,
         block: ComposeUiTest.(World) -> Unit,
     ) =
         runSkikoComposeUiTest(window, Density(1f)) {
-            val w = world(grant)
+            val w = world(grant, second)
             try {
                 setContent {
                     AppTheme(darkTheme = false) {
@@ -154,6 +164,35 @@ class AdaptiveShellUiTest {
         assertTrue(column.right <= list.left && list.right <= detail.left, "column, list, detail in that order")
         assertTrue(near(detail.right, 1280.dp), "the detail takes the rest, up to the window edge (right = ${detail.right})")
         assertTrue(width(DETAIL_PANE_TAG) > 500.dp, "the detail stays wide enough to read, was ${width(DETAIL_PANE_TAG)}")
+    }
+
+    /**
+     * P3-WR-20 (reviewer's note): the bar of a recording that is not the loaded one shows its own idle time, so its
+     * slider and skips must not move the other recording, which is still playing.
+     */
+    @Test
+    fun theBarOfAnotherRecordingNeverMovesTheOnePlaying() = shellTest(1000, 800, second = true) { w ->
+        val other = hasClickAction() and hasContentDescription(SECOND, substring = true)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(other).fetchSemanticsNodes().isNotEmpty() }
+        onNode(rowMatcher).performClick()
+        onNodeWithContentDescription("Play").performClick()
+        val player = w.platform.players.single()
+        waitUntil(timeoutMillis = 5_000) { player.loads.size == 1 }
+        player.state.value = PlayerState(PlayerStatus.PLAYING, 2_000, 5_006, 1.0f, null)
+        waitForIdle()
+        fun moves() = player.calls.filter { it.startsWith("seekTo") || it.startsWith("skipBy") }
+
+        onNode(other).performClick()
+        onNodeWithContentDescription("Play").assertExists() // this one is not playing
+        onNodeWithContentDescription("Seek").performSemanticsAction(SemanticsActions.SetProgress) { it(4_000f) }
+        onNodeWithText("+15 s").performClick()
+        onNodeWithText("−15 s").performClick()
+        assertEquals(emptyList(), moves(), "the recording that is still playing was moved")
+
+        onNode(rowMatcher).performClick() // back on the one that plays: the same controls act
+        onNodeWithContentDescription("Seek").performSemanticsAction(SemanticsActions.SetProgress) { it(4_000f) }
+        onNodeWithText("−15 s").performClick()
+        assertEquals(listOf("seekTo(4000)", "skipBy(-15000)"), moves())
     }
 
     /** SELECTED language on the destinations: filled glyph (+ weight 600) on the current one only. */
@@ -272,6 +311,7 @@ class AdaptiveShellUiTest {
 
     private companion object {
         const val TITLE = "Fixture recording one"
+        const val SECOND = "Another fixture"
         const val TOKEN = "at_shell_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)
     }
 }

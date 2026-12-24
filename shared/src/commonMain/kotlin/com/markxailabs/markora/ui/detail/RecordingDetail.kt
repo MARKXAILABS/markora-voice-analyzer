@@ -205,9 +205,12 @@ fun RecordingDetail(
                     Metadata(row, folders)
                 }
             }
+            // IDLE: this recording is not in the engine (another one may be, and may be playing), so there is nothing
+            // here to move; only Play loads it (P3-WR-20).
+            val loaded = player.status != PlayerStatus.IDLE
             val card = statusCardCopy(row, player)
             if (card == null) {
-                PlayerBar(player, actions.onPlayPause, actions.onSeek, actions.onSkip, actions.onSpeed)
+                PlayerBar(player, actions.onPlayPause, { if (loaded) actions.onSeek(it) }, { if (loaded) actions.onSkip(it) }, actions.onSpeed)
             } else {
                 StatusCard(card) {
                     if (card.action == "Retry playback") actions.onRetryPlayback() else actions.onRetryDownload(row.id)
