@@ -17,14 +17,19 @@ import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.secrets.SecretStore
 import io.ktor.http.Url
 import io.ktor.http.parseQueryString
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -215,6 +220,28 @@ class LoopbackDriveAuthTest {
         l.restore()
         assertEquals(DriveAuthState.Unavailable, l.state.value, "a locked keychain never reads as not connected")
         assertTrue(w.net.log.none { it.path == "/token" && parseQueryString(it.body)["grant_type"] == "refresh_token" }, "restore is offline")
+    }
+
+    /** P3-WR-17: a restore cancelled while it waits for the Keychain stays cancelled; its caller must not carry on. */
+    @Test
+    fun cancelledRestoreStaysCancelled() = runBlocking<Unit> {
+        val w = World()
+        val reading = CompletableDeferred<Unit>()
+        val slow = object : SecretStore by InMemorySecretStore() {
+            override suspend fun get(key: SecretKey): SecretRead {
+                reading.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        val auth = LoopbackDriveAuth(w.browser, slow, w.http, w.drive.clientId, w.drive.clientSecret, w.clock)
+        var carriedOn = false
+        val job = launch {
+            auth.restore()
+            carriedOn = true
+        }
+        reading.await()
+        job.cancelAndJoin()
+        assertFalse(carriedOn)
     }
 
     @Test

@@ -218,7 +218,11 @@ class AppGraph(
                 }
             }
         }
-        if (platform.driveAuth?.state?.value == DriveAuthState.Connected) step(reason, "drive") { inbox.retryPending() }
+        val auth = platform.driveAuth ?: return
+        step(reason, "drive") {
+            if (auth.state.value == DriveAuthState.Unavailable) auth.restore() // the Keychain may be unlocked by now (P3-WR-17)
+            if (auth.state.value == DriveAuthState.Connected) inbox.retryPending()
+        }
     }
 
     companion object {

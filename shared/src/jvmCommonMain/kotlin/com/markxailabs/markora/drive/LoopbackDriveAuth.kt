@@ -65,7 +65,11 @@ class LoopbackDriveAuth(
     override val state: StateFlow<DriveAuthState> = _state.asStateFlow()
 
     override suspend fun restore() {
-        mutex.withLock { runCatching { load() } }
+        try {
+            mutex.withLock { load() }
+        } catch (e: DriveAuthError) {
+            // [state] already says why: not connected, locked or needing a reconnect.
+        }
     }
 
     override suspend fun connect() {

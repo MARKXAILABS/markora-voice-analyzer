@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.DriveInboxState
+import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.drive.LoopbackDriveAuth
 import com.markxailabs.markora.fakes.FakeAuthBrowser
 import com.markxailabs.markora.fakes.InMemorySecretStore
@@ -566,6 +567,45 @@ class AppGraphE2ETest {
             runBlocking { graph.db.driveInboxDao().upsertSeen("pk1", null, null, clock.now) }
             graph.settings.connectDrive()
             eventually("the pending file imported") { runBlocking { graph.db.driveInboxDao().byId("pk1")?.state } == DriveInboxState.IMPORTED.name }
+        } finally {
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            graph.db.close()
+        }
+    }
+
+    /** P3-WR-17: the app starts before the Keychain is unlocked. Once it is, the next wake retries the pending Drive files. */
+    @Test
+    fun driveComesBackWhenTheKeychainUnlocks() {
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val net = FakeNet(FakePlaud(bearer = TOKEN, s3Host = s3.host), s3)
+        val inner = InMemorySecretStore()
+        val keychain = object : SecretStore by inner {
+            @Volatile var locked = false
+            override suspend fun get(key: SecretKey): SecretRead = if (locked) SecretRead.Unavailable else inner.get(key)
+        }
+        fun auth() = LoopbackDriveAuth(
+            FakeAuthBrowser(redirect = "http://127.0.0.1:53682/callback") { net.drive.approve(it) },
+            keychain, HttpClients(net.engine), net.drive.clientId, net.drive.clientSecret, clock,
+        )
+        runBlocking { auth().connect() } // an earlier run of the app
+        keychain.locked = true
+        val drive = auth()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(JvmTestPlatform(net, TOKEN, clock.now, grant = false, driveAuth = drive), net.engine, scope, clock)
+        fun state() = runBlocking { graph.db.driveInboxDao().byId("pk1")?.state }
+        try {
+            eventually("the launch read") { drive.state.value == DriveAuthState.Unavailable }
+            net.drive.addFile("pk1", "Picked.ogg", listOf("anywhere"), bytes, "audio/ogg")
+            runBlocking {
+                graph.db.driveInboxDao().upsertSeen("pk1", null, null, clock.now)
+                graph.wake(WakeReason.TIMER)
+            }
+            assertEquals(DriveInboxState.NEW.name, state(), "control: still locked")
+            keychain.locked = false
+            runBlocking { graph.wake(WakeReason.TIMER) }
+            assertEquals(DriveAuthState.Connected, drive.state.value)
+            assertEquals(DriveInboxState.IMPORTED.name, state())
         } finally {
             runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
             graph.db.close()
