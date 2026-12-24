@@ -57,6 +57,15 @@ internal suspend fun playbackFile(file: File, out: File): File = playbackCopyLoc
 }
 
 /**
+ * Speech that gives way to other audio, and pauses when its headphones disconnect: a private meeting must not go on
+ * aloud on the speaker (P1-WR-10). ExoPlayer leaves the second one off unless told.
+ */
+internal fun ExoPlayer.Builder.forRecordings(): ExoPlayer.Builder = setAudioAttributes(
+    AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
+    /* handleAudioFocus = */ true,
+).setHandleAudioBecomingNoisy(true)
+
+/**
  * The one owner of Android playback (D-20, T-10): an ExoPlayer inside a MediaSessionService, so a fold/unfold
  * (an Activity recreation) never stops audio. The UI never touches this player; [AndroidPlayer] reaches it
  * through a MediaController. The session exposes transport controls only (T-02-09-2).
@@ -69,10 +78,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, playerExtractors()))
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
-                /* handleAudioFocus = */ true,
-            )
+            .forRecordings()
             .build()
         session = MediaSession.Builder(this, player).build()
     }
