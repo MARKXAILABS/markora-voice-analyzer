@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 
 Phase: 02 (Vault and Import) — VERIFYING
 Plan: 24 of 24
-Status: All plans executed; verification human_needed (02-UAT.md waits on the operator); close PR 5 open
-Last activity: 2026-12-28 - Phase re-verified (15/17, human_needed), security re-audit SECURED (103/104), exit gate re-logged
+Status: All plans executed and merged (PR 5, main b862e7d green); verification human_needed (02-UAT.md waits on the operator). Phase 3 context gathered (03-CONTEXT.md)
+Last activity: 2026-12-28 - PR 5 merged on green; Phase 3 discussed (23 decisions, 4 scope points parked for the operator)
 
 Progress: [█░░░░░░░░░] 13%
 
