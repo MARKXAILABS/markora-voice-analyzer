@@ -15,3 +15,13 @@ fun requireMacOs(
     if (required) throw AssertionError("macOS required (REQUIRE_MACOS_AUDIO=1) but os.name is $osName")
     Assume.assumeTrue("macOS-only test", false)
 }
+
+/**
+ * T-19, the same rule for a test that plays on the real line: no output device skips it, but FAILS it under
+ * REQUIRE_MACOS_AUDIO=1. [available] is `AudioSystem.isLineSupported` for the format under test.
+ */
+fun requireAudioOutput(available: Boolean, required: Boolean = System.getenv("REQUIRE_MACOS_AUDIO") == "1") {
+    if (available) return
+    if (required) throw AssertionError("audio output required (REQUIRE_MACOS_AUDIO=1) but this machine has no output device")
+    Assume.assumeTrue("no audio output device on this machine", false)
+}

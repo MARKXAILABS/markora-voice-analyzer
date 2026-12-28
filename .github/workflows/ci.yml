@@ -120,6 +120,14 @@ jobs:
           ffmpeg -hide_banner -encoders | grep libopus
       - name: macOS audio lane (AudioToolbox, Concentus, DesktopPlayer; fails, never skips, T-19)
         run: REQUIRE_MACOS_AUDIO=1 ./gradlew :desktopApp:jvmTest
+      - name: no desktop test was skipped (T-19)
+        run: |
+          results=desktopApp/build/test-results/jvmTest
+          ls "$results"/*.xml > /dev/null # no results at all is a failure, not "nothing skipped"
+          if grep -h -B1 '<skipped' "$results"/*.xml; then
+            echo "::error::the desktop tests above were skipped; this lane must run every one of them"
+            exit 1
+          fi
       - name: packaged app decodes all 8 formats through its own runtime (D-21)
         run: |
           ./gradlew :desktopApp:createDistributable
@@ -131,3 +139,10 @@ jobs:
             "$launcher" --audio-check "fixtures/audio/$f" | tee -a "$out"
           done
           test "$(grep -c ' ok=true$' "$out")" -eq 8
+      - name: upload desktop JVM test results on failure (the log shows only the failing test's name, not its cause)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-macos
+          path: desktopApp/build/test-results/jvmTest/*.xml
+          retention-days: 7
