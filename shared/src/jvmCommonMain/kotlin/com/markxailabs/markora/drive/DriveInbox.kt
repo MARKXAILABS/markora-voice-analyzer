@@ -202,7 +202,7 @@ class DriveInbox(
         if ((f.size ?: 0) > Importer.MAX_FILE_BYTES) return End.Rejected(RefuseReason.TOO_LARGE.name) // no download
         dao.setState(f.id, DriveInboxState.FETCHING.name, null, null, clock.nowMs())
         val outcome = try {
-            client.openMedia(f.id) { input ->
+            client.openMedia(f.id, f.size) { input ->
                 val src = ImportSource({ input }, f.name, f.size, ImportOrigin.Drive(f.id, f.md5Checksum, f.size))
                 importer.import(listOf(src)).outcomes.single()
             }

@@ -101,10 +101,12 @@ class DriveClient(private val http: HttpClients, private val auth: DriveAuth) {
 
     /**
      * `files.get?alt=media` as a stream: [block] reads the body while the response is open (Ktor streams only
-     * inside `execute`), on [Dispatchers.IO]. A non-2xx status throws [DriveError] before [block] runs; a body cut
-     * short throws `IOException` from the stream.
+     * inside `execute`), on [Dispatchers.IO]. A non-2xx status throws [DriveError] before [block] runs. A body that
+     * ends before [expectedSize] (Drive's listed size; the response's Content-Length when that is unknown) throws
+     * `IOException` at the end of the stream: Ktor's adapter reports a dropped connection as a clean end of stream
+     * (02-VERIFICATION gap 1), so the length is the only signal.
      */
-    suspend fun <T> openMedia(id: String, block: suspend (InputStream) -> T): T {
+    suspend fun <T> openMedia(id: String, expectedSize: Long? = null, block: suspend (InputStream) -> T): T {
         val url = "$FILES/${requireDriveId(id)}"
         val token = auth.bearer()
         return client.prepareGet(url) {
@@ -115,7 +117,8 @@ class DriveClient(private val http: HttpClients, private val auth: DriveAuth) {
                 AppLog.event("drive.client", "download" to resp.status.value)
                 throw DriveError(resp.status.value, "download")
             }
-            val result = withContext(Dispatchers.IO) { resp.bodyAsChannel().toInputStream().use { block(it) } }
+            val expected = expectedSize ?: resp.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+            val result = withContext(Dispatchers.IO) { WholeBody(resp.bodyAsChannel().toInputStream(), expected).use { block(it) } }
             AppLog.event("drive.client", "download" to "OK")
             result
         }
@@ -187,4 +190,17 @@ private val DRIVE_ID = Regex("[A-Za-z0-9_-]+")
 fun requireDriveId(id: String): String {
     if (!DRIVE_ID.matches(id)) throw IllegalArgumentException("drive id invalid")
     return id
+}
+
+/** Throws at end of stream when fewer than [expected] bytes arrived; with no expected length it changes nothing. */
+private class WholeBody(input: InputStream, private val expected: Long?) : java.io.FilterInputStream(input) {
+    private var seen = 0L
+
+    private fun count(n: Int): Int {
+        if (n >= 0) seen += n else if (expected != null && seen < expected) throw java.io.IOException("body ended early")
+        return n
+    }
+
+    override fun read(): Int = super.read().also { count(if (it < 0) -1 else 1) }
+    override fun read(b: ByteArray, off: Int, len: Int): Int = count(super.read(b, off, len))
 }
