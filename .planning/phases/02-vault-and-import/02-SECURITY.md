@@ -2,12 +2,12 @@
 phase: "02"
 slug: "vault-and-import"
 audited: "2026-12-28"
-verdict: OPEN_THREATS
-status: open_threats
+verdict: SECURED
+status: verified
 # threats_open = OPEN threats at or above workflow.security_block_on severity (the blocking gate)
 threats_total: 104
-threats_closed: 102
-threats_open: 1
+threats_closed: 103
+threats_open: 0
 threats_open_nonblocking: 1
 asvs_level: 1
 block_on: high
@@ -16,7 +16,8 @@ block_on: high
 # Phase 02 — Security
 
 > Per-phase security contract: threat register, accepted risks, and audit trail.
-> Audited against main `9aeb815` (PR #3). HEAD `8a43746` adds docs only; its code is identical.
+> First audited against main `9aeb815` (PR #3). Re-audited 2026-12-28 at branch head `af8929a` (PR #5, code head `2801080`).
+> The re-audit verdict is for that branch: main keeps the T-02-05-2 gap until PR #5 merges.
 
 ---
 
@@ -67,7 +68,7 @@ Enforced by: (L) run by the auditor on 2026-12-28 · (C) CI on identical code ·
 | T-02-04-4 | I | presigned URL in DB / logs | high | mitigate | DownloadJob.kt:171-174,223-225; JobRunner.kt:118-129 | DownloadJobTest errorPathsLogNoUrl (C); PlaudGetFileTest (L) | CLOSED |
 | T-02-04-5 | R | auth loss during downloads | medium | mitigate | DownloadJob.kt:186 | DownloadJobTest authLost (C) | CLOSED |
 | T-02-05-1 | D | AudioToolboxDecoder | medium | mitigate | DM/player/AudioToolboxDecoder.kt:108-110; DesktopDecodeCheck.kt:28-33; DesktopPlayer.kt:120-121,299-300 | DesktopPlayerPlaybackTest, MalformedOpusTest (C) | CLOSED |
-| T-02-05-2 | R | macOS tests silently skipped | high | mitigate | PARTIAL: MacOnly.kt:12-15 works for tests that only call it. DesktopPlayerPlaybackTest.kt:243,276 skip by `assumeTrue` despite REQUIRE_MACOS_AUDIO=1; no `<skipped` check in .github, scripts or tools | none for those two tests | **OPEN (blocking)** |
+| T-02-05-2 | R | macOS tests silently skipped | high | mitigate | MacOnly.kt:12-15 and :23-27 (`requireAudioOutput` fails under REQUIRE_MACOS_AUDIO=1); DesktopPlayerPlaybackTest.kt:243,276 call it; ci.yml:123-130 fails on any `<skipped` desktop test and on missing result files | DesktopPlayerTest.kt:352-356 (guard test); CI run 52311522038: audio lane and "no desktop test was skipped" both green (C) | CLOSED (re-audit 2026-12-28) |
 | T-02-05-3 | T | supply chain | low | mitigate | desktopApp/build.gradle.kts:135-146; ffmpeg in CI only, ci.yml:66-69,117-120 | licensee (C) | CLOSED |
 | T-02-06-1 | T | path traversal via name | high | mitigate | JC/importer/Importer.kt:115-132,242; VaultStore.kt:88-98,223-224 | ImporterTest hostileNames (C) | CLOSED |
 | T-02-06-2 | D | huge streams, big batches | medium | mitigate | Importer.kt:149-153,226,241,409-410; AudioSniffer.kt:25,37 | ImporterTest (C) | CLOSED |
@@ -158,19 +159,14 @@ Enforced by: (L) run by the auditor on 2026-12-28 · (C) CI on identical code ·
 
 ## Open Threats
 
-### T-02-05-2 — macOS tests can still skip silently (high, blocking)
+### T-02-05-2 — macOS tests could skip silently (high): CLOSED by the re-audit of 2026-12-28
 
-Contract T-19: "macOS audio tests cannot silently skip".
+Found by the first audit: two real-audio tests added on 2026-12-24 skipped through `assumeTrue` even with REQUIRE_MACOS_AUDIO=1, and CI had no `<skipped` check.
 
-- **Holds:** `requireMacOs()` fails off macOS when REQUIRE_MACOS_AUDIO=1, and CI sets it (ci.yml:122).
-- **Does not hold:** commit 2664413 (2026-12-24, after plan 02-05's gate) added `theRealAudioLinePlaysPausesAndEnds` and `theRealAudioLineReportsItsQueue`. Both call `requireMacOs()` and then `assumeTrue("no audio output device on this machine", …)` at DesktopPlayerPlaybackTest.kt:243 and :276. That skips even with the variable set.
-- **Not caught:** the declared `<skipped` check exists only in 02-05-PLAN.md:145, a one-time gate. CI has no such check, and the desktop-macos job uploads no test results.
-- **Not registered:** the commit message says the tests may skip on the hosted runner. No plan, review, contract or WINDOWS row records it.
-- **Did they run in CI?** MEASUREMENT UNAVAILABLE — needs the desktop-macos job's test-result XML.
-
-Impact is test assurance for real Mac audio output. It opens no path to data loss or disclosure. A pure presence check of `requireMacOs()` would pass; the row is open because the control does not cover these two tests.
-
-Fix: make both checks fail when REQUIRE_MACOS_AUDIO=1, and add a `<skipped` check on `desktopApp/build/test-results/jvmTest` after ci.yml:122. If the hosted runner has no output device, record the two tests as an accepted risk and pin the allowed skip count.
+- **Fix:** commit c6fe687. `requireAudioOutput()` (MacOnly.kt:23-27) fails when the variable is set and there is no output device; both tests call it (DesktopPlayerPlaybackTest.kt:243, :276).
+- **Gate:** ci.yml:123-130 fails the desktop-macos job on any skipped desktop test, and when there are no result files. The auditor ran the script on planted files: exit 1 with no results, 0 on clean results, 1 on a skipped test.
+- **Run:** CI run 52311522038 (head `2801080`): the audio lane and the skip check both succeeded, so GitHub's hosted macOS runner has an audio output device and no accepted risk is needed.
+- **Not measured:** per-test results for the two audio tests. CI uploads the result XML only on failure; that they ran is inferred from the executed task, the required variable, zero skips and a green job.
 
 ### T-02-15-5 — Drive sign-in expires every 7 days (medium, non-blocking)
 
@@ -194,7 +190,7 @@ Carried from phase 1, still pending the operator: AR-01 (T-05-03, the $5 Anthrop
 ## Deviations (counted closed)
 
 1. **T-02-10-2:** the `schema_version` check is gone because `list_files` carries no such field. Strict required fields replace it (02-CONTRACTS C-06).
-2. **T-02-19-2:** the main push run was green on attempt 2. Attempt 1 failed `DriveInboxTest.aDownloadThatBreaksMidBodyIsRetried`, observed but not diagnosed in 02-19-SUMMARY.md. Drive's MD5 check still stops bad bytes from being stored.
+2. **T-02-19-2:** the main push run was green on attempt 2. Attempt 1 failed `DriveInboxTest.aDownloadThatBreaksMidBodyIsRetried`, first recorded as observed, not diagnosed. Diagnosed 2026-12-28: a real defect (a cut-off Drive download read as a clean end of file and was refused for good), found by the phase verifier and fixed in commit 1d09654; 02-19-SUMMARY.md is corrected (36d927e). Drive's MD5 and size checks still stop bad bytes from being stored.
 
 ## Unregistered Flags (warnings, not blockers)
 
@@ -206,9 +202,9 @@ The SUMMARY `## Threat Flags` sections report nothing beyond the register; 02-15
 
 1. **T-02-12-4** has no automatic guard. A Gradle check that refuses `connectedDebugAndroidTest` would replace the written rule.
 2. **T-02-23-8:** `FACT PLAUD legacy_rows: none` came from `printf`. 02-12-PLAN.md:166 allows that when no database exists, but the check that none existed was not captured, and the line has no (ATTESTED) mark.
-3. **T-02-18-4:** the attested tray line (sc1-mac.md:215) is missing from the README's ATTESTED list, which claims to be complete.
+3. **T-02-18-4:** resolved 2026-12-28 (commit 2801080): the README's ATTESTED list now names the attested tray line (sc1-mac.md:215).
 4. **Drive guard:** HttpClients.kt:77-90 refuses DELETE and trash, not other POST or PATCH calls. GET-only rests on DriveClient and its tests.
-5. **Leftover branch:** `redproof/no-delete-02` (the planted delete) still exists on the remote; PR #4 is closed.
+5. **Leftover branch:** `redproof/no-delete-02` (the planted delete) still exists on the remote; PR #4 is closed. Still open at the re-audit: deleting it is an operator action.
 
 ---
 
@@ -226,11 +222,46 @@ Not run by the auditor: Android unit tests, UI tests, macOS player tests and dev
 
 ---
 
+## Re-audit (gsd-security-auditor, opus, 2026-12-28, branch head `af8929a`)
+
+Scope: the two open threats, a regression check of every closed threat whose mitigation lives in a file changed since `9aeb815`, and the unregistered flags. Code and CI commits in scope: 1d09654, c6fe687, 45acb82.
+
+- **T-02-05-2:** CLOSED (see above).
+- **T-02-15-5:** OPEN, non-blocking, unchanged. It waits on the operator publishing the Google OAuth app (WINDOWS #30). The compensating control holds: a lapsed grant sets NeedsReconnect and Settings shows it.
+- **Regression:** 27 closed threats live in the 11 changed files; all 27 still hold at HEAD. The new Settings line is built from two integers fed by `COUNT(*)` queries, so it cannot carry a file name, id or path. No log line was added in main code.
+- **Other 75 closed threats:** their files are byte-identical to the audited commit (`git diff --stat 9aeb815..HEAD`, excluding `.planning` and the 11 changed files, is empty).
+- **UF-1:** unchanged (DesktopPlatform.kt:107-121 is byte-identical). No new flag.
+- **Pinned action:** the new upload step uses the same commit as the two existing ones; every `uses:` line is SHA-pinned.
+
+Evidence cells in the register for the three files below still cite line numbers of `9aeb815`. Lines at HEAD, as the re-audit read them:
+
+| File | Lines at HEAD |
+|------|---------------|
+| DriveClient.kt | 63, 80, 112, 132; short-body check 196-206 |
+| DriveInbox.kt | 105, 194, 218; 146-148, 164-176; 230-242 |
+| SettingsController.kt | 139-152; 181-195 |
+
+Run live by the re-audit, read-only: the no-delete scan (ok, 11 allowed hits, 0 pending), the privacy scan (0 hits, 498 revisions), the schema freeze check (ok, 1 frozen file) and its self-test. No Gradle test was run locally; test claims rest on CI run 52311522038.
+
+### Residuals (not blocking)
+
+- **R-A, uncapped retry (from 1d09654):** a Drive file that always arrives shorter than its listed size is downloaded again on every wake. Before the fix it was refused for good after the second try. Settings shows it as waiting to retry.
+- **R-B, no enforced merge gate:** GitHub reports main as not protected and lists no rulesets, so a red desktop-macos job blocks a merge only by convention.
+
+### Could not verify
+
+- Per-test results of the two audio tests: MEASUREMENT UNAVAILABLE — needs the result XML, which CI uploads only on failure.
+- The Google consent-screen state: read from WINDOWS #30, not from Google's console.
+- The short-download fix against Google's servers or on a device: tests against fakes only, green in CI.
+
+---
+
 ## Security Audit Trail
 
 | Audit Date | Threats Total | Closed | Open | Run By |
 |------------|---------------|--------|------|--------|
 | 2026-12-28 | 104 | 102 | 2 (1 high blocking, 1 medium non-blocking) | gsd-security-auditor (opus) |
+| 2026-12-28 (re-audit, PR #5 branch) | 104 | 103 | 1 (medium, non-blocking) | gsd-security-auditor (opus) |
 
 ---
 
@@ -238,7 +269,7 @@ Not run by the auditor: Android unit tests, UI tests, macOS player tests and dev
 
 - [x] All threats have a disposition (mitigate / accept / transfer)
 - [x] Accepted risks documented in Accepted Risks Log
-- [ ] `threats_open: 0` confirmed (T-02-05-2 open)
-- [ ] `status: verified` set in frontmatter
+- [x] `threats_open: 0` confirmed (no threat open at or above high; T-02-15-5, medium, stays open and waits on the operator)
+- [x] `status: verified` set in frontmatter
 
-**Approval:** pending. Fix or accept T-02-05-2, then re-run /gsd-secure-phase.
+**Approval:** verified 2026-12-28 for the PR #5 branch. It holds for main once PR #5 is merged.
