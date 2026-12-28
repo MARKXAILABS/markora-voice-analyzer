@@ -2,7 +2,7 @@ VERDICT: GO — SC-1..SC-5 proven
 
 # Phase 2 evidence roll-up (C-01)
 
-Each verdict below summarises line 1 of its raw files; a verdict is never evidence. The gates in `02-18-PLAN.md` parse the tool-captured blocks through `tools/evidence-block.sh`. 02-18 Task 3 sets every row to GO only when every raw file reads GO; until then a row stays PENDING and says what is still open. No device or CI result is claimed here before it has happened.
+Each verdict below summarises line 1 of its raw files; a verdict is never evidence. The gates in `02-18-PLAN.md` parse the tool-captured blocks through `tools/evidence-block.sh`. 02-18 Task 3 set every row to GO on 2026-12-28, after every raw file read GO. No device or CI result was claimed here before it had happened.
 
 | SC | Evidence | Verdict |
 |---|---|---|
