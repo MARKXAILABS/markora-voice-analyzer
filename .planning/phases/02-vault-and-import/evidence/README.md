@@ -20,3 +20,4 @@ Every line in `raw/*.md` that only a person or the agent's eyes observed, verbat
 - FACT O-2 app_total: 21 (ATTESTED)
 - RENDER fold reviewed=6 clipped=0 truncated=0 (ATTESTED)
 - audio continued across fold and unfold (ATTESTED)
+- TRAY visible dark (ATTESTED, operator 2026-12-07); light appearance set but menu bar stayed dark (black wallpaper) — template image, light render UNOBSERVED (WINDOWS #46)
