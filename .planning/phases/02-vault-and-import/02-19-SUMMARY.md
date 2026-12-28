@@ -35,17 +35,18 @@ exit 1 (`FREEZE-PROOF exit=1`). The plan's gate exits 0.
 ## Deviations
 
 1. The push run on the merge commit was green on its second attempt. Attempt 1 failed one test,
-   `DriveInboxTest.aDownloadThatBreaksMidBodyIsRetried` (expected needs-attention, got rejected). `raw/ci-run.md`
-   holds both records; the gate reads the last one.
+   `DriveInboxTest.aDownloadThatBreaksMidBodyIsRetried` (expected needs-attention, got rejected): a real defect that the
+   green second attempt hid, see below. `raw/ci-run.md` holds both records; the gate reads the last one.
 2. One recording attempt of the main run failed on a network error to api.github.com and was repeated.
 
-## Observed, not diagnosed
+## Observed, then diagnosed (corrected 2026-12-28)
 
-`aDownloadThatBreaksMidBodyIsRetried` is timing-dependent on the Linux runner: the fake's broken connection
-(`brokenBody` in `FakeS3.kt`, through Ktor's mock engine) reached the importer as a clean end of stream with 0 bytes
-(`import outcome=Refused reason=EMPTY bytes=0` in the CI report), not as an `IOException`. It passed 12 of 12 local
-runs and on the PR head. The production engine (OkHttp) throws on a truncated body, so this points at the test double;
-the exact race was not reproduced and no fix was guessed. If it fails again it gets a reproduction first.
+The first push run on main failed `DriveInboxTest.aDownloadThatBreaksMidBodyIsRetried` because of a real defect, not a
+flaky test. Ktor's `toInputStream()` reports a dropped connection as a clean end of stream, so a Drive download that was
+cut off reached the importer as a short or empty file (`import outcome=Refused reason=EMPTY bytes=0` in the CI report)
+and was refused for good instead of being retried. An earlier version of this section blamed the test double; that was
+wrong. The phase verifier found the cause (02-VERIFICATION.md, gap 1) and commit 1d09654 fixes it: a body shorter than
+Drive's listed size is now a network failure and is retried.
 
 ## Next
 
