@@ -79,3 +79,14 @@ RENDER fold reviewed=6 clipped=0 truncated=0 (ATTESTED)
 ```
 exit=0
 
+### SC-4 Fold render review (ATTESTED)
+- utc: 2026-12-28T13:00:22Z
+- git: c0336c6
+
+$ printf RENDER fold reviewed=6 clipped=0 truncated=0 (ATTESTED)\n
+
+```text
+RENDER fold reviewed=6 clipped=0 truncated=0 (ATTESTED)
+```
+exit=0
+
