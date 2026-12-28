@@ -1,5 +1,6 @@
 package com.markxailabs.markora.desktop.player
 
+import com.markxailabs.markora.desktop.requireAudioOutput
 import com.markxailabs.markora.desktop.requireMacOs
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
@@ -7,7 +8,6 @@ import com.markxailabs.markora.player.PlayerStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assume.assumeTrue
 import java.nio.file.Paths
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -240,7 +240,7 @@ class DesktopPlayerPlaybackTest {
         requireMacOs()
         val rate = 48_000
         val info = DataLine.Info(SourceDataLine::class.java, AudioFormat(rate.toFloat(), 16, 1, true, false))
-        assumeTrue("no audio output device on this machine", AudioSystem.isLineSupported(info))
+        requireAudioOutput(AudioSystem.isLineSupported(info))
         val silence = object : PcmDecoder {
             private var at = 0L
             override val sampleRate = rate
@@ -273,8 +273,7 @@ class DesktopPlayerPlaybackTest {
     @Test
     fun theRealAudioLineReportsItsQueue() {
         requireMacOs()
-        assumeTrue(
-            "no audio output device on this machine",
+        requireAudioOutput(
             AudioSystem.isLineSupported(DataLine.Info(SourceDataLine::class.java, AudioFormat(48_000f, 16, 2, true, false))),
         )
         SourceDataLineOutput().use { o ->

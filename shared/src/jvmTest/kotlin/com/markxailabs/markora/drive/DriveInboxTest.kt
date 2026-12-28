@@ -440,14 +440,32 @@ class DriveInboxTest {
         assertNextWakeImports("pk1", "cbr.mp3")
     }
 
-    /** A body that ends early with no error looks like a file of the wrong size: refused, but tried again. */
+    /**
+     * A body that ends early with no error is a broken download, not a verdict on the file: a dropped connection
+     * reads as a clean end of stream through Ktor's stream adapter (02-VERIFICATION gap 1). It is never refused,
+     * whatever the half file looks like to the decoder, and it is tried again until it arrives whole.
+     */
     @Test
     fun aDownloadThatEndsEarlyIsRetried() = world {
         pick("pk1", "cbr.mp3")
         drive.mediaCutAt = fixture("cbr.mp3").size / 2
-        assertEquals(InboxRunResult(0, 1, 0, 0), inbox.importPicked(auth))
-        assertEquals("SIZE_MISMATCH", dao.byId("pk1")?.reason)
+        assertEquals(InboxRunResult(0, 0, 1, 0), inbox.importPicked(auth))
+        assertEquals(DriveInboxState.NEEDS_ATTENTION.name to DriveInbox.NETWORK, dao.byId("pk1")!!.let { it.state to it.reason })
         assertEquals(0, recordings(), "half a file is never a recording")
+        assertNothingLeftBehind()
+        assertNextWakeImports("pk1", "cbr.mp3")
+    }
+
+    /** The same with nothing received at all, twice in a row: still a broken download, never a final refusal. */
+    @Test
+    fun aDownloadThatEndsAtZeroBytesTwiceIsStillRetried() = world {
+        pick("pk1", "cbr.mp3")
+        repeat(2) {
+            drive.mediaCutAt = 0
+            inbox.retryPending()
+            if (it == 0) inbox.importPicked(auth)
+            assertEquals(DriveInboxState.NEEDS_ATTENTION.name to DriveInbox.NETWORK, dao.byId("pk1")!!.let { r -> r.state to r.reason })
+        }
         assertNextWakeImports("pk1", "cbr.mp3")
     }
 

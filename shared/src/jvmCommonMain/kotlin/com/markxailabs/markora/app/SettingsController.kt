@@ -100,7 +100,10 @@ class SettingsController(
         },
         driveRow,
         watched,
-    ) { s, drive, folder -> s.copy(drive = drive, watchedFolder = folder) }.stateIn(
+        driveInbox?.counts ?: flowOf(null),
+    ) { s, drive, folder, files ->
+        s.copy(drive = drive, watchedFolder = folder, driveRefused = files?.rejected ?: 0, driveWaiting = files?.needsAttention ?: 0)
+    }.stateIn(
         scope,
         SharingStarted.Eagerly,
         SettingsUiState(

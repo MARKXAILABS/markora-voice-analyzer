@@ -398,3 +398,7 @@ EXIT_GATE_CLEAN = true
 Exit gate — CLEAN — 2026-12-08 — re-hash after the 02-12 grouped-Ogg contract amendment (C-11: a grouped Ogg is checked and played as its Opus stream; C-15: `plaud-shape.ogg` is the tenth positive; WINDOWS #52) — no plan text changed — lint OK (hard 0, 83,227 of 1,048,576 B live, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0) · step0 PASS 2 / FAIL 7 (the same seven as 2026-12-07: the `MainApplication` rename and operator evidence not yet captured) / SKIPPED 0 / SKIPPED-EXECUTED 54; false-green candidate 1 (02-18 L89, unchanged) · consumers 0 precise, 0 uncovered (--tests '.:**/*Test.kt' --tests '.:**/test_*.py')
 plans_sha256 = c9cd009d6a7c4692372e85726ee0387b2c27c881da0ebdde24562cf598adb07d
 EXIT_GATE_CLEAN = true
+
+Exit gate — CLEAN — 2026-12-28 — re-hash after the 02-18 contract amendment of 2026-12-24 (commit c0336c6; Android SecretStore line: a wrong GCM tag, a malformed entry or a missing Keystore key reads `Corrupt`, any other Keystore failure is tried once more and then reads `Unavailable`; review P1-WR-11) — no plan text changed; 24 of 24 plans executed, 0 live — lint OK (hard 0, 0 of 1,048,576 B live, DUP-CONTRACT 0, PIPE-SWALLOW 0, NO-GATE 0; executed plans, never gated: MISSING-ARTIFACT 3 for `tools/plaud-probe/probe.py` retired by 02-16, UNSTABLE-CITE 1) · step0 PASS 0 / FAIL 0 / SKIPPED 0 / SKIPPED-EXECUTED 63 · consumers 0 precise, 0 uncovered (--tests '.:**/*Test.kt' --tests '.:**/test_*.py')
+plans_sha256 = b9809addc8e29d10a1266455b6319d847701c8f5df4648f8c2e901075cd3a7ca
+EXIT_GATE_CLEAN = true

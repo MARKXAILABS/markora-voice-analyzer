@@ -1,5 +1,6 @@
 package com.markxailabs.markora.desktop.player
 
+import com.markxailabs.markora.desktop.requireAudioOutput
 import com.markxailabs.markora.desktop.requireMacOs
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerStatus
@@ -345,5 +346,12 @@ class DesktopPlayerTest {
         assertFailsWith<AssertionError> { requireMacOs(osName = "Linux", required = true) }
         assertFailsWith<AssumptionViolatedException> { requireMacOs(osName = "Linux", required = false) }
         requireMacOs(osName = "Mac OS X", required = true) // returns
+    }
+
+    @Test
+    fun audioOutputGuardFailsUnderRequireAndSkipsOtherwise() {
+        assertFailsWith<AssertionError> { requireAudioOutput(available = false, required = true) }
+        assertFailsWith<AssumptionViolatedException> { requireAudioOutput(available = false, required = false) }
+        requireAudioOutput(available = true, required = true) // returns
     }
 }

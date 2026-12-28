@@ -406,4 +406,29 @@ class SettingsUiTest {
         onNode(hasText("Import from Drive") and inDrive).assertDoesNotExist()
         onNode(hasText(readOnly) and inDrive).assertExists()
     }
+
+    /** 02-VERIFICATION gap 2: a Drive or watched-folder file that did not come in is said in words, as counts only. */
+    @Test
+    fun driveFilesNotImportedAreShown() = runComposeUiTest {
+        var ui by mutableStateOf(
+            state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS)).copy(drive = DriveRowState.CONNECTED, driveRefused = 2, driveWaiting = 1),
+        )
+        setContent { AppTheme(darkTheme = false) { SettingsScreen(ui, SettingsActions()) } }
+        fun shows(line: String) {
+            waitForIdle()
+            onNode(hasText(line) and inDrive).assertExists()
+        }
+        shows("2 files couldn't be imported · 1 waiting to retry")
+        ui = ui.copy(driveRefused = 1, driveWaiting = 0)
+        shows("1 file couldn't be imported")
+        ui = ui.copy(driveRefused = 0, driveWaiting = 1)
+        shows("1 file waiting to retry")
+        ui = ui.copy(driveWaiting = 3)
+        shows("3 files waiting to retry")
+
+        ui = ui.copy(driveWaiting = 0)
+        waitForIdle()
+        onNode(hasText("couldn't be imported", substring = true) and inDrive).assertDoesNotExist()
+        onNode(hasText("waiting to retry", substring = true) and inDrive).assertDoesNotExist()
+    }
 }

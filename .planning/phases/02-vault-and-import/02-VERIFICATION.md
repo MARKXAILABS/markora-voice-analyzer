@@ -1,393 +1,229 @@
 ---
 phase: 02-vault-and-import
-verified: 2026-12-05T21:21:31Z
-verified_head: 8d80dea
-status: gaps_found
-score: 6/15 truths verified (6 present but waiting on operator device/account evidence, 3 failed)
-nyquist_compliant: false
-nyquist_note: "02-VALIDATION.md frontmatter reads status: draft, nyquist_compliant: false, wave_0_complete: false. 02-18 Task 3 is the step that sets it to true, and it has not run. The phase is NOT Nyquist-compliant."
-covered_files:
-  - .github/workflows/ci.yml
-  - .planning/REQUIREMENTS.md
-  - .planning/phases/02-vault-and-import/02-01-PLAN.md
-  - .planning/phases/02-vault-and-import/02-01-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-02-PLAN.md
-  - .planning/phases/02-vault-and-import/02-02-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-03-PLAN.md
-  - .planning/phases/02-vault-and-import/02-03-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-04-PLAN.md
-  - .planning/phases/02-vault-and-import/02-04-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-05-PLAN.md
-  - .planning/phases/02-vault-and-import/02-05-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-06-PLAN.md
-  - .planning/phases/02-vault-and-import/02-06-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-07-PLAN.md
-  - .planning/phases/02-vault-and-import/02-07-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-08-PLAN.md
-  - .planning/phases/02-vault-and-import/02-08-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-09-PLAN.md
-  - .planning/phases/02-vault-and-import/02-09-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-10-PLAN.md
-  - .planning/phases/02-vault-and-import/02-10-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-11-PARTIAL.md
-  - .planning/phases/02-vault-and-import/02-11-PLAN.md
-  - .planning/phases/02-vault-and-import/02-12-PARTIAL.md
-  - .planning/phases/02-vault-and-import/02-12-PLAN.md
-  - .planning/phases/02-vault-and-import/02-13-PLAN.md
-  - .planning/phases/02-vault-and-import/02-13-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-14-PLAN.md
-  - .planning/phases/02-vault-and-import/02-14-SUMMARY.md
-  - .planning/phases/02-vault-and-import/02-15-PARTIAL.md
-  - .planning/phases/02-vault-and-import/02-15-PLAN.md
-  - .planning/phases/02-vault-and-import/02-16-PARTIAL.md
-  - .planning/phases/02-vault-and-import/02-16-PLAN.md
-  - .planning/phases/02-vault-and-import/02-17-PARTIAL.md
-  - .planning/phases/02-vault-and-import/02-17-PLAN.md
-  - .planning/phases/02-vault-and-import/02-18-PARTIAL.md
-  - .planning/phases/02-vault-and-import/02-18-PLAN.md
-  - .planning/phases/02-vault-and-import/02-19-PLAN.md
-  - .planning/phases/02-vault-and-import/02-20-PLAN.md
-  - .planning/phases/02-vault-and-import/02-20-SUMMARY.md
-  - androidApp/build.gradle.kts
-  - androidApp/src/main/AndroidManifest.xml
-  - androidApp/src/main/kotlin/com/markxailabs/markora/AndroidAlertNotifier.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/AndroidPlatform.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/ImportCopier.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/MainActivity.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/MainApplication.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/auth/CustomTabsAuthBrowser.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/drive/AndroidDriveAuth.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/importer/AndroidDecodeCheck.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/importer/AndroidImport.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/player/AndroidPlayer.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/player/PlaybackService.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/secrets/KeystoreSecretStore.kt
-  - androidApp/src/main/kotlin/com/markxailabs/markora/work/WakeWorker.kt
-  - androidApp/src/main/res/xml/data_extraction_rules.xml
-  - build.gradle.kts
-  - desktopApp/build.gradle.kts
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DesktopPlatform.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DropImport.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/KeychainSecretStore.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/LoopbackAuthBrowser.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/MacChrome.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/Main.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/AudioCheck.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/AudioToolboxDecoder.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/DesktopDecodeCheck.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/DesktopPlayer.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/OpusDecoder.kt
-  - desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/PcmDecoder.kt
-  - scripts/no-delete-allowlist.txt
-  - scripts/no-delete-scan.sh
-  - scripts/schema-freeze-check.sh
-  - scripts/test_no_delete_scan.py
-  - shared/build.gradle.kts
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/App.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ConsentScreen.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/app/Alerts.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/app/Routes.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/auth/AuthBrowser.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/core/Clock.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/AudioBlobDao.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/DriveInboxDao.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/Entities.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/FolderDao.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/JobDao.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/RecordingDao.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/SourceAccountDao.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/SyncStateDao.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/db/VaultDatabase.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/drive/DriveAuth.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/importer/AudioDecodeCheck.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/library/LibraryQuery.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudAuth.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudConstants.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudSource.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/player/Player.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/secrets/SecretStore.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/settings/ProviderKeys.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/AppTheme.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/Glyphs.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/VaultStateBadge.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/CalendarMonth.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/FilterSheet.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/FolderPane.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/RecordingRow.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/Timeline.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/player/PlayerBar.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt
-  - shared/src/commonMain/kotlin/com/markxailabs/markora/vault/VaultState.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/AppGraph.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LocalPrefs.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/PlatformServices.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/audio/OggOpusReader.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/AppLog.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/Hlc.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/Ids.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/SystemClock.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/db/VaultDbFactory.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveClient.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveInbox.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/LoopbackDriveAuth.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/AudioSniffer.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/jobs/JobRunner.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/library/LibraryEngine.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/net/HttpClients.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudOAuth.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudTokenManager.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncGuards.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/DownloadJob.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultFs.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultStore.kt
-  - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultVerify.kt
-covered_digest: "v1:sha256:5581cd71886c0f6b90a6d42b0b23baf0feb7d32ab58d4b32aeb692d7c0c0cc07"
-behavior_unverified: 6
+verified: 2026-12-28T14:20:00Z
+verified_head: af8929a
+status: human_needed
+score: 15/17 must-haves verified
+covered_files: [".github/workflows/ci.yml", ".planning/REQUIREMENTS.md", ".planning/phases/02-vault-and-import/02-01-PLAN.md", ".planning/phases/02-vault-and-import/02-01-SUMMARY.md", ".planning/phases/02-vault-and-import/02-02-PLAN.md", ".planning/phases/02-vault-and-import/02-02-SUMMARY.md", ".planning/phases/02-vault-and-import/02-03-PLAN.md", ".planning/phases/02-vault-and-import/02-03-SUMMARY.md", ".planning/phases/02-vault-and-import/02-04-PLAN.md", ".planning/phases/02-vault-and-import/02-04-SUMMARY.md", ".planning/phases/02-vault-and-import/02-05-PLAN.md", ".planning/phases/02-vault-and-import/02-05-SUMMARY.md", ".planning/phases/02-vault-and-import/02-06-PLAN.md", ".planning/phases/02-vault-and-import/02-06-SUMMARY.md", ".planning/phases/02-vault-and-import/02-07-PLAN.md", ".planning/phases/02-vault-and-import/02-07-SUMMARY.md", ".planning/phases/02-vault-and-import/02-08-PLAN.md", ".planning/phases/02-vault-and-import/02-08-SUMMARY.md", ".planning/phases/02-vault-and-import/02-09-PLAN.md", ".planning/phases/02-vault-and-import/02-09-SUMMARY.md", ".planning/phases/02-vault-and-import/02-10-PLAN.md", ".planning/phases/02-vault-and-import/02-10-SUMMARY.md", ".planning/phases/02-vault-and-import/02-11-PLAN.md", ".planning/phases/02-vault-and-import/02-11-SUMMARY.md", ".planning/phases/02-vault-and-import/02-12-PLAN.md", ".planning/phases/02-vault-and-import/02-12-SUMMARY.md", ".planning/phases/02-vault-and-import/02-13-PLAN.md", ".planning/phases/02-vault-and-import/02-13-SUMMARY.md", ".planning/phases/02-vault-and-import/02-14-PLAN.md", ".planning/phases/02-vault-and-import/02-14-SUMMARY.md", ".planning/phases/02-vault-and-import/02-15-PLAN.md", ".planning/phases/02-vault-and-import/02-15-SUMMARY.md", ".planning/phases/02-vault-and-import/02-16-PLAN.md", ".planning/phases/02-vault-and-import/02-16-SUMMARY.md", ".planning/phases/02-vault-and-import/02-17-PLAN.md", ".planning/phases/02-vault-and-import/02-17-SUMMARY.md", ".planning/phases/02-vault-and-import/02-18-PLAN.md", ".planning/phases/02-vault-and-import/02-18-SUMMARY.md", ".planning/phases/02-vault-and-import/02-19-PLAN.md", ".planning/phases/02-vault-and-import/02-19-SUMMARY.md", ".planning/phases/02-vault-and-import/02-20-PLAN.md", ".planning/phases/02-vault-and-import/02-20-SUMMARY.md", ".planning/phases/02-vault-and-import/02-21-PLAN.md", ".planning/phases/02-vault-and-import/02-21-SUMMARY.md", ".planning/phases/02-vault-and-import/02-22-PLAN.md", ".planning/phases/02-vault-and-import/02-22-SUMMARY.md", ".planning/phases/02-vault-and-import/02-23-PLAN.md", ".planning/phases/02-vault-and-import/02-23-SUMMARY.md", ".planning/phases/02-vault-and-import/02-24-PLAN.md", ".planning/phases/02-vault-and-import/02-24-SUMMARY.md", "androidApp/src/main/AndroidManifest.xml", "androidApp/src/main/kotlin/com/markxailabs/markora/AndroidAlertNotifier.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/AndroidPlatform.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/ImportCopier.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/MainActivity.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/MainApplication.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/WindowFactPairing.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/auth/CustomTabsAuthBrowser.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/drive/AndroidDriveAuth.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/importer/AndroidDecodeCheck.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/importer/AndroidImport.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/player/AndroidPlayer.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/player/PlaybackService.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/secrets/KeystoreSecretStore.kt", "androidApp/src/main/kotlin/com/markxailabs/markora/work/WakeWorker.kt", "androidApp/src/main/res/xml/data_extraction_rules.xml", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/ConsentMarker.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DesktopPlatform.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/DropImport.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/KeychainSecretStore.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/LoopbackAuthBrowser.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/MacChrome.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/Main.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/AudioCheck.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/AudioToolboxDecoder.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/DesktopDecodeCheck.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/DesktopPlayer.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/OpusDecoder.kt", "desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/player/PcmDecoder.kt", "desktopApp/src/jvmTest/kotlin/com/markxailabs/markora/desktop/MacOnly.kt", "desktopApp/src/jvmTest/kotlin/com/markxailabs/markora/desktop/player/DesktopPlayerPlaybackTest.kt", "desktopApp/src/jvmTest/kotlin/com/markxailabs/markora/desktop/player/DesktopPlayerTest.kt", "scripts/no-delete-allowlist.txt", "scripts/no-delete-scan.sh", "scripts/schema-freeze-check.sh", "shared/schemas/com.markxailabs.markora.db.VaultDatabase/1.json", "shared/src/commonMain/kotlin/com/markxailabs/markora/App.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ConsentScreen.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/app/Alerts.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/app/Routes.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/auth/AuthBrowser.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/core/Clock.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/AudioBlobDao.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/DriveInboxDao.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/Entities.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/FolderDao.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/JobDao.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/RecordingDao.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/SourceAccountDao.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/SyncStateDao.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/db/VaultDatabase.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/drive/DriveAuth.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/importer/AudioDecodeCheck.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/library/LibraryQuery.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudAuth.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudConstants.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/plaud/PlaudSource.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/player/Player.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/secrets/SecretStore.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/settings/ProviderKeys.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/AppTheme.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/Glyphs.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/VaultStateBadge.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/AlertBanners.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/alerts/SyncStrip.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/CalendarMonth.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/FilterSheet.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/FolderPane.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/LibraryScreen.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/RecordingRow.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/Timeline.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/player/PlayerBar.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/settings/SettingsScreen.kt", "shared/src/commonMain/kotlin/com/markxailabs/markora/vault/VaultState.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/AppGraph.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LocalPrefs.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/PlatformServices.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/SettingsController.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/audio/OggDemux.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/audio/OggOpusReader.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/AppLog.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/Hlc.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/Ids.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/core/SystemClock.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/db/VaultDbFactory.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveClient.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveInbox.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/LoopbackDriveAuth.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/AudioSniffer.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/importer/Importer.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/jobs/JobRunner.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/library/LibraryEngine.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/net/HttpClients.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudMcpClient.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudOAuth.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/plaud/PlaudTokenManager.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/settings/KeyTestClient.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncEngine.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncGuards.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/DownloadJob.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultFs.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultStore.kt", "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/vault/VaultVerify.kt", "shared/src/jvmTest/kotlin/com/markxailabs/markora/app/SettingsControllerTest.kt", "shared/src/jvmTest/kotlin/com/markxailabs/markora/drive/DriveInboxTest.kt", "shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/SettingsUiTest.kt"]
+covered_digest: "v1:sha256:2a767be579375ff374f34b49bfadf5296b52b036db413fb864f288e4e411cc97"
+behavior_unverified: 1
 overrides_applied: 0
-re_verification: null
-gaps:
-  - truth: "The full CI lane is green on the branch HEAD (project rule: CI is the only verdict)"
-    status: failed
-    reason: "CI run 47570060991 on HEAD 8d80dea finished conclusion=failure. Job build: RenderBackstopTest.e6MixedScriptHeading failed on ubuntu with '400: heading: the last line box is clipped' (RenderBackstopTest.kt:167, roomyLines -> didOverflowHeight); 319 tests, 1 failed. secrets and desktop-macos passed. This was the first CI run on a head containing 2c94e27 (the 02-18 render backstop). The last green run, 47568064987 on abf240b, did not contain it. On macOS the same test passes (local --rerun: shared 319/0 failures)."
-    artifacts:
-      - path: "shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/RenderBackstopTest.kt"
-        issue: "e6 calls roomyLines(), which asserts !didOverflowHeight even when the heading's last line is a designed ellipsis. On Linux fonts the 400 dp heading reaches the line cap. Either the heading really clips with a taller Devanagari fallback font (Android ships Noto Sans Devanagari too, so this may predict a Fold defect) or the check is wrong for the ellipsized case. Not yet diagnosed."
-      - path: "shared/src/commonMain/kotlin/com/markxailabs/markora/ui/detail/RecordingDetail.kt"
-        issue: "The heading (DETAIL_TITLE_TAG) is the composable under test. If the cause is the source, the fix goes here."
-    missing:
-      - "Diagnose with the CI test-results artifact and a Linux-font repro. Fix the source if the heading clips. If the check is wrong, correct it in its own commit with a reason; never relax it just to get green"
-      - "A green full lane on the new HEAD. Window #29 (renders as a declared jvmTest output) also needs that green run before it can close"
-  - truth: "A sync that returns zero recordings for an account that has recordings raises a visible alert (SC-1 sentence 2 / SYNC-05), including the very first sync"
-    status: partial
-    reason: "SyncGuards.evaluate(knownIds = {}, seenIds = {}, firstSync = true, remoteCount = N>0) returns EmptyUnconfirmed regardless of remoteCount (SyncGuards.kt lines 36-41). SyncEngine stores EMPTY_UNCONFIRMED. LibraryController.empty then shows LibraryEmpty.PLAUD_EMPTY ('No recordings in your Plaud account') and raises no banner, even when Plaud's own totalCount says the account has N recordings. It corrects itself only on the next sync: maxRemoteCount is now N, so firstSync is false and Apply(mismatch=true) raises MISMATCH. On first connect the app therefore reports 'empty' for up to one 30-minute interval. The known>0 case IS covered (SyncGuardTest.zeroListChangesNothing)."
-    artifacts:
-      - path: "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/sync/SyncGuards.kt"
-        issue: "firstSync branch ignores remoteCount"
-      - path: "shared/src/jvmTest/kotlin/com/markxailabs/markora/sync/SyncGuardTest.kt"
-        issue: "emptyFirstSync covers only reportedTotal = none/0; there is no case for an empty first list with a positive reported total"
-    missing:
-      - "Treat an empty first list with remoteCount > 0 as an alert (ZERO_ALERT or MISMATCH): a RED test first, then the source fix. D-06 says 'Plaud has never listed anything'; a positive totalCount means Plaud did report recordings. Operator or council confirmation that this reading of D-06 is right"
-  - truth: "User can import through the Google Drive inbox folder (SC-2 / SYNC-04, third entry point)"
-    status: failed
-    reason: "No user-reachable Drive inbox path exists in the codebase. DriveInbox.importFiles has no caller in any main source set (grep: only AppGraph constructs it; AppGraph.wake does not scan it; there is no Settings inbox line and no 'Import from Drive' act). This is the planned 02-17 Task 2, which waits on the 02-15 Task 3 operator spike (DRIVE-BUILD line). NOT new work: the plan exists and is blocked on operator evidence. Listed so it is never counted as done."
-    artifacts:
-      - path: "shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/drive/DriveInbox.kt"
-        issue: "Built and tested (DriveInboxTest 9/9), but orphaned: no trigger"
-    missing:
-      - "Operator: 02-15 Task 3 (Google Cloud setup with drive.file only, In production, Desktop + Android clients; then the scripts/gw :desktopApp:driveSpike run)"
-      - "Claude: 02-17 Task 2, building the variant the DRIVE-BUILD line names, test-first"
+re_verification:
+  previous_status: gaps_found
+  previous_score: 13/16
+  previous_verified_at_commit: 9aeb815
+  verified_at_commit: af8929a
+  gaps_closed:
+    - "An interrupted Drive download can lose the file for good: a body shorter than Drive's listed size is now a network failure and is retried (1d09654)"
+    - "A Drive or watched-folder file that is not imported is made visible: the Settings Drive row shows refused and waiting counts (45acb82)"
+  gaps_remaining: []
+  regressions: []
 behavior_unverified_items:
-  - truth: "SC-1a: after connecting the real Plaud account once, new recordings arrive on the Mac with no manual file handling"
-    test: "02-11 Task 3 operator steps (02-11-PARTIAL.md): packaged app, Connect Plaud, first sync, one row Safe, quit while Downloading, relaunch, Range resume, 1.5x play, tray light/dark, 30-min timer or Sync Now"
-    expected: "raw/sc1-mac.md holds an 'SC-1 FACT lines Mac' block with FACT O-2 list_total; sc5-secrets-mac.md shows the Keychain item exists and zero secret shapes in log/app dir; the Task 3 <verify> gate exits 0"
-    why_human: "real Plaud account and packaged app; no CI credentials"
-  - truth: "SC-1a (Android): the same on the Fold, through Custom Tabs + Keystore + WakeWorker"
-    test: "02-12 Task 3 steps A then B (02-12-PARTIAL.md): device suites via am instrument (never connectedDebugAndroidTest), then connect, sync, Safe, 1.5x play through fold/unfold"
-    expected: "device suites green (KeystoreSecretStoreTest, WakeScheduleTest, PlaybackServiceTest, AndroidDecodeCheckTest); 'SC-1 FACT lines Fold' block; media session PLAYING count; FACT WINDOW cover/inner; SC-5 Fold blocks; Task 3 gate exits 0"
-    why_human: "needs the physical Fold and the real account; none of this code has ever executed on a device"
-  - truth: "SC-1b: the app's recording count matches the Plaud app on both devices in one session, any gap explained"
-    test: "02-16 Task 2 (after 02-11 and 02-12): Sync now on both, compare with the Plaud app item by item, report categories only. Then Claude runs 02-16 Task 1 (retire tools/plaud-probe and its ci.yml step)"
-    expected: "VERDICT: GO in sc1-mac.md and sc1-fold.md with equal list_total on both devices and the gap category recorded"
-    why_human: "only the operator can read the Plaud app's own count"
-  - truth: "SC-2 Android: share-sheet (single and SEND_MULTIPLE) and SAF imports of all five formats land and play on the Fold"
-    test: "02-18 Task 2 step 1 (Fold leg)"
-    expected: "SC-2 import counts Fold and play facts captured, Task 2 gate exits 0"
-    why_human: "share sheet, SAF providers and Media3 playback run only on the device"
-  - truth: "SC-2 Mac: drag-drop and Cmd+O imports of all five formats land and play in the packaged app"
-    test: "02-18 Task 2 step 1 (Mac leg)"
-    expected: "SC-2 import counts Mac and play facts captured"
-    why_human: "real window drag-and-drop and the packaged runtime"
-  - truth: "SC-5 Android: keys and Plaud tokens live only in the Android Keystore-wrapped store, never in the DB, logs or a backup, on the real device"
-    test: "02-12 Task 3 round B secret captures + 02-18 Task 2 step 4 roll-up"
-    expected: "secret-shape count 0 over log and the pulled app data (vault audio excluded); keystore file present in no_backup"
-    why_human: "Keystore behaviour and the on-device data tree exist only on the Fold"
+  - truth: "SC-5 / SET-01: the user enters a key for each provider and tests it with one tap"
+    test: "On the Mac and on the Fold: add a real Deepgram key and a real Anthropic key, tap Test key, restart the app, tap Test key again; then enter a wrong key once"
+    expected: "Works (or Limited key), then the same after the restart from Keychain / Keystore; Rejected for the wrong key; the secret-shape counts stay 0"
+    why_human: "Only fakes have answered this test. No captured device log has a KEY_TEST line, so no provider key was saved in a captured session"
 human_verification:
-  - test: "02-19 Task 1: one-way decision to freeze Room schema v1 on main (blocking-human; never auto-selected)"
-    expected: "Operator decides. Then 02-19 Task 2 merges on green, main CI green, schema-freeze check reports the frozen file (today: 'schema-freeze: ok (0 frozen files)')"
-    why_human: "irreversible, operator-only decision"
-  - test: "02-18 Task 2 step 2: kill the Fold mid-download (am force-stop at 30-70 %), then reopen"
-    expected: "SC-3 safe before/after Fold and range resume blocks; the row is Safe only after the resumed download verifies"
-    why_human: "device process kill. The JVM crash-injection tests already prove the logic; this is the device corroboration the plan requires"
-  - test: "02-18 Task 2 step 3: Fold screenshots on the cover and inner screens (library, mixed-script detail, Settings, a banner)"
-    expected: "SC-4 Fold render review (ATTESTED), no clipped matras. Watch the detail heading in particular: CI shows it clipping under Linux fonts (gap 1)"
-    why_human: "visual check on the real device fonts"
-  - test: "Open copy and UX decisions parked in WINDOWS.md (#3, #10/#12, #16, #19, #21) and the window #26 identity question"
-    expected: "Operator approves the copy or asks for a change; window #26 goes to council / Phase 8"
-    why_human: "copy approval and product decisions"
+  - test: "O-1: decide whether Import from Drive (Google's picker, both devices) plus the watched Drive-for-desktop folder (Mac) is accepted as SC-2's 'Google Drive inbox folder'"
+    expected: "Accepted (then record an override, or reword SC-2 in ROADMAP.md) or a change is asked for"
+    why_human: "The measured spike ruled out a true inbox folder under drive.file; the wording of the contract is the operator's"
+  - test: "Provider keys with real keys on both devices (details in behavior_unverified_items)"
+    expected: "One-tap test answers correctly and the key survives a restart"
+    why_human: "Real accounts and keys"
+  - test: "Final build on both devices: rebuild the packaged Mac app and install the final build on the Fold. On each: Sync now, play one Plaud recording to the end, import one file by hand and one from Drive. On the Mac also close the window while audio plays"
+    expected: "Same results as the December 23 runs"
+    why_human: "The SC-1, SC-2 and SC-3 device runs used older builds. The final code is proven by tests and CI only"
+  - test: "In the same Fold run, open Settings and read the Google Drive row"
+    expected: "No 'couldn't be imported' line. If there is one, the old defect may have settled that file as refused: import it again through the share sheet, because picking it again in Drive is skipped"
+    why_human: "The phone's ledger was not read; the Mac's has no refused or waiting row"
+  - test: "Approve or change the four new Drive row texts: '1 file couldn't be imported' / 'N files couldn't be imported', 'N files waiting to retry', and the two joined with ' · '"
+    expected: "Approved, then added to 02-UI-SPEC.md"
+    why_human: "New user-facing copy; no must-have fixes its wording"
+  - test: "Publish the Google OAuth app to 'In production' (WINDOWS #30, D-19)"
+    expected: "The Drive sign-in no longer expires after 7 days"
+    why_human: "Google Cloud console, operator account"
+  - test: "Three plan prohibitions no code check can prove (unverified-prohibition, human review recommended): Play on the detail is the only emphasised control (02-08); no device test or install step uninstalled the app or cleared its data on the phone (02-12); no gate pushed or merged by itself, no force-push, no --no-verify (02-18)"
+    expected: "Confirmed as kept"
+    why_human: "Design judgment and past actions"
 ---
 
 # Phase 2: Vault and Import Verification Report
 
 **Phase goal:** Every Plaud recording and every manually imported audio file lands in a checksum-verified local vault on both Mac and Android, plays back, and can never be deleted or silently missed.
-**Verified:** 2026-12-05T21:21:31Z (HEAD `8d80dea`, branch `gsd/phase-02-vault-and-import`)
-**Status:** gaps_found
-**Re-verification:** No, this is the first verification. Execution is not complete: 02-11, 02-12, 02-15, 02-16, 02-17 and 02-18 are PARTIAL, and 02-19 has not started.
+**Verified:** 2026-12-28 on branch `fix/02-drive-short-download` at `af8929a`. Its code equals `2801080`, the head of PR 5; the last commit changes only `02-CONTEXT.md`.
+**Status:** human_needed
+**Re-verification:** Yes. The previous report (`9aeb815`) had 13/16 and two gaps.
 
 ## Verdict in one paragraph
 
-The code for the phase exists, is wired and passes its automated tests on this Mac: 319 + 65 + 37 JVM tests, 0 failures, all re-executed in this session. Sync guards, the verified vault, the importer, the no-delete gate, library browsing and the provider-key settings are real, not stubs. The phase goal is **not** achieved yet, for three reasons:
-1. **CI is red on HEAD.** A new render-backstop test fails under Linux fonts.
-2. **First-connect blind spot.** An empty first sync is reported as "No recordings" even when Plaud's own total says otherwise.
-3. **The Drive inbox entry point has no user path.** It is planned and waits on the operator spike.
-
-Everything that needs the real Plaud account, the Fold or the Google account is unproven. Nothing has run on a device, and no real-account sync has happened.
+Both gaps are closed in code, and no new gap was found. A cut-off Drive download is now retried, measured here with the production network engine over a real socket. The Settings Drive row now says when a Drive or watched-folder file did not come in. What is left needs the operator: one contract wording (O-1), real provider keys, a run of the final build on both devices, and smaller items below. The fixes are **not on main yet**: PR 5 is open and green, and `main` (`9aeb815`) still has both defects. The phase should not be closed before that merge and a green run on main.
 
 ## Goal Achievement
 
 ### Observable Truths
 
+Only four main-source files changed since the previous report: `DriveClient.kt`, `DriveInbox.kt`, `SettingsController.kt`, `SettingsScreen.kt`. Truths 8 and 16 were re-checked in full. For the others the earlier evidence still applies to unchanged code, and CI passed again on `2801080`.
+
 | # | Truth | Status | Evidence |
-|---|-------|--------|----------|
-| 1 | SC-1a: Connect Plaud once; new recordings then arrive on Mac and Android with no manual file handling | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | Code: `AppGraph.wake` (sync if grant, then `jobRunner.runDue`), Mac `syncTicker(SYNC_INTERVAL)` + wake on open (Main.kt:106-107), Android `WakeWorker` 30-min periodic, KEEP (MainApplication:35) + wake on open. Fakes: AppGraphE2ETest 9/9 (wakeToPlay, authLossIsVisible, concurrentWakesCoalesce), TracerE2ETest 3/3, OAuthPkceFlowTest, PlaudTokenManagerTest green. Real account: 02-11 T3 (Mac), 02-12 T3 (Fold). `raw/sc1-*.md` hold only a PENDING line |
-| 2 | SC-1b: App count matches the Plaud app | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | Producer `FACT O-2 list_total` at SyncEngine.kt:155 (SyncReconcileTest.factLines). Operator comparison is 02-16 T2 |
-| 3 | SC-1c: Zero list while recordings are known → lasting visible alert, nothing changed | ✓ VERIFIED | SyncGuards.ZeroAlert → `sync_state.lastOutcome=ZERO_ALERT` (persisted) → LibraryController.kt:429 banner. SyncGuardTest 8/8 (zeroListChangesNothing, dropAboveThreshold, twoMissRule, audioNeverTouched); SyncBannerUiTest green |
-| 4 | SC-1c': Zero on the *first* sync while Plaud reports a positive total → alert | ✗ FAILED (partial) | SyncGuards.kt:36-41 returns EmptyUnconfirmed regardless of remoteCount; UI says "No recordings in your Plaud account". Gap 2 |
-| 5 | SC-2a: m4a/mp3/wav/ogg/opus are sniffed by magic bytes and imported into the vault (copy-not-move, dedupe, refusals) | ✓ VERIFIED | AudioSnifferTest 18/18 (pos_aac_m4a, pos_cbr_mp3, pos_s16_wav, pos_vorbis_ogg, pos_opus_opus …), ImporterTest 9/9 (copyNotMove, interrupted, hostileNames, alreadyInLibrary) |
-| 6 | SC-2b: Android share sheet (SEND, SEND_MULTIPLE) and SAF go to the shared importer | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | Manifest filters `audio/*` + `application/ogg` for both actions (lines 34-43); `OpenMultipleDocuments` (MainActivity:59); AndroidImportTest 14/14, ManifestContractTest 7/7. Device leg: 02-18 T2 |
-| 7 | SC-2c: Mac drag-and-drop and Cmd+O go to the shared importer | ⚠️ PRESENT_BEHAVIOR_UNVERIFIED | Main.kt:177 DropArea → `g.library.import(importSourcesFor(uris))`; Main.kt:164 `KeyShortcut(Key.O, meta)` → FileDialog; DropImportTest 2/2, MacChromeTest 5/5. Packaged-app use: 02-18 T2 |
-| 8 | SC-2d: Google Drive inbox folder import | ✗ FAILED (blocked on operator, planned) | DriveInbox has no caller; 02-17 T2 not built. Gap 3 |
-| 9 | SC-2e: Imported and synced recordings play back | ⚠️ partial: Mac ✓, Android device pending | Mac: AudioToolboxPlayerTest 10, DesktopPlayerTest 10, OpusPlayerTest 11, VaultPlaybackTest 1, all ran on this Mac (0 skipped); `raw/packaged-mac.md` VERDICT GO (8 fixtures decoded by the packaged runtime). Android: PlaybackServiceTest built only. Counted under truths 1 and 6 |
-| 10 | SC-3a: "Safe" only after the local SHA-256 is verified; an interrupted download is never Safe | ✓ VERIFIED | `deriveVaultState`: SAFE requires `audioSha256 != null` and no live job. `VaultStore.commit` fsyncs staging, verifies by read-back, then moves and fsyncs the directory, and the DB transaction comes last. VaultCrashTest 8/8 (crashAtFsyncFile/Verify/Move/FsyncDir/DbCommit), DownloadJobTest 12/12 (resumeWithRange, etagChanged, verifyRejected, diskFull), VaultVerifyTest 21/21. The device kill (02-18 T2) is extra corroboration |
-| 11 | SC-3b: An automated check proves no path deletes audio (device, Plaud cloud, vault) | ✓ VERIFIED (locally) | `bash scripts/no-delete-scan.sh` → `no-delete: ok (4 allowed hits, 0 pending)`; in `check` (build.gradle.kts:37) with a self-test that plants every banned form (test_no_delete_scan.py rc=0); NoDeleteTriggerTest 3/3; HttpGuardTest 7/7 (deleteIsRefusedForEveryAudience, plaudToolEnumIsReadOnly, driveTrashIsRefused). The planted-delete red CI run is 02-18 T3 |
-| 12 | SC-4: Browse by folder and a timeline/calendar view; sort and filter | ✓ VERIFIED (JVM) | CalendarMonth, FilterSheet, Timeline wired in LibraryScreen; FolderPane in AdaptiveShell; SortKey {RECORDED, ADDED, DURATION, TITLE}. LibraryQueryTest 17/17, FolderOpsTest 7/7, LibraryUiTest 17/17, LibraryScreenUiTest, AdaptiveShellUiTest green. Fold render: 02-12 T3 / 02-18 T2. Its CI render backstop is red (gap 1) |
-| 13 | SC-5a: Enter a key per provider and test it with one tap | ✓ VERIFIED | Provider list = Deepgram + Anthropic (CONTEXT line 196: Voyage in Phase 6). SettingsUiTest 15/15 (enterTestShowStatus, rejectedAndUnreachable, limitedKey), KeyTestClientTest 7/7 (zero-spend, pinned hosts, body-blind) |
-| 14 | SC-5b: Keys and Plaud tokens only in Keystore/Keychain, never in the DB or a backup | ⚠️ partial: Mac + DB + backup rules ✓, Android device pending | KeychainSecretStoreTest 4/4 ran on this Mac; PrivacyLogTest 4/4 (dbHoldsNoUrlOrKey, fullGraphSweep); Entities.kt has no token/secret/key column (grep 0); `allowBackup="false"` + data_extraction_rules excludes every domain (BackupRulesTest 3/3). Android Keystore and the real secret-shape counts: 02-12 T3 / 02-11 T3 |
-| 15 | Full CI lane green on HEAD (project gate; plans 02-11/12/14/15/17/18 are `done_requires_ci_gate`) | ✗ FAILED | Run 47570060991 on 8d80dea: build job failed in RenderBackstopTest.e6MixedScriptHeading on ubuntu. Gap 1 |
+|---|---|---|---|
+| 1 | SC-1a: connect Plaud once; new recordings arrive on Mac and Android with no file handling | VERIFIED | `AppGraph.kt:178-204`; new connect at `SettingsController.kt:174`. Tests AppGraphE2ETest, TracerE2ETest. Device: `list_total` 18, then 21 on the Fold; 20 stored Plaud recordings on each device |
+| 2 | SC-1b: the app's count matches the Plaud app | VERIFIED | Mac 21, Fold 21, Plaud app 21 (operator attested). Shown in Settings (`SettingsScreen.kt:420`) |
+| 3 | SC-1c: a zero list while recordings are known raises a visible alert and changes nothing | VERIFIED | `SyncGuards.kt:39` → `sync_state` → Library banner. SyncGuardTest `zeroListChangesNothing`, `audioNeverTouched`; SyncBannerUiTest. No device run; logic only |
+| 4 | SC-1c': a zero list on the first sync while Plaud reports a positive total raises an alert | VERIFIED | `SyncGuards.kt:40-42`; `emptyFirstSyncWithRemoteTotalIsMismatch` |
+| 5 | SC-2a: m4a, mp3, wav, ogg and opus are recognised by content and imported | VERIFIED | `AudioSniffer.kt:42-54`, `Importer.kt:240-290`; AudioSnifferTest, ImporterTest (13, re-run here). Device counts show m4a, mp3, wav and ogg on both |
+| 6 | SC-2b: Android share sheet and file picker reach the importer | VERIFIED | `AndroidManifest.xml:33-44`, `MainActivity.kt:236-253`; AndroidImportTest, ManifestContractTest. Fold: batches of 1 and 4 files, 0 refused. A separate file-picker run is not named in the evidence |
+| 7 | SC-2c: Mac drag-and-drop and Cmd+O reach the importer | VERIFIED | `Main.kt:151-165` and `:182`. Mac: batches of 1, 1 and 4 files, 0 refused |
+| 8 | SC-2d: a file picked from Google Drive lands in the vault; an interrupted download is retried | VERIFIED (gap closed) | `DriveClient.kt:109-124` and `:196-206` → `Importer.kt:222` → `DriveInbox.kt:237` → retry at `AppGraph.kt:236`. Measured below. Device, older build: 6 Drive picks on the Fold, 0 refused, 0 waiting. The "inbox folder" wording is truth 17 |
+| 9 | SC-2e: recordings play back | VERIFIED | `LibraryController.kt:373-390`. Played on both devices: IMPORT ogg, wav, mp3, m4a; DRIVE mp3; Plaud ogg. In CI the packaged Mac app decoded all 8 fixtures |
+| 10 | SC-3a: "Safe" only after the checksum is verified; an interrupted download is never Safe | VERIFIED | `VaultState.kt:24-29`, `VaultStore.kt:108-130`, `DownloadJob.kt:306`; VaultCrashTest, DownloadJobTest, VaultVerifyTest. Fold: killed at 56 %, resumed, safe 29 → 30 |
+| 11 | SC-3b: an automated check proves no path deletes audio | VERIFIED | `no-delete: ok (11 allowed hits, 0 pending)`, run now; part of `check` in CI. Second and third layers: database triggers and HTTP guard. A text scan cannot be complete, as its own header says |
+| 12 | SC-4: browse by folder and in a timeline/calendar; sort and filter | VERIFIED | `LibraryScreen.kt:270-335`, `LibraryEngine.kt:38-121`; LibraryQueryTest, FolderOpsTest, LibraryUiTest. Fold: six screens reviewed (ATTESTED) |
+| 13 | SC-5a: enter a key for each provider and test it with one tap | PRESENT_BEHAVIOR_UNVERIFIED | `SettingsScreen.kt:454` → `SettingsController.kt:278-287` → `KeyTestClient.kt:30-53`. Tests pass against fakes; no device evidence |
+| 14 | SC-5b: keys and Plaud tokens live only in Keystore/Keychain, never in the database or a backup | VERIFIED | `KeystoreSecretStore.kt`, `KeychainSecretStore.kt`; no secret column in `Entities.kt`; PrivacyLogTest, BackupRulesTest, KeystoreReadTest. Devices: secret shapes 0. Proven on devices for the Plaud token; provider keys use the same store <!-- pragma: allowlist secret --> |
+| 15 | CI is green on main | VERIFIED | Run 52302102525 on `9aeb815`: success on attempt 2. Attempt 1 was red because of gap 1. The fix branch is green in run 52311522038 |
+| 16 | A Drive or watched-folder file that is not imported is made visible | VERIFIED (gap closed) | `DriveInboxDao.kt:59` → `DriveInbox.kt:50` → `SettingsController.kt:103-105` → `SettingsScreen.kt:103-111` and `:413`. Tests: `driveFilesNotImportedAreCounted` (real ledger and database), `driveFilesNotImportedAreShown` (rendered). Counts only; see Warnings |
+| 17 | SC-2 as worded: import "through the Google Drive inbox folder" | UNCERTAIN (operator decision O-1) | No folder of that kind exists: Google hides files dropped into an app-made folder from `drive.file`. The picker (both devices) and the Mac watched folder stand in for it |
 
-**Score:** 6/15 truths verified (6 present but behavior-unverified, waiting on operator evidence; 3 failed). Truths 9 and 14 are mixed: their verified halves are not counted toward the score.
+**Score:** 15/17 truths verified (1 present, behavior-unverified; 1 waiting for O-1). Truth 17 was part of truth 8 in the previous report. It is its own row now, so that closing gap 1 does not hide the open question.
 
-### Three lists
+### Gap 1, re-measured
 
-**(a) Verified now in code and automated tests:** 3 (zero-list alert when recordings are known), 5 (format sniff and import), 10 (verified-safe, interrupted never safe), 11 (no-delete gate, local), 12 (library folders, timeline, calendar, sort and filter on the JVM), 13 (key entry and one-tap test). Also the Mac halves of 9 and 14.
+A throwaway program outside the repository ran the project's compiled classes: production OkHttp engine, real local socket, and the real `DriveClient`, `DriveInbox`, `Importer`, vault and database. The server announced the full length, sent less and closed. The decode check refused every incomplete file. Ten runs per cell.
 
-**(b) Needs operator device/account evidence (code present, wired, JVM-tested):**
-
-| Truth | Producing step |
-|---|---|
-| 1 Mac leg, 14 Mac secret counts, tray | 02-11 Task 3 ("mac-run done") |
-| 1 Fold leg, 9 Android playback, 14 Android Keystore, SC-4 window facts | 02-12 Task 3 ("fold connected", then "fold-run done") |
-| 2 count match, and the probe retirement after it | 02-16 Task 2 ("sc1 done"), then 02-16 Task 1 (Claude) |
-| 8 Drive inbox | 02-15 Task 3 ("spike done", operator) → 02-17 Task 2 (Claude code: currently MISSING) |
-| 6, 7 entry points on the real devices; 10 Fold kill; 12 Fold renders; 14 roll-up | 02-18 Task 2 ("devices done") |
-| 11 red-proof CI run; review; phase PR green | 02-18 Task 3 (Claude, after everything else) |
-| Schema v1 freeze | 02-19 Task 1 (blocking-human decision) |
-
-**(c) Real gaps needing new work:** gap 1 (CI red: RenderBackstopTest e6 under Linux fonts) and gap 2 (empty first sync with a positive Plaud total shows "No recordings"). Gap 3 is not new work: it is planned in 02-17 Task 2.
-
-### Required Artifacts (level 1-3)
-
-| Artifact | Status | Details |
+| Case | First attempt | Next wake |
 |---|---|---|
-| sync/SyncEngine.kt, SyncGuards.kt | ✓ VERIFIED | Wired from AppGraph.wake; guards pure and tested |
-| vault/VaultStore.kt, VaultVerify.kt, DownloadJob.kt, VaultFs.kt | ✓ VERIFIED | VaultFs is the only file allowed to move or discard bytes (allowlist: 3 VaultFs sites + 1 HttpClients guard) |
-| importer/AudioSniffer.kt, Importer.kt | ✓ VERIFIED | Reached from the Mac drop, Cmd+O, Android share, SAF |
-| drive/DriveClient.kt, LoopbackDriveAuth.kt, DriveInbox.kt | ⚠️ ORPHANED (DriveInbox) | Auth + client wired into Settings; DriveInbox constructed but never invoked |
-| desktop/KeychainSecretStore.kt, LoopbackAuthBrowser.kt, MacChrome.kt, Main.kt | ✓ VERIFIED (JVM, this Mac) | Packaged-app run pending (02-11) |
-| androidApp MainApplication, KeystoreSecretStore, CustomTabsAuthBrowser, WakeWorker, AndroidImport, PlaybackService | ⚠️ built, unit-tested, never run on a device | 02-12 / 02-18 |
-| ui/library/*, ui/settings/SettingsScreen.kt, ui/alerts/* | ✓ VERIFIED (JVM UI tests) | Window #14 (SyncStrip lines) and #20 (import progress line) are open stubs against the UI-SPEC |
-| scripts/no-delete-scan.sh + allowlist | ✓ VERIFIED | 0 pending |
-| scripts/schema-freeze-check.sh | ⚠️ present, nothing frozen | "0 frozen files" until 02-19 |
+| m4a, mp3, opus, wav: 0 bytes, half, or one byte short (120 runs) | 120 NEEDS_ATTENTION/NETWORK | 120 IMPORTED |
+| The same four, whole (40 runs) | 40 IMPORTED | unchanged |
+| Control, length hidden from the app (m4a): 0 bytes | 10 REJECTED/EMPTY | still refused |
+| Control, length hidden: half or one byte short | 20 REJECTED/DECODE_FAILED | still refused |
+
+The control shows that the program can detect the old defect, and that the length check is what removes it. The app requests the size with each file's details (`DriveClient.META_FIELDS`) and falls back to Content-Length.
+
+The four "missing" items of the previous gap 1:
+
+| Item | Decision | Why |
+|---|---|---|
+| Red test at 0 bytes and half, m4a and mp3, strict decoder | Met in substance | The tests cover mp3 at 0 and half (`DriveInboxTest.kt:449`, `:461`), and the decode double still accepts everything. That no longer matters: the error is raised before the type and decode checks, so format and decoder play no part. The tests go red without the fix, because the same half file used to end SIZE_MISMATCH. The table above covers the other formats |
+| Source fix where every format passes | Met | `DriveClient.kt:196-206`, on the one path every Drive download uses |
+| A way back for rows already settled by the defect | Not needed on the Mac; unknown on the Fold | The Mac ledger, read now as counts only: 3 IMPORTED, nothing else. The Fold's ledger was not read. The captured Fold log shows 6 Drive picks with 0 refused, and the final build will show a count if there is one (human item 4). If it does, this item is open again |
+| Correct the note in 02-19-SUMMARY.md | Met | "Observed, then diagnosed (corrected 2026-12-28)" |
+
+The previous report's coincidental-reliance note on `aDownloadThatEndsEarlyIsRetried` is closed for the same reason as the first row.
+
+### Required Artifacts
+
+`gsd-tools verify.artifacts`: all plan artifacts pass in all 24 plans. The Drive import and Settings artifacts, listed "with gap" before, are now VERIFIED.
 
 ### Key Link Verification
 
-| From | To | Via | Status |
-|---|---|---|---|
-| Mac timer and app open | AppGraph.wake | `syncTicker`, `appScope.launch` (Main.kt:106-107) | WIRED |
-| Android worker and open | AppGraph.wake | WakeWorker.doWork (consent-gated), MainActivity.wake | WIRED |
-| AppGraph.wake | SyncEngine.syncOnce → JobRunner.runDue | AppGraph.kt:128-136 | WIRED |
-| SyncEngine outcome | Library banner | sync_state.lastOutcome → LibraryController.alerts | WIRED (persisted) |
-| Drop / Cmd+O / share / SAF | Importer | `library.import(...)` / AndroidImport | WIRED |
-| DriveInbox | any trigger | none | NOT_WIRED (02-17 T2) |
-| Settings key Test | KeyTestClient | SettingsController.testKey | WIRED |
-| no-delete scan | `check` + CI build job | build.gradle.kts:37 | WIRED |
+`gsd-tools verify.key-links` marks 25 links as not found, because their targets are written as prose or `Class.method`. The source-code links among them were resolved by symbol in this session; none is broken.
 
-### Data-Flow Trace (Level 4)
+| From | To | Status |
+|---|---|---|
+| Timer, app open, Android worker, Sync now, new connect | `AppGraph.wake` | WIRED |
+| Sync outcome | Library banner | WIRED |
+| Share, file picker, drop, Cmd+O | `LibraryController.import` → notice | WIRED |
+| Import from Drive button | `DriveInbox.importPicked` | WIRED |
+| Drive and watched-folder result | Settings Drive row | WIRED (was NOT_WIRED) |
+| Test key button | `KeyTestClient` | WIRED |
+| No-delete scan | `check` → CI build job | WIRED |
 
-| Artifact | Data | Source | Real data | Status |
-|---|---|---|---|---|
-| Library rows and badges | LibraryRow + deriveVaultState | Room Flow (recording + audio_blob + job) | Yes (fakes in tests) | ✓ FLOWING |
-| Alert banners | AppAlert list | sync_state row + last failure | Yes | ✓ FLOWING |
-| Settings key status | KeyStatus | SecretStore + KeyTestClient | Yes | ✓ FLOWING |
-| Drive inbox counts | DriveInboxCounts | DriveInboxDao.observeCounts | No consumer in the UI yet | ✗ DISCONNECTED (planned 02-17 T2) |
+### Data-Flow Trace
 
-### Behavioral Spot-Checks (all run in this session)
+| Data shown | Source | Status |
+|---|---|---|
+| Library rows, badges, calendar counts | Room query → `deriveVaultState` | FLOWING |
+| Alerts, sync details | `sync_state` and count queries | FLOWING |
+| Key status | SecretStore and KeyTestClient | FLOWING |
+| Drive refused / waiting counts | `drive_inbox_item` live count query | FLOWING (was DISCONNECTED) |
 
-| Behavior | Command | Result | Status |
-|---|---|---|---|
-| Full local gate | `scripts/gw check :androidApp:assembleDebug` | BUILD SUCCESSFUL, exit 0. Note: the test tasks were UP-TO-DATE there, so they were re-run below | ✓ PASS |
-| Shared + desktop tests executed fresh | `scripts/gw :shared:jvmTest --rerun :desktopApp:jvmTest --rerun` | exit 0. JUnit XML: shared 37 classes / 319 tests / 0 failures / 0 errors / 0 skipped; desktop 12 / 65 / 0 / 0 / 0 | ✓ PASS |
-| Android unit tests executed fresh | `scripts/gw :androidApp:testDebugUnitTest --rerun` | exit 0. 7 classes / 37 tests / 0 / 0 / 0 | ✓ PASS |
-| No-delete scan | `bash scripts/no-delete-scan.sh` | `no-delete: ok (4 allowed hits, 0 pending)` | ✓ PASS |
-| Privacy scan | `bash scripts/privacy-scan.sh` | `PRIVACY-SCAN hits=0 revs=255` | ✓ PASS |
-| Schema freeze | `bash scripts/schema-freeze-check.sh` | `schema-freeze: ok (0 frozen files)`: nothing frozen yet | ? (02-19) |
-| Python self-tests | test_no_delete_scan, test_privacy_scan, test_licence_header_scan, test_ignore_rules, test_run_sdk_spike, tools/test_evidence_tools, tools/plaud-probe/test_probe | all rc=0 (7/7) | ✓ PASS |
-| CI on HEAD | `gh run view 47570060991` | completed / failure (build); secrets ✓, desktop-macos ✓ | ✗ FAIL |
-| Device suites | `adb shell am instrument …` | MEASUREMENT UNAVAILABLE: no device attached (02-12 round A) | ? SKIP |
+### Behavioral Spot-Checks (run in this session)
+
+| Check | Result | Status |
+|---|---|---|
+| `scripts/gw :shared:jvmTest --rerun`: DriveInboxTest, SettingsControllerTest, SettingsUiTest, ImporterTest | 52 tests (19, 3, 17, 13), 0 failures, 0 skipped | PASS |
+| Cut-off download over a real socket | 160 of 160 correct; the control reproduces the old defect | PASS |
+| `no-delete-scan.sh`, `schema-freeze-check.sh`, `app-name-scan.sh`, `licence-header-scan.sh` | clean | PASS |
+| `privacy-scan.sh` | `hits=0 revs=498` | PASS |
+| `test_no_delete_scan.py`, `test_evidence_tools.py` | rc 0 | PASS |
+| CI run 52311522038 on `2801080` | success: `secrets`, `build`, `desktop-macos`, including "macOS audio lane" and "no desktop test was skipped" | PASS |
+| Desktop player, window, focus and Keychain tests | Not run here (operator is using this Mac) | by CI |
+| Device runs on the final build | MEASUREMENT UNAVAILABLE — needs the Fold, the packaged Mac app and the operator's accounts | not run |
 
 ### Probe Execution
 
-| Probe | Command | Result | Status |
-|---|---|---|---|
-| tools/plaud-probe self-test (still present; retirement is 02-16 T1) | `python3 -I tools/plaud-probe/test_probe.py` | rc=0 | PASS |
-| Real-account probes (FACT lines) | 02-11 / 02-12 operator runs | MEASUREMENT UNAVAILABLE: needs the operator runs | not run |
+None. No `scripts/*/tests/probe-*.sh` exists; the Python Plaud probe was retired in 02-16.
 
 ### Requirements Coverage
 
-| Requirement | Source plans | Status | Evidence |
-|---|---|---|---|
-| SYNC-01 | 02-01, 03, 08, 10, 11, 12, 16, 18, 20 | ? NEEDS HUMAN | Code + fakes verified (truth 1); real-account runs pending |
-| SYNC-02 | 02-01, 04, 18, 19 | ✓ SATISFIED in code; freeze + red-proof pending | Truths 10, 11; 02-19 freeze and 02-18 T3 red-proof outstanding |
-| SYNC-04 | 02-05, 06, 09, 11, 12, 14, 15, 17, 18 | ✗ BLOCKED (Drive leg) / ? NEEDS HUMAN (device legs) | Truths 5-8 |
-| SYNC-05 | 02-10, 16, 18 | ✗ PARTIAL | Truth 3 verified; truth 4 failed (gap 2) |
-| SET-01 | 02-07, 11, 12, 18, 20 | ✓ SATISFIED in code; Android device pending | Truths 13, 14 |
-| UI-02 | 02-02, 08, 12, 13, 18 | ✓ SATISFIED (JVM); CI backstop red; Fold render pending | Truth 12, gap 1 |
+| Requirement | Status | Evidence |
+|---|---|---|
+| SYNC-01 | SATISFIED | Truths 1, 2. Folders are no longer mirrored, because Plaud removed that tool (recorded amendment) |
+| SYNC-02 | SATISFIED | Truths 10, 11 |
+| SYNC-04 | NEEDS HUMAN | Truths 5 to 9 and 16 verified; the "inbox folder" wording waits for O-1 |
+| SYNC-05 | SATISFIED | Truths 3, 4 |
+| SET-01 | NEEDS HUMAN | Truth 14 verified; truth 13 needs real provider keys |
+| UI-02 | SATISFIED | Truth 12 |
 
-All six phase IDs appear in plan frontmatter, and REQUIREMENTS.md maps exactly these six to Phase 2 (lines 150-153, 190, 195). There are no orphaned requirements. All six are still `[ ]` / Pending in REQUIREMENTS.md, which is correct until these gaps close.
+The plans declare exactly these six, and REQUIREMENTS.md maps exactly these six to Phase 2; none is orphaned. All six still read Pending.
 
-### Anti-Patterns and Open Windows
+### Prohibitions
 
-There are no unreferenced `TBD`/`FIXME`/`XXX` debt markers in the main sources changed by this phase. All open defects are tracked in `.planning/WINDOWS.md` (open_count 16):
+The plans declare 42 must-NOT statements, all `status: unresolved` and without a verification tier. The previous report did not list them. No violation was found.
 
-| Window | File | Kind | Severity | Impact |
-|---|---|---|---|---|
-| #27 | TrigramJvmTest | intermittent CI failure (UncaughtExceptionsBeforeTest), cause unknown | ⚠️ Warning | A leaking coroutine somewhere in shared jvmTest; can turn CI red at random |
-| #29 | shared/build.gradle.kts | renders output declared in 8d80dea; not closable until a green run | ⚠️ Warning | Tied to gap 1 |
-| #13 | SyncEngine.kt | INCOMPLETE page number kept in memory only | ⚠️ Warning | After a restart the INCOMPLETE banner is missing until the next sync |
-| #14 | SyncStrip.kt | Offline / Rate limited / Not connected lines not built | ⚠️ Warning | The strip can read "Synced …" style text while offline; failures still raise INCOMPLETE |
-| #20 | LibraryScreen.kt | no "Importing {n} files…" progress line | ℹ️ Info | A long import shows nothing until its result |
-| #3, #10, #12, #16, #19, #21 | Settings, Alerts, Importer | UI-SPEC copy deviations awaiting operator approval | ℹ️ Info | Copy only |
-| #7 | LibraryController.kt | API shape deviation (consumed by hosts) | ℹ️ Info | Documented |
-| #26 | Importer.kt | changed-Drive-file identity | ℹ️ Info | Phase 8 / council question |
-| #23, #25, #28 | operator-blocked steps | unrun-verify | (list b) | See above |
+- **39 have a check behind them:** a CI gate, a named test, or a source search done here. The tests were matched by name and by the green CI run, not each read line by line.
+- **"No macOS test may pass by skipping in the macOS lane" (02-05)** did not hold on `9aeb815`: two real-audio tests could skip. It holds now. `MacOnly.kt` fails them, and CI rejects any skipped test.
+- **3 cannot be proven from code** and are flagged for the operator (human item 7).
 
-Other risks, stated rather than papered over:
-- **Mac packaging.** The 02-11 distributable bundles a jlink runtime that links Homebrew dylibs (harfbuzz, freetype, libpng, jpeg-turbo, giflib, little-cms2). It runs on this Mac only while those formulae exist. Release-grade packaging needs Temurin, which is an operator decision.
-- **Render review contradiction.** `raw/sc4-render.md` records `RENDER jvm reviewed=27 clipped=0 truncated=0 (ATTESTED)`. That review saw macOS renders only, and CI's Linux render of the same e6 heading fails "last line box is clipped". The attestation does not cover other font stacks.
+### Anti-Patterns and Warnings
 
-### Deferred Items
+No TBD, FIXME, XXX, TODO or HACK in any changed Kotlin or CI file. No blocker.
 
-None are deferred. Drive *backup* is Phase 5 and two-device identity is Phase 8, but the Drive *inbox* (gap 3) and the first-sync alert (gap 2) are Phase 2 requirements (SYNC-04, SYNC-05). No later phase covers them.
+| Where | Finding | Severity |
+|---|---|---|
+| `SettingsScreen.kt:103` | The refused line gives no reason and no file name, so after a large pick the user cannot tell which file failed (WINDOWS #49 stays open for this) | Warning |
+| `DriveInbox.kt:167` | Picking a refused file again is skipped without a word. The way round is share, drop or Cmd+O | Warning |
+| `DriveInboxDao.kt:55` | The refused count is the whole history and cannot be dismissed. It also counts a mismatch that still has one retry, and a watched file refused while half-written stays counted after the finished file is imported | Warning |
+| `DriveInboxDao.kt:57` | Files left NEW or FETCHING by a killed app are in neither count. The next wake settles them while Drive is connected; if the sign-in is lost, only "access removed" shows until reconnect | Info |
+| `SourceAccountDao.kt:21`, `:25` | `disconnectedAtMs` is read but never written: after Disconnect, a different Plaud account is refused (P4-IN-06) | Warning, carried over |
+| `VaultState.kt:27` | No code writes `UNPLAYABLE_HERE`, so a Plaud file that cannot play on a device still reads Safe (WINDOWS #50) | Warning, carried over |
+
+### Advisory (New Scope, Unevidenced)
+
+None.
+
+### Notes for the phase close
+
+- **Merge first.** Merge PR 5, then confirm the push run on main. `af8929a` was not on the PR when this was written; it changes one planning file.
+- **Security record.** The parallel re-audit now reads SECURED for this branch (103 of 104 closed; uncommitted when this was written). T-02-05-2 stays open on main until PR 5 merges. T-02-15-5, the 7-day Drive sign-in, is human item 6.
+- **Bookkeeping.** ROADMAP shows 20/24. `02-VALIDATION.md` reads `status: draft` and `wave_0_complete: false`. WINDOWS #33 is answered by `45acb82` but still open.
+- **Sign-ins.** Both devices lost their Plaud sign-in after about 15 days without use. The app said so, and one reconnect fixed it. Cause unknown.
+- **MVP mode.** ROADMAP marks the phase `mode: mvp`, but its goal is not a user story. As before, the standard goal-backward method was used.
+
+### Human Verification Required
+
+1. **O-1, the "Google Drive inbox folder" wording.** Accept the picker plus the Mac watched folder, or ask for a change. **This looks intentional.** To accept it, add to the frontmatter:
+
+   ```yaml
+   overrides:
+     - must_have: "SC-2 as worded: import through the Google Drive inbox folder"
+       reason: "drive.file cannot see files dropped into an app-made folder; the picker and the Mac watched folder replace it"
+       accepted_by: "{name}"
+       accepted_at: "{ISO timestamp}"
+   ```
+
+2. **Real provider keys.** Add and test a real Deepgram key and a real Anthropic key on both devices, restart, and test again. Expected: Works both times; a wrong key reads Rejected.
+3. **Final build on both devices.** Rebuild the packaged Mac app and install the final build on the Fold. Sync, play to the end, import one file by hand and one from Drive. Expected: as on December 23.
+4. **Fold Drive row**, in the same run. Expected: no "couldn't be imported" line. If there is one, import that file through the share sheet.
+5. **Wording** of the new Drive row texts, listed in the frontmatter.
+6. **Publish the Google OAuth app.** While it is in Testing, the Drive sign-in expires every 7 days.
+7. **Three prohibitions** no code check can prove, listed in the frontmatter.
 
 ### Gaps Summary
 
-1. **CI red on HEAD (gap 1).** The 02-18 render backstop's e6 heading check fails on ubuntu and passes on macOS. Diagnose it before anything else is pushed. It may be a test that mishandles a designed ellipsis, or a real clip on taller Devanagari fonts, which Android also uses. Fix the source if the source is wrong; never relax the assertion just to get green.
-2. **First-sync blind spot (gap 2).** An empty first list is reported as "No recordings in your Plaud account" even when Plaud's own totalCount is positive. The fix is small and test-first in SyncGuards. Confirm the reading of D-06.
-3. **Drive inbox not user-reachable (gap 3).** Planned. It needs the operator's Google Cloud setup and spike (02-15 T3), then 02-17 T2.
-
-All remaining SC proof is operator device/account evidence (list b) plus the 02-19 freeze decision. Do not tick any of the six requirements, and do not set `nyquist_compliant: true`, until those are captured and the gates above exit 0 on a green CI head.
+No code gap remains. Both gaps of the previous report are closed and were re-measured, not taken from the summaries.
 
 ---
 
-_Verified: 2026-12-05T21:21:31Z_
+_Verified: 2026-12-28_
 _Verifier: Claude (gsd-verifier)_

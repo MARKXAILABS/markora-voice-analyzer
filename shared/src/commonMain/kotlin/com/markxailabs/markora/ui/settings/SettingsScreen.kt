@@ -99,6 +99,17 @@ fun syncCountsLine(d: SyncDetails): String =
     "Plaud lists ${d.plaudTotal ?: "–"} · In library ${d.inLibrary} · Safe ${d.safe} · " +
         "No longer listed ${d.noLongerListed} · Duplicates hidden ${d.duplicatesHidden}"
 
+/** The Drive row's line for files that did not come in, as counts only; null when there are none. */
+fun driveFilesLine(refused: Int, waiting: Int): String? {
+    fun files(n: Int) = if (n == 1) "1 file" else "$n files"
+    return when {
+        refused > 0 && waiting > 0 -> "${files(refused)} couldn't be imported · $waiting waiting to retry"
+        refused > 0 -> "${files(refused)} couldn't be imported"
+        waiting > 0 -> "${files(waiting)} waiting to retry"
+        else -> null
+    }
+}
+
 data class SettingsUiState(
     val plaud: AccountRow,
     val keys: List<ProviderKeyRow>,
@@ -109,6 +120,9 @@ data class SettingsUiState(
     val drive: DriveRowState = DriveRowState.NOT_CONFIGURED,
     /** Null = this host has no watched folder (Android); the Mac always offers "Choose watched folder…". */
     val watchedFolder: WatchedFolderRow? = null,
+    /** Drive and watched-folder files that were refused, and those the next wake tries again: counts only (C-08). */
+    val driveRefused: Int = 0,
+    val driveWaiting: Int = 0,
 )
 
 /** Every act the hosts wire (02-08 SettingsController). [onSaveKey] gets the pasted text; it never enters state. */
@@ -231,7 +245,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
             Section("Accounts") {
                 PlaudRow(state.plaud, actions, onDisconnect = { confirmDisconnect = true })
                 state.syncDetails?.let { SyncDetailsBlock(it) }
-                DriveRow(state.drive, state.watchedFolder, actions, onDisconnect = { confirmDriveDisconnect = true })
+                DriveRow(state.drive, state.watchedFolder, driveFilesLine(state.driveRefused, state.driveWaiting), actions, onDisconnect = { confirmDriveDisconnect = true })
             }
             Section("Provider keys") {
                 for (row in state.keys) {
@@ -360,7 +374,7 @@ private fun PlaudRow(row: AccountRow, actions: SettingsActions, onDisconnect: ()
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DriveRow(state: DriveRowState, watched: WatchedFolderRow?, actions: SettingsActions, onDisconnect: () -> Unit) {
+private fun DriveRow(state: DriveRowState, watched: WatchedFolderRow?, filesLine: String?, actions: SettingsActions, onDisconnect: () -> Unit) {
     val (glyph, word) = when (state) {
         DriveRowState.NOT_CONFIGURED -> Glyphs.CloudOff to "Drive not configured for this build"
         DriveRowState.NOT_CONNECTED -> Glyphs.LinkOff to "Google Drive not connected"
@@ -396,6 +410,7 @@ private fun DriveRow(state: DriveRowState, watched: WatchedFolderRow?, actions: 
             watched.name?.let { Text("Watched folder: $it", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             QuietButton(onClick = actions.onChooseWatchedFolder, label = "Choose watched folder…")
         }
+        filesLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         Text("Files are only read. Nothing in your Drive is changed.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
