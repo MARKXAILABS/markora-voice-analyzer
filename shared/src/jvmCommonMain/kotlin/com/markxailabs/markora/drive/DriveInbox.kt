@@ -2,6 +2,7 @@ package com.markxailabs.markora.drive
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.db.DriveInboxCounts
 import com.markxailabs.markora.db.DriveInboxDao
 import com.markxailabs.markora.db.DriveInboxItemEntity
 import com.markxailabs.markora.db.DriveInboxState
@@ -13,6 +14,7 @@ import com.markxailabs.markora.importer.RefuseReason
 import com.markxailabs.markora.vault.RejectReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -44,6 +46,9 @@ class DriveInbox(
     private val dao: DriveInboxDao,
     private val clock: Clock,
 ) {
+    /** The whole ledger as counts, Drive and watched-folder files alike (Settings' Drive row). */
+    val counts: Flow<DriveInboxCounts> = dao.observeCounts()
+
     suspend fun importFiles(files: List<DriveFile>): InboxRunResult = importFiles(files, retryMismatch = false)
 
     private suspend fun importFiles(files: List<DriveFile>, retryMismatch: Boolean): InboxRunResult {

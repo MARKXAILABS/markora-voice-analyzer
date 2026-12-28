@@ -1,11 +1,15 @@
 package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.drive.LoopbackDriveAuth
+import com.markxailabs.markora.fakes.FakeAuthBrowser
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
 import com.markxailabs.markora.fakes.FakeS3
+import com.markxailabs.markora.fakes.InMemorySecretStore
 import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
@@ -16,8 +20,10 @@ import com.markxailabs.markora.ui.settings.ProviderKeyRow
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -135,6 +141,35 @@ class SettingsControllerTest {
             assertEquals(KeyStatusKind.NO_KEY, kind())
         } finally {
             virtual.cancel()
+        }
+    }
+
+    /** 02-VERIFICATION gap 2: a picked Drive file that is refused, and one that could not be fetched yet, reach Settings. */
+    @Test
+    fun driveFilesNotImportedAreCounted() {
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val net = FakeNet(FakePlaud(s3Host = s3.host), s3)
+        val auth = LoopbackDriveAuth(
+            FakeAuthBrowser(redirect = "http://127.0.0.1:53682/callback") { net.drive.approve(it) },
+            InMemorySecretStore(), HttpClients(net.engine), net.drive.clientId, net.drive.clientSecret, clock,
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val graph = AppGraph(JvmTestPlatform(net, "unused", clock.now, grant = false, driveAuth = auth), net.engine, scope, clock)
+        fun counts() = graph.settings.state.value.let { it.driveRefused to it.driveWaiting }
+        try {
+            runBlocking { auth.connect() }
+            assertEquals(0 to 0, counts(), "control: nothing picked yet")
+            net.drive.addFile("doc1", "Notes", listOf("anywhere"), ByteArray(0), "application/vnd.google-apps.document")
+            net.drive.pickedIds = listOf("doc1", "gone1") // gone1: Drive does not answer for it, so it waits
+            graph.settings.importFromDrive()
+            eventually("control: the ledger settled") {
+                runBlocking { listOf("doc1", "gone1").map { graph.db.driveInboxDao().byId(it)?.state } } == listOf("REJECTED", "NEEDS_ATTENTION")
+            }
+            eventually("Settings carries one refused and one waiting") { counts() == 1 to 1 }
+        } finally {
+            runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() }
+            graph.db.close()
         }
     }
 }
