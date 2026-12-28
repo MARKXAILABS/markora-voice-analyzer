@@ -1,0 +1,767 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "43e18fa981f35f6ac293d5f6addf07be",
+    "entities": [
+      {
+        "tableName": "source_account",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `externalUserId` TEXT NOT NULL, `region` TEXT, `connectedAtMs` INTEGER NOT NULL, `disconnectedAtMs` INTEGER, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "externalUserId",
+            "columnName": "externalUserId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "region",
+            "columnName": "region",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "connectedAtMs",
+            "columnName": "connectedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "disconnectedAtMs",
+            "columnName": "disconnectedAtMs",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_source_account_kind_externalUserId",
+            "unique": true,
+            "columnNames": [
+              "kind",
+              "externalUserId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_source_account_kind_externalUserId` ON `${TABLE_NAME}` (`kind`, `externalUserId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `lastStartedAtMs` INTEGER, `lastCompletedAtMs` INTEGER, `lastOutcome` TEXT, `lastRemoteCount` INTEGER, `maxRemoteCount` INTEGER, `lastListMetaJson` TEXT, `lastErrorKind` TEXT, PRIMARY KEY(`accountId`), FOREIGN KEY(`accountId`) REFERENCES `source_account`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastStartedAtMs",
+            "columnName": "lastStartedAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastCompletedAtMs",
+            "columnName": "lastCompletedAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastOutcome",
+            "columnName": "lastOutcome",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastRemoteCount",
+            "columnName": "lastRemoteCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "maxRemoteCount",
+            "columnName": "maxRemoteCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastListMetaJson",
+            "columnName": "lastListMetaJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastErrorKind",
+            "columnName": "lastErrorKind",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "source_account",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "accountId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "folder",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sourceKind` TEXT NOT NULL, `sourceAccountId` TEXT, `sourceKey` TEXT, `name` TEXT NOT NULL, `nameHlc` TEXT, `createdAtMs` INTEGER NOT NULL, `deletedAtMs` INTEGER, `deletedHlc` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`sourceAccountId`) REFERENCES `source_account`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceKind",
+            "columnName": "sourceKind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceAccountId",
+            "columnName": "sourceAccountId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceKey",
+            "columnName": "sourceKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nameHlc",
+            "columnName": "nameHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAtMs",
+            "columnName": "createdAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deletedAtMs",
+            "columnName": "deletedAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "deletedHlc",
+            "columnName": "deletedHlc",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_folder_sourceKind_sourceAccountId_sourceKey",
+            "unique": true,
+            "columnNames": [
+              "sourceKind",
+              "sourceAccountId",
+              "sourceKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_folder_sourceKind_sourceAccountId_sourceKey` ON `${TABLE_NAME}` (`sourceKind`, `sourceAccountId`, `sourceKey`)"
+          },
+          {
+            "name": "index_folder_sourceAccountId",
+            "unique": false,
+            "columnNames": [
+              "sourceAccountId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_folder_sourceAccountId` ON `${TABLE_NAME}` (`sourceAccountId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "source_account",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "sourceAccountId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "audio_blob",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sha256` TEXT NOT NULL, `md5` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `ext` TEXT NOT NULL, `mime` TEXT NOT NULL, `durationMs` INTEGER, `decodeStatus` TEXT NOT NULL, `verifiedAtMs` INTEGER NOT NULL, `verifyMethod` TEXT NOT NULL, `verifyWarning` TEXT, `firstRecordingId` TEXT, `localLostAtMs` INTEGER, PRIMARY KEY(`sha256`))",
+        "fields": [
+          {
+            "fieldPath": "sha256",
+            "columnName": "sha256",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "md5",
+            "columnName": "md5",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizeBytes",
+            "columnName": "sizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ext",
+            "columnName": "ext",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mime",
+            "columnName": "mime",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "decodeStatus",
+            "columnName": "decodeStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "verifiedAtMs",
+            "columnName": "verifiedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "verifyMethod",
+            "columnName": "verifyMethod",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "verifyWarning",
+            "columnName": "verifyWarning",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "firstRecordingId",
+            "columnName": "firstRecordingId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "localLostAtMs",
+            "columnName": "localLostAtMs",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sha256"
+          ]
+        }
+      },
+      {
+        "tableName": "recording",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `sourceKind` TEXT NOT NULL, `sourceAccountId` TEXT, `sourceKey` TEXT NOT NULL, `title` TEXT NOT NULL, `userTitle` TEXT, `userTitleHlc` TEXT, `recordedAtMs` INTEGER NOT NULL, `durationMs` INTEGER, `audioVariant` TEXT, `audioSha256` TEXT, `duplicateOfId` TEXT, `folderId` TEXT, `folderHlc` TEXT, `sourceUpdatedAtMs` INTEGER, `sourceSchemaVersion` TEXT, `sourceMetaJson` TEXT, `plaudContentTypes` TEXT, `missedListCount` INTEGER NOT NULL DEFAULT 0, `remoteGoneAtMs` INTEGER, `discoveredAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`sourceAccountId`) REFERENCES `source_account`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`audioSha256`) REFERENCES `audio_blob`(`sha256`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`duplicateOfId`) REFERENCES `recording`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`folderId`) REFERENCES `folder`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceKind",
+            "columnName": "sourceKind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceAccountId",
+            "columnName": "sourceAccountId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceKey",
+            "columnName": "sourceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "userTitle",
+            "columnName": "userTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "userTitleHlc",
+            "columnName": "userTitleHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "recordedAtMs",
+            "columnName": "recordedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "audioVariant",
+            "columnName": "audioVariant",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "audioSha256",
+            "columnName": "audioSha256",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "duplicateOfId",
+            "columnName": "duplicateOfId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "folderId",
+            "columnName": "folderId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "folderHlc",
+            "columnName": "folderHlc",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceUpdatedAtMs",
+            "columnName": "sourceUpdatedAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sourceSchemaVersion",
+            "columnName": "sourceSchemaVersion",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceMetaJson",
+            "columnName": "sourceMetaJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "plaudContentTypes",
+            "columnName": "plaudContentTypes",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "missedListCount",
+            "columnName": "missedListCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "remoteGoneAtMs",
+            "columnName": "remoteGoneAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "discoveredAtMs",
+            "columnName": "discoveredAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_recording_sourceKind_sourceAccountId_sourceKey",
+            "unique": true,
+            "columnNames": [
+              "sourceKind",
+              "sourceAccountId",
+              "sourceKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_recording_sourceKind_sourceAccountId_sourceKey` ON `${TABLE_NAME}` (`sourceKind`, `sourceAccountId`, `sourceKey`)"
+          },
+          {
+            "name": "index_recording_sourceAccountId",
+            "unique": false,
+            "columnNames": [
+              "sourceAccountId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_sourceAccountId` ON `${TABLE_NAME}` (`sourceAccountId`)"
+          },
+          {
+            "name": "index_recording_audioSha256",
+            "unique": false,
+            "columnNames": [
+              "audioSha256"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_audioSha256` ON `${TABLE_NAME}` (`audioSha256`)"
+          },
+          {
+            "name": "index_recording_duplicateOfId",
+            "unique": false,
+            "columnNames": [
+              "duplicateOfId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_duplicateOfId` ON `${TABLE_NAME}` (`duplicateOfId`)"
+          },
+          {
+            "name": "index_recording_folderId",
+            "unique": false,
+            "columnNames": [
+              "folderId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_folderId` ON `${TABLE_NAME}` (`folderId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "source_account",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "sourceAccountId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "audio_blob",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "audioSha256"
+            ],
+            "referencedColumns": [
+              "sha256"
+            ]
+          },
+          {
+            "table": "recording",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "duplicateOfId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          },
+          {
+            "table": "folder",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "folderId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "drive_inbox_item",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`driveFileId` TEXT NOT NULL, `md5` TEXT, `sizeBytes` INTEGER, `seenAtMs` INTEGER NOT NULL, `recordingId` TEXT, `state` TEXT NOT NULL, `reason` TEXT, `updatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`driveFileId`), FOREIGN KEY(`recordingId`) REFERENCES `recording`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "driveFileId",
+            "columnName": "driveFileId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "md5",
+            "columnName": "md5",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sizeBytes",
+            "columnName": "sizeBytes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "seenAtMs",
+            "columnName": "seenAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordingId",
+            "columnName": "recordingId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updatedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "driveFileId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_drive_inbox_item_recordingId",
+            "unique": false,
+            "columnNames": [
+              "recordingId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_drive_inbox_item_recordingId` ON `${TABLE_NAME}` (`recordingId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "recording",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "recordingId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "job",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `recordingId` TEXT, `dedupeKey` TEXT NOT NULL, `state` TEXT NOT NULL, `phase` TEXT, `attempt` INTEGER NOT NULL, `nextRunAtMs` INTEGER NOT NULL, `leaseOwner` TEXT, `leaseUntilMs` INTEGER, `progressDone` INTEGER, `progressTotal` INTEGER, `remoteRef` TEXT, `resultRef` TEXT, `errorKind` TEXT, `errorDetail` TEXT, `createdAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`recordingId`) REFERENCES `recording`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordingId",
+            "columnName": "recordingId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "dedupeKey",
+            "columnName": "dedupeKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "phase",
+            "columnName": "phase",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "attempt",
+            "columnName": "attempt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nextRunAtMs",
+            "columnName": "nextRunAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "leaseOwner",
+            "columnName": "leaseOwner",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "leaseUntilMs",
+            "columnName": "leaseUntilMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "progressDone",
+            "columnName": "progressDone",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "progressTotal",
+            "columnName": "progressTotal",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "remoteRef",
+            "columnName": "remoteRef",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "resultRef",
+            "columnName": "resultRef",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "errorKind",
+            "columnName": "errorKind",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "errorDetail",
+            "columnName": "errorDetail",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAtMs",
+            "columnName": "createdAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updatedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_job_kind_dedupeKey",
+            "unique": true,
+            "columnNames": [
+              "kind",
+              "dedupeKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_job_kind_dedupeKey` ON `${TABLE_NAME}` (`kind`, `dedupeKey`)"
+          },
+          {
+            "name": "index_job_state_nextRunAtMs",
+            "unique": false,
+            "columnNames": [
+              "state",
+              "nextRunAtMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_job_state_nextRunAtMs` ON `${TABLE_NAME}` (`state`, `nextRunAtMs`)"
+          },
+          {
+            "name": "index_job_recordingId",
+            "unique": false,
+            "columnNames": [
+              "recordingId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_job_recordingId` ON `${TABLE_NAME}` (`recordingId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "recording",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "recordingId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '43e18fa981f35f6ac293d5f6addf07be')"
+    ]
+  }
+}

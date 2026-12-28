@@ -1,5 +1,6 @@
 package com.markxailabs.markora.desktop.player
 
+import com.markxailabs.markora.audio.OggOpusReader
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.math.abs
@@ -49,7 +50,7 @@ class OpusPlayerTest {
     @Test
     fun decodeToEndMatchesFfprobe() {
         val ref = Tools.ffprobeDuration(tone5)
-        OpusPlayer(tone5).use { p ->
+        OpusDecoder(tone5).use { p ->
             val stats = p.decodeAll()
             assertFalse(stats.truncated)
             OggOpusReader(tone5).use { r -> assertEquals(r.lastGranule - r.preSkip, stats.samples) }
@@ -62,8 +63,8 @@ class OpusPlayerTest {
         val cut = dir.resolve("cut.opus")
         val bytes = Files.readAllBytes(tone5)
         Files.write(cut, bytes.copyOf(bytes.size - 100)) // last page cut mid-body
-        val full = OpusPlayer(tone5).use { it.decodeAll().samples }
-        OpusPlayer(cut).use { p ->
+        val full = OpusDecoder(tone5).use { it.decodeAll().samples }
+        OpusDecoder(cut).use { p ->
             val stats = p.decodeAll()
             assertTrue(stats.truncated)
             assertTrue(stats.samples in 1 until full, "cut decode ${stats.samples} of $full")
@@ -73,7 +74,7 @@ class OpusPlayerTest {
 
     @Test
     fun seekWithin60msUnder300ms() {
-        OpusPlayer(long30).use { p ->
+        OpusDecoder(long30).use { p ->
             val d = p.durationSeconds
             // 0, mid-page (ffmpeg pages are ~1 s), spread across the file, and the last 2 s
             val targets = listOf(0.0, 1.5, 59.98, 300.123, 600.5, 899.999, 1200.25, 1500.0, d - 2.0, d - 1.0)
@@ -89,7 +90,7 @@ class OpusPlayerTest {
 
     @Test
     fun speed15KeepsPitch() {
-        OpusPlayer(tone20).use { p ->
+        OpusDecoder(tone20).use { p ->
             val r = OpusCheck.measureSpeed(p, 1.5f)
             val f = r.freqHz
             assertNotNull(f, "no steady tone in the 1.5x output")
@@ -101,27 +102,27 @@ class OpusPlayerTest {
     @Test
     fun seekOnPureToneIsUnmeasuredNotGuessed() {
         // A pure tone repeats every period, so correlation cannot place a seek: the check must say so (null).
-        OpusPlayer(tone20).use { p -> assertNull(OpusCheck.measureSeek(p, tone20, 6.66).errMs) }
+        OpusDecoder(tone20).use { p -> assertNull(OpusCheck.measureSeek(p, tone20, 6.66).errMs) }
     }
 
     @Test
     fun toneFreqRejectsNoise() {
         // Pink noise has a steady zero-crossing rate; it must not be reported as a tone.
-        OpusPlayer(long30).use { p -> assertNull(OpusCheck.measureSpeed(p, 1.5f, inputSeconds = 20.0).freqHz) }
+        OpusDecoder(long30).use { p -> assertNull(OpusCheck.measureSpeed(p, 1.5f, inputSeconds = 20.0).freqHz) }
     }
 
     @Test
     fun throughputAtLeast2x() {
-        OpusPlayer(long30).use { p ->
+        OpusDecoder(long30).use { p ->
             val r = OpusCheck.measureSpeed(p, 1.5f, inputSeconds = 60.0)
-            assertEquals(60L * OpusPlayer.RATE, r.inSamples)
+            assertEquals(60L * OpusDecoder.RATE, r.inSamples)
             assertTrue(r.wallS <= 30.0, "decode + stretch of 60 s took ${r.wallS} s")
         }
     }
 
     @Test
     fun speed10Identity() {
-        OpusPlayer(tone5).use { p ->
+        OpusDecoder(tone5).use { p ->
             val plain = p.decodeAll().samples
             p.seekTo(0.0)
             assertEquals(plain, p.stream(1.0f).sumOf { it.size.toLong() / p.channels })
@@ -166,13 +167,13 @@ class OpusPlayerTest {
         val pageEnd = (page.dataOffset + page.lacing.sum()).toInt()
         Files.write(bad, bytes.copyOfRange(0, page.offset.toInt()) + header + seg + body + bytes.copyOfRange(pageEnd, bytes.size))
 
-        val full = OpusPlayer(noise10).use { it.decodeAll().samples }
-        OpusPlayer(bad).use { p ->
+        val full = OpusDecoder(noise10).use { it.decodeAll().samples }
+        OpusDecoder(bad).use { p ->
             val stats = p.decodeAll() // threw OpusException before WR-06
             assertFalse(stats.truncated)
             assertEquals(full, stats.samples)
             // A seek whose 80 ms pre-roll decodes through the damaged packets still lands on time.
-            val target = (prevGranule - base) / OpusPlayer.RATE.toDouble() + 0.05
+            val target = (prevGranule - base) / OpusDecoder.RATE.toDouble() + 0.05
             val err = OpusCheck.measureSeek(p, noise10, target).errMs
             assertNotNull(err, "seek to $target: no confident match")
             assertTrue(err <= 60.0, "seek to $target landed $err ms off")
