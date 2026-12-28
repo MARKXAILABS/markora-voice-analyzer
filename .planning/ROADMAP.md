@@ -109,7 +109,7 @@ Plans:
   4. User can browse the library by folder and in a timeline/calendar view, and sort and filter it.
   5. User can enter a key for each provider and test it with one tap. Keys and Plaud tokens live only in Android Keystore or macOS Keychain, never in the database or a backup.
 
-**Plans**: 20/24 plans executed
+**Plans**: 24/24 plans executed
 
 Plans:
 **Wave 1**
@@ -160,11 +160,11 @@ Plans:
 
 **Wave 9** *(blocked on Wave 8 completion)*
 
-- [ ] 02-18-PLAN.md — Evidence roll-up: render backstops, device SC-2..SC-5 parsed from tool output, red-proof draft PR, phase PR green on HEAD (W9)
+- [x] 02-18-PLAN.md — Evidence roll-up: render backstops, device SC-2..SC-5 parsed from tool output, red-proof draft PR, phase PR green on HEAD (W9)
 
 **Wave 10** *(blocked on Wave 9 completion)*
 
-- [ ] 02-19-PLAN.md — Schema v1 freeze decision (operator only), merge on green, freeze proof (W10)
+- [x] 02-19-PLAN.md — Schema v1 freeze decision (operator only), merge on green, freeze proof (W10)
 
 **UI hint**: yes
 
@@ -293,7 +293,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
-| 2. Vault and Import | 20/24 | In Progress|  |
+| 2. Vault and Import | 24/24 | In Progress|  |
 | 3. Transcription | 0/TBD | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
