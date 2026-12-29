@@ -2,12 +2,15 @@ package com.markxailabs.markora.desktop.transcribe
 
 import com.markxailabs.markora.AppConfig
 import com.markxailabs.markora.desktop.ConsentMarker
+import com.markxailabs.markora.desktop.DesktopPlatform
 import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.secrets.Secret
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.secrets.SecretStore
 import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -23,13 +26,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** One of the two programs of `twoWritersOneLedger`: asks once for US$0.02, when it is told to. */
+/** One of the two programs of `twoWritersOneLedger`: asks for US$0.02 as often as it is told to, and says how often it got a yes. */
 internal object LedgerWriter {
     @JvmStatic
     fun main(args: Array<String>) {
+        val (file, run, times) = args
         println("ready")
         readln()
-        println(SpendLedger(Paths.get(args[0])).reserve(args[1], 60_000, 20_000))
+        println((1..times.toInt()).count { SpendLedger(Paths.get(file)).reserve(run, 60_000, 20_000) })
     }
 }
 
@@ -105,19 +109,16 @@ class SpendLedgerTest {
     @Test
     fun twoWritersOneLedger() {
         spent(59_980_000)
-        val java = Paths.get(System.getProperty("java.home"), "bin", "java").toString()
-        val writers = listOf("one", "two").map { run ->
-            ProcessBuilder(
-                java, "-cp", System.getProperty("java.class.path"), "com.markxailabs.markora.desktop.transcribe.LedgerWriter", file.toString(), run,
-            ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
-        }
-        val out = writers.map { it.inputStream.bufferedReader() }
-        out.forEach { assertEquals("ready", it.readLine()) }
-        writers.forEach { it.outputStream.apply { write('\n'.code); flush() } }
-        assertEquals(listOf("false", "true"), out.map { it.readLine() }.sorted())
-        writers.forEach { assertTrue(it.waitFor(60, TimeUnit.SECONDS)) }
+        assertEquals(listOf(0, 1), twoPrograms(times = 1).sorted(), "one is allowed, one refused")
         assertEquals(60_000_000, ledger.spentMicroUsd(), "every line is whole")
         assertEquals(2, lines().size)
+
+        // Many turns, so that two of them meet: room for 100 of the 400.
+        Files.writeString(file, "")
+        spent(58_000_000)
+        assertEquals(100, twoPrograms(times = 200).sum())
+        assertEquals(60_000_000, ledger.spentMicroUsd())
+        assertEquals(101, lines().size)
 
         val shared = SpendLedger(dir.resolve("threads.jsonl"))
         val go = CountDownLatch(1)
@@ -132,6 +133,20 @@ class SpendLedgerTest {
         threads.forEach { it.join() }
         assertEquals(60, yes.get())
         assertEquals(60_000_000, shared.spentMicroUsd())
+    }
+
+    /** Two programs that start to ask at the same moment, and how often each got a yes. */
+    private fun twoPrograms(times: Int): List<Int> {
+        val java = Paths.get(System.getProperty("java.home"), "bin", "java").toString()
+        val writers = listOf("one", "two").map { run ->
+            ProcessBuilder(
+                java, "-cp", System.getProperty("java.class.path"), LedgerWriter::class.java.name, file.toString(), run, "$times",
+            ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        }
+        val out = writers.map { it.inputStream.bufferedReader() }
+        out.forEach { assertEquals("ready", it.readLine()) }
+        writers.forEach { it.outputStream.apply { write('\n'.code); flush() } }
+        return out.map { it.readLine().toInt() }.also { writers.forEach { p -> assertTrue(p.waitFor(60, TimeUnit.SECONDS)) } }
     }
 
     @Test
@@ -187,6 +202,49 @@ class SpendLedgerTest {
         assertEquals("STORAGE_LOCKED", enterKey(object : SecretStore by store {
             override suspend fun put(key: SecretKey, value: String) = error("locked")
         }, { FAKE_KEY.toCharArray() }, works))
+    }
+
+    /** The whole way of mode `transcribe` without a key, so nothing can be sent: the lane asks the ledger, and no line of it names the file. */
+    @Test
+    fun aRunAsksTheLedgerFirst() {
+        val audio = dir.resolve("Call with Example Person.ogg")
+        Files.copy(Paths.get(System.getProperty("markora.fixtures"), "plaud-shape.ogg"), audio)
+        fun printed(act: () -> Int): Pair<Int, List<String>> {
+            val out = ByteArrayOutputStream()
+            val saved = System.out
+            System.setOut(PrintStream(out, true))
+            val code = try { act() } finally { System.setOut(saved) }
+            return code to out.toString().trim().lines()
+        }
+        fun go(run: String) = printed {
+            val platform = DesktopPlatform(dataDir = dir.resolve(run), secretStore = MapStore(), driveClientId = "")
+            runBlocking { transcribe(run, audio, "multi", platform, ledger) }
+        }
+        assertEquals(0 to listOf("PROOF state: none"), printed { status(dir.resolve("silent")) })
+        assertFalse(Files.exists(dir.resolve("silent")), "status makes nothing")
+
+        assertEquals(
+            1 to listOf(
+                "PROOF state: BLOCKED", "PROOF parts_done: 0/1", "PROOF status: none", "PROOF http_version: none", "PROOF sent_ms: 2002",
+                "PROOF words: 0", "PROOF speakers: 0", "PROOF error: AUTH", "SPEND silent: expected_usd=0.000174 ledger_usd=0.000174 stop_usd=60",
+            ),
+            go("silent"),
+        )
+        assertEquals(1, lines().size)
+        val log = dir.resolve("silent").resolve("run.log")
+        for ((last, word) in listOf("PROOF state: BLOCKED" to "not_yet", "PROOF finished: no" to "no")) {
+            Files.writeString(log, "PROOF restart_option: none\n$last\n")
+            assertEquals(
+                0 to listOf("PROOF state: BLOCKED", "PROOF parts_done: 0/1", "PROOF finished: $word"), printed { status(dir.resolve("silent")) },
+            )
+        }
+
+        spent(60_000_000 - 174 - 100)
+        val (stopped, said) = go("too-much")
+        assertEquals(1, stopped)
+        assertTrue("PROOF state: WAITING_REMOTE" in said && "PROOF stopped_by: spend_ledger" in said, "$said")
+        assertEquals("SPEND too-much: expected_usd=0.000174 ledger_usd=59.999900 stop_usd=60", said.last())
+        assertEquals(2, lines().size, "the refused run left no line")
     }
 
     /** T-03-05-4: `sqlite3` with `mode=ro`, whether the app has the file open or closed it, and nothing beside it changes. */
