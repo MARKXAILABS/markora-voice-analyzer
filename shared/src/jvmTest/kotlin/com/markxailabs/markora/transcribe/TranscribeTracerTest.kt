@@ -264,13 +264,33 @@ class TranscribeTracerTest {
         assertEquals(wholeUpload(ogg), server.requests.single().sha256)
     }
 
-    /** #c-06-http as far as one part needs it. Until 03-06 brings the re-send rules, a send that may be charged is the only one. */
+    /** D-06, #c-05-ledger: an answer that may have been charged goes out once more by itself, then only the user can allow another. */
+    @Test
+    fun twoSendsWhenTheAnswerIsLost() {
+        for ((reply, ledger) in listOf(
+            Reply(dropAfterBody = true) to ("LOST" to null),
+            Reply(status = 504) to ("FAILED" to 504),
+        )) world {
+            server.answer(reply)
+            val id = ask(plaudShape)
+            pass()
+            repeat(4) {
+                clock.now += DAY
+                pass()
+            }
+            assertEquals(listOf(true, true), server.requests.map { it.complete }, "$ledger")
+            val rows = ledgerRows()
+            assertEquals(listOf(ledger, ledger), rows.map { it.state to it.httpStatus })
+            assertEquals(listOf(null, rows[0].id), rows.map { it.resubmitOfId }, "$ledger")
+            assertEquals("BLOCKED" to "MAYBE_CHARGED", job(id).let { it.state to it.errorKind }, "$ledger")
+        }
+    }
+
+    /** #c-06-http as far as one part needs it: the answers that are not sent again by themselves. */
     @Test
     fun oneSendWhateverTheAnswer() {
         class Row(val reply: Reply, val ledger: String, val status: Int?, val job: String, val error: String)
         for (r in listOf(
-            Row(Reply(dropAfterBody = true), "LOST", null, "FAILED", "NETWORK"),
-            Row(Reply(status = 504), "FAILED", 504, "FAILED", "HTTP_5XX"),
             Row(Reply(status = 503), "FAILED", 503, "FAILED", "HTTP_5XX"),
             Row(Reply(status = 400), "FAILED", 400, "FAILED", "HTTP_4XX"),
             Row(Reply(status = 402), "FAILED", 402, "FAILED", "HTTP_4XX"),
