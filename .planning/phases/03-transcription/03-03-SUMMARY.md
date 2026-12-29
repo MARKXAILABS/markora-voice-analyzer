@@ -187,3 +187,44 @@ None. What is still missing is listed above with the plan that brings it.
 ## Self-Check: PASSED
 
 The six new files exist, the four commits are in `git log`, and the gates named above ran on the final source tree.
+
+## Fix after wave 11
+
+**Cause.** `TranscriptTapUiTest.tapHindi` failed once in a local run of the whole shared suite with a `ConcurrentModificationException`; CI was green on the same commit. `FakePlayer.calls` was a plain list. `LibraryController.goTo` writes it on the app's scope (`Dispatchers.Default`) while `waitUntil` reads it on the test's thread. The screen's thread writes it too (`setSpeed`, `play`, `pause`).
+
+**Fix.** Commit `c378259`: `calls` is a `CopyOnWriteArrayList`, as `loads` beside it already was. No assertion, expected value, timeout or other test changed.
+
+| Throwaway stress (not committed) | Plain list | Fixed |
+|---|---|---|
+| 3,000 `goTo` calls through the real `AppGraph`, the test's thread reading as `moves()` does | 2,904 `ConcurrentModificationException` | 0 |
+| 200 rounds of two threads writing 500 calls each: rounds that lost an entry | 91 | 0 |
+
+**Census** of `shared/src/jvmTest`, `desktopApp/src/jvmTest` and `androidApp/src/test`, by reading. No other plain collection or counter was found that one thread writes while another reads, so no other double was changed. Listed, not changed:
+
+| Where | Why it stays |
+|---|---|
+| `LoopbackAuthBrowserTest.callbackReturnsParams`, `opened` | Two threads do meet: written on `Dispatchers.IO`, polled by the test. It is one plain reference, written once: it cannot throw or lose an entry, at worst it is seen late. An `AtomicReference` would end that |
+| `FakeS3.authorizationSeen` | Read after the run ended, and compared with 0: a lost count still leaves at least 1 |
+| `FakeS3` fault counts (`expire403` and others) | Volatile. The count down is not atomic, but each test that uses one drives one download |
+| `FakePlaudAuth`, `FakeAuthBrowser`, `LocalDeepgram.Request`, `FakeDeepgram.Upload`, `CountingOutput` counters | Volatile with one writer, or counted under a lock |
+| `FakeS3.objects`, `FakePlaud.recordings`, `FakeDrive.issueAccess` | Written by the test before the work starts or between finished runs |
+| `DownloadJobTest.StubPlaud.resolves` | `DownloadJob` asks for the address outside `withContext(IO)`, so every count is on the one `runBlocking` thread |
+| Plain fields and lists in `TranscribeOutcomeTest`, `TranscribeRequestsTest`, `TranscribeCrashTest`, `TranscribeResendTest`, `VaultCrashTest`, `LaneKindsTest`, `JobRunnerTest`, `ImporterTest`, `DeepgramUploadEngineTest`, `LoopbackDriveAuthTest`, `TwoLaneTest` | Written inside a call the test waits for, read after it returned |
+| Callback lists in the Compose tests, also those of plan 03-31 | Written on the Compose thread by the click, read after it |
+| `SkipSilenceTest.TestLine`, `DesktopPlayerPlaybackTest.BoundedOutput` | Every access is synchronized |
+| `DesktopPlatformTest`, `SpendLedgerTest`, `BillingProbeTest`, `MacChromeTest`, the Android unit tests | One thread, a synchronized list, or read after the call returned |
+
+**The real players may be called off the main thread.** Read in the source, not run:
+
+- `DesktopPlayer.kt`: every control changes state under one `ReentrantLock` (line 90; `load` 126, `play` 145, `seekTo` 168). A move only sets a target, which the playback thread takes under the same lock.
+- `AndroidPlayer.kt`: `load` runs in `withContext(Dispatchers.Main.immediate)` (line 86); the other controls go through `onMain` (150-152), which posts to the main thread and keeps their order.
+
+**What was run**, locally on the fixed double:
+
+| Suites | Result |
+|---|---|
+| `TranscriptTapUiTest` 4, `PlayerBarUiTest` 8, `LibraryControllerTest` 11, `TranscriptControllerTest` 5, `AppGraphE2ETest` 29, `AdaptiveShellUiTest` 17, `LibraryUiTest` 23 | 97 passed, 0 skipped |
+| The nine other suites that get the double through `JvmTestPlatform` | 65 passed, 0 skipped |
+| `TranscriptTapUiTest`, 8 more runs with `--rerun` | 8 of 8 passed |
+
+The whole shared suite was not run again, and CI has not judged this commit.
