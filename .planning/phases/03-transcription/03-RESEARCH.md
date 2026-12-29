@@ -10,7 +10,7 @@ Path prefixes as in CONTEXT: `CM/`, `JC/`, `DM/`, `AM/`; also `JT/` = `shared/sr
 <user_constraints>
 ## User Constraints (from CONTEXT.md)
 
-Copied verbatim from the amended 03-CONTEXT.md. Every line shown is unchanged, but some are left out for length: the *Divergence* history, the "Traps in today's code" tables (re-verified below under Common Pitfalls), and detail bullets of D-10, D-12, D-15 to D-19 and D-21 to D-23. **The planner must read those decisions in CONTEXT.md, which is the authority.**
+Copied verbatim from the amended 03-CONTEXT.md. Every line shown is unchanged, but some are left out for length: the *Divergence* history, the "Traps in today's code" tables (re-verified below under Common Pitfalls), and detail bullets of D-10, D-12, D-15 to D-19 and D-21 to D-23. **The planner must read those decisions in CONTEXT.md, which is the authority.** Copied before the later amendments of 2026-12-29 to D-02 and D-11 (the corrected trigger pair, `agreedAtMs`, `recordingId`): for those two read CONTEXT.md, not this copy.
 
 ### Operator answer of 2026-12-29, and what still awaits the operator
 
@@ -344,7 +344,7 @@ Server: JDK `HttpServer` on 127.0.0.1, reached through an OkHttp application int
 
 The last line is easy to miss and is the hole in the planned design.
 
-**Trigger behaviour** [VERIFIED: executed in SQLite; the lost-answer rows also through the bundled driver]:
+**Trigger behaviour** for a live send, a row that arrives as `UPLOADING` [VERIFIED: executed in SQLite; the lost-answer rows also through the bundled driver]. A row that arrives in a final state is not judged ("The amended guard", amendment of 2026-12-29):
 
 | Insert | Trigger in D-data.md | Amended pair |
 |---|---|---|
@@ -570,29 +570,37 @@ Each full repeat of the long run adds about US$10.20. US$60 is about 192 hours, 
 
 ```sql
 CREATE TRIGGER IF NOT EXISTS no_double_submit BEFORE INSERT ON provider_request
-WHEN EXISTS (SELECT 1 FROM provider_request p
-  WHERE p.payloadKey = NEW.payloadKey AND p.deviceId = NEW.deviceId
-    AND (p.state IN ('UPLOADING','SENT','DONE')
-      OR (p.state = 'LOST' AND p.id IS NOT NEW.resubmitOfId
-          AND NOT EXISTS (SELECT 1 FROM provider_request q
-                          WHERE q.resubmitOfId = p.id
-                            AND (q.state <> 'FAILED' OR q.httpStatus = 504)))))
+WHEN NEW.state = 'UPLOADING' AND (
+  EXISTS (SELECT 1 FROM provider_request p
+    WHERE p.payloadKey = NEW.payloadKey AND p.deviceId = NEW.deviceId
+      AND (p.state IN ('UPLOADING','SENT','DONE')
+        OR (p.state = 'LOST' AND p.id IS NOT NEW.resubmitOfId
+            AND NOT EXISTS (SELECT 1 FROM provider_request q
+                            WHERE q.resubmitOfId = p.id
+                              AND (q.state <> 'FAILED' OR q.httpStatus = 504))))))
 BEGIN SELECT RAISE(ABORT, 'no-double-submit: this audio was already sent'); END;
 
 CREATE TRIGGER IF NOT EXISTS no_auto_resend_twice BEFORE INSERT ON provider_request
-WHEN EXISTS (SELECT 1 FROM provider_request p WHERE p.id = NEW.resubmitOfId
-             AND p.resubmitOfId IS NOT NULL AND p.agreedAtMs IS NULL)
+WHEN NEW.state = 'UPLOADING' AND (
+  EXISTS (SELECT 1 FROM provider_request p WHERE p.id = NEW.resubmitOfId
+          AND p.resubmitOfId IS NOT NULL AND p.agreedAtMs IS NULL)
   OR (NEW.resubmitOfId IS NULL AND EXISTS (SELECT 1 FROM provider_request p
       WHERE p.payloadKey = NEW.payloadKey AND p.deviceId = NEW.deviceId
         AND (p.resubmitOfId IS NOT NULL OR p.httpStatus = 504)))
   OR EXISTS (SELECT 1 FROM provider_request q WHERE q.resubmitOfId = NEW.resubmitOfId
-             AND (q.state <> 'FAILED' OR q.httpStatus = 504))
+             AND (q.state <> 'FAILED' OR q.httpStatus = 504)))
 BEGIN SELECT RAISE(ABORT, 'no-double-submit: this part was already sent again'); END;
 ```
 
-**Corrected 2026-12-29 (plan check, second pass).** This block is the only copy of the SQL; every other file cites it. As first written, both statements asked only for a child that is not `FAILED`. That was wrong in two ways, both executed in SQLite: after `LOST`, a re-send that ended in 504 and the user's tap, the agreed send was refused, so "Try again anyway" could never work for that part; and with no tap a third send that named the first row again was accepted (504 then 504, also with a re-planned key each time; `LOST` then 504; and a second send after one tap). The two changes: in `no_double_submit` a re-send counts as made when it is not `FAILED` or is `FAILED` with 504, and `no_auto_resend_twice` has a third condition that refuses a row whose named row already has such a child. A trigger is created `IF NOT EXISTS` and may never be dropped, so this text must be final before `2.json` is on main.
+**Corrected 2026-12-29 (plan check, second pass).** This block is the only copy of the SQL; every other file cites it. (The state test right after each `WHEN` is the later change described below.) As first written, both statements asked only for a child that is not `FAILED`. That was wrong in two ways, both executed in SQLite: after `LOST`, a re-send that ended in 504 and the user's tap, the agreed send was refused, so "Try again anyway" could never work for that part; and with no tap a third send that named the first row again was accepted (504 then 504, also with a re-planned key each time; `LOST` then 504; and a second send after one tap). The two changes: in `no_double_submit` a re-send counts as made when it is not `FAILED` or is `FAILED` with 504, and `no_auto_resend_twice` has a third condition that refuses a row whose named row already has such a child. A trigger is created `IF NOT EXISTS` and may never be dropped, so this text must be final before `2.json` is on main.
 
-The first statement differs from D-data.md only by the condition on `q`. For Phase 8, another device's rows must be merged in id order, or history could be refused.
+**Amended 2026-12-29 (after 03-01, before the freeze).** Both statements now judge only a row that arrives as `UPLOADING`. A restore (Phase 5) and a merge (Phase 8) insert rows in their final state, and `LOST` may have become `DONE` since (D-01). The history "x0 lost, x1 sent again naming x0, then x0's late answer" was refused at x1. Executed in SQLite with the real columns and foreign keys: of the 4,313 different histories that six steps of lost, 504, 503, broken upload, answered, tap and late answer can leave, the earlier text refused 474 when their rows were inserted again in order and in final state, and this text refuses none; live, no send that the rule allows is refused, and a second send beside an `UPLOADING`, `SENT` or `DONE` row still is.
+
+- **Brackets.** The second statement has three conditions joined by `OR`. The state test stands in front of a bracket around all three; without the bracket it would limit the first one only.
+- **What the state test costs.** A row that arrives in any other state is not judged at all, so nothing but the insert statement itself makes a live send visible to the triggers. 03-CONTRACTS.md C-05 closes this by construction: the one insert that live code can reach writes the word `UPLOADING` itself.
+- **Order.** Restored and merged rows go in with the named row (`resubmitOfId`) and the recording first, because both are foreign keys. The triggers need no other order; `decide` does, because "newest" means inserted last (03-CONTRACTS.md C-05), so a device's rows go in as they once did.
+
+Apart from the state test, the first statement differs from D-data.md only by the condition on `q`.
 
 ### Upload body
 
@@ -691,7 +699,7 @@ Refusing `ByteArrayContent` here turns "always stream" into a check instead of a
 | STT-01 | T-03 | 15 s wait, drop, 408, 503: one request each, real engine | `S '*DeepgramUploadEngineTest*'` | L |
 | STT-01 | T-04 | Bytes received at `SENT` below Content-Length; body over 1 MB | same class | L |
 | STT-01 | T-05 | Malformed 200 stays `DONE`; retry sends nothing | `S '*TranscribeOutcomeTest*'` | L |
-| STT-01 | T-06 | Every insert case in Pattern 4; deletes and paid-row changes refused; again after migration | `S '*ProviderRequestTriggerTest*' --tests '*NoDeleteTriggerTest*'` (extend) | L |
+| STT-01 | T-06 | Every insert case in Pattern 4, live; the restore cases in final state; deletes and paid-row changes refused; again after migration | `S '*ProviderRequestTriggerTest*' --tests '*NoDeleteTriggerTest*'` (extend) | L |
 | STT-01 | T-13 | 21 old recordings: 0 requests; confirm: 21; 36-hour guard; Fold default | `S '*AutoTranscribeTest*'` | L |
 | STT-01 | T-16 | Hanging request, both directions, other Plaud account | `S '*TwoLaneTest*'` | L |
 | STT-01 | T-17 | Sentinels for text, name, edit, answer, request id | `S '*PrivacyLogTest*'` (extend) | L |

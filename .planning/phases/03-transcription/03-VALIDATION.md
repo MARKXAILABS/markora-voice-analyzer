@@ -49,7 +49,7 @@ Every row of the map also runs in CI, except the Fold and $ lanes.
 
 ## Per-Task Verification Map
 
-One row per task of the 40 plans (78 tasks), generated from each task's `<verify>` block. The command itself stays in the plan, so there is one copy. "❌ W0": the gate was run on 2026-12-29 before any code existed and ended with `MISSING:`, as it must. The first row of a plan lists its threats.
+One row per task of the 41 plans (80 tasks), generated from each task's `<verify>` block. The command itself stays in the plan, so there is one copy. "❌ W0": the gate was run on 2026-12-29 before any code existed and ended with `MISSING:`, as it must. The first row of a plan lists its threats.
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
@@ -61,20 +61,22 @@ One row per task of the 40 plans (78 tasks), generated from each task's `<verify
 | 03-26-T2 | 26 | 2 | STT-01, STT-02 | as above | Payload key, query and line rule are exact | L: shared tests | `<automated>` at 03-26-PLAN.md line 126 (PayloadKeyTest, LineRuleTest) | ❌ W0 | ⬜ pending |
 | 03-27-T1 | 27 | 2 | STT-01 | T-03-27-1, T-03-27-2, T-03-27-3, T-03-27-4 | Audio can leave for one address only | L: shared tests | `<automated>` at 03-27-PLAN.md line 95 (HttpGuardTest) | ❌ W0 | ⬜ pending |
 | 03-27-T2 | 27 | 2 | STT-01 | as above | One request, whatever the network does (T-03, T-04) | L: shared tests | `<automated>` at 03-27-PLAN.md line 131 (DeepgramUploadEngineTest) | ❌ W0 | ⬜ pending |
-| 03-02-T1 | 02 | 3 | STT-01, STT-02 | T-03-02-1, T-03-02-2, T-03-02-3, T-03-02-4, T-03-02-5 | The money triggers refuse the repeats they can see, and no allowed send | L: shared tests | `<automated>` at 03-02-PLAN.md line 101 (ProviderRequestTriggerTest) | ❌ W0 | ⬜ pending |
-| 03-02-T2 | 02 | 3 | STT-01, STT-02 | as above | Nothing in a transcript can be removed or silently rewritten, before and after migration | L: shared tests | `<automated>` at 03-02-PLAN.md line 137 (NoDeleteTriggerTest, MigrationTest) | ❌ W0 | ⬜ pending |
-| 03-02-T3 | 02 | 3 | STT-01, STT-02 | as above | The new rows never print what they hold, and a gate can see a leak | L: shared tests | `<automated>` at 03-02-PLAN.md line 169 (ToStringPrivacyTest) | ❌ W0 | ⬜ pending |
-| 03-28-T1 | 28 | 3 | STT-01, STT-02 | T-03-28-1, T-03-28-2, T-03-28-3 | One short recording, from the vault to lines in the database | L: shared tests | `<automated>` at 03-28-PLAN.md line 111 (TranscribeTracerTest) | ❌ W0 | ⬜ pending |
-| 03-28-T2 | 28 | 3 | STT-01, STT-02 | as above | The app runs a requested transcription by itself | L: shared tests | `<automated>` at 03-28-PLAN.md line 141 (TranscribeLaneTest, AppGraphE2ETest) | ❌ W0 | ⬜ pending |
-| 03-03-T1 | 03 | 4 | STT-01, STT-02, UI-01 | T-03-03-1, T-03-03-2, T-03-03-3 | Lines, the current line and "go there" without sound | L: shared tests | `<automated>` at 03-03-PLAN.md line 105 (TranscriptControllerTest, LibraryControllerTest) | ❌ W0 | ⬜ pending |
-| 03-03-T2 | 03 | 4 | STT-01, STT-02, UI-01 | as above | Ask, wait, read and tap on the detail screen | L: shared tests | `<automated>` at 03-03-PLAN.md line 143 (TranscriptTapUiTest, RecordingDetailUiTest, AdaptiveShellUiTest, ConfirmDialogFocusTest) | ❌ W0 | ⬜ pending |
+| 03-41-T1 | 41 | 2 | STT-01 | T-03-41-1, T-03-41-2, T-03-41-3 | A paid request names the recording that caused it | L: shared tests | `<automated>` at 03-41-PLAN.md line 98 (RequestCostTest, TranscriptRunTest, MigrationTest, NoDeleteTriggerTest) | ❌ W0 | ⬜ pending |
+| 03-41-T2 | 41 | 2 | STT-01 | as above | One way into the ledger, and it says UPLOADING | L: shared tests | `<automated>` at 03-41-PLAN.md line 133 (ProviderRequestOpenTest, RequestCostTest, TranscriptRunTest) | ❌ W0 | ⬜ pending |
+| 03-02-T1 | 02 | 3 | STT-01, STT-02 | T-03-02-1, T-03-02-2, T-03-02-3, T-03-02-4, T-03-02-5, T-03-02-6 | The money triggers refuse the repeats they can see, and no allowed send | L: shared tests | `<automated>` at 03-02-PLAN.md line 112 (ProviderRequestTriggerTest, ProviderRequestOpenTest, RequestCostTest) | ❌ W0 | ⬜ pending |
+| 03-02-T2 | 02 | 3 | STT-01, STT-02 | as above | Nothing in a transcript can be removed or silently rewritten, before and after migration | L: shared tests | `<automated>` at 03-02-PLAN.md line 148 (NoDeleteTriggerTest, MigrationTest) | ❌ W0 | ⬜ pending |
+| 03-02-T3 | 02 | 3 | STT-01, STT-02 | as above | The new rows never print what they hold, and a gate can see a leak | L: shared tests | `<automated>` at 03-02-PLAN.md line 180 (ToStringPrivacyTest) | ❌ W0 | ⬜ pending |
+| 03-28-T1 | 28 | 3 | STT-01, STT-02 | T-03-28-1, T-03-28-2, T-03-28-3 | One short recording, from the vault to lines in the database | L: shared tests | `<automated>` at 03-28-PLAN.md line 114 (TranscribeTracerTest) | ❌ W0 | ⬜ pending |
+| 03-28-T2 | 28 | 3 | STT-01, STT-02 | as above | The app runs a requested transcription by itself | L: shared tests | `<automated>` at 03-28-PLAN.md line 144 (TranscribeLaneTest, AppGraphE2ETest) | ❌ W0 | ⬜ pending |
+| 03-03-T1 | 03 | 4 | STT-01, STT-02, UI-01 | T-03-03-1, T-03-03-2, T-03-03-3 | Lines, the current line and "go there" without sound | L: shared tests | `<automated>` at 03-03-PLAN.md line 106 (TranscriptControllerTest, LibraryControllerTest) | ❌ W0 | ⬜ pending |
+| 03-03-T2 | 03 | 4 | STT-01, STT-02, UI-01 | as above | Ask, wait, read and tap on the detail screen | L: shared tests | `<automated>` at 03-03-PLAN.md line 145 (TranscriptTapUiTest, RecordingDetailUiTest, AdaptiveShellUiTest, ConfirmDialogFocusTest) | ❌ W0 | ⬜ pending |
 | 03-05-T1 | 05 | 5 | STT-01, STT-02 | T-03-05-1, T-03-05-2, T-03-05-3, T-03-05-4 | A runner that counts money before it spends it | L: shared tests; desktop tests; Python self-test | `<automated>` at 03-05-PLAN.md line 122 (SpendLedgerTest, TranscribeTracerTest) | ❌ W0 | ⬜ pending |
 | 03-05-T2 | 05 | 5 | STT-01, STT-02 | as above | The operator enters the Deepgram key for the proof runner | operator: recorded answer | `<automated>` at 03-05-PLAN.md line 148 | ❌ W0 | ⬜ pending |
 | 03-05-T3 | 05 | 5 | STT-01, STT-02 | as above | S-5, the first real request, and one real recording end to end | $: captured evidence | `<automated>` at 03-05-PLAN.md line 177 | ❌ W0 | ⬜ pending |
-| 03-06-T1 | 06 | 6 | STT-01 | T-03-06-1, T-03-06-2, T-03-06-3 | Lost once, sent again; lost twice, ask | L: shared tests | `<automated>` at 03-06-PLAN.md line 114 (TranscribeResendTest, ProviderRequestTriggerTest) | ❌ W0 | ⬜ pending |
+| 03-06-T1 | 06 | 6 | STT-01 | T-03-06-1, T-03-06-2, T-03-06-3 | Lost once, sent again; lost twice, ask | L: shared tests | `<automated>` at 03-06-PLAN.md line 114 (TranscribeResendTest, ProviderRequestTriggerTest, ProviderRequestOpenTest) | ❌ W0 | ⬜ pending |
 | 03-06-T2 | 06 | 6 | STT-01 | as above | Killed at any step, paid once | L: shared tests | `<automated>` at 03-06-PLAN.md line 154 (TranscribeCrashTest, VaultCrashTest, JobRunnerTest) | ❌ W0 | ⬜ pending |
-| 03-39-T1 | 39 | 7 | STT-01 | T-03-39-1, T-03-39-2, T-03-39-3, T-03-39-4, T-03-39-5 | Every answer has one outcome | L: shared tests | `<automated>` at 03-39-PLAN.md line 113 (TranscribeOutcomeTest, JobRunnerTest, TranscribeTracerTest) | ❌ W0 | ⬜ pending |
-| 03-39-T2 | 39 | 7 | STT-01 | as above | Repeats are bounded, and a hold ends with its cause | L: shared tests | `<automated>` at 03-39-PLAN.md line 160 (TranscribeOutcomeTest, TranscribeResendTest, TranscribeLaneTest) | ❌ W0 | ⬜ pending |
+| 03-39-T1 | 39 | 7 | STT-01 | T-03-39-1, T-03-39-2, T-03-39-3, T-03-39-4, T-03-39-5 | Every answer has one outcome | L: shared tests | `<automated>` at 03-39-PLAN.md line 118 (TranscribeOutcomeTest, JobRunnerTest, TranscribeTracerTest) | ❌ W0 | ⬜ pending |
+| 03-39-T2 | 39 | 7 | STT-01 | as above | Repeats are bounded, and a hold ends with its cause | L: shared tests | `<automated>` at 03-39-PLAN.md line 166 (TranscribeOutcomeTest, TranscribeResendTest, TranscribeLaneTest) | ❌ W0 | ⬜ pending |
 | 03-07-T1 | 07 | 8 | STT-01, STT-06 | T-03-07-1, T-03-07-2, T-03-07-3 | Two lanes that never wait for each other | L: shared tests | `<automated>` at 03-07-PLAN.md line 105 (TwoLaneTest, AppGraphE2ETest, TranscribeLaneTest) | ❌ W0 | ⬜ pending |
 | 03-07-T2 | 07 | 8 | STT-01, STT-06 | as above | Asking for a transcript is idempotent and free when already paid | L: shared tests | `<automated>` at 03-07-PLAN.md line 141 (TranscribeRequestsTest, TranscribeResendTest) | ❌ W0 | ⬜ pending |
 | 03-08-T1 | 08 | 9 | STT-01, STT-11 | T-03-08-1, T-03-08-2, T-03-08-3 | A probe that breaks requests on purpose, and a reader for their cost | L: desktop tests | `<automated>` at 03-08-PLAN.md line 91 (BillingProbeTest) | ❌ W0 | ⬜ pending |
@@ -84,9 +86,9 @@ One row per task of the 40 plans (78 tasks), generated from each task's `<verify
 | 03-10-T1 | 10 | 10 | UI-01, STT-01 | T-03-10-1, T-03-10-2, T-03-10-3 | The shared rule inside Android's audio sink | L: Android unit tests | `<automated>` at 03-10-PLAN.md line 99 (SilenceProcessorTest, PlayerAudioRulesTest) | ❌ W0 | ⬜ pending |
 | 03-10-T2 | 10 | 10 | UI-01, STT-01 | as above | One private command, and choices that survive a slow connect | L: Android unit tests; device suite compiles | `<automated>` at 03-10-PLAN.md line 130 (RememberedCommandsTest, SkipSilenceCommandTest, PlayerStateMappingTest) | ❌ W0 | ⬜ pending |
 | 03-10-T3 | 10 | 10 | UI-01, STT-01 | as above | The background worker starts only what it can finish | L: Android unit tests | `<automated>` at 03-10-PLAN.md line 160 (WakeDeadlineTest, DownloadsAppearTest, ManifestContractTest) | ❌ W0 | ⬜ pending |
-| 03-11-T1 | 11 | 10 | STT-11 | T-03-11-1, T-03-11-2, T-03-11-3 | The plan and the time map | L: shared tests | `<automated>` at 03-11-PLAN.md line 110 (ChunkPlanTest, TimeMapPropertyTest) | ❌ W0 | ⬜ pending |
-| 03-11-T2 | 11 | 10 | STT-11 | as above | Parts rebuilt from any place in a 30-hour file | L: shared tests | `<automated>` at 03-11-PLAN.md line 142 (OggRebuildTest, OggDemuxTest) | ❌ W0 | ⬜ pending |
-| 03-11-T3 | 11 | 10 | STT-11 | as above | Parts in order, kept when done, planned shorter after a timeout | L: shared tests | `<automated>` at 03-11-PLAN.md line 180 (MultiPartTest, TranscribeResendTest, TranscribeCrashTest, TranscribeOutcomeTest) | ❌ W0 | ⬜ pending |
+| 03-11-T1 | 11 | 10 | STT-11 | T-03-11-1, T-03-11-2, T-03-11-3 | The plan and the time map | L: shared tests | `<automated>` at 03-11-PLAN.md line 112 (ChunkPlanTest, TimeMapPropertyTest) | ❌ W0 | ⬜ pending |
+| 03-11-T2 | 11 | 10 | STT-11 | as above | Parts rebuilt from any place in a 30-hour file | L: shared tests | `<automated>` at 03-11-PLAN.md line 144 (OggRebuildTest, OggDemuxTest) | ❌ W0 | ⬜ pending |
+| 03-11-T3 | 11 | 10 | STT-11 | as above | Parts in order, kept when done, planned shorter after a timeout | L: shared tests | `<automated>` at 03-11-PLAN.md line 184 (MultiPartTest, TranscribeResendTest, TranscribeCrashTest, TranscribeOutcomeTest) | ❌ W0 | ⬜ pending |
 | 03-29-T1 | 29 | 10 | UI-03 | T-03-29-1, T-03-29-2 | Seven shapes, seven words, one badge component | L: shared tests | `<automated>` at 03-29-PLAN.md line 112 (StateChannelCensusTest, RenderBackstopTest, LibraryUiTest, VaultStateBadgeUiTest, AppThemeTest) | ❌ W0 | ⬜ pending |
 | 03-13-T1 | 13 | 11 | STT-11, STT-12 | T-03-13-1, T-03-13-2, T-03-13-3 | Where to join, and who is who | L: shared tests | `<automated>` at 03-13-PLAN.md line 115 (SeamTest, MatchSpeakersTest) | ❌ W0 | ⬜ pending |
 | 03-13-T2 | 13 | 11 | STT-11, STT-12 | as above | One transcript from many answers | L: shared tests | `<automated>` at 03-13-PLAN.md line 153 (AssemblyTest, TranscribeTracerTest, MultiPartTest) | ❌ W0 | ⬜ pending |
@@ -98,8 +100,8 @@ One row per task of the 40 plans (78 tasks), generated from each task's `<verify
 | 03-15-T2 | 15 | 12 | STT-12, STT-02 | as above | Run S-3, with and without samples | $: captured evidence | `<automated>` at 03-15-PLAN.md line 138 | ❌ W0 | ⬜ pending |
 | 03-15-T3 | 15 | 12 | STT-12, STT-02 | as above | Keep what works, remove the other | L: shared tests | `<automated>` at 03-15-PLAN.md line 165 (MultiPartTest, ThirtyHourTest) | ❌ W0 | ⬜ pending |
 | 03-31-T1 | 31 | 13 | UI-01 | T-03-31-1, T-03-31-2 | Follow the voice, stop when the user scrolls, come back on request | L: shared tests | `<automated>` at 03-31-PLAN.md line 107 (TranscriptFollowUiTest, PlayerBarUiTest, RecordingDetailUiTest, LibraryUiTest, LibraryScreenUiTest, RenderBackstopTest, AdaptiveShellUiTest) | ❌ W0 | ⬜ pending |
-| 03-14-T1 | 14 | 14 | STT-06, STT-07, STT-01 | T-03-14-1, T-03-14-2 | Languages and prices as plain data | L: shared tests | `<automated>` at 03-14-PLAN.md line 120 (SttPriceTest, SttLanguagesTest) | ❌ W0 | ⬜ pending |
-| 03-14-T2 | 14 | 14 | STT-06, STT-07, STT-01 | as above | One dialog, two titles, and the list of languages | L: shared tests | `<automated>` at 03-14-PLAN.md line 158 (TranscribeDialogUiTest, RecordingDetailUiTest, TranscriptControllerTest, ConfirmDialogFocusTest) | ❌ W0 | ⬜ pending |
+| 03-14-T1 | 14 | 14 | STT-06, STT-07, STT-01 | T-03-14-1, T-03-14-2 | Languages and prices as plain data | L: shared tests | `<automated>` at 03-14-PLAN.md line 121 (SttPriceTest, SttLanguagesTest) | ❌ W0 | ⬜ pending |
+| 03-14-T2 | 14 | 14 | STT-06, STT-07, STT-01 | as above | One dialog, two titles, and the list of languages | L: shared tests | `<automated>` at 03-14-PLAN.md line 159 (TranscribeDialogUiTest, RecordingDetailUiTest, TranscriptControllerTest, ConfirmDialogFocusTest) | ❌ W0 | ⬜ pending |
 | 03-33-T1 | 33 | 15 | UI-01 | T-03-33-1 | Skip silence in the player bar | L: shared tests | `<automated>` at 03-33-PLAN.md line 100 (PlayerBarUiTest, LocalPrefsTest, AdaptiveShellUiTest) | ❌ W0 | ⬜ pending |
 | 03-32-T1 | 32 | 16 | UI-03, STT-01, STT-07 | T-03-32-1, T-03-32-2, T-03-32-3 | The card and the notice | L: shared tests | `<automated>` at 03-32-PLAN.md line 179 (TranscriptCardUiTest, RenderBackstopTest, TranscriptControllerTest, LocalPrefsTest, RecordingDetailUiTest, TranscribeDialogUiTest, AdaptiveShellUiTest) | ❌ W0 | ⬜ pending |
 | 03-16-T1 | 16 | 17 | STT-01 | T-03-16-1, T-03-16-3, T-03-16-2 | Who is sent by itself | L: shared tests | `<automated>` at 03-16-PLAN.md line 146 (AutoTranscribeTest, LocalPrefsTest, TwoLaneTest) | ❌ W0 | ⬜ pending |
@@ -167,7 +169,7 @@ Each item is created by the plan that first needs it, test first; no later plan 
 
 ## Validation Sign-Off
 
-- [x] All tasks have `<automated>` verify or Wave 0 dependencies (78 of 78 tasks)
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies (80 of 80 tasks)
 - [x] Sampling continuity: no 3 consecutive tasks without automated verify
 - [x] Wave 0 covers all MISSING references
 - [x] No watch-mode flags

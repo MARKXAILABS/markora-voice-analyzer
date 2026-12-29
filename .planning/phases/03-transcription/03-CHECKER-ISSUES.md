@@ -3181,3 +3181,56 @@ issues:
 
 0 blockers, 0 warnings. Advisory only; no revision required.
 
+
+## Iteration 6 — 2026-12-30 (amendment: the request's link and the money triggers)
+
+Checked: 03-41, 03-02, 03-06, 03-11, 03-28, 03-39 and the changed shared files. Condensed from the checker's return; the issue list is complete.
+
+**ISSUES FOUND: 0 blockers, 2 warnings, 4 info**
+
+```yaml
+issues:
+  - plan: "03-39"
+    task: 1
+    dimension: gate_soundness
+    severity: warning
+    required_property: "costMicroUsd is computed from a rate defined when 03-39 runs, by the run's language, and a wrong value fails a named case"
+    description: "SttPrice.kt first exists in 03-14 (wave 14); 03-39 is wave 7. The gate checks only that the column is set. Ledger.kt is missing from Task 1 files and read_first."
+  - plan: "03-41"
+    task: 2
+    dimension: gate_soundness
+    severity: warning
+    required_property: "oneWayIn counts statements that add a row, not trigger definitions on the table"
+    description: "03-02 adds 'BEFORE INSERT ON provider_request' twice to VaultDbFactory.kt; a plain search turns 03-02's own gate red"
+  - plan: "03-41"
+    task: 2
+    dimension: gate_soundness
+    severity: info
+    required_property: "A change in any scanned source makes the scanning test run again"
+  - plan: null
+    dimension: data_contracts
+    severity: info
+    required_property: "The restore contract covers rows that were in flight at backup time"
+  - plan: "03-02"
+    task: 1
+    dimension: verification
+    severity: info
+    required_property: "The two bracket cases stay in the gate"
+  - plan: null
+    dimension: process
+    severity: info
+    required_property: "The exit gate log matches the plan set"
+```
+
+Its own model of the money guard: 5,685 histories replayed in final state, 0 refused (earlier text: 637); 101,470 allowed live sends, 0 refused; no second send beside `UPLOADING`, `SENT` or `DONE`; cost by link A 450,000 and B 0 micro-US$, by payload key 300,000 each. It built 03-41's change in a scratch copy: Room 3.0.3 accepts the insert with the literal state, and the freeze check passes.
+
+## Iteration 7 — 2026-12-30 (re-check after the one fix round)
+
+Checked: the two warnings, and in full 03-02, 03-03, 03-05, 03-14, 03-39, 03-41. Condensed from the checker's return.
+
+**0 blockers, 0 warnings, 1 info. Accept the amendment as it is.**
+
+- Warning 1 closed: `SttPrice.kt` has one home (03-03, wave 4); `costByLanguage` pins 174 and 143 micro-US$ for the 2,002 ms fixture.
+- Warning 2 closed: the pattern of `oneWayIn` counts 0 on the amended trigger SQL and 1 on Room's generated insert.
+- Info, 03-05 Task 1: `refusesPastStop` names US$ amounts only, so a conversion from micro-US$ that gives 0 could pass. No plan edit; the executor adds a case that starts from an upload length.
+- Not verified by it: the new cases themselves (they do not exist yet), `:shared:compileAndroidMain` with the change, the joint model of two recordings (run separately, see the Exit Gate Log).
