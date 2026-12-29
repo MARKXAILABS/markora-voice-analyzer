@@ -5,19 +5,29 @@ package com.markxailabs.markora.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.onNodeWithText
@@ -35,7 +45,12 @@ import com.markxailabs.markora.ui.detail.RecordingDetail
 import com.markxailabs.markora.ui.detail.formatSize
 import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.library.RecordingRowModel
+import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.ui.transcript.SpeakerLabel
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptLine
+import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.vault.VaultState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -157,6 +172,139 @@ class RecordingDetailUiTest {
         onNodeWithText("Rename").performClick()
         onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Spacebar); pressKey(Key.DirectionLeft) }
         assertEquals(emptyList(), k.calls)
+    }
+
+    private val asked = mutableListOf<String>()
+    private val went = mutableListOf<Pair<Long, Int?>>()
+    private val transcriptActions = TranscriptActions(
+        onTranscribe = { id, language -> asked += "$id $language" },
+        onGoTo = { line, offset -> went += line.id to offset },
+    )
+
+    private fun ComposeUiTest.withTranscript(
+        row: RecordingRowModel, ui: () -> TranscriptUi, actions: TranscriptActions = transcriptActions, currentLine: () -> Int? = { null },
+    ) = setContent {
+        AppTheme(darkTheme = false) {
+            CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                Box(Modifier.requiredSize(600.dp, 700.dp)) {
+                    RecordingDetail(
+                        row, PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null), DetailActions(),
+                        transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
+                    )
+                }
+            }
+        }
+    }
+
+    /** D-05, D-14: money is spent by one deliberate act, after a sentence that names the cost. */
+    @Test
+    fun confirmNamesTheCost() = runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+        withTranscript(safe.copy(durationMs = 1_800_000), { TranscriptUi.Empty })
+        onNodeWithText("Not transcribed").assertExists()
+        fun ask() = onNodeWithText("Transcribe…").performClick()
+
+        ask()
+        onNodeWithText("Transcribe this recording").assertExists()
+        onNodeWithText("30 min, about US$0.16. Your Deepgram account is charged, or its free credit is used.").assertExists()
+        waitForIdle()
+        onNodeWithText("Don't transcribe").assertIsFocused()
+        onNodeWithText("Don't transcribe").performClick()
+        onNodeWithText("Transcribe this recording").assertDoesNotExist()
+        assertEquals(emptyList(), asked, "the safe act asks for nothing")
+
+        ask()
+        assertEquals(emptyList(), asked, "opening the dialog asks for nothing")
+        onNodeWithText("Transcribe recording").performClick()
+        onNodeWithText("Transcribe this recording").assertDoesNotExist()
+        assertEquals(listOf("r multi"), asked)
+    }
+
+    /** Under a dollar to the cent, from a dollar on to ten cents, never "free"; an unknown length is said, not guessed. */
+    @Test
+    fun theCostSentenceAtEveryLength() {
+        assertEquals(listOf(312_000L, 156_000L, 174L), listOf(3_600_000L, 1_800_000L, 2_002L).map { SttPrice.microUsd(it, "multi") })
+        assertEquals(listOf(258_000L, 143L), listOf(3_600_000L, 2_002L).map { SttPrice.microUsd(it, "hi") })
+        val charge = "Your Deepgram account is charged, or its free credit is used."
+        val cases = listOf(
+            2_002L to "2 s, about US$0.01. $charge",
+            11_490_000L to "3 h 11 min, about US$1.00. $charge", // 99.58 cents
+            108_000_000L to "30 h 00 min, about US$9.40. $charge",
+            null to "The length of this recording isn't known, so the cost can't be estimated. $charge",
+        )
+        for ((ms, sentence) in cases) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+            withTranscript(safe.copy(durationMs = ms), { TranscriptUi.Empty })
+            onNodeWithText("Transcribe…").performClick()
+            onNodeWithText(sentence).assertExists()
+        }
+    }
+
+    /** No act behind it, or no audio here to send: no button (a control is never drawn before its act). */
+    @Test
+    fun nothingToTranscribeMeansNoButton() {
+        val cases = listOf(safe to TranscriptActions(), safe.copy(vaultState = VaultState.DOWNLOADING, verifiedAtMs = null) to transcriptActions)
+        for ((row, actions) in cases) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+            withTranscript(row, { TranscriptUi.Empty }, actions)
+            onNodeWithText("Standup").assertExists()
+            onNodeWithText("Transcribe…").assertDoesNotExist()
+        }
+    }
+
+    private val line = TranscriptLine(1, 0, 4_000, "s1", "Good morning", edited = false)
+    private val spoken = TranscriptUi.Loaded(
+        "r",
+        listOf(line, line.copy(id = 2, startMs = 5_000, text = "नमस्ते everyone"), line.copy(id = 3, startMs = 65_000, speakerId = "s2", text = "Hello")),
+        listOf(SpeakerLabel("s1", "Speaker 1"), SpeakerLabel("s2", "Asha")),
+    )
+
+    /** D-15: from asking to reading. Speaker, time and text of each line; a speaker is named when it changes. */
+    @Test
+    fun linesReplaceTheButton() = runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+        var ui by mutableStateOf<TranscriptUi>(TranscriptUi.Empty)
+        var current by mutableStateOf<Int?>(null)
+        withTranscript(safe, { ui }, currentLine = { current })
+        onNodeWithText("Transcribe…").assertExists()
+
+        ui = TranscriptUi.Waiting
+        onNodeWithText("Transcribing").assertExists()
+        onNodeWithText("The transcript appears here when it's done. You can listen meanwhile.").assertExists()
+        onNodeWithText("Transcribe…").assertDoesNotExist()
+
+        ui = spoken
+        onNodeWithText("Transcribing").assertDoesNotExist()
+        onNodeWithText("Transcribe…").assertDoesNotExist()
+        onNodeWithText("Standup").assertExists() // one list: the title is still its first item
+        fun texts(of: String) = onAllNodesWithText(of, useUnmergedTree = true).fetchSemanticsNodes().size
+        for (text in listOf("Good morning", "नमस्ते everyone", "Hello", "0:05", "1:05")) assertEquals(1, texts(text), text)
+        assertEquals(listOf(1, 1), listOf(texts("Speaker 1"), texts("Asha")), "once per turn, not once per line")
+
+        onNode(hasStateDescription("Current line")).assertDoesNotExist()
+        current = 1
+        onNode(hasStateDescription("Current line")).assert(hasText("नमस्ते everyone"))
+    }
+
+    /** The two ends that are not lines: a run without a word, and a database that cannot be read. Neither offers to pay again. */
+    @Test
+    fun noWordsAndNoAnswerSaySo() = runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+        var ui by mutableStateOf<TranscriptUi>(TranscriptUi.Loaded("r", emptyList(), emptyList()))
+        withTranscript(safe, { ui })
+        onNodeWithText("No speech found").assertExists()
+        ui = TranscriptUi.Unreadable
+        onNodeWithText("Couldn't open this transcript").assertExists()
+        ui = TranscriptUi.Loading
+        onNodeWithText("Not transcribed").assertDoesNotExist()
+        onNodeWithText("Transcribe…").assertDoesNotExist()
+    }
+
+    /** A line is a target only where the audio can be played; the text shows either way. */
+    @Test
+    fun linesArePlainTextWhereTheAudioCannotPlay() {
+        for (state in listOf(VaultState.SAFE, VaultState.CANT_PLAY_HERE, VaultState.MISSING)) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+            went.clear()
+            withTranscript(safe.copy(vaultState = state), { spoken })
+            onNodeWithText("Hello", useUnmergedTree = true).performTouchInput { click(Offset(2f, 10f)) }
+            waitForIdle()
+            assertEquals(if (state == VaultState.SAFE) listOf<Pair<Long, Int?>>(3L to 0) else emptyList(), went, "$state")
+        }
     }
 
     @Test
