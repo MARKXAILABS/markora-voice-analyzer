@@ -24,6 +24,7 @@ import com.markxailabs.markora.transcribe.RunFacts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -40,7 +41,8 @@ import kotlin.system.exitProcess
  * `tools/proof/run.sh <run> <mode> [args]`. Never part of `check`. It works in its own folder, counts every request in
  * [SpendLedger] before it is sent, and prints numbers and fixed words only: no path, title, hash, id or text.
  *
- * Modes: `key` (the operator types the key; no agent runs this), `key-check`, `transcribe <file> [language]`, `real-short`, `status`.
+ * Modes: `key` (the operator types the key; no agent runs this), `key-check`, `transcribe <file> [language]`, `real-short`, `status`,
+ * `billing <file> [cut|dropped|stalled]` and `usage` (S-2: [billing], [usage]), `speed <file>` (S-4: [speed]).
  */
 fun main(args: Array<String>) {
     // Other log lines can hold a part of a recording's hash; these hold numbers and words (#c-15-privacy).
@@ -56,19 +58,29 @@ fun main(args: Array<String>) {
     exitProcess(code)
 }
 
-private fun say(key: String, value: Any?) = println("PROOF $key: $value")
+internal fun say(key: String, value: Any?) = println("PROOF $key: $value")
+
+internal fun saySpend(run: String, expectedMicroUsd: Long, ledger: SpendLedger) =
+    println("SPEND $run: expected_usd=${usd(expectedMicroUsd)} ledger_usd=${ledger.spentMicroUsd()?.let(::usd) ?: "unreadable"} stop_usd=$RUNAWAY_STOP_USD")
+
+/** Whether [mode] exists and takes [rest]. */
+internal fun fits(mode: String?, rest: List<String>): Boolean = when (mode) {
+    "key", "key-check", "real-short", "status", "usage" -> rest.isEmpty()
+    "transcribe" -> rest.size in 1..2 && LANGUAGE.matches(rest.getOrElse(1) { MULTI })
+    "billing" -> rest.size == 1 || rest.size == 2 && Break.entries.any { it.word == rest[1] }
+    "speed" -> rest.size == 1
+    else -> false
+}
 
 private suspend fun proof(args: List<String>): Int {
     val run = args.getOrNull(0)
     val rest = args.drop(2)
     val mode = args.getOrNull(1)
-    val fits = when (mode) {
-        "key", "key-check", "real-short", "status" -> rest.isEmpty()
-        "transcribe" -> rest.size in 1..2 && LANGUAGE.matches(rest.getOrElse(1) { MULTI })
-        else -> false
-    }
-    if (!isRunName(run) || !fits) {
-        System.err.println("usage: tools/proof/run.sh <run> key|key-check|real-short|status, or <run> transcribe <file> [language]")
+    if (!isRunName(run) || !fits(mode, rest)) {
+        System.err.println(
+            "usage: tools/proof/run.sh <run> key|key-check|real-short|status|usage, or <run> transcribe <file> [language], " +
+                "or <run> billing <file> [cut|dropped|stalled], or <run> speed <file>",
+        )
         return 2
     }
     return when (mode) {
@@ -76,8 +88,32 @@ private suspend fun proof(args: List<String>): Int {
         "key-check" -> keyWord(checkKey(platformFor(run).secretStore, ::testKey))
         "transcribe" -> transcribe(run!!, Paths.get(rest[0]), rest.getOrElse(1) { MULTI })
         "real-short" -> realShort(run!!)
+        "billing" -> {
+            val (body, ms) = uploadOf(Paths.get(rest[0]))
+            if (ms !in 570_000L..630_000L) { // a wrong file would cost more, or be too short to stall
+                say("file", "not_ten_minutes")
+                return 1
+            }
+            val kinds = Break.entries.filter { rest.size == 1 || it.word == rest[1] }
+            withKey(run) { billing(run!!, body, ms, kinds, it, platformFor(run).dataDir, ledger(), BillingProbe()) }
+        }
+        "usage" -> withKey(run) { usage(run!!, it, platformFor(run).dataDir, UsageLookup(), ledger()) }
+        "speed" -> speed(run!!) { measure(it, Paths.get(rest[0]), platformFor(it), ledger()) }
         else -> status(platformFor(run).dataDir)
     }
+}
+
+/** The one ledger of all runs. */
+private fun ledger() = SpendLedger(proofRoot().resolve("spend.jsonl"))
+
+/** Runs [act] with the stored key, or says why there is none. */
+private suspend fun withKey(run: String?, act: (Secret) -> Int): Int {
+    var code = 1
+    val word = checkKey(platformFor(run).secretStore) { key ->
+        code = act(key)
+        ""
+    }
+    return if (word.isEmpty()) code else keyWord(word)
 }
 
 private const val MULTI = "multi"
@@ -146,40 +182,48 @@ internal suspend fun transcribe(
     file: Path,
     language: String,
     platform: DesktopPlatform = platformFor(run),
-    ledger: SpendLedger = SpendLedger(proofRoot().resolve("spend.jsonl")),
+    ledger: SpendLedger = ledger(),
 ): Int {
+    val (facts, refused) = drive(run, file, language, platform, ledger) ?: return 1
+    print(facts)
+    if (refused) say("stopped_by", "spend_ledger")
+    saySpend(run, facts.expectedMicroUsd, ledger)
+    return if (facts.state == "DONE") 0 else 1
+}
+
+/** One run of the app, up to its end: its numbers, and whether the ledger said no. Null, and a line that says why, when it could not begin. */
+private suspend fun drive(run: String, file: Path, language: String, platform: DesktopPlatform, ledger: SpendLedger): Pair<RunFacts, Boolean>? {
     if (!Files.isRegularFile(file)) {
         say("file", "none")
-        return 1
+        return null
     }
     Files.createDirectories(platform.dataDir)
     val gate = ledger.gate(run)
     val refused = AtomicBoolean() // set on the lane's thread, read on this one
-    val graph = AppGraph.create(
-        platform, CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        partGate = PartGate { ms -> gate.mayStart(ms).also { if (!it) refused.set(true) } },
-    )
-    val recording = when (val o = graph.importer.import(listOf(ImportSource({ Files.newInputStream(file) }, "proof"))).outcomes.single()) {
-        is ImportOutcome.Imported -> o.recordingId
-        is ImportOutcome.AlreadyInLibrary -> o.recordingId
-        else -> {
-            say("import", o::class.simpleName)
-            return 1
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+        val graph = AppGraph.create(platform, scope, partGate = PartGate { ms -> gate.mayStart(ms).also { if (!it) refused.set(true) } })
+        val recording = when (val o = graph.importer.import(listOf(ImportSource({ Files.newInputStream(file) }, "proof"))).outcomes.single()) {
+            is ImportOutcome.Imported -> o.recordingId
+            is ImportOutcome.AlreadyInLibrary -> o.recordingId
+            else -> {
+                say("import", o::class.simpleName)
+                return null
+            }
         }
-    }
-    val transcript = when (val r = graph.transcripts.request(recording, language)) {
-        is RequestResult.Queued -> r.transcriptId
-        is RequestResult.KeptResult -> r.transcriptId.also { say("kept_result", "yes") } // nothing is sent
-        else -> {
-            say("request", r::class.simpleName)
-            return 1
+        val transcript = when (val r = graph.transcripts.request(recording, language)) {
+            is RequestResult.Queued -> r.transcriptId
+            is RequestResult.KeptResult -> r.transcriptId.also { say("kept_result", "yes") } // nothing is sent
+            else -> {
+                say("request", r::class.simpleName)
+                return null
+            }
         }
+        val facts = finish(graph::wakeTranscribe, { checkNotNull(graph.transcripts.facts(transcript)) { "no such run" } }, refused::get)
+        return facts to refused.get()
+    } finally {
+        scope.cancel() // the lane's timer must not go on beside the next run of this process
     }
-    val facts = finish(graph::wakeTranscribe, { checkNotNull(graph.transcripts.facts(transcript)) { "no such run" } }, refused::get)
-    print(facts)
-    if (refused.get()) say("stopped_by", "spend_ledger")
-    println("SPEND $run: expected_usd=${usd(facts.expectedMicroUsd)} ledger_usd=${ledger.spentMicroUsd()?.let(::usd) ?: "unreadable"} stop_usd=$RUNAWAY_STOP_USD")
-    return if (facts.state == "DONE") 0 else 1
 }
 
 /**
@@ -224,8 +268,75 @@ private fun print(f: RunFacts) {
     }
     say("words", f.words)
     say("speakers", f.speakers)
-    f.wallMs?.let { say("wall_s", BigDecimal.valueOf(it, 3).toPlainString()) }
+    f.wallMs?.let { say("wall_s", seconds(it)) }
     say("error", f.error ?: "none")
+}
+
+private fun seconds(ms: Long) = BigDecimal.valueOf(ms, 3).toPlainString()
+
+// ---- S-4: how long one hour takes, three times (D-07)
+
+/** What one run measured. [status] is 504 when any request of the run timed out, and 0 when none got an answer. */
+internal data class SpeedRun(
+    val wallMs: Long, val status: Int, val lost: Boolean, val sentMs: Long, val reportedMs: Long?, val words: Long, val speakers: Long,
+) {
+    /** The kill rule of D-07. The gate of the plan works it out again from the printed lines. */
+    val tooSlow get() = wallMs > SLOW_MS || status != 200 || lost
+}
+
+private const val SLOW_MS = 420_000L
+
+/**
+ * Mode `speed`: three runs, one after the other, named [run] + `a`, `b` and `c`. Each has a folder of its own, so no paid answer serves
+ * twice. Started again, a run that is done is read from its folder and not sent. [one] gives null for a run that measured
+ * nothing; then the rest is not sent and there is no core length.
+ */
+internal suspend fun speed(run: String, one: suspend (String) -> SpeedRun?): Int {
+    val runs = listOf("a", "b", "c").map { letter ->
+        val name = run + letter
+        val r = one(name)
+        if (r == null) {
+            say("$name measured", "no")
+            return 1
+        }
+        say("$name wall_s", seconds(r.wallMs))
+        say("$name status", "${r.status} lost=${if (r.lost) "yes" else "no"}")
+        say("$name sent_ms", r.sentMs)
+        say("$name reported_ms", r.reportedMs ?: "none")
+        say("$name words", r.words)
+        say("$name speakers", r.speakers)
+        r
+    }
+    say("slowest_s", seconds(runs.maxOf { it.wallMs }))
+    say("core_ms", if (runs.any { it.tooSlow }) 1_800_000 else 3_300_000)
+    return 0
+}
+
+/** One of the three runs. Null when it says nothing about speed: the ledger's no, no key, no credit, a refused file. */
+internal suspend fun measure(name: String, file: Path, platform: DesktopPlatform, ledger: SpendLedger): SpeedRun? {
+    val started = System.nanoTime()
+    val (facts, _) = drive(name, file, MULTI, platform, ledger) ?: return null
+    val sinceStart = (System.nanoTime() - started) / 1_000_000
+    saySpend(name, facts.expectedMicroUsd, ledger)
+    val (lost, timedOut) = lostOrTimedOut(platform.dataDir)
+    if (facts.state != "DONE" && !lost && !timedOut) {
+        say("$name state", facts.state)
+        say("$name error", facts.error ?: "none")
+        return null
+    }
+    // A run without its lines has no time of its own.
+    return SpeedRun(
+        facts.wallMs ?: sinceStart, if (timedOut) 504 else facts.httpStatus ?: 0, lost, facts.uploadMs, facts.reportedMs, facts.words, facts.speakers,
+    )
+}
+
+/** Whether a run lost an answer, and whether Deepgram ran into its own limit (504), also when the part was sent again since. */
+internal fun lostOrTimedOut(folder: Path): Pair<Boolean, Boolean> {
+    val (lost, timedOut) = readOnly(
+        folder.resolve("vault.db"),
+        "SELECT COALESCE(SUM(state = 'LOST'), 0), COALESCE(SUM(httpStatus = 504), 0) FROM provider_request",
+    ).single().split('|')
+    return (lost != "0") to (timedOut != "0")
 }
 
 // ---- One short recording from the operator's vault, copied out
