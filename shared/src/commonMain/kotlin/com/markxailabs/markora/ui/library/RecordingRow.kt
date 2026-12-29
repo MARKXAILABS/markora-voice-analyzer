@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.transcript.TranscriptState
+import com.markxailabs.markora.transcript.transcriptStateWord
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
@@ -57,11 +59,16 @@ data class RecordingRowModel(
     val verifiedAtMs: Long? = null,
     /** The user renamed it (D-10): the rename dialog offers "Use original title". */
     val userTitled: Boolean = false,
+    /** The transcript's own state (D-19), null for no badge; it never changes [vaultState]. */
+    val transcriptState: TranscriptState? = null,
+    /** Finished parts in percent, only while a run of several parts is at work. */
+    val transcriptPct: Int? = null,
 ) {
     // T-12: state strings reach crash reports and logs; the title (user data) never does. Add new fields here too.
     override fun toString() = "RecordingRowModel(id=$id, title=****, recordedAtMs=$recordedAtMs, durationMs=$durationMs, " +
         "source=$source, vaultState=$vaultState, progressPct=$progressPct, remoteGone=$remoteGone, folderId=$folderId, " +
-        "addedAtMs=$addedAtMs, verifiedAtMs=$verifiedAtMs, userTitled=$userTitled)"
+        "addedAtMs=$addedAtMs, verifiedAtMs=$verifiedAtMs, userTitled=$userTitled, " +
+        "transcriptState=$transcriptState, transcriptPct=$transcriptPct)"
 }
 
 /** Locale and time-zone aware date text (system 12/24 h). The shell provides the platform one (java.time). */
@@ -109,10 +116,11 @@ fun retryLabel(row: RecordingRowModel): String? = when {
     else -> null
 }
 
-/** The merged node's text: "{title}, {date}, {duration}, {state word}". */
-fun rowSummary(row: RecordingRowModel, dates: DateText): String =
-    listOfNotNull(row.title, dates.dateTime(row.recordedAtMs), row.durationMs?.let(::formatDuration), vaultStateWord(row.vaultState, row.progressPct))
-        .joinToString(", ")
+/** The merged node's text: "{title}, {date}, {duration}, {state word}, {transcript word}"; the last only when there is one to say. */
+fun rowSummary(row: RecordingRowModel, dates: DateText): String = listOfNotNull(
+    row.title, dates.dateTime(row.recordedAtMs), row.durationMs?.let(::formatDuration), vaultStateWord(row.vaultState, row.progressPct),
+    row.transcriptState?.let { transcriptStateWord(it, row.transcriptPct) },
+).joinToString(", ")
 
 /**
  * The L4 row (UI-SPEC "Row"): min 72 dp, the whole row is the target, title on one line with ellipsis, meta in

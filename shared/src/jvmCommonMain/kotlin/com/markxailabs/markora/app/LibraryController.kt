@@ -28,6 +28,9 @@ import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncFailure
 import com.markxailabs.markora.sync.SyncOutcome
+import com.markxailabs.markora.transcript.TranscriptState
+import com.markxailabs.markora.transcript.deriveTranscriptState
+import com.markxailabs.markora.transcript.transcriptPct
 import com.markxailabs.markora.ui.detail.FileDetails
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.LibraryEmpty
@@ -73,8 +76,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * The library's state holder (C-13, D-24, D-29): ONE Room Flow (recording ⋈ audio_blob ⋈ job) mapped through
- * [deriveVaultState] into row models, so every change in the DB reaches the screen with nothing cached beside
+ * The library's state holder (C-13, D-24, D-29): ONE Room Flow (recording ⋈ audio_blob ⋈ job ⋈ transcript) mapped through
+ * [deriveVaultState] and [deriveTranscriptState] into row models, so every change in the DB reaches the screen with nothing cached beside
  * it. Built by [AppGraph]; it never owns a player engine — the shell hands one to [play]. [syncFailure] is the
  * engine's in-memory failure (the stopped page is not a v1 column, C-07).
  */
@@ -505,6 +508,7 @@ class LibraryController(
             null
         }
         val safe = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
+        val transcript = deriveTranscriptState(safe, r.hasCurrentRun, r.currentRunHasWords, r.transcriptJobState, r.transcriptErrorKind)
         return RecordingRowModel(
             id = r.id,
             title = r.userTitle ?: r.title,
@@ -519,6 +523,8 @@ class LibraryController(
             addedAtMs = r.addedAtMs,
             verifiedAtMs = if (safe) r.verifiedAtMs else null,
             userTitled = r.userTitle != null,
+            transcriptState = transcript,
+            transcriptPct = if (transcript == TranscriptState.TRANSCRIBING) transcriptPct(r.transcriptPartsDone, r.transcriptPartsTotal) else null,
         )
     }
 

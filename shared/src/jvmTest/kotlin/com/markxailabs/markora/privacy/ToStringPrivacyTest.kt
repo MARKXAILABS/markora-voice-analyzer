@@ -5,6 +5,7 @@ import com.markxailabs.markora.db.FolderEntity
 import com.markxailabs.markora.db.LibraryRow
 import com.markxailabs.markora.db.ProviderRequestEntity
 import com.markxailabs.markora.db.RecordingEntity
+import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SpeakerEntity
 import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.TranscriptEditEntity
@@ -12,11 +13,14 @@ import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptLineRow
 import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.transcript.Line
+import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.transcript.Utterance
 import com.markxailabs.markora.transcript.Word
 import com.markxailabs.markora.transcript.WordBorder
 import com.markxailabs.markora.ui.library.LibraryUiState
+import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.settings.WatchedFolderRow
+import com.markxailabs.markora.vault.VaultState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -38,18 +42,24 @@ class ToStringPrivacyTest {
         id = "id-1", title = S, userTitle = S, recordedAtMs = 1, durationMs = 2, sourceKind = "PLAUD", folderId = "id-2",
         remoteGoneAtMs = null, addedAtMs = 3, audioSha256 = null, ext = null, blobDurationMs = null, localLostAtMs = null,
         decodeStatus = null, verifiedAtMs = null, jobState = "FAILED", jobPhase = null, jobErrorKind = "NETWORK",
-        progressDone = null, progressTotal = null,
+        progressDone = null, progressTotal = null, transcriptJobState = "RUNNING", transcriptPartsDone = 13, transcriptPartsTotal = 33,
+    )
+    private val shown = RecordingRowModel(
+        "id-1", S, recordedAtMs = 1, durationMs = 2, SourceKind.PLAUD, VaultState.SAFE, progressPct = null, remoteGone = false,
+        folderId = "id-2", transcriptState = TranscriptState.TRANSCRIBING, transcriptPct = 39,
     )
 
     @Test
     fun noTypeThatHoldsUserTextPrintsIt() {
         val drive = DriveInboxItemEntity(S, null, null, 1, "id-1", "IMPORTED", null, 1)
-        for (v in listOf(folder, recording, row, drive, LibraryUiState(emptyList(), selectedId = "id-1", title = S), WatchedFolderRow(S))) {
+        for (v in listOf(folder, recording, row, shown, drive, LibraryUiState(emptyList(), selectedId = "id-1", title = S), WatchedFolderRow(S))) {
             val text = v.toString()
             assertTrue(S !in text, "${v::class.simpleName} prints user text")
             assertTrue(v::class.simpleName!! in text, "still says what it is")
             if (v !is WatchedFolderRow) assertTrue("id-1" in text, "${v::class.simpleName} still names its row")
         }
+        assertTrue("transcriptJobState=RUNNING" in row.toString(), "the transcript's state is no user text: it shows")
+        assertTrue("transcriptState=TRANSCRIBING, transcriptPct=39" in shown.toString())
     }
 
     @Test

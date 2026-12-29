@@ -5,6 +5,9 @@ import androidx.room3.Insert
 import androidx.room3.Query
 import kotlinx.coroutines.flow.Flow
 
+/** Which of a recording's runs is the current one (#c-02-schema): the end of every statement that looks for it, so there is one answer. */
+internal const val CURRENT_RUN = "completedAtMs IS NOT NULL ORDER BY activeHlc DESC LIMIT 1"
+
 /** Runs, their parts, speakers, lines and edits (D-11). A list query never selects the word blobs. */
 @Dao
 interface TranscriptDao {
@@ -40,16 +43,12 @@ interface TranscriptDao {
     @Query("SELECT * FROM transcript WHERE id = :id")
     suspend fun get(id: String): TranscriptEntity?
 
-    @Query(
-        """SELECT * FROM transcript WHERE recordingId = :recordingId AND completedAtMs IS NOT NULL
-           ORDER BY activeHlc DESC LIMIT 1""",
-    )
+    @Query("SELECT * FROM transcript WHERE recordingId = :recordingId AND $CURRENT_RUN")
     suspend fun currentRun(recordingId: String): TranscriptEntity?
 
     /** Which run [currentRun] would give, and whether one is on its way: always one row, again after every change of a run or a job. */
     @Query(
-        """SELECT (SELECT id FROM transcript WHERE recordingId = :recordingId AND completedAtMs IS NOT NULL
-             ORDER BY activeHlc DESC LIMIT 1) AS runId,
+        """SELECT (SELECT id FROM transcript WHERE recordingId = :recordingId AND $CURRENT_RUN) AS runId,
            EXISTS (SELECT 1 FROM job WHERE recordingId = :recordingId AND kind = 'TRANSCRIBE'
              AND state IN ('QUEUED', 'RUNNING', 'WAITING_REMOTE')) AS onItsWay""",
     )
