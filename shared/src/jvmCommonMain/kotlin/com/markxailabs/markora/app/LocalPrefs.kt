@@ -2,13 +2,10 @@ package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
-import com.markxailabs.markora.db.SourceKind
-import com.markxailabs.markora.library.DurationBand
 import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.SortDir
 import com.markxailabs.markora.library.SortKey
-import com.markxailabs.markora.library.StateFilter
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -61,7 +58,8 @@ class LocalPrefs(dataDir: Path) {
 
     /**
      * The library's sort and filters (D-24), kept per device: `SORT_KEY`, `SORT_DIR` as enum names and `FILTERS` as
-     * compact JSON. A value this build does not know (a renamed enum, a corrupt file) falls back to the default.
+     * compact JSON. A sort key this build does not know and a corrupt file fall back to the default; an unknown name
+     * among the filters is dropped and the others stay.
      */
     var libraryQuery: LibraryQuery
         get() {
@@ -76,12 +74,15 @@ class LocalPrefs(dataDir: Path) {
                     null
                 }
             } ?: Filters()
-            return LibraryQuery(sort, dir, f.sources, f.states, f.durations, f.folder, f.dayEpoch)
+            return LibraryQuery(
+                sort, dir, known(f.sources), known(f.states), known(f.durations), f.folder, f.dayEpoch, known(f.transcripts),
+            )
         }
         set(q) {
             set(PrefKey.SORT_KEY, q.sort.name)
             set(PrefKey.SORT_DIR, q.dir.name)
-            set(PrefKey.FILTERS, JSON.encodeToString(Filters.serializer(), Filters(q.sources, q.states, q.durations, q.folder, q.dayEpoch)))
+            val f = Filters(names(q.sources), names(q.states), names(q.durations), q.folder, q.dayEpoch, names(q.transcripts))
+            set(PrefKey.FILTERS, JSON.encodeToString(Filters.serializer(), f))
         }
 
     /** The last playback speed (UI-SPEC assumption 12, D-22 range 0.75–2.0); anything else reads as 1.0. */
@@ -104,13 +105,15 @@ class LocalPrefs(dataDir: Path) {
             if (v != null) set(PrefKey.WATCHED_FOLDER_PATH, v.toString())
         }
 
+    /** The choices by name, read as text: one name this build does not know is dropped alone ([known]), not the whole file. */
     @Serializable
     private data class Filters(
-        val sources: Set<SourceKind> = emptySet(),
-        val states: Set<StateFilter> = emptySet(),
-        val durations: Set<DurationBand> = emptySet(),
+        val sources: Set<String> = emptySet(),
+        val states: Set<String> = emptySet(),
+        val durations: Set<String> = emptySet(),
         val folder: FolderFilter = FolderFilter.All,
         val dayEpoch: Long? = null,
+        val transcripts: Set<String> = emptySet(),
     )
 
     private companion object {
@@ -118,5 +121,9 @@ class LocalPrefs(dataDir: Path) {
 
         inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
             enumValues<E>().firstOrNull { it.name == name } ?: fallback
+
+        inline fun <reified E : Enum<E>> known(names: Set<String>): Set<E> = enumValues<E>().filter { it.name in names }.toSet()
+
+        fun names(chosen: Set<Enum<*>>): Set<String> = chosen.map { it.name }.toSet()
     }
 }

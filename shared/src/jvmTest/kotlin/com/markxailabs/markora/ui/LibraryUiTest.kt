@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -350,12 +351,15 @@ class LibraryUiTest {
             }
             assertTrue(tops.distinct().size > 1, "the chips use more than one row: $tops")
             assertTrue(tops.min() > top("Transcript"), "under their own title")
-            assertTrue(tops.max() < top("Duration"), "above the next group")
+            assertTrue(tops.max() < top("Under 5 min"), "above the Duration group")
         }
         assertTrue(top("Vault state") < top("Transcript"), "the group comes after Vault state")
         check()
-        for (label in transcriptWords) onNode(inPanel(label) and hasClickAction()).performScrollTo().performClick()
-        waitForIdle()
+        // The sheet opens half-way, so these chips can lie below the window: press them by their click action.
+        for (label in transcriptWords) {
+            onNode(inPanel(label) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+        }
         for (label in transcriptWords) onNode(inPanel(label) and hasClickAction()).assert(isSelected())
         check()
     }
