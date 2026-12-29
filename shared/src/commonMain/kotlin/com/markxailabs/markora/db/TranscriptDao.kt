@@ -3,6 +3,7 @@ package com.markxailabs.markora.db
 import androidx.room3.Dao
 import androidx.room3.Insert
 import androidx.room3.Query
+import kotlinx.coroutines.flow.Flow
 
 /** Runs, their parts, speakers, lines and edits (D-11). A list query never selects the word blobs. */
 @Dao
@@ -35,6 +36,15 @@ interface TranscriptDao {
     )
     suspend fun currentRun(recordingId: String): TranscriptEntity?
 
+    /** Which run [currentRun] would give, and whether one is on its way: always one row, again after every change of a run or a job. */
+    @Query(
+        """SELECT (SELECT id FROM transcript WHERE recordingId = :recordingId AND completedAtMs IS NOT NULL
+             ORDER BY activeHlc DESC LIMIT 1) AS runId,
+           EXISTS (SELECT 1 FROM job WHERE recordingId = :recordingId AND kind = 'TRANSCRIBE'
+             AND state IN ('QUEUED', 'RUNNING', 'WAITING_REMOTE')) AS onItsWay""",
+    )
+    fun observeCurrentRun(recordingId: String): Flow<CurrentRun>
+
     /** The run a device already has for the same audio of a recording and the same settings, completed or not. */
     @Query(
         """SELECT * FROM transcript WHERE recordingId = :recordingId AND deviceId = :deviceId
@@ -62,6 +72,8 @@ interface TranscriptDao {
     @Query("SELECT * FROM transcript_edit WHERE recordingId = :recordingId ORDER BY hlc, startMs, id")
     suspend fun edits(recordingId: String): List<TranscriptEditEntity>
 }
+
+data class CurrentRun(val runId: String?, val onItsWay: Boolean)
 
 /** One line for a list: no word blobs. */
 data class TranscriptLineRow(

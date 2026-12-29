@@ -3,6 +3,7 @@ package com.markxailabs.markora.ui.detail
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -23,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -79,6 +83,8 @@ import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.player.SKIP_MS
+import com.markxailabs.markora.transcript.SttPrice
+import com.markxailabs.markora.ui.ConfirmDialog
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
@@ -92,6 +98,9 @@ import com.markxailabs.markora.ui.library.formatDuration
 import com.markxailabs.markora.ui.library.glyph
 import com.markxailabs.markora.ui.library.sourceWord
 import com.markxailabs.markora.ui.player.PlayerBar
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.transcriptItems
 import com.markxailabs.markora.ui.vaultStateWord
 import com.markxailabs.markora.vault.VaultState
 
@@ -128,6 +137,23 @@ fun formatSize(bytes: Long): String {
         bytes < gb -> "${tenths(mb)} MB"
         else -> "${tenths(gb)} GB"
     }
+}
+
+/** What the price is for and what is asked for: every language in one recording. The list to choose from comes with 03-14. */
+private const val LANGUAGE = "multi"
+
+/** What the user agrees to before a transcript costs anything (D-05). */
+private fun costSentence(durationMs: Long?): String {
+    val cost = durationMs?.let { "${formatDuration(it)}, about ${usd(SttPrice.microUsd(it, LANGUAGE))}." }
+        ?: "The length of this recording isn't known, so the cost can't be estimated."
+    return "$cost Your Deepgram account is charged, or its free credit is used."
+}
+
+/** To the cent below a dollar and to ten cents from there on; never less than a cent, because it is never free. */
+private fun usd(micro: Long): String {
+    val cents = ((micro + 5_000) / 10_000).coerceAtLeast(1)
+    val shown = if (cents < 100) cents else (micro + 50_000) / 100_000 * 10
+    return "US$${shown / 100}.${(shown % 100).toString().padStart(2, '0')}"
 }
 
 /** The status card that replaces the player bar (UI-SPEC "Detail status card"); [action] is a label or null. */
@@ -216,9 +242,14 @@ fun RecordingDetail(
     onBack: (() -> Unit)? = null,
     /** Live folders: the metadata's folder name and the Move to folder list. */
     folders: List<FolderWithCount> = emptyList(),
+    transcript: TranscriptUi = TranscriptUi.Empty,
+    /** The index of the line being played, if any. */
+    currentLine: Int? = null,
+    transcriptActions: TranscriptActions = TranscriptActions(),
 ) {
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var asking by remember(row?.id) { mutableStateOf(false) }
     var details by remember(row?.id) { mutableStateOf<FileDetails?>(null) }
     val scope = rememberCoroutineScope()
     val card = row?.let { statusCardCopy(it, player) }
@@ -264,20 +295,34 @@ fun RecordingDetail(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
             }
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(Space.lg),
+            val state = detailState(row, player)
+            // A transcript needs the file here to be sent, not to be played (UI-SPEC: both read "Safe").
+            val here = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
+            // One list for everything: 31,000 lines are never composed together. Another recording starts at the top.
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                state = key(row.id) { rememberLazyListState() },
+                contentPadding = PaddingValues(Space.lg),
                 verticalArrangement = Arrangement.spacedBy(Space.md),
             ) {
-                Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                    Text(
-                        row.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag(DETAIL_TITLE_TAG),
-                    )
-                    Metadata(row, detailState(row, player), folders)
+                item(key = "title") {
+                    Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                        Text(
+                            row.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag(DETAIL_TITLE_TAG),
+                        )
+                        Metadata(row, state, folders)
+                    }
                 }
+                transcriptItems(
+                    transcript,
+                    currentLine,
+                    onTranscribe = if (here && transcriptActions.onTranscribe != null) ({ asking = true }) else null,
+                    onGoTo = transcriptActions.onGoTo.takeIf { card == null },
+                )
             }
             if (card == null) {
                 PlayerBar(player, actions.onPlayPause, { if (loaded) actions.onSeek(it) }, onSkip, actions.onSpeed)
@@ -287,6 +332,21 @@ fun RecordingDetail(
                 }
             }
         }
+    }
+    val transcribe = transcriptActions.onTranscribe
+    if (asking && row != null && transcribe != null) {
+        ConfirmDialog(
+            title = "Transcribe this recording",
+            body = costSentence(row.durationMs),
+            safeLabel = "Don't transcribe",
+            confirmLabel = "Transcribe recording",
+            onSafe = { asking = false },
+            onConfirm = {
+                asking = false
+                transcribe(row.id, LANGUAGE)
+            },
+            destructive = false,
+        )
     }
     details?.let { FileDetailsDialog(it) { details = null } }
     val rename = actions.onRename

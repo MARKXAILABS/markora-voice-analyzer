@@ -32,11 +32,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -71,6 +71,8 @@ import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.settings.AccountState
 import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.vault.VaultState
 import java.time.Instant
 import java.time.LocalDate
@@ -80,6 +82,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 
 const val LIST_PANE_TAG = "list-pane"
 const val DETAIL_PANE_TAG = "detail-pane"
@@ -112,7 +115,7 @@ object SystemDateText : DateText {
  * with Back). It takes controllers, never the AppGraph, and owns the one [Player] it gets from [newPlayer]
  * (closed when the shell leaves composition); no ViewModel or Activity holds an engine (D-29).
  * [windowAdaptiveInfo] is injectable so tests render any width. Each emission of [openSettings] navigates to
- * Settings (a host action outside the window's own navigation).
+ * Settings, each of [openRecording] to a recording and its moment (actions from outside the window's own navigation).
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -124,6 +127,7 @@ fun AdaptiveShell(
     // V2 breakpoints: the default (V1) tops out at 840 dp, so the 1200 dp folder column would never appear.
     windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfoV2(),
     openSettings: Flow<Unit> = emptyFlow(),
+    openRecording: Flow<RecordingRoute> = emptyFlow(),
 ) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -131,14 +135,13 @@ fun AdaptiveShell(
     val twoPane = isTwoPane(windowAdaptiveInfo)
 
     // Above the NavHost: a destination leaves composition when another opens, and Settings must not stop playback (P3-WR-20).
-    val player = remember { newPlayer() }
+    val player = remember { newPlayer().also(library::attach) }
     DisposableEffect(player) { onDispose { player.close() } }
     // The last speed survives a restart (UI-SPEC assumption 12); both engines keep it across loads.
     LaunchedEffect(player) {
         val saved = library.playbackSpeed.value
         if (player.state.value.speed != saved) player.setSpeed(saved)
     }
-    val loadedId = remember { mutableStateOf<String?>(null) }
 
     fun goTo(route: Any) = nav.navigate(route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -147,6 +150,10 @@ fun AdaptiveShell(
     }
     // A host request to show Settings (the Mac tray's "Plaud sign-in expired. Reconnect…", UI-SPEC E8).
     LaunchedEffect(openSettings) { openSettings.collect { goTo(SettingsRoute) } }
+    // Not goTo: its restoreState would bring back the recording of the route before, with the old moment.
+    LaunchedEffect(openRecording) {
+        openRecording.collect { route -> nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) } }
+    }
 
     CompositionLocalProvider(LocalDateText provides SystemDateText) {
         NavigationSuiteScaffold(
@@ -167,11 +174,21 @@ fun AdaptiveShell(
             layoutType = if (twoPane) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
         ) {
             NavHost(nav, startDestination = LibraryRoute) {
-                composable<LibraryRoute> { LibraryPanes(library, settings, player, loadedId, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
+                composable<LibraryRoute> { LibraryPanes(library, settings, player, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
                 composable<RecordingRoute> { e ->
-                    val id = e.toRoute<RecordingRoute>().id
-                    LaunchedEffect(id) { library.select(id) }
-                    LibraryPanes(library, settings, player, loadedId, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
+                    // Once per request: coming back from Settings must not undo what the user opened or played since.
+                    var opened by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        if (opened) return@LaunchedEffect
+                        val (id, atMs) = e.toRoute<RecordingRoute>()
+                        library.select(id)
+                        if (atMs != null) {
+                            library.rows.first { rows -> rows.any { it.id == id } } // a cold start has not read the library yet
+                            library.goTo(id, player, atMs)
+                        }
+                        opened = true
+                    }
+                    LibraryPanes(library, settings, player, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
                 }
                 composable<SettingsRoute> {
                     val state by settings.state.collectAsState()
@@ -192,7 +209,6 @@ private fun LibraryPanes(
     library: LibraryController,
     settings: SettingsController,
     player: Player,
-    loaded: MutableState<String?>,
     onImportRequest: () -> Unit,
     info: WindowAdaptiveInfo,
     onShowSyncDetails: () -> Unit,
@@ -225,7 +241,10 @@ private fun LibraryPanes(
     }
 
     val playerState by player.state.collectAsState()
-    var loadedId by loaded
+    val loadedId by library.loadedId.collectAsState()
+    val transcript = library.transcript
+    val transcriptUi = transcript?.ui?.collectAsState()?.value ?: TranscriptUi.Empty
+    val currentLine = transcript?.currentLine?.collectAsState()?.value
     // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
     val shown = if (selected != null && selected.id == loadedId) {
         playerState
@@ -328,10 +347,7 @@ private fun LibraryPanes(
                                 val id = selected?.id
                                 when {
                                     id == null -> Unit
-                                    id != loadedId -> {
-                                        loadedId = id
-                                        library.play(id, player)
-                                    }
+                                    id != loadedId -> library.play(id, player)
                                     playerState.status == PlayerStatus.PLAYING -> player.pause()
                                     else -> player.play()
                                 }
@@ -352,6 +368,9 @@ private fun LibraryPanes(
                         ),
                         onBack = if (twoPane) null else ({ library.select(null) }),
                         folders = folders,
+                        transcript = transcriptUi,
+                        currentLine = currentLine,
+                        transcriptActions = transcript?.actions ?: TranscriptActions(),
                     )
                 }
             },

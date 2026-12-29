@@ -21,7 +21,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.room3.useReaderConnection
 import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.RecordingRoute
 import com.markxailabs.markora.app.WakeReason
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
@@ -58,6 +60,7 @@ import kotlin.test.assertTrue
 import androidx.compose.ui.test.performSemanticsAction
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.vault.VaultState
 
 /**
  * D-25 / E8: the shell at the Fold's measured window sizes (cover 360 x 840, inner 752 x 835; evidence/raw/sc4-render.md),
@@ -92,6 +95,7 @@ class AdaptiveShellUiTest {
         height: Int,
         grant: Boolean = true,
         openSettings: Flow<Unit> = emptyFlow(),
+        openRecording: Flow<RecordingRoute> = emptyFlow(),
         second: Boolean = false,
         block: ComposeUiTest.(World) -> Unit,
     ) =
@@ -103,7 +107,7 @@ class AdaptiveShellUiTest {
                         Box(Modifier.requiredSize(width.dp, height.dp)) {
                             AdaptiveShell(
                                 w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
-                                windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings,
+                                windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings, openRecording = openRecording,
                             )
                         }
                     }
@@ -230,6 +234,57 @@ class AdaptiveShellUiTest {
         assertEquals(1, w.platform.players.size, "a second player was made")
         onNodeWithContentDescription("Pause").performClick()
         assertEquals("pause", player.calls.last())
+    }
+
+    /** D-15: another part of the app opens a recording at a moment: it is shown, loaded, moved and left silent, once. */
+    @Test
+    fun routeOpensAtMoment() {
+        val routes = MutableSharedFlow<RecordingRoute>(extraBufferCapacity = 1)
+        shellTest(1000, 800, second = true, openRecording = routes) { w ->
+            val library = w.graph.library
+            waitUntil(timeoutMillis = 5_000) { library.rows.value.count { it.vaultState == VaultState.SAFE } == 2 }
+            val (first, second) = listOf(TITLE, SECOND).map { t -> library.rows.value.single { it.title == t }.id }
+            val player = w.platform.players.single()
+            fun seeks() = player.calls.filter { it.startsWith("seekTo") }
+
+            assertTrue(routes.tryEmit(RecordingRoute(first, atMs = 65_000)))
+            waitUntil(timeoutMillis = 5_000) { seeks().size == 1 }
+            assertEquals(first, library.selected.value)
+            assertEquals(first, library.loadedId.value)
+            assertEquals(listOf("seekTo(65000)"), seeks())
+            player.state.value = PlayerState(PlayerStatus.PAUSED, 65_000, 5_006, 1.0f, null)
+            waitForIdle()
+            onNodeWithContentDescription("Play").assertExists()
+
+            // The same kind of route again, with another recording: the new arguments count, not the ones before.
+            assertTrue(routes.tryEmit(RecordingRoute(second, atMs = 2_000)))
+            waitUntil(timeoutMillis = 5_000) { seeks().size == 2 }
+            assertEquals(second, library.selected.value)
+            assertEquals("seekTo(2000)", seeks().last())
+
+            // A look at Settings and back is not a new request: the user's own choice since then stays.
+            onNode(rowMatcher).performClick()
+            navItem("Settings").performClick()
+            waitForIdle()
+            navItem("Library").performClick()
+            waitForIdle()
+            assertEquals(first, library.selected.value)
+            assertEquals(2, seeks().size)
+            assertTrue("play" !in player.calls, "opening at a moment started sound: ${player.calls}")
+        }
+    }
+
+    /** D-14 through the real shell: the confirm queues one run for the open recording; nothing before it does. */
+    @Test
+    fun transcribeInTheShellQueuesOneRun() = shellTest(1000, 800) { w ->
+        val runs = "SELECT COUNT(*) FROM transcript WHERE language = 'multi'"
+        fun count() = runBlocking { w.graph.db.useReaderConnection { c -> c.usePrepared(runs) { it.step(); it.getInt(0) } } }
+        onNode(rowMatcher).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText("Transcribe…")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Transcribe…").performClick()
+        assertEquals(0, count())
+        onNodeWithText("Transcribe recording").performClick()
+        waitUntil(timeoutMillis = 5_000) { count() == 1 }
     }
 
     /** SELECTED language on the destinations: filled glyph (+ weight 600) on the current one only. */
