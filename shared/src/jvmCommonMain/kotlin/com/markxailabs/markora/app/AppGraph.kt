@@ -99,20 +99,23 @@ class AppGraph(
     fun nextHlc(): String = lastHlc.updateAndGet { Hlc.next(it, clock.nowMs(), prefs.deviceId) }!!
 
     private val ledger = Ledger(db, clock, prefs.deviceId)
+    private val deepgram = DeepgramClient(http, providerKeys)
 
     /** The transcription lane's own runner (D-01): it claims no download, and [jobRunner] claims no transcript. */
     val transcribeRunner = JobRunner(
         db,
         mapOf(
             JobKind.TRANSCRIBE to TranscribeJob(
-                db, vault, DeepgramClient(http, providerKeys), ledger, Assembler(db, ledger, clock, ::nextHlc), clock, partGate,
+                db, vault, deepgram, ledger, Assembler(db, ledger, clock, ::nextHlc), clock, partGate,
             ),
         ),
         clock,
     )
 
     /** Asking for a transcript (#c-08-requests): the only thing that starts the lane so far. */
-    val transcripts = TranscribeRequests(db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } })
+    val transcripts = TranscribeRequests(
+        db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } }, httpVersion = { deepgram.httpVersion },
+    )
 
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
     val transcript: TranscriptController = TranscriptController(db, scope, transcripts) { id, player, atMs -> library.goTo(id, player, atMs) }

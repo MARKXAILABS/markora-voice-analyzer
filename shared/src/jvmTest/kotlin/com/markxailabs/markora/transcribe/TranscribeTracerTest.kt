@@ -28,6 +28,7 @@ import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SpanRole
 import com.markxailabs.markora.transcript.SttParams
+import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.spansJson
 import com.markxailabs.markora.vault.VaultStore
 import kotlinx.coroutines.CoroutineScope
@@ -68,10 +69,10 @@ class TranscribeTracerTest {
         val secrets = InMemorySecretStore()
         val runs = db.transcriptDao()
         val ledger = Ledger(db, clock, DEVICE)
-        val requests = TranscribeRequests(db, clock, DEVICE)
+        private val client = DeepgramClient(HttpClients(server.engine), ProviderKeys(secrets))
+        val requests = TranscribeRequests(db, clock, DEVICE, httpVersion = { client.httpVersion })
         private val importer = Importer(vault, db, FakeDecodeCheck(), clock, scope)
         private val assembler = Assembler(db, ledger, clock) { Hlc.next(null, clock.now, DEVICE) }
-        private val client = DeepgramClient(HttpClients(server.engine), ProviderKeys(secrets))
         private val runner = JobRunner(
             db, mapOf(JobKind.TRANSCRIBE to TranscribeJob(db, vault, client, ledger, assembler, clock, gate)), clock,
         )
@@ -151,6 +152,50 @@ class TranscribeTracerTest {
 
         pass()
         assertEquals(1, server.requests.size, "a finished run is left alone")
+    }
+
+    /** What the proof runner prints of a run (T-03-05-3): numbers and fixed words. A new field has to be named here too. */
+    @Test
+    fun runFactsHoldNoText() {
+        world {
+            server.answer(Reply(body = SPEECH))
+            val id = ask(plaudShape)
+            assertEquals(
+                RunFacts(
+                    state = "QUEUED", partsDone = 0, partsTotal = 0, uploadMs = 0, reportedMs = null, words = 0, speakers = 0,
+                    wallMs = null, expectedMicroUsd = 0, httpStatus = null, httpVersion = null, error = null,
+                ),
+                requests.facts(id),
+            )
+            clock.now += 5_000
+            pass()
+            val facts = assertNotNull(requests.facts(id))
+            assertEquals(
+                RunFacts(
+                    state = "DONE", partsDone = 1, partsTotal = 1, uploadMs = 2_002, reportedMs = 2_003, words = 5, speakers = 2,
+                    wallMs = 5_000, expectedMicroUsd = SttPrice.microUsd(2_002, "multi"), httpStatus = 200, httpVersion = "HTTP/1.1", error = null,
+                ),
+                facts,
+            )
+            val row = ledgerRows().single()
+            for (secret in listOf("Hello", "यह", "test", "short", SENTINEL_KEY, id, row.id, row.recordingId, row.payloadKey, "dg-1")) {
+                assertTrue(secret !in facts.toString(), "a run's facts hold text or an id")
+            }
+            assertNull(requests.facts("nobody"))
+        }
+        // One named language has its own price, and a refusal shows its status and its error word.
+        world {
+            server.answer(Reply(status = 400))
+            val id = assertIs<RequestResult.Queued>(requests.request(import(plaudShape), "hi")).transcriptId
+            pass()
+            assertEquals(
+                RunFacts(
+                    state = "FAILED", partsDone = 0, partsTotal = 1, uploadMs = 2_002, reportedMs = null, words = 0, speakers = 0,
+                    wallMs = null, expectedMicroUsd = SttPrice.microUsd(2_002, "hi"), httpStatus = 400, httpVersion = "HTTP/1.1", error = "HTTP_4XX",
+                ),
+                requests.facts(id),
+            )
+        }
     }
 
     /** T-05. The answer is paid for, so it is kept as it came, whatever it is. */
