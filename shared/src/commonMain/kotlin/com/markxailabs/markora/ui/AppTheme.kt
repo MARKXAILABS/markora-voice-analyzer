@@ -6,7 +6,9 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -36,6 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -142,6 +148,24 @@ object Space {
     val xl = 32.dp
     val xxl = 48.dp
     val xxxl = 64.dp
+}
+
+internal const val STATE_BADGE_TAG = "state-badge"
+
+/**
+ * Every state mark (UI-SPEC S-1): glyph + word at rest, never hue alone (D-13, T-03); [ink] and [tint] only reinforce.
+ * The word is also the merged node's description, so tests and screen readers read the state, never a colour.
+ */
+@Composable
+internal fun StateBadge(glyph: ImageVector, word: String, ink: Color, tint: Color, modifier: Modifier = Modifier) {
+    Row(
+        modifier.testTag(STATE_BADGE_TAG).semantics(mergeDescendants = true) { contentDescription = word },
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(glyph, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Text(word, color = ink, style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
+    }
 }
 
 /**

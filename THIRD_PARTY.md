@@ -13,7 +13,7 @@ Licensee only sees Maven dependencies, so vendored source is recorded here by ha
 |---|---|---|---|---|
 | Concentus (pure-Java Opus decoder, a port of libopus) | https://github.com/lostromb/concentus (Java tree) | `9edc8dcd3ae9f3fa4793c03ff3caeaec1add42c5` | BSD-3-Clause | `desktopApp/src/jvmMain/java/org/concentus/` (124 `.java` files, vendored unchanged, plus upstream `LICENSE`) |
 | Sonic (pitch-preserving speed change) | https://github.com/waywardgeek/sonic | `1d7051354f32392a3b3cdb8a8bcfe56e6f8b744f` | Apache-2.0 (file header: "licensed under the Apache 2.0 license") | `desktopApp/src/jvmMain/java/sonic/Sonic.java` |
-| Material Symbols Rounded (39 glyphs: outlined, weight 400, 24 px; two `fill1` variants) | https://github.com/google/material-design-icons (`symbols/web/<name>/materialsymbolsrounded/<name>_24px.svg`) | `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7` | Apache-2.0 | `shared/src/commonMain/kotlin/com/markxailabs/markora/ui/Glyphs.kt` (SVG path strings copied verbatim; no runtime download) |
+| Material Symbols Rounded (49 glyphs: outlined, weight 400, 24 px; two `fill1` variants) | https://github.com/google/material-design-icons (`symbols/web/<name>/materialsymbolsrounded/<name>_24px.svg`) | `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7` | Apache-2.0 | `shared/src/commonMain/kotlin/com/markxailabs/markora/ui/Glyphs.kt` (SVG path strings copied verbatim; no runtime download) |
 
 Notes:
 - Concentus is identified as BSD-3-Clause from its clause text. GitHub's licence detector reports
