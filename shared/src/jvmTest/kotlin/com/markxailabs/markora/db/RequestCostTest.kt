@@ -7,8 +7,10 @@ import kotlinx.coroutines.runBlocking
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 
 /** D-02, D-11: what a recording cost is a sum over stored rows, whatever happened to its parts. */
 class RequestCostTest {
@@ -38,16 +40,16 @@ class RequestCostTest {
         runs.insertPart(TranscriptChunkEntity("run-$id", idx = 0, spans = "[]", uploadMs = 9_000, payloadKey = payloadKey))
     }
 
-    private suspend fun add(id: String, payloadKey: String, resubmitOfId: String?) = requests.insert(
+    private suspend fun add(id: String, recordingId: String, payloadKey: String, resubmitOfId: String?) = requests.insert(
         ProviderRequestEntity(
-            id = id, deviceId = DEVICE, provider = "deepgram", payloadKey = payloadKey,
+            id = id, recordingId = recordingId, deviceId = DEVICE, provider = "deepgram", payloadKey = payloadKey,
             state = ProviderRequestState.UPLOADING.name, resubmitOfId = resubmitOfId, uploadMs = 9_000, startedAtMs = clock.now,
         ),
     )
 
-    /** One whole upload, estimated at 150,000 micro-US$. The estimate is SQL until the ledger writes it. */
+    /** One whole upload for recording A, estimated at 150,000 micro-US$. The estimate is SQL until the ledger writes it. */
     private suspend fun send(id: String, payloadKey: String, resubmitOfId: String?) {
-        add(id, payloadKey, resubmitOfId)
+        add(id, "A", payloadKey, resubmitOfId)
         assertEquals(1, requests.markSent(id, clock.now))
         sql("UPDATE provider_request SET costMicroUsd = 150000 WHERE id = '$id'")
     }
@@ -58,7 +60,10 @@ class RequestCostTest {
         t.usePrepared(sql) { st -> st.step(); st.getLong(0) }
     }
 
-    /** The way through the payload key: request, part, run, recording. */
+    private suspend fun cost(recordingId: String) =
+        long("SELECT COALESCE(SUM(costMicroUsd), 0) FROM provider_request WHERE recordingId = '$recordingId'")
+
+    /** The way through the payload key (request, part, run, recording). It cannot tell the two recordings apart. */
     private suspend fun costByKey(recordingId: String) = long(
         """SELECT COALESCE(SUM(q.costMicroUsd), 0) FROM provider_request q
            JOIN transcript_chunk p ON p.payloadKey = q.payloadKey
@@ -81,7 +86,22 @@ class RequestCostTest {
         recordingWithPart("B", SECOND)
         assertContentEquals(ANSWER, requests.answer(DEVICE, SECOND), "B uses the kept answer and sends nothing")
 
-        assertEquals(mapOf("A" to 450_000L, "B" to 0L), listOf("A", "B").associateWith { costByKey(it) })
+        assertEquals(mapOf("A" to 450_000L, "B" to 0L), listOf("A", "B").associateWith { cost(it) })
+        assertEquals(
+            mapOf("A" to 300_000L, "B" to 300_000L), listOf("A", "B").associateWith { costByKey(it) },
+            "control: this history is one that the payload key gets wrong",
+        )
+    }
+
+    @Test
+    fun requestNamesARealRecording() = runBlocking {
+        recordingWithPart("A", FIRST)
+        val refusal = assertFails { add("1", "nobody", FIRST, resubmitOfId = null) }
+        assertContains(refusal.message.orEmpty(), "FOREIGN KEY", message = "refused for another reason")
+        assertEquals(0, long("SELECT COUNT(*) FROM provider_request"))
+
+        add("1", "A", FIRST, resubmitOfId = null)
+        assertEquals("A", requests.get("1")?.recordingId, "control: the same row with a real recording goes in")
     }
 
     private companion object {
