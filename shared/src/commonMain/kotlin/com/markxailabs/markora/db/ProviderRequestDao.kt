@@ -1,7 +1,6 @@
 package com.markxailabs.markora.db
 
 import androidx.room3.Dao
-import androidx.room3.Insert
 import androidx.room3.Query
 
 /**
@@ -16,8 +15,26 @@ enum class ProviderRequestState { UPLOADING, SENT, DONE, FAILED, LOST }
  */
 @Dao
 interface ProviderRequestDao {
-    @Insert
-    suspend fun insert(request: ProviderRequestEntity)
+    /**
+     * T-06: the only way into the ledger, one row per submission, committed before the first byte. It takes no state: the
+     * money triggers judge only a row that arrives as UPLOADING, so a caller that could write another one could send unseen.
+     * Rows that a restore brings back in their final state get a statement of their own in Phase 5.
+     */
+    @Query(
+        """INSERT INTO provider_request
+           (id, recordingId, deviceId, provider, payloadKey, state, uploadMs, resubmitOfId, startedAtMs)
+           VALUES (:id, :recordingId, :deviceId, :provider, :payloadKey, 'UPLOADING', :uploadMs, :resubmitOfId, :nowMs)""",
+    )
+    suspend fun open(
+        id: String,
+        recordingId: String,
+        deviceId: String,
+        provider: String,
+        payloadKey: String,
+        uploadMs: Long,
+        resubmitOfId: String?,
+        nowMs: Long,
+    )
 
     @Query("UPDATE provider_request SET state = 'SENT', sentAtMs = :nowMs WHERE id = :id AND state = 'UPLOADING'")
     suspend fun markSent(id: String, nowMs: Long): Int
