@@ -31,17 +31,20 @@ import com.markxailabs.markora.transcript.spansJson
 import com.markxailabs.markora.vault.VaultStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.createTempFile
 import kotlin.io.path.writeBytes
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -298,6 +301,20 @@ class TranscribeTracerTest {
         assertEquals("DONE", job(id).state)
         assertEquals(3, runs.lines(id).size)
         assertEquals(1 to 0, count("provider_request") to server.requests.size)
+    }
+
+    /** The stored bytes are a real gzip file, and one that is damaged, cut or larger than allowed is an [IOException]. */
+    @Test
+    fun storedAnswerIsGzip() {
+        for (content in listOf(ByteArray(0), SPEECH, ByteArray(1_000_000) { (it * it).toByte() })) {
+            val stored = gzip(content)
+            assertContentEquals(content, GZIPInputStream(stored.inputStream()).readBytes())
+            assertContentEquals(content, gunzip(stored, content.size.toLong()))
+            for (bad in listOf(ByteArray(0), stored.copyOf(stored.size - 9), stored.copyOf().also { it[stored.size - 1]++ }, stored.copyOf().also { it[0]++ })) {
+                assertFailsWith<IOException> { gunzip(bad, 2_000_000) }
+            }
+        }
+        assertFailsWith<IOException> { gunzip(gzip(SPEECH), SPEECH.size - 1L) }
     }
 
     /** The same recording with its last page ending at [granule], so that the length is not a whole number of ms. */
