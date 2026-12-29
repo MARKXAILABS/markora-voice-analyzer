@@ -1,5 +1,6 @@
 package com.markxailabs.markora.work
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,12 +17,14 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.markxailabs.markora.MainApplication
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
@@ -37,8 +40,17 @@ import kotlin.time.Duration.Companion.minutes
 class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as MainApplication
-        wakeIfConsented(app.consentAccepted) { app.graph.wakeAndWait(WakeReason.WORKER) }
+        wakeIfConsented(app.consentAccepted) {
+            app.graph.wakeAndWait(WakeReason.WORKER, deadlineMs(app.graph.clock.nowMs(), inFront()))
+        }
         return Result.success()
+    }
+
+    /** Whether the app is on the screen now. A playback service alone is not: its importance is a step lower. */
+    private fun inFront(): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     /** Only used where WorkManager runs work as a foreground service (expedited work before API 31). */
@@ -59,15 +71,27 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     companion object {
         const val UNIQUE_NAME = "markora-wake"
         private const val ONCE_NAME = "markora-wake-once"
+        private const val ONCE_TRANSCRIPT_NAME = "markora-wake-once-transcript"
 
         /** UI-SPEC Copywriting Contract: the worker channel (older Android only). */
         const val CHANNEL_NAME = "Downloads"
         private const val CHANNEL_ID = "downloads"
         private const val NOTIFICATION_ID = 1000 // clear of the alert ids (AlertKind ordinals)
         private val IN_FLIGHT = setOf(VaultState.WAITING, VaultState.DOWNLOADING, VaultState.VERIFYING)
+        private val TRANSCRIPT_IN_FLIGHT = setOf(TranscriptState.QUEUED, TranscriptState.TRANSCRIBING)
+
+        /** How long the worker waits: WorkManager stops it at about 10 minutes. */
+        private val LIMIT = 9.minutes
+
+        /**
+         * When a run that began at [startMs] may lose its process, on the app's clock (D-01): with too little time left the
+         * transcription lane starts no new part, because a part that is cut off is paid for twice. Null while the app is on
+         * the screen, which Android does not end.
+         */
+        internal fun deadlineMs(startMs: Long, inFront: Boolean): Long? = if (inFront) null else startMs + LIMIT.inWholeMilliseconds
 
         /** Before consent [wake], and the graph it would build, is never touched (D-26); after it, at most [limit]. */
-        internal suspend fun wakeIfConsented(accepted: Boolean, limit: Duration = 9.minutes, wake: suspend () -> Unit) {
+        internal suspend fun wakeIfConsented(accepted: Boolean, limit: Duration = LIMIT, wake: suspend () -> Unit) {
             if (accepted) withTimeoutOrNull(limit) { wake() }
         }
 
@@ -80,18 +104,28 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
 
         /**
-         * C-05 "one-time on enqueue": when downloads appear, one more run as soon as there is a network, so they do not
-         * wait up to 30 minutes if the user leaves the app or the network drops. KEEP: at most one is queued or running.
+         * C-05 "one-time on enqueue": when downloads or transcripts appear, one more run as soon as there is a network, so
+         * they do not wait up to 30 minutes if the user leaves the app or the network drops. KEEP: at most one of each kind
+         * is queued or running.
          */
-        suspend fun runOnceOnEnqueue(ctx: Context, rows: Flow<List<RecordingRowModel>>) = downloadsAppear(rows).collect {
+        suspend fun runOnceOnEnqueue(ctx: Context, rows: Flow<List<RecordingRowModel>>) = downloadsAppear(rows).collect { name ->
             val request = OneTimeWorkRequestBuilder<WakeWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork(ONCE_NAME, ExistingWorkPolicy.KEEP, request)
+            WorkManager.getInstance(ctx).enqueueUniqueWork(name,ExistingWorkPolicy.KEEP, request)
         }
 
-        /** One signal each time the library goes from no download outstanding to at least one. */
-        internal fun downloadsAppear(rows: Flow<List<RecordingRowModel>>): Flow<Unit> =
-            rows.map { list -> list.any { it.vaultState in IN_FLIGHT } }.distinctUntilChanged().filter { it }.map { }
+        /**
+         * The name of a run each time the library goes from no download outstanding to at least one, and the same for
+         * transcripts. The two are watched and named apart: a transcript often appears while the run for its download is
+         * still going, and that one may have too little time left for it.
+         */
+        internal fun downloadsAppear(rows: Flow<List<RecordingRowModel>>): Flow<String> = merge(
+            rows.appears(ONCE_NAME) { it.vaultState in IN_FLIGHT },
+            rows.appears(ONCE_TRANSCRIPT_NAME) { it.transcriptState in TRANSCRIPT_IN_FLIGHT },
+        )
+
+        private fun Flow<List<RecordingRowModel>>.appears(name: String, outstanding: (RecordingRowModel) -> Boolean): Flow<String> =
+            map { it.any(outstanding) }.distinctUntilChanged().filter { it }.map { name }
     }
 }
