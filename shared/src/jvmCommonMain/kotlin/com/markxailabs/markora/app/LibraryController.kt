@@ -39,8 +39,10 @@ import com.markxailabs.markora.vault.VaultStore
 import com.markxailabs.markora.vault.deriveVaultState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -95,6 +97,8 @@ class LibraryController(
     secretsUnavailable: StateFlow<Boolean> = MutableStateFlow(false),
     /** The platform's Drive grant state; null when the platform has no Drive. */
     driveState: StateFlow<DriveAuthState>? = null,
+    /** The transcript of the selected recording (#c-10-screen); it comes this way, so no host has to hand it to the shell. */
+    val transcript: TranscriptController? = null,
 ) {
     private val stored: StateFlow<List<LibraryRow>> =
         db.recordingDao().observeLibraryRows().stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -220,6 +224,7 @@ class LibraryController(
     }.stateIn(scope, SharingStarted.Eagerly, LibraryEmpty.NO_RECORDINGS)
 
     private var playWatch: Job? = null
+    private var moveWatch: Job? = null
 
     /**
      * One notice per batch, delivered once. Buffered until the library collects it: a share into a cold app (02-14)
@@ -230,6 +235,7 @@ class LibraryController(
 
     fun select(id: String?) {
         _selected.value = id
+        transcript?.open(id)
     }
 
     /** Applies and remembers a sort/filter choice (D-24). */
@@ -370,23 +376,69 @@ class LibraryController(
      * Once the player first reports PLAYING past position 0 after this load, writes `FACT PLAY started` (C-01):
      * the source enum word and the extension only, never an id, title or path. A new load replaces the watcher.
      */
+    @Synchronized
     fun play(id: String, player: Player) {
-        val row = stored.value.firstOrNull { it.id == id } ?: return
-        val sha = row.audioSha256 ?: return
-        val ext = row.ext ?: return
-        val source = SourceKind.valueOf(row.sourceKind)
-        playWatch?.cancel()
-        playWatch = scope.launch {
+        val now = load(id, player) ?: return
+        playWatch = scope.launch { if (now.ready.await()) start(now) }
+    }
+
+    /**
+     * Moves [player] to [atMs] of a recording (#c-10-screen, D-15). What plays keeps playing and what is paused stays
+     * paused; a recording that [player] has not loaded is loaded first and left paused. Only [play] starts sound. During a
+     * load it waits, because an engine drops a move then, and the last of several moves wins.
+     */
+    @Synchronized
+    fun goTo(id: String, player: Player, atMs: Long, play: Boolean = false) {
+        val now = loaded?.takeIf { it.id == id && it.player === player && (it.ready.isActive || player.state.value.status !in UNLOADED) }
+            ?: load(id, player) ?: return
+        moveWatch?.cancel()
+        moveWatch = scope.launch {
+            if (!now.ready.await()) return@launch
+            player.seekTo(atMs)
+            if (play) start(now)
+        }
+    }
+
+    /** The shell's player, once per shell: a new engine has nothing loaded, whatever the one before it had. */
+    @Synchronized
+    fun attach(player: Player) {
+        _loadedId.value = null
+        loaded = null
+        transcript?.attach(player, loadedId)
+    }
+
+    /** What a player was last asked to load; [ready] says true when the engine can play it, false when its file is gone. */
+    private class Load(val id: String, val player: Player, val fact: String, val ready: Deferred<Boolean>)
+
+    private var loaded: Load? = null
+    private val _loadedId = MutableStateFlow<String?>(null)
+
+    /** The recording in the shell's player; null at first. */
+    val loadedId: StateFlow<String?> = _loadedId.asStateFlow()
+
+    /** The step [play] and [goTo] share; null when the recording has no audio here. What waited for the load before it is dropped. */
+    private fun load(id: String, player: Player): Load? {
+        val row = stored.value.firstOrNull { it.id == id } ?: return null
+        val sha = row.audioSha256 ?: return null
+        val ext = row.ext ?: return null
+        for (job in listOf(loaded?.ready, playWatch, moveWatch)) job?.cancel()
+        val ready = scope.async {
             player.load(vault.pathFor(sha, ext).toString(), row.blobDurationMs ?: row.durationMs)
-            if (player.state.value.error == PlayerError.FILE_MISSING) {
+            val state = player.state.first { it.status != PlayerStatus.LOADING }
+            if (state.error == PlayerError.FILE_MISSING) {
                 vault.startupCheck(db) // the file went after the last check: marked lost, its Plaud download queued again (P4-WR-02)
                 wake(WakeReason.SYNC_NOW)
-                return@launch
             }
-            player.play()
-            player.state.first { it.status == PlayerStatus.PLAYING && it.positionMs > 0 }
-            AppLog.fact("PLAY started", "source=$source ext=$ext")
+            state.error != PlayerError.FILE_MISSING
         }
+        _loadedId.value = id
+        return Load(id, player, "source=${SourceKind.valueOf(row.sourceKind)} ext=$ext", ready).also { loaded = it }
+    }
+
+    private suspend fun start(now: Load) {
+        now.player.play()
+        now.player.state.first { it.status == PlayerStatus.PLAYING && it.positionMs > 0 }
+        AppLog.fact("PLAY started", now.fact)
     }
 
     /** "Show file details": the stored file's facts, never its path or name; null when no file is here. */
@@ -471,6 +523,9 @@ class LibraryController(
     }
 
     internal companion object {
+        /** Nothing to move in: never loaded, emptied by the system, or failed (a new load is the retry). */
+        private val UNLOADED = setOf(PlayerStatus.IDLE, PlayerStatus.ERROR)
+
         val ATTENTION = setOf(VaultState.NEEDS_ATTENTION, VaultState.DAMAGED, VaultState.MISSING)
 
         /** UI-SPEC Library list pane › Alert banners order; a kind not listed sorts last. */

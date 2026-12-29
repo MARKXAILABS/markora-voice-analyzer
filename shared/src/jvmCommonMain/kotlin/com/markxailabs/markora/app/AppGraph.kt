@@ -114,11 +114,15 @@ class AppGraph(
     /** Asking for a transcript (#c-08-requests): the only thing that starts the lane so far. */
     val transcripts = TranscribeRequests(db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } })
 
-    val library = LibraryController(
+    /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
+    val transcript: TranscriptController = TranscriptController(db, scope, transcripts) { id, player, atMs -> library.goTo(id, player, atMs) }
+
+    val library: LibraryController = LibraryController(
         db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure, prefs, ::nextHlc,
         isMac = platform.isMac,
         secretsUnavailable = secretsUnavailable,
         driveState = platform.driveAuth?.state,
+        transcript = transcript,
     )
     val settings = SettingsController(
         providerKeys, keyTester, plaudOAuth, plaudAuth, library, platform.alertNotifier, scope, clock,
