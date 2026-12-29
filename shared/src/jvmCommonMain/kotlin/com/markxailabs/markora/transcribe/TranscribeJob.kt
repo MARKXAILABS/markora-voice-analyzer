@@ -6,7 +6,6 @@ import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.JobEntity
-import com.markxailabs.markora.db.ProviderRequestState
 import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.VaultDatabase
@@ -29,9 +28,9 @@ import java.io.IOException
  * Carries out one run (D-01, D-03): the vault file is rebuilt, sent once, its raw answer stored, and only then read into
  * lines. Every step is a row, so a later pass goes on where this one ended and pays for nothing twice.
  *
- * One part of any length so far. A send that may be charged is the only one for its part: a lost answer, a 504 and the
- * other 5xx end the run, until 03-06, 03-11 and 03-39 bring the bounded re-sends of #c-06-http. 402 and the statuses that
- * refuse the audio share HTTP_4XX until they get words of their own there.
+ * One part of any length so far. Whether it may be sent is asked of the [Ledger] in every pass: a lost answer and a 504 go
+ * out once more by themselves (D-06). The other 5xx end the run until 03-39 brings the bounded re-sends of #c-06-http, and a
+ * 504 keeps its length until 03-11. 402 and the statuses that refuse the audio share HTTP_4XX until they get words of their own.
  */
 class TranscribeJob(
     private val db: VaultDatabase,
@@ -42,20 +41,30 @@ class TranscribeJob(
     private val clock: Clock,
     private val partGate: PartGate,
 ) : JobHandler {
-    override suspend fun run(job: JobEntity): JobOutcome {
+    override suspend fun run(job: JobEntity): JobOutcome = try {
+        advance(job)
+    } catch (e: EndNotWritten) {
+        // The first time it costs no attempt; a disk that never takes it must end the job (#c-05-ledger).
+        JobOutcome.Retry(JobErrorKind.NETWORK, countsAsAttempt = e.stillNot, local = true)
+    }
+
+    private suspend fun advance(job: JobEntity): JobOutcome {
         val runs = db.transcriptDao()
         val run = checkNotNull(runs.get(job.dedupeKey)) { "a job without its run" }
         if (run.completedAtMs != null) return JobOutcome.Done(run.id)
         db.jobDao().setProgress(job.id, 0, 1, clock.nowMs())
         val part = try {
-            runs.parts(run.id).firstOrNull() ?: wholeRecording(run).also { runs.insertPart(it) }
+            runs.parts(run.id).firstOrNull()
+                ?: wholeRecording(run).also { ledger.write(RunWrite.PART) { runs.insertPart(it) } }
         } catch (e: IOException) {
             return unusable(e)
         }
-        val states = ledger.states(part.payloadKey)
-        if (ProviderRequestState.DONE !in states) {
-            if (ProviderRequestState.LOST in states) return JobOutcome.Failed(JobErrorKind.NETWORK)
-            send(run, part)?.let { return it }
+        when (val next = ledger.decide(part.payloadKey)) {
+            is SendDecision.UseAnswer -> {}
+            is SendDecision.Send -> send(run, part, next.resubmitOfId)?.let { return it }
+            SendDecision.Wait -> return later()
+            is SendDecision.AskUser -> return JobOutcome.Blocked(JobErrorKind.MAYBE_CHARGED)
+            is SendDecision.GiveUp -> return JobOutcome.Failed(next.errorKind)
         }
         if (assembler.assemble(run.id) == AssembleResult.UNREADABLE) return JobOutcome.Failed(JobErrorKind.API_CHANGED)
         db.jobDao().setProgress(job.id, 1, 1, clock.nowMs())
@@ -84,7 +93,7 @@ class TranscribeJob(
     }
 
     /** Null when the answer is stored; otherwise how the job's pass ends (#c-06-http). */
-    private suspend fun send(run: TranscriptEntity, part: TranscriptChunkEntity): JobOutcome? {
+    private suspend fun send(run: TranscriptEntity, part: TranscriptChunkEntity, resubmitOfId: String?): JobOutcome? {
         if (!partGate.mayStart(part.uploadMs)) return later()
         val ogg = try {
             val spans = Json.decodeFromString<List<Span>>(part.spans)
@@ -93,9 +102,21 @@ class TranscribeJob(
             return unusable(e)
         }
         val id = Ids.newV7()
-        if (!ledger.open(id, run.recordingId, part.payloadKey, part.uploadMs)) return later() // another send is under way
+        // No: another job with this audio was faster. The next pass asks the ledger again.
+        if (!ledger.open(id, run.recordingId, part.payloadKey, part.uploadMs, resubmitOfId)) return later()
         val startedAt = clock.nowMs()
-        val result = client.listen(run.params, id, UploadBody(ogg.size.toLong(), OGG) { ogg.inputStream() }) { ledger.markSent(id) }
+        val result = try {
+            client.listen(run.params, id, UploadBody(ogg.size.toLong(), OGG) { ogg.inputStream() }) { ledger.markSent(id) }
+        } catch (e: Exception) { // stopped, or refused by the guard: the request is over, so its row must not look alive
+            withContext(NonCancellable) {
+                try {
+                    ledger.markBroken(id)
+                } catch (_: EndNotWritten) {
+                    // Kept for the next decision; what stopped the job is what it reports.
+                }
+            }
+            throw e
+        }
         // An answer that is here is paid for: closing the app now must not keep it from being stored.
         val outcome = withContext(NonCancellable) { settle(id, result) }
         AppLog.event(
@@ -122,11 +143,13 @@ class TranscribeJob(
             }
             408, 422 -> refused(id, result.status, JobErrorKind.HTTP_4XX, JobOutcome.Retry(JobErrorKind.HTTP_4XX))
             401, 403 -> refused(id, result.status, JobErrorKind.AUTH, JobOutcome.Blocked(JobErrorKind.AUTH))
+            // As a lost answer: Deepgram may have done the work. The next pass asks the ledger whether it may go out again.
+            504 -> refused(id, result.status, JobErrorKind.HTTP_5XX, JobOutcome.Retry(JobErrorKind.HTTP_5XX, countsAsAttempt = false))
             in 500..599 -> refused(id, result.status, JobErrorKind.HTTP_5XX)
             else -> refused(id, result.status, JobErrorKind.HTTP_4XX)
         }
-        ListenResult.Broken ->
-            if (ledger.markBroken(id)) JobOutcome.Failed(JobErrorKind.NETWORK) else JobOutcome.Retry(JobErrorKind.NETWORK)
+        // A lost answer costs no attempt: its re-send is bounded by the rows, not by the backoff.
+        ListenResult.Broken -> JobOutcome.Retry(JobErrorKind.NETWORK, countsAsAttempt = !ledger.markBroken(id))
         ListenResult.NoKey -> refused(id, null, JobErrorKind.AUTH, JobOutcome.Blocked(JobErrorKind.AUTH))
         ListenResult.KeyUnreadable ->
             refused(id, null, JobErrorKind.NETWORK, JobOutcome.Retry(JobErrorKind.NETWORK, countsAsAttempt = false))

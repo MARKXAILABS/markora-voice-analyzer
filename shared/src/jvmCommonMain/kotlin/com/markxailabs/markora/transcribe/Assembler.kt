@@ -46,21 +46,23 @@ class Assembler(
             return unreadable(e)
         }
         val labels = lines.mapNotNull { it.first.speaker }.distinct() // in the order they first speak
-        db.withWriteTransaction {
-            if (runs.get(transcriptId)?.completedAtMs != null) return@withWriteTransaction // killed between this and the job's end
-            // A later run cannot tell yet who is who, so its voices are new people with the next numbers (03-13 pairs them).
-            val known = runs.speakers(run.recordingId).maxOfOrNull { it.ordinal } ?: 0
-            val people = labels.mapIndexed { i, _ -> SpeakerEntity(Ids.newV7(), run.recordingId, known + i + 1) }
-            runs.insertSpeakers(people)
-            runs.insertLines(
-                lines.mapIndexed { idx, (line, words) ->
-                    TranscriptSegmentEntity(
-                        transcriptId = transcriptId, idx = idx, startMs = line.startMs, endMs = line.endMs,
-                        speakerId = line.speaker?.let { people[labels.indexOf(it)].id }, text = line.text, words = words,
-                    )
-                },
-            )
-            check(runs.complete(transcriptId, clock.nowMs(), nextHlc()) == 1) { "the run did not complete" }
+        ledger.write(RunWrite.LINES) {
+            db.withWriteTransaction {
+                if (runs.get(transcriptId)?.completedAtMs != null) return@withWriteTransaction // killed between this and the job's end
+                // A later run cannot tell yet who is who, so its voices are new people with the next numbers (03-13 pairs them).
+                val known = runs.speakers(run.recordingId).maxOfOrNull { it.ordinal } ?: 0
+                val people = labels.mapIndexed { i, _ -> SpeakerEntity(Ids.newV7(), run.recordingId, known + i + 1) }
+                runs.insertSpeakers(people)
+                runs.insertLines(
+                    lines.mapIndexed { idx, (line, words) ->
+                        TranscriptSegmentEntity(
+                            transcriptId = transcriptId, idx = idx, startMs = line.startMs, endMs = line.endMs,
+                            speakerId = line.speaker?.let { people[labels.indexOf(it)].id }, text = line.text, words = words,
+                        )
+                    },
+                )
+                check(runs.complete(transcriptId, clock.nowMs(), nextHlc()) == 1) { "the run did not complete" }
+            }
         }
         AppLog.event("stt.lines", "lines" to lines.size, "words" to lines.sumOf { it.first.words.size }, "speakers" to labels.size)
         return AssembleResult.COMPLETED

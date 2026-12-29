@@ -77,9 +77,15 @@ interface ProviderRequestDao {
     @Query("SELECT * FROM provider_request WHERE id = :id")
     suspend fun get(id: String): ProviderRequestEntity?
 
-    /** The states of every submission of one part by this device. */
-    @Query("SELECT state FROM provider_request WHERE deviceId = :deviceId AND payloadKey = :payloadKey")
-    suspend fun states(deviceId: String, payloadKey: String): List<String>
+    /**
+     * Every submission of one part by this device, the newest first. Newest = inserted last, never by a clock: two rows can
+     * share a millisecond and a clock can be set back. No row is ever removed, so `rowid` keeps that order (#c-05-ledger).
+     */
+    @Query(
+        """SELECT id, state, httpStatus, resubmitOfId, agreedAtMs FROM provider_request
+           WHERE deviceId = :deviceId AND payloadKey = :payloadKey ORDER BY rowid DESC""",
+    )
+    suspend fun submissions(deviceId: String, payloadKey: String): List<Submission>
 
     /** The stored answer of a part this device has paid for, or null. */
     @Query(
@@ -88,3 +94,6 @@ interface ProviderRequestDao {
     )
     suspend fun answer(deviceId: String, payloadKey: String): ByteArray?
 }
+
+/** What decides whether a part may be sent, of one row. The answer stays in the table. */
+data class Submission(val id: String, val state: String, val httpStatus: Int?, val resubmitOfId: String?, val agreedAtMs: Long?)

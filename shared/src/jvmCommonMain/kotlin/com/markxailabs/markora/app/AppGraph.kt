@@ -115,6 +115,7 @@ class AppGraph(
     /** Asking for a transcript (#c-08-requests): the only thing that starts the lane so far. */
     val transcripts = TranscribeRequests(
         db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } }, httpVersion = { deepgram.httpVersion },
+        ledger = ledger,
     )
 
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
@@ -183,18 +184,28 @@ class AppGraph(
     private val transcribeMutex = Mutex()
     private val transcribePending = AtomicBoolean(false)
 
+    /** Written and read under [transcribeMutex] only. */
+    private var transcribeStarted = false
+
     /**
      * The transcription lane alone (D-01, #c-07-lane): no Plaud sync, no Drive step, no account check, and its own mutex, so
      * neither lane waits for the other. As with [wake], a call that finds a pass running makes that pass go round once more.
      *
-     * Not here yet: its timer, its part in [wake] and [wakeAndWait] and the seed of [nextHlc] (03-07), the startup sweep (03-06).
+     * Its first pass begins with the startup sweep. When that fails, nothing runs and the next wake tries it again; once a pass
+     * has started it never runs again, or it would call a live request lost.
+     *
+     * Not here yet: its timer, its part in [wake] and [wakeAndWait] and the seed of [nextHlc] (03-07).
      */
     suspend fun wakeTranscribe() {
         scope.async {
             transcribePending.set(true)
             while (transcribePending.get() && transcribeMutex.tryLock()) {
                 try {
-                    while (transcribePending.getAndSet(false)) step("TRANSCRIBE", "transcripts") { transcribeRunner.runDue() }
+                    while (transcribePending.getAndSet(false)) step("TRANSCRIBE", "transcripts") {
+                        if (!transcribeStarted) ledger.sweepAtStartup()
+                        transcribeStarted = true
+                        transcribeRunner.runDue()
+                    }
                 } finally {
                     transcribeMutex.unlock()
                 }

@@ -65,6 +65,8 @@ class TranscribeRequests(
     private val deviceId: String,
     private val wake: () -> Unit = {},
     private val httpVersion: () -> String? = { null },
+    /** The app hands in the one its lane uses: a request whose end is not written yet is known to that one alone. */
+    private val ledger: Ledger = Ledger(db, clock, deviceId),
 ) {
     /** [language] is a Deepgram code or `multi`. */
     suspend fun request(recordingId: String, language: String): RequestResult {
@@ -90,6 +92,23 @@ class TranscribeRequests(
         }
         if (result is RequestResult.Queued) wake()
         return result
+    }
+
+    /**
+     * The user's yes after an answer was lost twice (D-06): one more send, which may be charged again. The yes is stored first
+     * and the run queued second, so a kill in between loses nothing. A second tap finds no part that still asks.
+     */
+    suspend fun tryAgainAnyway(transcriptId: String) {
+        for (part in db.transcriptDao().parts(transcriptId)) {
+            val next = try {
+                ledger.decide(part.payloadKey)
+            } catch (_: EndNotWritten) {
+                break // nothing to agree to before that end is written; the run's next pass tries it again
+            }
+            if (next is SendDecision.AskUser) ledger.agree(next.lostRequestId, clock.nowMs())
+        }
+        db.jobDao().retryTranscript(transcriptId, clock.nowMs())
+        wake()
     }
 
     /** The numbers of one run of this device, or null when there is no such run. */
