@@ -166,12 +166,13 @@ class TwoLaneTest {
 
     @Test
     fun retryTimerRunsTheLaneOnly() = world {
-        graph.wake(WakeReason.APP_OPEN)
+        graph.wakeAndWait(WakeReason.WORKER) // both lanes are idle after it, so each wake below has a pass of its own
         val (syncs, plaud) = syncs() to net.log.size
         assertEquals(1, syncs, "control: a full wake syncs, and it would be seen")
         deepgram.next(Act.Answer(503))
-        val run = assertIs<RequestResult.Queued>(graph.transcripts.request(import(), "multi")).transcriptId
-        eventually("the refusal") { job(run).let { it.state == "QUEUED" && it.errorKind == "HTTP_5XX" } }
+        val run = queue(import())
+        graph.wakeTranscribe()
+        assertEquals("QUEUED" to "HTTP_5XX", job(run).let { it.state to it.errorKind })
 
         sql("UPDATE job SET nextRunAtMs = ${clock.now + 200} WHERE kind = 'TRANSCRIBE'")
         graph.wakeTranscribe() // not due yet: it only sets the timer afresh
