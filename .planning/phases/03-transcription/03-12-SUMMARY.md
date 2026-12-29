@@ -198,3 +198,57 @@ None. The menu button is absent on purpose until 03-36.
 ## Self-Check: PASSED
 
 The seven changed files and the five commits are on the branch, and the working tree was clean after the planted faults were taken out.
+
+## Fix after CI run 52631968383
+
+On the Linux runner `RenderBackstopTest.renders280To720` failed: `280 x2.0-light: 'Recording r' breaks inside a word at line 0`. **Linux itself is not verified by this fix; CI has to judge it.**
+
+### Cause, measured on this Mac at 280 dp and text size 2.0
+
+| What | Width |
+|---|---|
+| Room of the title before the fix (16 dp at the start, 24 dp at the end) | 240 px |
+| Room the UI-SPEC gives (16 dp at both sides under 600 dp) | 248 px |
+| "Recording" as drawn in the Mac's font | 220 px: 20 px to spare, a font could be 9.1 % wider |
+| "Recording" as the test was told | 201 px: 39 px to spare, 19.4 % |
+| "Recording" in Verdana Bold | 250 px: breaks |
+
+- With the whole test drawn in Verdana (throwaway, not committed), the old source fails here with the very message of the CI run. The font of the runner is not known: MEASUREMENT UNAVAILABLE: the runner's font files. That its font is wider than 5.45 em for this word follows from the failure.
+- **A second finding: for a plain `Text` with no font family by name, Compose 1.13.0 draws one font and reports the layout of another to a test.** On the Mac the reported one is narrower. So the text checks of this file are weaker than they look, for every text but the title. Naming `FontFamily.Default` in the four styles of `AppTheme.kt` would correct all of them; it touches what many older tests measure and is not done here.
+
+### Fix (`bda1c39`)
+
+- The title keeps 16 dp at its end, as the lines do, not 24. A word too wide for that, but not for the pane, takes the side it needs, up to the edge of the pane: at most 264 px at 280 dp. It starts where the lines' text starts, and its size is untouched.
+- A word wider than the pane still breaks, as the UI-SPEC says: "A word wider than the line breaks inside the word, and never inside a Devanagari cluster." That line speaks of text in general, not of a recording's title.
+- **Deviation:** the UI-SPEC's 16 dp at the end is given up for such a word only. 16 dp at both sides alone (248 px) would not have been enough.
+- The metadata keeps its 24 dp, which `detailAt280And312` asserts for the badges and the date. It never asserted anything about the title. This replaces the title's part of deviation 2 above.
+- The title names the default font family, so its checks measure what is drawn.
+
+### Margin
+
+`wideFontAt280` (`f93eff8`) draws the whole detail with letter spacing that makes "Recording" 5.85 em (257 px) wide: 17 % wider than the Mac's font, 3 % wider than Verdana. It was red on the old source with the message of the CI run and is green now. `titleKeepsItsSides` holds the 16 dp for all other titles; it was red too. `ab8fa37` changes comments only. No older assertion changed.
+
+Other words at 280 dp and 2.0, as drawn on this Mac:
+
+| Text | To spare | In Verdana |
+|---|---|---|
+| Transcript lines, speaker, metadata, badges, player | 34 % or more | whole |
+| Status card, "Downloading." | 1.4 % (205 of 208 px) | **breaks** |
+| Status card, "verification." and "downloaded" sentences | 13 % | whole, 7.7 % |
+| Buttons "Download audio again", "Retry download", "Transcribe…" | 16 to 19 % | whole, 2 to 4 % |
+
+- **The status card and the buttons are not changed.** Their cause is another one: the card's glyph and paddings, and the padding inside a button, are the UI-SPEC's own measures, and it asks for cards at 1.0 and 1.3 only.
+- **Library row at 360 dp:** its title is one line with an ellipsis, so it has not this fault. At 2.0 its times and "Removed from Plaud" break inside words today, on the Mac too, because the badges take the room. The UI-SPEC asks for the row at 1.0 and 1.3, where all is whole. Open for a decision.
+
+### What was run
+
+| Check | Exit |
+|---|---|
+| `RenderBackstopTest` (14), `RecordingDetailUiTest` (14), `TranscriptListUiTest` (16), `TranscriptFollowUiTest` (9), `StateChannelCensusTest` (4), `LibraryUiTest` (23), `LibraryScreenUiTest` (18), `AppThemeTest` (9), `AdaptiveShellUiTest` (17) | 0 |
+| `RenderBackstopTest` with every text in Verdana: fixed source / old source | 0 / 1 |
+| `<automated>` block of Task 1, verbatim | 0 |
+| `<automated>` block of Task 2, verbatim | 0 |
+| `:desktopApp:compileKotlinJvm :shared:compileAndroidMain` | 0 |
+| no-delete and schema-freeze scans; `tools/privacy-files.sh` | 0 |
+
+Not verified: Linux, the Fold, the packaged Mac app. Push, pull request and CI are the orchestrator's.
