@@ -35,6 +35,13 @@ interface TranscriptDao {
     )
     suspend fun currentRun(recordingId: String): TranscriptEntity?
 
+    /** The run a device already has for the same audio of a recording and the same settings, completed or not. */
+    @Query(
+        """SELECT * FROM transcript WHERE recordingId = :recordingId AND deviceId = :deviceId
+           AND audioSha256 = :audioSha256 AND params = :params ORDER BY rowid LIMIT 1""",
+    )
+    suspend fun sameRun(recordingId: String, deviceId: String, audioSha256: String, params: String): TranscriptEntity?
+
     @Query("SELECT * FROM transcript_chunk WHERE transcriptId = :transcriptId ORDER BY idx")
     suspend fun parts(transcriptId: String): List<TranscriptChunkEntity>
 
