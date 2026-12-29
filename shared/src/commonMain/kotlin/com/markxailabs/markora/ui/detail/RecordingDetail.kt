@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.library.FolderResult
@@ -70,12 +71,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.player.PlayerError
@@ -343,17 +346,18 @@ fun RecordingDetail(
                         item(key = "title") {
                             Column(
                                 // Starts where the text of the lines does.
-                                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = Space.md, end = Space.lg, bottom = Space.md),
+                                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = Space.md, bottom = Space.md),
                                 verticalArrangement = Arrangement.spacedBy(Space.md),
                             ) {
                                 Text(
                                     row.title,
-                                    style = MaterialTheme.typography.headlineSmall,
+                                    // The default family by name: without it Compose draws the same, but reports the layout of another font to a test.
+                                    style = MaterialTheme.typography.headlineSmall.let { it.copy(fontFamily = it.fontFamily ?: FontFamily.Default) },
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag(DETAIL_TITLE_TAG),
+                                    modifier = Modifier.endSideUnlessAWordNeedsIt().testTag(DETAIL_TITLE_TAG),
                                 )
-                                Metadata(row, state, folders)
+                                Box(Modifier.padding(end = Space.lg)) { Metadata(row, state, folders) }
                             }
                         }
                         transcriptItems(
@@ -467,6 +471,18 @@ private fun Modifier.playerKeys(onPlayPause: () -> Unit, onSkip: (Long) -> Unit)
         }
         .then(if (clicked) Modifier else Modifier.activeLanguage(interaction))
         .focusable(enabled = keyboard || presses > 0, interactionSource = interaction)
+}
+
+/**
+ * 16 dp free at the end, as beside the lines. A word that is too wide for that, but not for the pane, takes of it what it
+ * needs rather than be broken in two (a large text size in a narrow pane). A word wider than the pane breaks (UI-SPEC "Scripts
+ * and wrapping") and leaves the side free.
+ */
+private fun Modifier.endSideUnlessAWordNeedsIt() = layout { text, constraints ->
+    val room = (constraints.maxWidth - Space.md.roundToPx()).coerceAtLeast(0)
+    val word = text.minIntrinsicWidth(Constraints.Infinity)
+    val placed = text.measure(constraints.copy(minWidth = 0, maxWidth = if (word in room..constraints.maxWidth) word else room))
+    layout(placed.width, placed.height) { placed.placeRelative(0, 0) }
 }
 
 /** UI-SPEC "File details" dialog. The hash is shown short and copied whole. */
