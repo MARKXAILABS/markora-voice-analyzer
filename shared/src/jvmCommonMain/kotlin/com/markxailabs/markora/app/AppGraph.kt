@@ -127,7 +127,7 @@ class AppGraph(
     suspend fun wake(reason: WakeReason) {
         scope.async {
             // Here, not in the pass: a wake that joins a running pass has no pass of its own to carry its reason.
-            if (reason == WakeReason.SYNC_NOW) step(reason, "runNow") { db.jobDao().runNow(clock.nowMs()) }
+            if (reason == WakeReason.SYNC_NOW) step(reason, "runNow") { db.jobDao().runNow(jobRunner.kinds, clock.nowMs()) }
             pending.set(true)
             while (pending.get() && wakeMutex.tryLock()) {
                 try {
@@ -158,7 +158,7 @@ class AppGraph(
      * them; every pass sets it afresh, so an earlier time always replaces a later one.
      */
     private suspend fun armNextWake() {
-        val at = db.jobDao().nextWakeAt()
+        val at = db.jobDao().nextWakeAt(jobRunner.kinds)
         val next = at?.let {
             scope.launch(start = CoroutineStart.LAZY) {
                 delay(wakeDelayMs(at, clock.nowMs()))

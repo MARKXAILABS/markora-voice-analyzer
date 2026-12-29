@@ -10,7 +10,8 @@ import kotlin.uuid.Uuid
 
 /**
  * The job table is the scheduler of record (T-04, C-05). States and kinds are the `name`s of the
- * jvmCommon `JobState` / `JobKind` enums.
+ * jvmCommon `JobState` / `JobKind` enums. Two lanes share the table (D-01): the statements that take `kinds` never touch a
+ * row of another lane.
  */
 @Dao
 interface JobDao {
@@ -61,31 +62,31 @@ interface JobDao {
     suspend fun byDedupe(kind: String, key: String): JobEntity?
 
     @Query(
-        """SELECT * FROM job WHERE nextRunAtMs <= :nowMs
+        """SELECT * FROM job WHERE kind IN (:kinds) AND nextRunAtMs <= :nowMs
            AND (state IN ('QUEUED', 'WAITING_REMOTE') OR (state = 'RUNNING' AND leaseUntilMs < :nowMs))
            ORDER BY nextRunAtMs, id LIMIT :limit""",
     )
-    suspend fun due(nowMs: Long, limit: Int = 50): List<JobEntity>
+    suspend fun due(kinds: List<String>, nowMs: Long, limit: Int = 50): List<JobEntity>
 
     /**
-     * When the next unfinished job can run, or null: the end of a retry's backoff or of a remote wait, or the lease of
+     * When the next unfinished job of [kinds] can run, or null: the end of a retry's backoff or of a remote wait, or the lease of
      * a RUNNING job whose runner may be dead. In the past when a job came due while a pass ran.
      */
     @Query(
         """SELECT MIN(CASE state WHEN 'RUNNING' THEN leaseUntilMs ELSE nextRunAtMs END) FROM job
-           WHERE state IN ('QUEUED', 'WAITING_REMOTE', 'RUNNING')""",
+           WHERE kind IN (:kinds) AND state IN ('QUEUED', 'WAITING_REMOTE', 'RUNNING')""",
     )
-    suspend fun nextWakeAt(): Long?
+    suspend fun nextWakeAt(kinds: List<String>): Long?
 
     /**
      * The user asked for a sync or a retry, or has just signed in: a queued job stops waiting out its backoff (its
      * attempts still count), and one parked on the sign-in tries again; still signed out, it parks again.
      */
     @Query(
-        """UPDATE job SET nextRunAtMs = :nowMs, updatedAtMs = :nowMs WHERE nextRunAtMs > :nowMs
+        """UPDATE job SET nextRunAtMs = :nowMs, updatedAtMs = :nowMs WHERE kind IN (:kinds) AND nextRunAtMs > :nowMs
            AND (state = 'QUEUED' OR (state = 'WAITING_REMOTE' AND errorKind = 'AUTH'))""",
     )
-    suspend fun runNow(nowMs: Long): Int
+    suspend fun runNow(kinds: List<String>, nowMs: Long): Int
 
     /**
      * A rate limit: no waiting job of [kind] runs before [untilMs]; one that waits longer keeps its time. A RUNNING job
@@ -127,10 +128,10 @@ interface JobDao {
      */
     @Query(
         """UPDATE job SET state = 'QUEUED', nextRunAtMs = :nowMs, errorKind = NULL, errorDetail = NULL, updatedAtMs = :nowMs
-           WHERE state = 'BLOCKED' AND errorKind = 'DISK_FULL'
+           WHERE kind IN (:kinds) AND state = 'BLOCKED' AND errorKind = 'DISK_FULL'
              AND COALESCE(progressTotal, 0) - COALESCE(progressDone, 0) + :marginBytes <= :freeBytes""",
     )
-    suspend fun unblockIfSpace(freeBytes: Long, marginBytes: Long, nowMs: Long): Int
+    suspend fun unblockIfSpace(kinds: List<String>, freeBytes: Long, marginBytes: Long, nowMs: Long): Int
 
     /** Ends a run; only the lease holder can write (a stale runner's finish is a no-op). */
     @Query(

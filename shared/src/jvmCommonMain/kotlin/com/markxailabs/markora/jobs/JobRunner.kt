@@ -51,16 +51,19 @@ class JobRunner(
     private val owner: String = Ids.newV7(),
     private val freeBytes: () -> Long = { Long.MAX_VALUE },
 ) {
+    /** The names of the kinds this runner has a handler for: it reads and changes jobs of no other kind (D-01). */
+    val kinds: List<String> = handlers.keys.map { it.name }
+
     /** BLOCKED/DISK_FULL jobs return to QUEUED when [free] covers what is left plus the D-07 margin. */
     suspend fun unblockIfSpace(free: Long = freeBytes()): Int =
-        db.jobDao().unblockIfSpace(free, SPACE_MARGIN_BYTES, clock.nowMs())
+        db.jobDao().unblockIfSpace(kinds, free, SPACE_MARGIN_BYTES, clock.nowMs())
 
     suspend fun runDue(maxParallel: Int = 2) {
         unblockIfSpace()
         val tried = HashSet<String>()
         val permits = Semaphore(maxParallel)
         while (true) {
-            val batch = db.jobDao().due(clock.nowMs()).filter { tried.add(it.id) }
+            val batch = db.jobDao().due(kinds, clock.nowMs()).filter { tried.add(it.id) }
             if (batch.isEmpty()) return
             coroutineScope {
                 for (job in batch) launch { permits.withPermit { runOne(job) } }
