@@ -303,11 +303,16 @@ fun RecordingDetail(
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = key(row.id) { rememberLazyListState() },
-                contentPadding = PaddingValues(Space.lg),
-                verticalArrangement = Arrangement.spacedBy(Space.md),
+                // Every item brings its own sides and gaps: a line's rail and its target run to the edge of the column.
+                contentPadding = PaddingValues(vertical = Space.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 item(key = "title") {
-                    Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(Space.md)) {
+                    Column(
+                        // Starts where the text of the lines does.
+                        Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = Space.md, end = Space.lg, bottom = Space.md),
+                        verticalArrangement = Arrangement.spacedBy(Space.md),
+                    ) {
                         Text(
                             row.title,
                             style = MaterialTheme.typography.headlineSmall,

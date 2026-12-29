@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -299,11 +300,21 @@ fun Modifier.activeLanguage(interactionSource: InteractionSource, shape: Shape =
 
 /** SELECTED language: a 2 dp `primary` rail on the start edge. Pair with weight 600 (and a check where one exists). */
 @Composable
-fun Modifier.selectedRail(): Modifier {
+fun Modifier.selectedRail(): Modifier = startRail(2.dp)
+
+/**
+ * CURRENT language: the line being played has a 4 dp `primary` rail on its start edge, and the state description
+ * "Current line". Nothing else: it is drawn, so it takes no room and no letter gets heavier (M-03). For that line only.
+ */
+@Composable
+fun Modifier.currentLineRail(): Modifier = startRail(4.dp)
+
+@Composable
+private fun Modifier.startRail(width: Dp): Modifier {
     val rail = MaterialTheme.colorScheme.primary
     return drawWithContent {
         drawContent()
-        val w = 2.dp.toPx()
+        val w = width.toPx()
         val x = if (layoutDirection == LayoutDirection.Rtl) size.width - w else 0f
         drawRect(rail, topLeft = Offset(x, 0f), size = Size(w, size.height))
     }
