@@ -170,7 +170,8 @@ internal fun StateBadge(glyph: ImageVector, word: String, ink: Color, tint: Colo
 
 /**
  * Every L3 act (UI-SPEC Emphasis Map): outlined, `onSurface` ink (`error` when destructive), never the M3
- * default `primary` ink. The 1 dp `outline` border is its resting affordance channel (3:1 on every surface).
+ * default `primary` ink. The 1 dp `outline` border is its resting affordance channel (3:1 on every surface). On an
+ * `errorContainer` ground `outline` falls below that in the dark theme: pass `onErrorContainer` as [borderColor] (S-4).
  */
 @Composable
 fun QuietButton(
@@ -180,13 +181,14 @@ fun QuietButton(
     destructive: Boolean = false,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
 ) {
     val c = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
         modifier = modifier,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) c.error else c.onSurface),
-        border = BorderStroke(1.dp, c.outline),
+        border = BorderStroke(1.dp, borderColor),
         contentPadding = contentPadding,
     ) {
         if (glyph != null) {

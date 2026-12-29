@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -167,6 +168,8 @@ private fun AlertBanner(copy: AlertCopy, actionFor: (AlertAction) -> (() -> Unit
     val c = MaterialTheme.colorScheme
     val glyph = if (copy.actionNeeded) Glyphs.Warning else Glyphs.Info
     val acts = copy.actions.mapNotNull { a -> actionFor(a)?.let { a to it } }
+    // S-4: dark `outline` is only 2.86:1 on `errorContainer`; the banner's own ink is 7.17:1 (12.77:1 light).
+    val border = if (copy.actionNeeded) c.onErrorContainer else c.outline
     Surface(
         Modifier.fillMaxWidth().testTag(ALERT_BANNER_TAG),
         color = if (copy.actionNeeded) c.errorContainer else c.surfaceContainerHighest,
@@ -187,9 +190,9 @@ private fun AlertBanner(copy: AlertCopy, actionFor: (AlertAction) -> (() -> Unit
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(copy.headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     Text(copy.body, style = MaterialTheme.typography.bodyLarge)
-                    if (stacked && acts.isNotEmpty()) BannerActions(acts, Modifier.padding(top = Space.xs))
+                    if (stacked && acts.isNotEmpty()) BannerActions(acts, border, Modifier.padding(top = Space.xs))
                 }
-                if (!stacked && acts.isNotEmpty()) BannerActions(acts, Modifier.align(Alignment.CenterVertically))
+                if (!stacked && acts.isNotEmpty()) BannerActions(acts, border, Modifier.align(Alignment.CenterVertically))
             }
         }
     }
@@ -197,8 +200,8 @@ private fun AlertBanner(copy: AlertCopy, actionFor: (AlertAction) -> (() -> Unit
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BannerActions(acts: List<Pair<AlertAction, () -> Unit>>, modifier: Modifier) {
+private fun BannerActions(acts: List<Pair<AlertAction, () -> Unit>>, border: Color, modifier: Modifier) {
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-        for ((a, act) in acts) QuietButton(onClick = act, label = a.label)
+        for ((a, act) in acts) QuietButton(onClick = act, label = a.label, borderColor = border)
     }
 }
