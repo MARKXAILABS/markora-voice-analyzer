@@ -84,6 +84,11 @@ jobs:
           test -z "$(git ls-files --others --exclude-standard -- shared/schemas)"
       - name: stt-eval self-test
         run: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/stt-eval/test_eval.py
+      - name: proof runner self-tests (every tools/proof/test_*.py; nothing is sent)
+        run: |
+          for t in tools/proof/test_*.py; do
+            uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I "$t"
+          done
       - name: public golden-set fetch self-test
         run: python3 -I tools/stt-eval/test_fetch.py
       - name: upload Licensee reports
