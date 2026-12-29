@@ -25,6 +25,12 @@ fun openVaultDatabase(file: Path): VaultDatabase =
  * Every abort message starts with `no-delete`, or with `no-double-submit` in the two money triggers (T-06), so a caught
  * SQLite error names the guard that refused. A trigger is created only when its name is missing and is never dropped: the
  * text that first shipped stays.
+ *
+ * `segment_machine_text_kept` holds the provider's own text and words of a line: each is copied from what was shown, no
+ * later than the update that first changes it, and never changes again. Every act fits one update: `machineText =
+ * COALESCE(machineText, text), machineWords = COALESCE(machineWords, words), text = …, words = …`. A new text with the
+ * same words needs no `machineWords`: the words are still the provider's. Only updates are judged, so a line that is
+ * inserted already edited must bring both machine columns.
  */
 internal object NoDeleteTriggers : RoomDatabase.Callback() {
     val SQL = listOf(
@@ -90,6 +96,9 @@ internal object NoDeleteTriggers : RoomDatabase.Callback() {
            WHEN (OLD.machineText IS NOT NULL AND NEW.machineText IS NOT OLD.machineText)
              OR (OLD.machineWords IS NOT NULL AND NEW.machineWords IS NOT OLD.machineWords)
              OR (NEW.machineText IS NULL AND (NEW.text IS NOT OLD.text OR NEW.words IS NOT OLD.words))
+             OR (OLD.machineText IS NULL AND NEW.machineText IS NOT NULL AND NEW.machineText IS NOT OLD.text)
+             OR (OLD.machineWords IS NULL AND NEW.machineWords IS NOT NULL AND NEW.machineWords IS NOT OLD.words)
+             OR (NEW.machineWords IS NULL AND NEW.words IS NOT OLD.words)
            BEGIN SELECT RAISE(ABORT, 'no-delete: the provider''s own text is kept before a line changes'); END""",
     )
 
