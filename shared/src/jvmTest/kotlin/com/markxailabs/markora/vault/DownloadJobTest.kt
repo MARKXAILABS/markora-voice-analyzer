@@ -686,7 +686,7 @@ class DownloadJobTest {
         assertTrue(plaud.resolves in 1..2, "Plaud was asked ${plaud.resolves} times after it said stop")
         for (id in ids) job(id).let { assertEquals(Triple("QUEUED", 0, start + 600_000), Triple(it.state, it.attempt, it.nextRunAtMs)) }
         assertEquals(start + 3_600_000, job(later).nextRunAtMs)
-        assertEquals(start + 600_000, db.jobDao().nextWakeAt(), "the app wakes when the wait is over")
+        assertEquals(start + 600_000, db.jobDao().nextWakeAt(runner.kinds), "the app wakes when the wait is over")
 
         plaud.error = null
         val asked = plaud.resolves

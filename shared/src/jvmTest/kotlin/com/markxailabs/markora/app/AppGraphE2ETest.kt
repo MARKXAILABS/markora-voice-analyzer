@@ -175,7 +175,7 @@ class AppGraphE2ETest {
         try {
             runBlocking {
                 w.graph.syncEngine.syncOnce() // queues the download without running it
-                val job = w.graph.db.jobDao().due(w.clock.now).single()
+                val job = w.graph.db.jobDao().due(w.graph.jobRunner.kinds, w.clock.now).single()
                 assertEquals(1, w.graph.db.jobDao().claim(job.id, "killed-runner", w.clock.now, w.clock.now + 200))
                 w.graph.wake(WakeReason.APP_OPEN)
                 assertEquals("RUNNING", w.graph.db.jobDao().get(job.id)!!.state.toString(), "the live lease is respected")
@@ -397,15 +397,15 @@ class AppGraphE2ETest {
         val w = world()
         try {
             runBlocking {
-                assertEquals(null, w.graph.db.jobDao().nextWakeAt(), "nothing queued: no timer")
+                assertEquals(null, w.graph.db.jobDao().nextWakeAt(w.graph.jobRunner.kinds), "nothing queued: no timer")
                 w.graph.syncEngine.syncOnce()
                 val past = w.clock.now - 60_000
                 w.sql("UPDATE job SET nextRunAtMs = $past")
-                assertEquals(past, w.graph.db.jobDao().nextWakeAt())
+                assertEquals(past, w.graph.db.jobDao().nextWakeAt(w.graph.jobRunner.kinds))
                 assertEquals(30_000, AppGraph.wakeDelayMs(past, w.clock.now))
                 assertEquals(6_000, AppGraph.wakeDelayMs(w.clock.now + 5_000, w.clock.now))
                 w.graph.wake(WakeReason.APP_OPEN)
-                assertEquals(null, w.graph.db.jobDao().nextWakeAt(), "a finished job arms nothing")
+                assertEquals(null, w.graph.db.jobDao().nextWakeAt(w.graph.jobRunner.kinds), "a finished job arms nothing")
             }
         } finally {
             w.close()
