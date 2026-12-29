@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Red/green self-test of scripts/privacy-scan.sh on throwaway repos (D-22). Run: python3 -I scripts/test_privacy_scan.py
+"""Red/green self-test of scripts/privacy-scan.sh and tools/privacy-files.sh on throwaway repos (D-22).
+Run: python3 -I scripts/test_privacy_scan.py
 
 Every planted value is assembled at run time from pieces, so this file never matches the scan itself.
 """
 import atexit
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
 SCAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "privacy-scan.sh")
+FILES = os.path.join(os.path.dirname(SCAN), os.pardir, "tools", "privacy-files.sh")
 TMP = os.path.realpath(tempfile.mkdtemp())
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 ENV = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CEILING_DIRECTORIES=TMP)
@@ -194,9 +197,128 @@ def usage_exit_2():
     assert p.returncode == 2, p
 
 
+# tools/privacy-files.sh: the same patterns over what a branch changed, committed or not.
+
+def branch(base=None):
+    """A repo whose first commit is origin/main; what comes after it is the branch."""
+    d = repo()
+    commit(d, base or {"old.md": "old\n"})
+    git(d, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return d
+
+
+def put(d, files):
+    for name, text in files.items():
+        os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+
+
+def expect_files(d, rc, *lines, tool=FILES, args=(), cwd=None):
+    """Runs the tool in d: its exit code and, for 0 and 1, exactly these lines."""
+    p = subprocess.run(["bash", tool, *args], cwd=cwd or d, env=ENV, capture_output=True, text=True)
+    out = p.stdout + p.stderr
+    assert not [v for v in PLANTED if v in out], "planted value in the output"
+    assert p.returncode == rc, f"exit {p.returncode}, want {rc}:\n{out}"
+    if rc == 2:
+        assert p.stderr.startswith("privacy-files: ") and not p.stdout, out
+    else:
+        assert p.stdout.splitlines() == list(lines) and not p.stderr, f"want {lines}:\n{out}"
+    return out
+
+
+def changed_files_see_untracked():
+    d = branch({"old.md": "in main already: " + EMAIL + "\n", ".gitignore": "build/\n"})
+    put(d, {"docs/evidence/a.md": "x\nsee " + HOME_PATH + "/x\n", "build/log.txt": EMAIL + "\n"})
+    hit = ["HIT home files:docs/evidence/a.md:2", "PRIVACY-FILES hits=1 files=1"]
+    expect_files(d, 1, *hit)
+    expect_files(d, 1, *hit, cwd=os.path.join(d, "docs"))  # the whole repo, from any folder
+    put(d, {"docs/evidence/a.md": "x\nsee /Users/<name>/x\n"})
+    expect_files(d, 0, "PRIVACY-FILES hits=0 files=1")
+
+
+def changed_files_see_committed():
+    d = branch({"old.md": "old\n", "both.md": "b\n", ".gitignore": "*.log\n"})
+    commit(d, {"done.md": "mail " + EMAIL + "\n"})
+    put(d, {"staged.md": "x\n" + HOME_PATH + "\n", "both.md": "b\n" + EMAIL + "\n", "forced.log": "f\n"})
+    git(d, "add", "staged.md", "both.md")
+    git(d, "add", "-f", "forced.log")
+    put(d, {"both.md": "b\n",  # clean on disk, the staged copy is not
+            "old.md": "old\ncall " + PHONE_BARE + "\n",  # changed, not staged
+            "forced.log": "f\n" + EMAIL + "\n"})  # tracked although its name is ignored
+    expect_files(d, 1, "HIT email files:both.md:2", "HIT email files:done.md:1", "HIT email files:forced.log:2",
+                 "HIT home files:staged.md:2", "HIT phone-in files:old.md:2", "PRIVACY-FILES hits=5 files=5")
+
+
+def changed_files_use_the_same_patterns():
+    long = "Ab1" * 12
+    values = [("home", HOME_PATH), ("home", HOME_LOWER), ("home", HOME_WIN), ("email", EMAIL),
+              ("phone-in", PHONE_IN), ("phone-in", PHONE_BARE), ("phone-in", PHONE_TRUNK0), ("phone-in", PHONE_91),
+              ("phone-in", PHONE_334), ("phone-intl", PHONE_INTL), ("phone-intl", PHONE_US), ("token", TOKEN),
+              ("token", "Bear" + "er " + long), ("token", "ey" + "J" + long + "." + long),
+              ("token", "X-Amz-" + "Credential=" + long), ("token", "Signa" + "ture=" + long), ("token", "Tok" + "en " + long)]
+    d = branch()
+    put(d, {"values.txt": "".join("v " + v + "\n" for _, v in values)})
+    git(d, "add", "values.txt")
+    want = {f"HIT {c} files:values.txt:{n}" for n, (c, _) in enumerate(values, 1)}
+    want.add("HIT phone-intl files:values.txt:5")  # an Indian number with its country code belongs to both classes
+    _, whole = scan(d)  # the scan of the whole repo, on the same tree
+    assert {ln.replace(" worktree:", " files:") for ln in whole.splitlines() if " worktree:" in ln} == want, whole
+    expect_files(d, 1, *sorted(want), f"PRIVACY-FILES hits={len(want)} files=1")
+
+    review = ".planning/phases/01-proof-gates-and-scaffold/01-REVIEW.md"
+    phones = "\n".join([PHONE_BARE, PHONE_IN, PHONE_US]) + "\n"
+    d = branch()
+    put(d, {"ok.md": "\n".join(["/Users/Shared/x", "/users/access-token", "/users/MARKXAILABS/x", "1+t@users.noreply.github.com",
+                                "noreply@github.com", "noreply@anthropic.com", "a@example.com", "b@example.org",
+                                "c@example.net"]) + "\n", review: phones})
+    git(d, "add", "ok.md", review)
+    assert " worktree:" not in scan(d)[1]
+    expect_files(d, 0, "PRIVACY-FILES hits=0 files=2")
+    put(d, {"other.md": phones})  # allowed in that one file only
+    expect_files(d, 1, "HIT phone-in files:other.md:1", "HIT phone-in files:other.md:2", "HIT phone-intl files:other.md:2",
+                 "HIT phone-intl files:other.md:3", "PRIVACY-FILES hits=4 files=3")
+
+
+def changed_files_refuse_without_patterns():
+    d = branch()
+    put(d, {"a.md": EMAIL + "\n"})
+    with open(SCAN) as f:
+        real = f.read()
+    gone = re.sub(r"(?m)^    email\) .*\n", "", real)
+    assert gone != real
+    copy = tempfile.mkdtemp(dir=TMP)
+    tool = os.path.join(copy, "tools", "privacy-files.sh")
+    put(copy, {"tools/privacy-files.sh": open(FILES).read()})
+    expect_files(d, 2, tool=tool)  # no scan script beside it
+    for broken in ("#!/usr/bin/env bash\n", real.replace("CLASSES=", "GROUPS_="), real.replace("patterns()", "patterns2()"),
+                   real.replace("report()", "report2()"), gone):
+        put(copy, {"scripts/privacy-scan.sh": broken})
+        expect_files(d, 2, tool=tool)
+    put(copy, {"scripts/privacy-scan.sh": real})
+    expect_files(d, 1, "HIT email files:a.md:1", "PRIVACY-FILES hits=1 files=1", tool=tool)
+
+
+def changed_files_refuse_without_files():
+    expect_files(branch(), 2)  # nothing changed: a gate that read nothing must not pass
+    d = branch({"old.md": "old\n", "gone.md": "x\n"})
+    commit(d, {}, delete=["gone.md"])
+    expect_files(d, 2)  # a removal leaves nothing to read
+    d = repo()
+    commit(d, {"a.md": "a\n"})
+    put(d, {"b.md": "b\n"})
+    expect_files(d, 2)  # no origin/main, so no merge base
+    expect_files(tempfile.mkdtemp(dir=TMP), 2)  # not a repo
+    d = branch()
+    put(d, {"b.md": "b\n"})
+    expect_files(d, 2, args=["extra"])
+
+
 def main():
     for t in (clean_repo_passes, home_in_past_commit_fails, home_in_message_fails, email_rules, phone_rules,
-              token_value_shapes, binary_blob_scanned, annotated_tag_scanned, allowed_forms_pass, no_match_text_in_output, usage_exit_2):
+              token_value_shapes, binary_blob_scanned, annotated_tag_scanned, allowed_forms_pass, no_match_text_in_output, usage_exit_2,
+              changed_files_see_untracked, changed_files_see_committed, changed_files_use_the_same_patterns,
+              changed_files_refuse_without_patterns, changed_files_refuse_without_files):
         try:
             t()
         except AssertionError as e:

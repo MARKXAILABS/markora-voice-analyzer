@@ -27,12 +27,15 @@ data class TranscriptEntity(
     val provider: String,
     val model: String,
     val language: String,
-    /** The canonical query: sorted, without `tag` (D-02). */
+    /** The canonical query: sorted, without `tag` (D-02). From Phase 4 on it holds the user's key terms, so it is not printed. */
     val params: String,
     val createdAtMs: Long,
     val completedAtMs: Long? = null,
     val activeHlc: String? = null,
-)
+) {
+    override fun toString() = "TranscriptEntity(id=$id, recordingId=$recordingId, deviceId=$deviceId, provider=$provider, model=$model, " +
+        "language=$language, createdAtMs=$createdAtMs, completedAtMs=$completedAtMs, activeHlc=$activeHlc)"
+}
 
 /** One part of a run's cutting plan, saved before the part is sent (D-07). */
 @Entity(

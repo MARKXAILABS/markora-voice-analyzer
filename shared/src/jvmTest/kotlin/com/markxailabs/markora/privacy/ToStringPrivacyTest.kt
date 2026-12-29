@@ -3,7 +3,18 @@ package com.markxailabs.markora.privacy
 import com.markxailabs.markora.db.DriveInboxItemEntity
 import com.markxailabs.markora.db.FolderEntity
 import com.markxailabs.markora.db.LibraryRow
+import com.markxailabs.markora.db.ProviderRequestEntity
 import com.markxailabs.markora.db.RecordingEntity
+import com.markxailabs.markora.db.SpeakerEntity
+import com.markxailabs.markora.db.TranscriptChunkEntity
+import com.markxailabs.markora.db.TranscriptEditEntity
+import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.TranscriptLineRow
+import com.markxailabs.markora.db.TranscriptSegmentEntity
+import com.markxailabs.markora.transcript.Line
+import com.markxailabs.markora.transcript.Utterance
+import com.markxailabs.markora.transcript.Word
+import com.markxailabs.markora.transcript.WordBorder
 import com.markxailabs.markora.ui.library.LibraryUiState
 import com.markxailabs.markora.ui.settings.WatchedFolderRow
 import kotlin.test.Test
@@ -47,6 +58,50 @@ class ToStringPrivacyTest {
         assertNotEquals(row, row.copy(title = "other"))
         assertNotEquals(folder, folder.copy(name = "other"))
         assertNotEquals(WatchedFolderRow(S), WatchedFolderRow("other"))
+    }
+
+    /**
+     * D-20: what a transcript holds stays out of every log line: words, names, edits, the raw answer (as text and as a list
+     * of bytes), the provider's request id, the payload key and the parameters of the run. Ids, times and counts may show.
+     */
+    @Test
+    fun transcriptTypesPrintNoContent() {
+        val words = SENTINEL_TEXT.encodeToByteArray()
+        val answer = SENTINEL_ANSWER.encodeToByteArray()
+        val word = Word(1, 2, SENTINEL_TEXT, speaker = 0)
+        val types = listOf(
+            TranscriptEntity(
+                id = "id-1", recordingId = "id-2", audioSha256 = "ab", deviceId = "device-1", provider = "deepgram", model = "nova-3",
+                language = "multi", params = SENTINEL_PARAMS, createdAtMs = 1,
+            ),
+            TranscriptChunkEntity("id-1", idx = 0, spans = "[]", uploadMs = 1, payloadKey = SENTINEL_KEY, stitch = SENTINEL_SPEAKER),
+            ProviderRequestEntity(
+                id = "id-1", recordingId = "id-2", deviceId = "device-1", provider = "deepgram", payloadKey = SENTINEL_KEY,
+                state = "DONE", uploadMs = 1, providerRequestId = SENTINEL_REQUEST_ID, startedAtMs = 1, responseGz = answer,
+            ),
+            SpeakerEntity("id-1", "id-2", ordinal = 1, name = SENTINEL_SPEAKER),
+            TranscriptSegmentEntity(
+                id = 71, transcriptId = "id-1", idx = 0, startMs = 1, endMs = 2, speakerId = "id-3", text = SENTINEL_TEXT, words = words,
+                machineText = SENTINEL_TEXT, machineWords = words,
+            ),
+            TranscriptEditEntity("id-1", "id-2", 1, 2, SENTINEL_TEXT, SENTINEL_EDIT, batchId = "id-4", hlc = "1"),
+            TranscriptLineRow(71, idx = 0, startMs = 1, endMs = 2, speakerId = "id-3", text = SENTINEL_TEXT, edited = true),
+            Line(1, 2, speaker = 0, SENTINEL_TEXT, listOf(WordBorder(0, 4, 1, 2))),
+            word,
+            Utterance(listOf(word)),
+        )
+        val hidden = ALL_SENTINELS + listOf(words, answer).map { it.joinToString() }
+        for (v in types) {
+            val name = v::class.simpleName!!
+            val text = v.toString()
+            assertEquals(emptyList(), hidden.filter { it in text }, "$name prints what it holds")
+            assertTrue(text.startsWith("$name("), "$name still says what it is")
+            when (v) {
+                is TranscriptSegmentEntity, is TranscriptLineRow -> assertTrue("id=71" in text, "$name still names its row")
+                is Line, is Word, is Utterance -> Unit
+                else -> assertTrue("id-1" in text, "$name still names its row")
+            }
+        }
     }
 
     private companion object {
