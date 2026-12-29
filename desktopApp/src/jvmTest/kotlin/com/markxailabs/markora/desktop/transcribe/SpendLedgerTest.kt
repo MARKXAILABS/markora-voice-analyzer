@@ -1,14 +1,28 @@
 package com.markxailabs.markora.desktop.transcribe
 
 import com.markxailabs.markora.AppConfig
+import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.desktop.ConsentMarker
 import com.markxailabs.markora.desktop.DesktopPlatform
 import com.markxailabs.markora.drive.DriveAuthState
+import com.markxailabs.markora.importer.ImportOutcome
+import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.secrets.Secret
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.secrets.SecretStore
+import com.markxailabs.markora.transcribe.PartGate
+import com.markxailabs.markora.transcribe.RequestResult
+import com.markxailabs.markora.transcribe.RunFacts
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
@@ -204,18 +218,19 @@ class SpendLedgerTest {
         }, { FAKE_KEY.toCharArray() }, works))
     }
 
+    private fun printed(act: () -> Int): Pair<Int, List<String>> {
+        val out = ByteArrayOutputStream()
+        val saved = System.out
+        System.setOut(PrintStream(out, true))
+        val code = try { act() } finally { System.setOut(saved) }
+        return code to out.toString().trim().lines()
+    }
+
     /** The whole way of mode `transcribe` without a key, so nothing can be sent: the lane asks the ledger, and no line of it names the file. */
     @Test
     fun aRunAsksTheLedgerFirst() {
         val audio = dir.resolve("Call with Example Person.ogg")
         Files.copy(Paths.get(System.getProperty("markora.fixtures"), "plaud-shape.ogg"), audio)
-        fun printed(act: () -> Int): Pair<Int, List<String>> {
-            val out = ByteArrayOutputStream()
-            val saved = System.out
-            System.setOut(PrintStream(out, true))
-            val code = try { act() } finally { System.setOut(saved) }
-            return code to out.toString().trim().lines()
-        }
         fun go(run: String) = printed {
             val platform = DesktopPlatform(dataDir = dir.resolve(run), secretStore = MapStore(), driveClientId = "")
             runBlocking { transcribe(run, audio, "multi", platform, ledger) }
@@ -245,6 +260,63 @@ class SpendLedgerTest {
         assertTrue("PROOF state: WAITING_REMOTE" in said && "PROOF stopped_by: spend_ledger" in said, "$said")
         assertEquals("SPEND too-much: expected_usd=0.000174 ledger_usd=59.999900 stop_usd=60", said.last())
         assertEquals(2, lines().size, "the refused run left no line")
+    }
+
+    /**
+     * CI run 52606903128: the ledger has said no, but the pass that asked has not written the job's state yet. The pass is
+     * held at that point here, on the real lane; the runner may end only with the state that comes after it.
+     */
+    @Test
+    fun aRefusedRunWaitsForItsState() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val platform = DesktopPlatform(dataDir = Files.createDirectories(dir.resolve("held")), secretStore = MapStore(), driveClientId = "")
+        val graph = AppGraph.create(platform, scope, partGate = PartGate { asked.complete(Unit); release.await(); false })
+        val audio = Paths.get(System.getProperty("markora.fixtures"), "plaud-shape.ogg")
+        val source = ImportSource({ Files.newInputStream(audio) }, "proof")
+        val recording = (graph.importer.import(listOf(source)).outcomes.single() as ImportOutcome.Imported).recordingId
+        val run = (graph.transcripts.request(recording, "multi") as RequestResult.Queued).transcriptId
+        asked.await()
+        val read = suspend { graph.transcripts.facts(run)!! }
+        assertEquals("RUNNING", read().state, "control: refused, and the state is not written")
+
+        val held = withTimeout(30_000) { finish(graph::wakeTranscribe, read, asked::isCompleted, patienceMs = 1_500) }
+        assertEquals("RUNNING", held.state, "a state that never settles is given up, and named as it is")
+        launch { delay(1_500); release.complete(Unit) }
+        assertEquals("WAITING_REMOTE" to "REMOTE_NOT_READY", finish(graph::wakeTranscribe, read, asked::isCompleted).let { it.state to it.error })
+        scope.cancel()
+    }
+
+    /** The same race one step earlier (the no falls after the read), and an end that falls between two reads of one [RunFacts]. */
+    @Test
+    fun factsAreReadAfterTheEnd() = runBlocking {
+        fun facts(state: String, wallMs: Long? = null) = RunFacts(state, 0, 1, 2_002, null, 0, 0, wallMs, 174, null, null, null)
+        var refused = false
+        val states = ArrayDeque(listOf("QUEUED", "RUNNING", "WAITING_REMOTE"))
+        val stopped = finish({}, { facts(states.removeFirstOrNull() ?: "WAITING_REMOTE").also { refused = true } }, { refused })
+        assertEquals("WAITING_REMOTE", stopped.state)
+
+        var reads = 0
+        assertEquals(5, finish({}, { facts("DONE", if (reads++ == 0) null else 5) }, { false }).wallMs, "a run that is done has its time")
+    }
+
+    /** `status` beside a run that ends: a log that says finished never stands beside a state from before the end. The log is a pipe, to end it in between. */
+    @Test
+    fun statusReadsTheStateAfterTheLog() {
+        val folder = Files.createDirectories(dir.resolve("ending"))
+        val db = folder.resolve("vault.db")
+        sqlite(db, "CREATE TABLE job(kind, state, progressDone, progressTotal, createdAtMs); INSERT INTO job VALUES('TRANSCRIBE', 'RUNNING', 0, 1, 1);")
+        val log = folder.resolve("run.log")
+        assertEquals(0, ProcessBuilder("mkfifo", log.toString()).start().waitFor())
+        val run = thread(isDaemon = true) {
+            Files.newOutputStream(log).use { // opens when `status` opens the log
+                sqlite(db, "UPDATE job SET state = 'DONE', progressDone = 1;")
+                it.write("PROOF finished: yes\n".encodeToByteArray())
+            }
+        }
+        assertEquals(0 to listOf("PROOF state: DONE", "PROOF parts_done: 1/1", "PROOF finished: yes"), printed { status(folder) })
+        run.join()
     }
 
     /** T-03-05-4: `sqlite3` with `mode=ro`, whether the app has the file open or closed it, and nothing beside it changes. */

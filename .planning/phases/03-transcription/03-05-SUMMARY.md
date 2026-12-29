@@ -127,6 +127,40 @@ The main checkout must hold this plan's merged commits first.
 | No mode prints a home path, a title, a hash or an id | Met for `status` and for `transcribe` without a key, by test; read in the source for `real-short` and `key` |
 | CI green on the pull request head | Open, the orchestrator's |
 
+## Fix after CI run 52606903128
+
+`aRunAsksTheLedgerFirst` was red in the jobs `build` and `desktop-macos`: a run that the ledger refuses was not reported as `WAITING_REMOTE`.
+
+**Cause: a race in the runner, not in the test and not in `shared/`.** The ledger's no is known inside the pass, before the lane has written the job's state, and `finish` ended on it at once. It looked at the no after it had read the facts, so the facts could even be older than the refusal. Seen on this Mac on the old runner, with nothing planted: `state: RUNNING`, `sent_ms: 0`, `stopped_by: spend_ledger`. The CI log names only the failed line, so that CI saw the same words is a conclusion.
+
+| Commit | What |
+|---|---|
+| `9416eec` | refactor: the wait takes its reads as functions, no change in behaviour |
+| `2866b48` | test: three cases, red on the old runner |
+| `6970d88` | fix: the runner |
+| `2373911` | test: a wait that never ends fails its case instead of hanging |
+
+| Place | Race | Case, and what the old runner said |
+|---|---|---|
+| `finish` | ended on the no, before the state was written | `aRefusedRunWaitsForItsState` holds the real lane at that point: `RUNNING` |
+| `finish` | the no fell after the read | `factsAreReadAfterTheEnd`: `QUEUED` |
+| `finish` | `RunFacts` is several reads, so a run that ended between them had `DONE` and no `wall_s` | the same case, with a planted fault: no time |
+| `status` | read the rows before the log | `statusReadsTheStateAfterTheLog`: `RUNNING` beside `finished: yes` |
+
+A refused run now ends when a read that began after the no finds it not `RUNNING`, or after 90 s in `RUNNING`; then it is printed as `RUNNING` with `stopped_by`. No assertion was changed.
+
+| Check | Exit | Result |
+|---|---|---|
+| Task 1 `<automated>`, verbatim, on `2373911` | 0 | `SpendLedgerTest` 13 cases, none skipped |
+| `aRunAsksTheLedgerFirst` alone, 12 times with `--rerun` | 0 each | 12 of 12 |
+| `SpendLedgerTest`, 4 copies side by side, 3 rounds, one processor each, lowest priority | 0 each | 12 of 12; the Mac's load average was 32 to 48 on 15 cores |
+| Planted: no end for a state that never settles; no second read | 1 | `aRefusedRunWaitsForItsState`, `factsAreReadAfterTheEnd` failed; taken out again |
+
+**Not verified:** CI has not judged the fix. **For later plans:**
+
+- Once a plan sends parts side by side, the 90 s after a refusal may be too short for a paid part that is still under way.
+- Read in the source, not changed and not run: with a Keychain that stays locked, the lane tries again every 30 s without an end, and each try adds a line to the ledger although nothing is sent. Only the stop of US$60 ends it.
+
 ## The start up to the hidden prompt
 
 | Shown, all with `JAVA_HOME` unset | Result |

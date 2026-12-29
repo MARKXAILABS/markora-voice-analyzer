@@ -32,6 +32,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 
 /**
@@ -153,10 +154,10 @@ internal suspend fun transcribe(
     }
     Files.createDirectories(platform.dataDir)
     val gate = ledger.gate(run)
-    var refused = false
+    val refused = AtomicBoolean() // set on the lane's thread, read on this one
     val graph = AppGraph.create(
         platform, CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        partGate = PartGate { ms -> gate.mayStart(ms).also { if (!it) refused = true } },
+        partGate = PartGate { ms -> gate.mayStart(ms).also { if (!it) refused.set(true) } },
     )
     val recording = when (val o = graph.importer.import(listOf(ImportSource({ Files.newInputStream(file) }, "proof"))).outcomes.single()) {
         is ImportOutcome.Imported -> o.recordingId
@@ -174,25 +175,37 @@ internal suspend fun transcribe(
             return 1
         }
     }
-    val facts = finish(graph, transcript) { refused }
+    val facts = finish(graph::wakeTranscribe, { checkNotNull(graph.transcripts.facts(transcript)) { "no such run" } }, refused::get)
     print(facts)
-    if (refused) say("stopped_by", "spend_ledger")
+    if (refused.get()) say("stopped_by", "spend_ledger")
     println("SPEND $run: expected_usd=${usd(facts.expectedMicroUsd)} ledger_usd=${ledger.spentMicroUsd()?.let(::usd) ?: "unreadable"} stop_usd=$RUNAWAY_STOP_USD")
     return if (facts.state == "DONE") 0 else 1
 }
 
 /**
- * Wakes the lane until the run is over. It has no timer of its own yet (03-07). A run that waits for longer than [PATIENCE_MS]
+ * Wakes the lane until the run is over. It has no timer of its own yet (03-07). A run that waits for longer than [patienceMs]
  * without working is left as it is: that is a request whose answer was lost with an earlier process, and nobody sends it again.
+ *
+ * [refused] turns true inside a pass, before that pass has written the job's state. So a refused run is over only when a read
+ * that began after the no finds it not RUNNING, or when it stays RUNNING for [patienceMs]. With one part per run nothing is
+ * under way then; parts that are sent side by side would need longer.
  */
-private suspend fun finish(graph: AppGraph, transcript: String, refused: () -> Boolean): RunFacts {
+internal suspend fun finish(
+    wake: suspend () -> Unit,
+    read: suspend () -> RunFacts,
+    refused: () -> Boolean,
+    patienceMs: Long = PATIENCE_MS,
+): RunFacts {
     var waitingSince = System.nanoTime()
     while (true) {
-        graph.wakeTranscribe()
-        val facts = checkNotNull(graph.transcripts.facts(transcript)) { "no such run" }
-        if (facts.state != "WAITING_REMOTE") waitingSince = System.nanoTime()
-        val over = facts.state in setOf("DONE", "FAILED", "BLOCKED") || refused() || (System.nanoTime() - waitingSince) / 1_000_000 > PATIENCE_MS
-        if (over) return facts
+        wake()
+        val stopped = refused() // before the read
+        val state = read().state
+        if (state != "WAITING_REMOTE" && !stopped) waitingSince = System.nanoTime()
+        val over = state in setOf("DONE", "FAILED", "BLOCKED") || stopped && state != "RUNNING" ||
+            (System.nanoTime() - waitingSince) / 1_000_000 > patienceMs
+        // RunFacts is several reads, and the run may have ended between two of them: what is printed is read after the end.
+        if (over) return read()
         delay(1_000)
     }
 }
@@ -270,6 +283,9 @@ internal fun status(folder: Path): Int {
         say("state", "none")
         return 0
     }
+    // The log before the rows: a run that its log calls finished has written its state.
+    val log = folder.resolve("run.log")
+    val finished = if (Files.exists(log)) Files.readAllLines(log).lastOrNull()?.takeIf { it.startsWith(FINISHED) }?.removePrefix(FINISHED) ?: "not_yet" else null
     val job = readOnly(
         folder.resolve("vault.db"),
         """SELECT state, COALESCE(progressDone, 0) || '/' || COALESCE(progressTotal, 0) FROM job
@@ -277,8 +293,7 @@ internal fun status(folder: Path): Int {
     ).firstOrNull()?.split('|')
     say("state", job?.get(0) ?: "no_run")
     job?.let { say("parts_done", it[1]) }
-    val log = folder.resolve("run.log")
-    if (Files.exists(log)) say("finished", Files.readAllLines(log).lastOrNull()?.takeIf { it.startsWith(FINISHED) }?.removePrefix(FINISHED) ?: "not_yet")
+    finished?.let { say("finished", it) }
     return 0
 }
 
