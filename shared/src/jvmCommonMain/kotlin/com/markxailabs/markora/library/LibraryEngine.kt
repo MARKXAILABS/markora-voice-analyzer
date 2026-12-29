@@ -1,6 +1,7 @@
 package com.markxailabs.markora.library
 
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.vault.VaultState
 import java.text.Collator
@@ -109,6 +110,8 @@ class LibraryEngine(
     private fun matches(r: RecordingRowModel, deleted: Set<String>, q: LibraryQuery): Boolean =
         (q.sources.isEmpty() || r.source in q.sources) &&
             (q.states.isEmpty() || stateOf(r.vaultState) in q.states) &&
+            // No badge yet (null) fits no chip, like an unknown duration below.
+            (q.transcripts.isEmpty() || r.transcriptState?.let(::transcriptOf) in q.transcripts) &&
             (q.durations.isEmpty() || r.durationMs?.let(::bandOf) in q.durations) &&
             inFolder(r, deleted, q.folder) &&
             (q.dayEpoch == null || day(r.recordedAtMs).toEpochDay() == q.dayEpoch)
@@ -157,6 +160,14 @@ class LibraryEngine(
             VaultState.SAFE, VaultState.CANT_PLAY_HERE -> StateFilter.SAFE
             VaultState.NEEDS_ATTENTION, VaultState.DAMAGED, VaultState.MISSING -> StateFilter.NEEDS_ATTENTION
             else -> StateFilter.NOT_YET_SAFE
+        }
+
+        /** The four transcript chips (03 D-19). No `else`: a new state must be given its chip here. */
+        fun transcriptOf(s: TranscriptState): TranscriptFilter = when (s) {
+            TranscriptState.NOT_TRANSCRIBED -> TranscriptFilter.NOT_TRANSCRIBED
+            TranscriptState.QUEUED, TranscriptState.TRANSCRIBING, TranscriptState.ON_HOLD -> TranscriptFilter.IN_PROGRESS
+            TranscriptState.FAILED -> TranscriptFilter.FAILED
+            TranscriptState.TRANSCRIBED, TranscriptState.NO_SPEECH -> TranscriptFilter.TRANSCRIBED
         }
     }
 }

@@ -14,6 +14,12 @@ enum class SortDir { DESC, ASC }
 /** UI-SPEC vault state chips: three disjoint classes over the derived state (D-13). */
 enum class StateFilter { SAFE, NOT_YET_SAFE, NEEDS_ATTENTION }
 
+/**
+ * UI-SPEC transcript chips (03 D-19). IN_PROGRESS is queued, transcribing or on hold; TRANSCRIBED includes "No speech
+ * found". A recording whose transcript state is not known yet (no badge) belongs to none.
+ */
+enum class TranscriptFilter { NOT_TRANSCRIBED, IN_PROGRESS, FAILED, TRANSCRIBED }
+
 /** UI-SPEC duration chips; each lower bound is inclusive (5 min is "5–30 min", 2 h is "Over 2 h"). */
 enum class DurationBand { UNDER_5_MIN, FROM_5_TO_30_MIN, FROM_30_MIN_TO_2_H, OVER_2_H }
 
@@ -43,15 +49,17 @@ data class LibraryQuery(
     val durations: Set<DurationBand> = emptySet(),
     val folder: FolderFilter = FolderFilter.All,
     val dayEpoch: Long? = null,
+    val transcripts: Set<TranscriptFilter> = emptySet(),
 ) {
-    /** "Filters · {n}": one per active chip (each source, state, duration and the day). The folder is the view, not a chip. */
-    val activeCount: Int get() = sources.size + states.size + durations.size + (if (dayEpoch != null) 1 else 0)
+    /** "Filters · {n}": one per active chip (each source, state, transcript, duration and the day). The folder is the view, not a chip. */
+    val activeCount: Int get() = sources.size + states.size + transcripts.size + durations.size + (if (dayEpoch != null) 1 else 0)
 
     /** Date sorts group by local day; duration and title sorts are a flat list (UI-SPEC Timeline list). */
     val groupsByDay: Boolean get() = sort == SortKey.RECORDED || sort == SortKey.ADDED
 
     /** "Clear filters": every chip off; sort, direction and the current view stay. */
-    fun cleared(): LibraryQuery = copy(sources = emptySet(), states = emptySet(), durations = emptySet(), dayEpoch = null)
+    fun cleared(): LibraryQuery =
+        copy(sources = emptySet(), states = emptySet(), durations = emptySet(), dayEpoch = null, transcripts = emptySet())
 }
 
 /** One sticky day header and its rows. [label] is "Today", "Yesterday" or "Mon 1 Dec 2026". */
@@ -121,6 +129,14 @@ fun stateLabel(s: StateFilter): String = when (s) {
     StateFilter.SAFE -> "Safe"
     StateFilter.NOT_YET_SAFE -> "Not yet safe"
     StateFilter.NEEDS_ATTENTION -> "Needs attention"
+}
+
+/** Each label names the transcript: the active chip ("Transcript failed ×") stands without its group title. */
+fun transcriptLabel(t: TranscriptFilter): String = when (t) {
+    TranscriptFilter.NOT_TRANSCRIBED -> "Not transcribed"
+    TranscriptFilter.IN_PROGRESS -> "Transcript in progress"
+    TranscriptFilter.FAILED -> "Transcript failed"
+    TranscriptFilter.TRANSCRIBED -> "Transcribed"
 }
 
 fun durationLabel(b: DurationBand): String = when (b) {

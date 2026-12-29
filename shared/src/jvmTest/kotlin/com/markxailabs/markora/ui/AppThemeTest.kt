@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -16,9 +17,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -115,6 +121,63 @@ class AppThemeTest {
             assertEquals(s.error, inkOf("Remove key", dark, destructive = true, text = false), "$t destructive QuietButton")
             assertEquals(s.onSurface, inkOf("Cancel", dark, destructive = false, text = true), "$t QuietTextButton")
             assertEquals(s.error, inkOf("Remove", dark, destructive = true, text = true), "$t destructive QuietTextButton")
+        }
+    }
+
+    /** UI-SPEC S-3, M-03: with `reserveCheck` nothing beside the chip moves when it is switched, whatever its label. */
+    @Test fun reserveCheckKeepsTheWidth() = runComposeUiTest {
+        val labels = listOf("Skip silence", "Whole words", "Transcript in progress", "W")
+        val on = mutableStateOf(false)
+        val reserve = mutableStateOf(true)
+        setContent {
+            AppTheme(darkTheme = false) {
+                Column { for (l in labels) QuietFilterChip(on.value, { on.value = !on.value }, l, reserveCheck = reserve.value) }
+            }
+        }
+        fun bounds() = labels.map { onNodeWithText(it).getUnclippedBoundsInRoot() }.also { waitForIdle() }
+        val off = bounds()
+        onNodeWithText("Skip silence").performClick()
+        waitForIdle()
+        assertTrue(on.value)
+        assertEquals(off, bounds(), "switching on moved an edge")
+        for (l in labels) assertEquals(1, onAllNodesWithText(l, useUnmergedTree = true).fetchSemanticsNodes().size, "$l is said once")
+        // Without it the chip grows by its check, so the comparison above is a real one.
+        reserve.value = false
+        waitForIdle()
+        val grown = bounds()
+        on.value = false
+        waitForIdle()
+        for ((a, b) in grown.zip(bounds())) assertTrue(a.right > b.right, "$a vs $b")
+    }
+
+    /** UI-SPEC S-3, M-04: chosen = check + weight 600. The 1 dp outline is there in both states and there is never a fill. */
+    @Test fun quietFilterChipHasNoFill() {
+        for ((t, s) in themes) for (reserve in listOf(false, true)) for (on in listOf(false, true)) runComposeUiTest {
+            val what = "$t reserveCheck=$reserve selected=$on"
+            setContent {
+                AppTheme(darkTheme = t == "dark") {
+                    Box(Modifier.background(s.surface).testTag("ground")) { QuietFilterChip(on, {}, "Whole words", reserveCheck = reserve) }
+                }
+            }
+            val chip = onNodeWithText("Whole words")
+            if (on) chip.assertIsSelected() else chip.assertIsNotSelected()
+            val text = onNodeWithText("Whole words", useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val style = layouts.single().layoutInput.style
+            assertEquals(if (on) FontWeight.SemiBold else FontWeight.Normal, style.fontWeight, what)
+            assertTrue(contrast(style.color, s.surface) >= 4.5, "$what: label")
+
+            val px = onNodeWithTag("ground").captureToImage().toPixelMap()
+            val column = (0 until px.height).map { px[px.width / 2, it] }
+            val top = column.indexOfFirst { it != s.surface }
+            assertEquals(s.outline, column[top], "$what: border")
+            assertEquals(s.surface, column[top + 1], "$what: 1 dp wide, no fill under it")
+            assertEquals(s.outline, column.last { it != s.surface }, "$what: border below")
+            // Left of the words: the check when chosen, the bare ground otherwise.
+            val textLeft = text.getUnclippedBoundsInRoot().left.value.toInt()
+            val inner = (top + 2 until px.height - top - 2).flatMap { y -> (4 until textLeft - 1).map { x -> px[x, y] } }
+            assertEquals(on, inner.any { it != s.surface }, "$what: check drawn")
         }
     }
 

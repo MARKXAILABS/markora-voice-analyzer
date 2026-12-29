@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +43,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -170,7 +174,8 @@ internal fun StateBadge(glyph: ImageVector, word: String, ink: Color, tint: Colo
 
 /**
  * Every L3 act (UI-SPEC Emphasis Map): outlined, `onSurface` ink (`error` when destructive), never the M3
- * default `primary` ink. The 1 dp `outline` border is its resting affordance channel (3:1 on every surface).
+ * default `primary` ink. The 1 dp `outline` border is its resting affordance channel (3:1 on every surface). On an
+ * `errorContainer` ground `outline` falls below that in the dark theme: pass `onErrorContainer` as [borderColor] (S-4).
  */
 @Composable
 fun QuietButton(
@@ -180,13 +185,14 @@ fun QuietButton(
     destructive: Boolean = false,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    borderColor: Color = MaterialTheme.colorScheme.outline,
 ) {
     val c = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
         modifier = modifier,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) c.error else c.onSurface),
-        border = BorderStroke(1.dp, c.outline),
+        border = BorderStroke(1.dp, borderColor),
         contentPadding = contentPadding,
     ) {
         if (glyph != null) {
@@ -195,6 +201,44 @@ fun QuietButton(
         }
         Text(label)
     }
+}
+
+/**
+ * Every on/off chip (UI-SPEC S-3): chosen = check + weight 600, a 1 dp `outline` in both states, never a tonal fill.
+ * [reserveCheck] keeps the check's room and the 600 width while the chip is off, for places where nothing beside it may
+ * move. The filter groups leave it out: there the chips wrap anyway.
+ */
+@Composable
+fun QuietFilterChip(selected: Boolean, onClick: () -> Unit, label: String, reserveCheck: Boolean = false, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Box {
+                // Never drawn and never read out: it only holds the width the label has at weight 600.
+                if (reserveCheck) Text(label, Modifier.drawWithContent {}.clearAndSetSemantics {}, fontWeight = FontWeight.SemiBold)
+                Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        },
+        modifier = modifier,
+        leadingIcon = if (selected || reserveCheck) {
+            { Box(Modifier.size(FilterChipDefaults.IconSize)) { if (selected) Icon(Glyphs.Check, contentDescription = null) } }
+        } else {
+            null
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            labelColor = c.onSurface,
+            selectedContainerColor = Color.Transparent,
+            selectedLabelColor = c.onSurface,
+            selectedLeadingIconColor = c.onSurface,
+        ),
+        // Material lifts a chosen chip on hover; with no fill its shadow would show through as one.
+        elevation = null,
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true, selected = selected, borderColor = c.outline, selectedBorderColor = c.outline, selectedBorderWidth = 1.dp,
+        ),
+    )
 }
 
 /** Dialog actions only: `onSurface` ink (`error` for a destructive confirm). */

@@ -1,6 +1,12 @@
 package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.library.DurationBand
+import com.markxailabs.markora.library.FolderFilter
+import com.markxailabs.markora.library.LibraryQuery
+import com.markxailabs.markora.library.StateFilter
+import com.markxailabs.markora.library.TranscriptFilter
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
@@ -43,6 +49,40 @@ class LocalPrefsTest {
         val again = LocalPrefs(dir)
         assertEquals(listOf("short", "TITLE", prefs.deviceId), listOf(again[PrefKey.FILTERS], again[PrefKey.SORT_KEY], again.deviceId))
         assertTrue("xx" !in Files.readString(file))
+    }
+
+    /** D-19: filters saved by the app before the Transcript group load whole, with no transcript choice; a new one lasts. */
+    @Test
+    fun oldFiltersStillLoad() {
+        LocalPrefs(dir)[PrefKey.FILTERS] =
+            """{"sources":["PLAUD"],"states":["NEEDS_ATTENTION"],"durations":["OVER_2_H"],"folder":{"type":"folder","id":"f1"},"dayEpoch":20000}"""
+        val old = LibraryQuery(
+            sources = setOf(SourceKind.PLAUD), states = setOf(StateFilter.NEEDS_ATTENTION), durations = setOf(DurationBand.OVER_2_H),
+            folder = FolderFilter.Id("f1"), dayEpoch = 20_000,
+        )
+        assertEquals(old, LocalPrefs(dir).libraryQuery)
+        assertEquals(emptySet(), LocalPrefs(dir).libraryQuery.transcripts)
+
+        val new = old.copy(transcripts = setOf(TranscriptFilter.FAILED, TranscriptFilter.IN_PROGRESS))
+        LocalPrefs(dir).libraryQuery = new
+        assertEquals(new, LocalPrefs(dir).libraryQuery, "a restart keeps the transcript choice")
+        LocalPrefs(dir).libraryQuery = new.cleared()
+        assertEquals(LibraryQuery(folder = FolderFilter.Id("f1")), LocalPrefs(dir).libraryQuery)
+    }
+
+    /** T-03-30-1: a name this build does not know is dropped alone. Every other choice, the folder and the day stay. */
+    @Test
+    fun unknownNameKeepsTheRest() {
+        LocalPrefs(dir)[PrefKey.FILTERS] =
+            """{"sources":["FAX","DRIVE"],"states":["SAFE","LOST_IN_SPACE"],"durations":["OVER_2_H","A_WEEK"],""" +
+                """"folder":{"type":"unfiled"},"dayEpoch":20001,"transcripts":["HALF_DONE","FAILED"]}"""
+        assertEquals(
+            LibraryQuery(
+                sources = setOf(SourceKind.DRIVE), states = setOf(StateFilter.SAFE), durations = setOf(DurationBand.OVER_2_H),
+                folder = FolderFilter.Unfiled, dayEpoch = 20_001, transcripts = setOf(TranscriptFilter.FAILED),
+            ),
+            LocalPrefs(dir).libraryQuery,
+        )
     }
 
     /** A file cut inside a letter still opens: the app starts, with every line that is whole. */

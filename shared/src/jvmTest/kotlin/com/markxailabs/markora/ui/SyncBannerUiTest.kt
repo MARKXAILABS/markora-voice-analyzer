@@ -53,7 +53,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -237,6 +240,41 @@ class SyncBannerUiTest {
                 .map { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } }
             assertEquals(e.actions, buttons, "${e.alert.kind}: actions")
         }
+    }
+
+    /**
+     * UI-SPEC S-4: a button's border is its resting sign that it can be pressed, so it must stand out from the banner it
+     * lies on: at least 3:1, on every action-needed banner, in both themes. Measured on the drawn pixels.
+     */
+    @Test
+    fun actionNeededBorder() = runComposeUiTest {
+        val dark = mutableStateOf(false)
+        val current = mutableStateOf(contract.first())
+        setContent {
+            AppTheme(darkTheme = dark.value) {
+                Box(Modifier.requiredSize(1000.dp, 700.dp)) { AlertBanners(listOf(current.value.alert), { {} }) }
+            }
+        }
+        val misses = mutableListOf<String>()
+        var measured = 0
+        for (isDark in listOf(false, true)) for (e in contract) for (label in e.actions) {
+            dark.value = isDark
+            current.value = e
+            waitForIdle()
+            val scheme = if (isDark) DarkColors else LightColors
+            val ground = if (e.warning) scheme.errorContainer else scheme.surfaceContainerHighest
+            val px = onNode(hasText(label) and hasClickAction() and inBanner).captureToImage().toPixelMap()
+            assertEquals(ground, px[0, 0], "${e.alert.kind}: the corner outside the button's outline shows the banner")
+            // Down the middle from the top: the first pixel that is not the banner's ground is the border.
+            val border = (0 until px.height).map { px[px.width / 2, it] }.first { it != ground }
+            val (hi, lo) = listOf(border.luminance(), ground.luminance()).sortedDescending()
+            val ratio = (hi + 0.05) / (lo + 0.05)
+            if (ratio < 3.0) misses += "${if (isDark) "dark" else "light"} ${e.alert.kind} \"$label\": %.2f:1".format(ratio)
+            if (!e.warning) assertEquals(scheme.outline, border, "${e.alert.kind}: every other banner keeps the outline colour")
+            measured++
+        }
+        assertEquals(2 * contract.sumOf { it.actions.size }, measured)
+        assertTrue(misses.isEmpty(), misses.joinToString("\n"))
     }
 
     /** D-26, T-17: a locked Mac keychain is its own lasting banner, never "missing", with no act (unlocking is outside the app). */

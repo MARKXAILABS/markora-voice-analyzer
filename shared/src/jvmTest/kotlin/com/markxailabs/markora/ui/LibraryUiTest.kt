@@ -37,7 +37,11 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -85,7 +89,9 @@ import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.SortDir
 import com.markxailabs.markora.library.SortKey
 import com.markxailabs.markora.library.StateFilter
+import com.markxailabs.markora.library.TranscriptFilter
 import com.markxailabs.markora.ui.library.ACTIVE_FILTERS_TAG
+import com.markxailabs.markora.ui.library.FILTER_PANEL_TAG
 import com.markxailabs.markora.ui.library.CALENDAR_DAY_TAG
 import com.markxailabs.markora.ui.library.LIBRARY_LIST_TAG
 import com.markxailabs.markora.ui.library.LibraryActions
@@ -98,6 +104,7 @@ import com.markxailabs.markora.ui.library.RecordingRow
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.vault.VaultState
+import java.nio.file.Paths
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -313,6 +320,121 @@ class LibraryUiTest {
         onNodeWithText("Z–A").assertExists()
         onNodeWithText("Z–A").performClick()
         assertEquals(SortDir.DESC, q().dir)
+    }
+
+    // ---- E28 the Transcript filter group --------------------------------------------------------------------
+
+    private val phone = Size(360f, 900f) // the cover screen at its narrowest: the bottom sheet is 360 dp wide too
+    private val transcriptWords = listOf("Not transcribed", "Transcript in progress", "Transcript failed", "Transcribed")
+
+    private fun inPanel(label: String) = hasText(label) and hasAnyAncestor(hasTestTag(FILTER_PANEL_TAG))
+
+    private fun assertWhole(l: TextLayoutResult, label: String) {
+        assertEquals(1, l.lineCount, "$label on one line")
+        assertFalse(l.isLineEllipsized(0), "$label is not ellipsized")
+        assertTrue(l.getLineRight(0) <= l.size.width + 0.5f, "$label fits its box: line ${l.getLineRight(0)} vs ${l.size.width}")
+    }
+
+    /** E28-overflow, E28-long-text: at 360 dp the four chips wrap onto more rows and none is cut, chosen or not. */
+    @Test
+    fun transcriptGroupWholeAt360() = runSkikoComposeUiTest(phone, Density(1f)) {
+        library(listOf(row("a")), width = 360)
+        onNodeWithContentDescription("Filters").performClick()
+        waitForIdle()
+        fun top(text: String) = onNode(inPanel(text), useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        fun check() {
+            val tops = transcriptWords.map { label ->
+                assertWhole(onNode(inPanel(label), useUnmergedTree = true).layout(), label)
+                val chip = onNode(inPanel(label) and hasClickAction()).getUnclippedBoundsInRoot()
+                assertTrue(chip.left >= 0.dp && chip.right <= 360.dp, "$label stays inside 360 dp ($chip)")
+                chip.top
+            }
+            assertTrue(tops.distinct().size > 1, "the chips use more than one row: $tops")
+            assertTrue(tops.min() > top("Transcript"), "under their own title")
+            assertTrue(tops.max() < top("Under 5 min"), "above the Duration group")
+        }
+        assertTrue(top("Vault state") < top("Transcript"), "the group comes after Vault state")
+        check()
+        // The sheet opens half-way, so these chips can lie below the window: press them by their click action.
+        for (label in transcriptWords) {
+            onNode(inPanel(label) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+        }
+        for (label in transcriptWords) onNode(inPanel(label) and hasClickAction()).assert(isSelected())
+        check()
+    }
+
+    /** E28-zero-one-many and E28-partial: none, one or several; a recording without a badge shows only with none chosen. */
+    @Test
+    fun transcriptChipsFilterTheList() = runSkikoComposeUiTest(window, Density(1f)) {
+        val states = listOf(TranscriptState.FAILED, TranscriptState.ON_HOLD, TranscriptState.TRANSCRIBED, null)
+        val rows = states.mapIndexed { i, s -> row("r$i", minute = i).copy(transcriptState = s) }
+        val q = library(rows)
+        fun shown() = rows.filter { onAllNodes(hasText(it.title), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.map { it.id }
+        fun tap(label: String) {
+            onNode(inPanel(label) and hasClickAction()).performScrollTo().performClick()
+            waitForIdle()
+        }
+        onNodeWithText("Filters").performClick()
+        assertEquals(listOf("r0", "r1", "r2", "r3"), shown())
+        tap("Transcript failed")
+        assertEquals(listOf("r0"), shown())
+        onNodeWithText("Filters · 1").assertExists()
+        tap("Transcript in progress")
+        assertEquals(listOf("r0", "r1"), shown())
+        assertEquals(setOf(TranscriptFilter.FAILED, TranscriptFilter.IN_PROGRESS), q().transcripts)
+        tap("Transcript failed")
+        tap("Transcript in progress")
+        assertEquals(LibraryQuery(), q())
+        assertEquals(listOf("r0", "r1", "r2", "r3"), shown())
+    }
+
+    /** E28-long-text: the active chips name the transcript, read whole at 360 dp, show the drawn ×, and take off only themselves. */
+    @Test
+    fun activeTranscriptChipsWholeAt360() = runSkikoComposeUiTest(phone, Density(1f)) {
+        val q = library(
+            listOf(row("a").copy(transcriptState = TranscriptState.FAILED)), width = 360,
+            initial = LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED, TranscriptFilter.IN_PROGRESS)),
+        )
+        for (label in listOf("Transcript failed", "Transcript in progress")) {
+            val text = onNode(hasText(label) and hasAnyAncestor(hasTestTag(ACTIVE_FILTERS_TAG)), useUnmergedTree = true)
+            assertWhole(text.layout(), label)
+            val node = onNodeWithContentDescription("Remove filter: $label")
+            val chip = node.getUnclippedBoundsInRoot()
+            assertTrue(chip.right <= 360.dp, "$label stays inside 360 dp (right = ${chip.right})")
+            // The × is drawn between the words and the chip's end.
+            val px = node.captureToImage().toPixelMap()
+            val from = (text.getUnclippedBoundsInRoot().right - chip.left).value.toInt() + 4
+            val inks = (from until px.width - 4).map { px[it, px.height / 2] }.distinct()
+            assertTrue(inks.size > 1, "$label has no × after its words")
+        }
+        onNodeWithContentDescription("Remove filter: Transcript in progress").performClick()
+        assertEquals(LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED)), q())
+        onNode(hasText("Recording a"), useUnmergedTree = true).assertExists()
+    }
+
+    /** E28-empty: a transcript choice that matches nothing says so and offers the way out. */
+    @Test
+    fun transcriptFilterEmptyClear() = runSkikoComposeUiTest(window, Density(1f)) {
+        val q = library(listOf(row("a")), initial = LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED)))
+        onNodeWithText("No recordings match these filters").assertExists()
+        onNode(hasText("Clear filters") and !hasAnyAncestor(hasTestTag(ACTIVE_FILTERS_TAG))).performClick()
+        assertEquals(LibraryQuery(), q())
+        onNode(hasText("Recording a"), useUnmergedTree = true).assertExists()
+    }
+
+    /** UI-SPEC S-3: Material's own chip is called in one place, the shared `QuietFilterChip`. Comments do not count. */
+    @Test
+    fun noBareFilterChip() {
+        val root = Paths.get(System.getProperty("markora.fixtures")).parent.parent.toFile()
+        val main = listOf("shared", "androidApp", "desktopApp").flatMap { root.resolve("$it/src").listFiles().orEmpty().toList() }
+            .filter { it.name.endsWith("Main") || it.name == "main" }
+        val comments = Regex("""/\*.*?\*/|(?<!:)//[^\n]*""", RegexOption.DOT_MATCHES_ALL)
+        val code = main.flatMap { dir -> dir.walkTopDown().filter { it.extension == "kt" }.toList() }.associate { it.name to it.readText().replace(comments, "") }
+        assertTrue(code.size > 50, "the search found too few sources: ${code.size}")
+        fun users(call: String) = code.filterValues { Regex("""\b$call\s*\(""").containsMatchIn(it) }.keys
+        assertEquals(setOf("AppTheme.kt"), users("FilterChip"))
+        assertTrue("FilterSheet.kt" in users("QuietFilterChip"), "the filter groups draw the shared chip")
     }
 
     // ---- E12 transcript state in the row --------------------------------------------------------------------
