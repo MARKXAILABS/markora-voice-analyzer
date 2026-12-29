@@ -76,7 +76,8 @@ class TranscribeOutcomeTest {
                     return sql()
                 }
             }
-            val requests = TranscribeRequests(db, clock, DEVICE, ledger = ledger)
+            var wakes = 0
+            val requests = TranscribeRequests(db, clock, DEVICE, wake = { wakes++ }, ledger = ledger)
             private val vault = VaultStore(dir, clock)
             private val importer = Importer(vault, db, FakeDecodeCheck(), clock, scope)
             private val gate = PartGate {
@@ -298,13 +299,14 @@ class TranscribeOutcomeTest {
     /** An answer that is paid for ends the run for good: neither the user's Retry nor a relaunch asks for it again. */
     private fun World.staysAsItIs(run: String, ledger: String, status: Int) {
         life {
-            assertEquals(1, db.jobDao().retryTranscript(run, clock.now))
+            requests.retry(run)
+            assertEquals("QUEUED", job(run).state)
             pass()
             assertEquals("FAILED" to "API_CHANGED", state(run))
             assertRequests(1, "after the user's Retry")
         }
         life {
-            db.jobDao().retryTranscript(run, clock.now)
+            requests.retry(run)
             repeat(2) { pass(DAY) }
             assertEquals("FAILED" to "API_CHANGED", state(run))
             assertRequests(1, "after a relaunch")
@@ -424,6 +426,160 @@ class TranscribeOutcomeTest {
             repeat(2) { assertEquals(listOf<Any?>("QUEUED", 1, 30_000L), next()) }
             outcome = JobOutcome.Retry(JobErrorKind.HTTP_5XX)
             assertEquals(listOf<Any?>("QUEUED", 2, 60_000L), next())
+        }
+    }
+
+    /** Six passes, a day apart: far more than any part may use. */
+    private suspend fun World.Life.keepTrying() = repeat(6) { pass(DAY) }
+
+    private fun World.next(vararg statuses: Int) = deepgram.next(*statuses.map { Act.Answer(it) }.toTypedArray())
+
+    /** T-03-39-1: counted from the rows, so no restart and no fresh attempt count gives a part more; the user's Retry gives it three again. */
+    @Test
+    fun fiveHundredsStopAtThree() {
+        for (three in listOf(listOf(503, 503, 503), listOf(520, 520, 520), listOf(500, 520, 503))) world {
+            var run = ""
+            next(*three.toIntArray(), *three.toIntArray())
+            life {
+                run = ask()
+                keepTrying()
+                assertRequests(3, "$three")
+                assertEquals("FAILED" to "HTTP_5XX", state(run))
+                assertEquals(1, db.jobDao().retryTranscript(run, clock.now), "queued again, but not by the user's Retry")
+                keepTrying()
+                assertRequests(3, "$three")
+            }
+            life {
+                keepTrying()
+                assertRequests(3, "$three, after a relaunch")
+                repeat(2) { requests.retry(run) } // two taps are one yes
+                assertEquals("QUEUED" to null, state(run))
+                keepTrying()
+                assertRequests(6, "$three, after the user's Retry")
+                assertEquals("FAILED" to "HTTP_5XX", state(run))
+                assertEquals(three + three, rows().reversed().map { it.httpStatus })
+                assertEquals(listOf(2), rows().reversed().mapIndexedNotNull { i, r -> i.takeIf { r.agreedAtMs != null } }, "the yes is on the third row")
+            }
+            life {
+                requests.retry(run)
+                keepTrying()
+                assertRequests(7)
+                assertEquals("DONE" to null, state(run))
+            }
+        }
+    }
+
+    @Test
+    fun unknownStatusStopsAtThree() {
+        // The cap has one count for both default rows and ends with the word of the newest; a 408 has a row of its own.
+        for ((statuses, end) in listOf(
+            listOf(404, 404, 404) to "HTTP_4XX", listOf(404, 503, 302) to "HTTP_4XX", listOf(302, 404, 520) to "HTTP_5XX",
+            listOf(404, 408, 404, 404) to "HTTP_4XX",
+        )) world {
+            var run = ""
+            next(*statuses.toIntArray())
+            life {
+                run = ask()
+                keepTrying()
+                assertRequests(statuses.size, "$statuses")
+                assertEquals("FAILED" to end, state(run), "$statuses")
+            }
+            life {
+                keepTrying()
+                assertRequests(statuses.size, "$statuses, after a relaunch")
+            }
+        }
+    }
+
+    /** The lost answer before the three refusals may have been charged, so the send after the user's Retry still names it. */
+    @Test
+    fun retryAfterTheCapKeepsTheLink() = world {
+        deepgram.next(Act.Drop)
+        next(503, 503, 503)
+        life {
+            val run = ask()
+            keepTrying()
+            assertRequests(4)
+            assertEquals("FAILED" to "HTTP_5XX", state(run))
+            requests.retry(run)
+            keepTrying()
+            assertRequests(5)
+            val all = rows().reversed()
+            assertEquals(listOf(null) + List(4) { all.first().id }, all.map { it.resubmitOfId })
+            assertEquals("DONE" to null, state(run))
+        }
+    }
+
+    /** The user's Retry is a yes to more refusals, never to a second charge: that one has its own words and its own tap. */
+    @Test
+    fun retryIsNoYesToASecondCharge() = world {
+        deepgram.next(Act.Drop, Act.Drop)
+        life {
+            val run = ask()
+            keepTrying()
+            requests.retry(run)
+            keepTrying()
+            assertRequests(2)
+            assertEquals("BLOCKED" to "MAYBE_CHARGED", state(run))
+            assertEquals(emptyList(), rows().filter { it.agreedAtMs != null })
+        }
+    }
+
+    @Test
+    fun brokenUploadsDoNotUseTheCap() = world {
+        deepgram.next(Act.Break(), Act.Answer(503), Act.Break(), Act.Answer(503))
+        life {
+            val run = ask(FakeDeepgram.plaudLike())
+            keepTrying()
+            assertRequests(3)
+            assertEquals(
+                listOf("FAILED" to null, "FAILED" to 503, "FAILED" to null, "FAILED" to 503, "DONE" to 200),
+                rows().reversed().map { it.state to it.httpStatus },
+            )
+            assertEquals("DONE" to null, state(run))
+        }
+    }
+
+    /** T-03-39-4: each hold ends with its own cause, and with nothing else. */
+    @Test
+    fun keySavedWakes() = world {
+        life {
+            suspend fun held(seed: Int, vararg acts: Act): String {
+                deepgram.next(*acts)
+                return ask(FakeDeepgram.plaudLike(seed, bytes = 100_000)).also { repeat(acts.size) { pass(DAY) } }
+            }
+            val key = held(1, Act.Answer(401))
+            val credit = held(2, Act.Answer(402))
+            val charged = held(3, Act.Drop, Act.Drop).also { pass(DAY) }
+            val later = held(4, Act.Answer(408))
+            val laterAt = clock.now + 30_000
+            suspend fun check(why: String, expected: List<Pair<String, String?>>) =
+                assertEquals(expected, listOf(key, credit, charged).map { state(it) }, why)
+            val held = listOf("BLOCKED" to "AUTH", "BLOCKED" to "NO_CREDIT", "BLOCKED" to "MAYBE_CHARGED")
+            val creditFree = listOf(held[0], "QUEUED" to null, held[2])
+            check("control", held)
+            assertRequests(5)
+
+            wakes = 0
+            requests.appOpened()
+            assertEquals(1, wakes)
+            check("the app was opened", creditFree)
+            assertEquals(clock.now to laterAt, job(credit).nextRunAtMs to job(later).nextRunAtMs)
+            deepgram.next(Act.Answer(402))
+            pass()
+            check("still no credit", held)
+
+            requests.tryNow()
+            assertEquals(2, wakes)
+            check("Try now", creditFree)
+            assertEquals(listOf(clock.now, clock.now), listOf(credit, later).map { job(it).nextRunAtMs })
+
+            requests.keyChanged()
+            assertEquals(3, wakes)
+            check("a key was saved", listOf("QUEUED" to null, "QUEUED" to null, held[2]))
+            pass()
+            check("both go on, the third still waits", listOf("DONE" to null, "DONE" to null, held[2]))
+            assertRequests(9)
         }
     }
 

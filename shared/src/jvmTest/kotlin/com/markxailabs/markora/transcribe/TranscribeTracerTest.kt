@@ -288,25 +288,27 @@ class TranscribeTracerTest {
 
     /**
      * #c-06-http through the real engine: what follows an answer by itself, in exact counts. One send each, but for the two
-     * rows that name another number: a 5xx and a status the table does not name go out again.
+     * rows that name another number: a 5xx and a status the table does not name go out three times in all.
      */
     @Test
     fun oneSendWhateverTheAnswer() {
         class Row(val reply: Reply, val ledger: String, val status: Int?, val job: String, val error: String, val requests: Int = 1)
         for (r in listOf(
-            Row(Reply(status = 503), "FAILED", 503, "QUEUED", "HTTP_5XX", requests = 2),
+            Row(Reply(status = 503), "FAILED", 503, "FAILED", "HTTP_5XX", requests = 3),
             Row(Reply(status = 400), "FAILED", 400, "FAILED", "REJECTED_AUDIO"),
             Row(Reply(status = 402), "FAILED", 402, "BLOCKED", "NO_CREDIT"),
-            Row(Reply(status = 404), "FAILED", 404, "QUEUED", "HTTP_4XX", requests = 2),
+            Row(Reply(status = 404), "FAILED", 404, "FAILED", "HTTP_4XX", requests = 3),
             Row(Reply(status = 202), "FAILED", 202, "FAILED", "API_CHANGED"),
             Row(Reply(status = 401), "FAILED", 401, "BLOCKED", "AUTH"),
         )) world {
             server.answer(r.reply)
             val id = ask(plaudShape)
             pass()
-            clock.now += DAY
-            pass()
-            assertEquals(r.requests, server.requests.size, "status ${r.status}")
+            repeat(5) {
+                clock.now += DAY
+                pass()
+            }
+            assertEquals(r.requests,server.requests.size, "status ${r.status}")
             assertEquals(List(r.requests) { r.ledger to r.status }, ledgerRows().map { it.state to it.httpStatus })
             assertEquals(r.job to r.error, job(id).let { it.state to it.errorKind }, "status ${r.status}")
         }

@@ -1,10 +1,15 @@
 package com.markxailabs.markora.app
 
+import androidx.room3.useReaderConnection
 import com.markxailabs.markora.db.JobEntity
 import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.drive.DriveAuth
 import com.markxailabs.markora.drive.DriveAuthState
+import com.markxailabs.markora.fakes.FakeDecodeCheck
+import com.markxailabs.markora.fakes.FakeDeepgram
+import com.markxailabs.markora.fakes.FakeDeepgram.Act
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
 import com.markxailabs.markora.fakes.FakeS3
@@ -14,6 +19,7 @@ import com.markxailabs.markora.fakes.LocalDeepgram.Reply
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.importer.ImportOutcome
 import com.markxailabs.markora.importer.ImportSource
+import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.jobs.JobErrorKind
 import com.markxailabs.markora.jobs.JobHandler
 import com.markxailabs.markora.jobs.JobKind
@@ -23,6 +29,8 @@ import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.transcribe.PartGate
 import com.markxailabs.markora.transcribe.RequestResult
+import com.markxailabs.markora.transcript.SttParams
+import com.markxailabs.markora.vault.VaultStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -164,6 +172,109 @@ class TranscribeLaneTest {
         val run = ask(import("plaud-shape.ogg"))
         awaitState(run, "WAITING_REMOTE")
         assertEquals(emptyList(), paths())
+    }
+
+    /**
+     * T-03-39-5, D-06 "re-check on app open": a run held for missing credit asks Deepgram once for each opening of the app and
+     * each "Try now", and never because of a timer, the worker, a sync or an import. A new graph on the same folder is a restart.
+     */
+    @Test
+    fun creditHoldIsCheckedOnOpen() = runBlocking {
+        val clock = TestClock()
+        val deepgram = FakeDeepgram()
+        val noNet = FakeS3().let { FakeNet(FakePlaud(bearer = "unused", s3Host = it.host), it) }
+        val platform = JvmTestPlatform(noNet, "unused", clock.now, grant = false)
+        platform.secretStore.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY)
+
+        // Before the app starts for the first time: three recordings, and two of them have a run that is held for another reason.
+        val others = listOf("held for the key", "maybe charged")
+        val recording: String
+        val before: List<JobEntity?>
+        openVaultDatabase(platform.dataDir.resolve("vault.db")).let { db ->
+            val importer = Importer(VaultStore(platform.dataDir, clock), db, FakeDecodeCheck(), clock, this)
+            val recordings = (1..3).map { seed ->
+                val ogg = FakeDeepgram.plaudLike(seed, bytes = 100_000)
+                assertIs<ImportOutcome.Imported>(importer.import(listOf(ImportSource({ ogg.inputStream() }, "Fixture"))).outcomes.single()).recordingId
+            }
+            recording = recordings.first()
+            val device = LocalPrefs(platform.dataDir).deviceId
+            others.forEachIndexed { i, run ->
+                val sha = assertNotNull(assertNotNull(db.recordingDao().getById(recordings[i + 1])).audioSha256)
+                db.transcriptDao().insertRun(TranscriptEntity(run, recordings[i + 1], sha, device, "deepgram", "nova-3", "multi", SttParams.DEFAULT_QUERY, clock.now))
+                db.jobDao().enqueueTranscript(run, recordings[i + 1], clock.now)
+            }
+            val hold = JobHandler { JobOutcome.Blocked(if (it.dedupeKey == others[0]) JobErrorKind.AUTH else JobErrorKind.MAYBE_CHARGED) }
+            JobRunner(db, mapOf(JobKind.TRANSCRIBE to hold), clock).runDue()
+            before = others.map { db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, it) }
+            assertEquals(listOf("BLOCKED" to "AUTH", "BLOCKED" to "MAYBE_CHARGED"), before.map { it?.state to it?.errorKind }, "control")
+            db.close()
+        }
+
+        suspend fun start(check: suspend AppGraph.() -> Unit) {
+            clock.now += 86_400_000
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val graph = AppGraph(platform, deepgram.engine, scope, clock)
+            try {
+                graph.check()
+            } finally {
+                scope.coroutineContext[Job]!!.cancelAndJoin()
+                graph.db.close()
+            }
+        }
+
+        var run = ""
+        var requests = 0
+
+        /** The run ends in [state] after exactly [more] requests, at Deepgram and in the ledger. */
+        suspend fun AppGraph.expect(what: String, more: Int, state: Pair<String, String?> = "BLOCKED" to "NO_CREDIT") {
+            suspend fun job() = assertNotNull(db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, run))
+            withTimeoutOrNull(5_000) { while (job().state in setOf("QUEUED", "RUNNING")) delay(5) } ?: throw AssertionError("$what: the run never ended")
+            requests += more
+            assertEquals(requests to state, deepgram.requests to job().let { it.state to it.errorKind }, what)
+            val sent = db.useReaderConnection { c ->
+                c.usePrepared("SELECT COUNT(sentAtMs) FROM provider_request") { it.step(); it.getInt(0) }
+            }
+            assertEquals(requests, sent, "$what: rows that were sent")
+        }
+
+        suspend fun AppGraph.wakesWithoutAPerson() {
+            for (reason in listOf(WakeReason.TIMER, WakeReason.SYNC_NOW, WakeReason.IMPORT)) wake(reason)
+            wakeAndWait(WakeReason.WORKER) // as Android's worker does
+            wakeTranscribe() // the lane itself: a hold that one of the four had ended would be sent now
+            expect("the four other wakes", 0)
+        }
+
+        deepgram.next(*Array(6) { Act.Answer(402) })
+        start {
+            run = assertIs<RequestResult.Queued>(transcripts.request(recording, "multi")).transcriptId
+            expect("asked for", 1)
+            wakesWithoutAPerson()
+        }
+        start { wakesWithoutAPerson() }
+        start {
+            wake(WakeReason.APP_OPEN)
+            expect("opened", 1)
+            wakesWithoutAPerson()
+            transcripts.tryNow()
+            expect("Try now", 1)
+        }
+        repeat(3) {
+            start {
+                wake(WakeReason.APP_OPEN)
+                expect("opened again", 1)
+                wakesWithoutAPerson()
+            }
+        }
+        start {
+            wake(WakeReason.APP_OPEN)
+            expect("opened after credit was added", 1, "DONE" to null)
+            assertEquals(7, deepgram.requests)
+            val refused = db.useReaderConnection { c ->
+                c.usePrepared("SELECT COUNT(sentAtMs) FROM provider_request WHERE httpStatus = 402") { it.step(); it.getInt(0) }
+            }
+            assertEquals(6, refused)
+            assertEquals(before, others.map { db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, it) }, "the two other holds")
+        }
     }
 
     private fun plaudRecording(id: String) = RecordingEntity(
