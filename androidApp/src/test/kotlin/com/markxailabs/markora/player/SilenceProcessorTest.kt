@@ -149,7 +149,8 @@ class SilenceProcessorTest {
         assertEquals(0L, skippedAt(2_149))
         assertEquals(1_700L, skippedAt(2_151))
 
-        // A toggle while playing: the count stands until the new stream is heard, and starts again with it.
+        // A toggle or a new speed while playing: the count stands while the old stream is still heard, and never falls.
+        // A gap that does not raise it above its highest value is never told to the screen, which then runs on.
         flush()
         assertEquals(1_700L, chain.skippedOutputFrameCount)
         buildList {
@@ -157,13 +158,29 @@ class SilenceProcessorTest {
             end()
         }
         assertEquals(1_700L, chain.skippedOutputFrameCount)
-        assertEquals(0L, skippedAt(0))
-        assertEquals("at the end of the stream", 1_700L, skippedAt(3_300))
+        assertEquals(1_700L, skippedAt(0))
+        assertEquals("at the end of the stream", 3_400L, skippedAt(3_300))
 
         // Two toggles before the first is heard: the old count is not added to a stream it does not belong to.
         flush()
         flush()
         assertEquals(0L, chain.skippedOutputFrameCount)
+        assertEquals(3_400L, skippedAt(0))
+    }
+
+    /** The sum the sink makes for the shown position, from the last toggle on. The frames are milliseconds here. */
+    private fun positionAt(heardMs: Long): Long = chain.getMediaDuration(heardMs * 1_000) / 1_000 + chain.skippedOutputFrameCount
+
+    @Test
+    fun positionStartsAgainAtAToggle() {
+        start(pcm16(1_000, 1))
+        repeat(3) { toggles ->
+            queueOnePause()
+            assertEquals("after $toggles toggles", 0L, positionAt(0))
+            assertEquals("after $toggles toggles", 2_149L, positionAt(2_149))
+            assertEquals("after $toggles toggles", 3_851L, positionAt(2_151))
+            flush()
+        }
     }
 
     /** The count follows the audio, not the clock: at 2x the gap comes after half the time. */
