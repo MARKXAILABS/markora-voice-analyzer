@@ -68,7 +68,6 @@ import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.transcriptItems
 import com.markxailabs.markora.vault.VaultState
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

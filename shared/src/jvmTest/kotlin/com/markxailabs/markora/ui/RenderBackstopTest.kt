@@ -94,6 +94,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import javax.imageio.ImageIO
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -550,6 +551,16 @@ class RenderBackstopTest {
                     val full = name.layout().multiParagraph.intrinsics.maxIntrinsicWidth
                     assertTrue(name.bounds().width >= minOf(full, 48f) - 0.5f, "$place: ${name.bounds().width} px are left of a name of $full px")
                     if (name.layout().isLineEllipsized(0)) assertEquals(LONG_NAME, name.layout().layoutInput.text.text, "$place: a short name is whole")
+                    // What belongs together stands together (M-06), also where a big text size takes the header's free room.
+                    fun textOf(line: Int) = shown(texts[line % 3])[line / 3].bounds()
+                    val mark = if (line.edited) shown("Edited")[i - 2] else null
+                    val inside = textOf(i).top - maxOf(time.bottom, mark?.bounds()?.bottom ?: 0f)
+                    if (i > 0) assertTrue(name.bounds().top - textOf(i - 1).bottom >= 2 * inside, "$place: $inside px inside, less than twice that above")
+                    if (mark != null && mark.bounds().left > time.right) {
+                        val header = listOf(name, shown(formatTime(line.startMs))[0], mark)
+                        val baselines = header.map { it.bounds().top + it.layout().firstBaseline.roundToInt() } // text is placed on whole pixels
+                        assertEquals(1, baselines.distinct().size, "$place: name, time and mark stand on one line: $baselines")
+                    }
                 }
                 if (width <= 360) assertTrue(shown(LONG_NAME)[2].layout().isLineEllipsized(0), "$width $what: the name is what gives way")
             }
