@@ -51,12 +51,7 @@ class TranscriptRunTest {
 
     private suspend fun upload(id: String) {
         recording("r")
-        requests.insert(
-            ProviderRequestEntity(
-                id = id, recordingId = "r", deviceId = DEVICE, provider = "deepgram", payloadKey = KEY,
-                state = ProviderRequestState.UPLOADING.name, uploadMs = 9_000, startedAtMs = clock.now,
-            ),
-        )
+        requests.open(id, "r", DEVICE, "deepgram", KEY, uploadMs = 9_000, resubmitOfId = null, nowMs = clock.now)
     }
 
     private suspend fun request(id: String): ProviderRequestEntity = assertNotNull(requests.get(id))

@@ -40,12 +40,8 @@ class RequestCostTest {
         runs.insertPart(TranscriptChunkEntity("run-$id", idx = 0, spans = "[]", uploadMs = 9_000, payloadKey = payloadKey))
     }
 
-    private suspend fun add(id: String, recordingId: String, payloadKey: String, resubmitOfId: String?) = requests.insert(
-        ProviderRequestEntity(
-            id = id, recordingId = recordingId, deviceId = DEVICE, provider = "deepgram", payloadKey = payloadKey,
-            state = ProviderRequestState.UPLOADING.name, resubmitOfId = resubmitOfId, uploadMs = 9_000, startedAtMs = clock.now,
-        ),
-    )
+    private suspend fun add(id: String, recordingId: String, payloadKey: String, resubmitOfId: String?) =
+        requests.open(id, recordingId, DEVICE, "deepgram", payloadKey, uploadMs = 9_000, resubmitOfId, nowMs = clock.now)
 
     /** One whole upload for recording A, estimated at 150,000 micro-US$. The estimate is SQL until the ledger writes it. */
     private suspend fun send(id: String, payloadKey: String, resubmitOfId: String?) {
