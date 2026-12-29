@@ -84,7 +84,13 @@ internal fun TranscriptLineItem(line: TranscriptLine, speaker: String?, current:
         Box(Modifier.heightIn(min = 48.dp).padding(end = MENU_WIDTH), contentAlignment = Alignment.BottomStart) {
             Header(speaker, formatTime(line.startMs), line.edited)
         }
-        Text(line.text, words, style = MaterialTheme.typography.bodyLarge.merge(WholeRows), onTextLayout = { layout = it })
+        val body = MaterialTheme.typography.bodyLarge.merge(WholeRows)
+        if (line.text.isBlank()) {
+            // The user cleared it (D-12). There is no word to go to, so a tap here is a tap on the line.
+            Text("Text removed", style = body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(line.text, words, style = body, onTextLayout = { layout = it })
+        }
     }
 }
 
