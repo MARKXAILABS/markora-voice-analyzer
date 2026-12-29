@@ -5,16 +5,16 @@ milestone_name: Personal Tool
 current_phase: 03
 current_phase_name: Transcription
 status: executing
-stopped_at: Completed 03-01-PLAN.md
-last_updated: "2026-12-29T17:40:22.349Z"
+stopped_at: Completed 03-41-PLAN.md
+last_updated: "2026-12-29T19:06:05.701Z"
 last_activity: 2026-12-29
 last_activity_desc: Phase 03 execution started
-state_head: c01598ded424441686bae1d3176a3310c5ca48b6
+state_head: 6f6b139bba6e5c7a494a11983d03afc60a288a9d
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 81
-  completed_plans: 41
+  completed_plans: 45
 ---
 
 # Project State
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 ## Current Position
 
 Phase: 03 (Transcription) — EXECUTING
-Plan: 2 of 41
+Plan: 3 of 41
 Status: Ready to execute
 Last activity: 2026-12-29 — Phase 03 execution started
 
@@ -80,6 +80,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P24 | 9min | 2 tasks | 3 files |
 | Phase 02 P12 | three operator sessions | 3 tasks | Fold run 2026-12-23 |
 | Phase 03 P01 | 1h32m | 2 tasks | 12 files |
+| Phase 03 P41 | 8 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -149,6 +150,8 @@ Recent decisions affecting current work:
 - [Phase 03]: 03-01: ledger statements name the states they may leave; markFailed never changes a LOST row, a late answer still turns it DONE
 - [Phase 03]: 03-01: JobRunner.kinds is the one source of a lane's kinds; due, nextWakeAt, runNow and unblockIfSpace take it
 - [Phase 03]: 03-01: CI gate pending: push, draft PR and the CI verdict are the orchestrator's
+- [Phase 03]: 03-41: provider_request.recordingId names the recording whose job sent the request; its cost is the sum over the rows that name it (2.json re-exported, still version 2)
+- [Phase 03]: 03-41: ProviderRequestDao.open is the only statement that adds a ledger row and writes UPLOADING itself; oneWayIn fails when a second way in appears
 
 ### Pending Todos
 
@@ -184,6 +187,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-29T17:40:22.276Z
-Stopped at: Completed 03-01-PLAN.md
+Last session: 2026-12-29T19:06:05.435Z
+Stopped at: Completed 03-41-PLAN.md
 Resume file: None

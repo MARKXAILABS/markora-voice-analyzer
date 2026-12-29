@@ -182,7 +182,7 @@ Plans:
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
 
-**Plans**: 4/41 plans executed
+**Plans**: 5/41 plans executed
 
 **Wave 1**
 
@@ -193,7 +193,7 @@ Plans:
 - [x] 03-04-PLAN.md — Skip silence: one shared rule, on the Mac player (W2)
 - [x] 03-26-PLAN.md — Tracer: rebuilt Ogg, payload key, line rule, as pure functions (W2)
 - [x] 03-27-PLAN.md — Tracer: guarded upload that can never turn into two (W2)
-- [ ] 03-41-PLAN.md — Every paid request names its recording, and one way into the ledger (W2)
+- [x] 03-41-PLAN.md — Every paid request names its recording, and one way into the ledger (W2)
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
@@ -408,7 +408,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
 | 2. Vault and Import | 24/24 | In Progress|  |
-| 3. Transcription | 4/41 | In Progress|  |
+| 3. Transcription | 5/41 | In Progress|  |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
 | 6. Search and Ask | 0/TBD | Not started | - |

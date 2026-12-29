@@ -16,7 +16,7 @@
     {
       "number": "3",
       "name": "Transcription",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "4",
@@ -49,5 +49,5 @@
     "label": "Advance to the next step",
     "reason": "Phase 03 of 8 · executing"
   },
-  "updated_at": "2026-12-29T17:40:14.875Z"
+  "updated_at": "2026-12-29T19:06:01.611Z"
 }
