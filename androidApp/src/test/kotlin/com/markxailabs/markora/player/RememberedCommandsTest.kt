@@ -8,7 +8,10 @@ class RememberedCommandsTest {
     /** What the service got. As in [AndroidPlayer], a command sent before there is a controller goes nowhere. */
     private val got = mutableListOf<Any>()
     private var hasController = false
-    private val commands = RememberedCommands(sendSpeed = { if (hasController) got += it })
+    private val commands = RememberedCommands(
+        sendSpeed = { if (hasController) got += it },
+        sendSkipSilence = { if (hasController) got += it },
+    )
 
     private fun connect() {
         hasController = true
@@ -24,22 +27,34 @@ class RememberedCommandsTest {
     }
 
     @Test
+    fun skipSilenceBeforeConnectIsApplied() {
+        commands.setSkipSilence(true)
+        assertEquals(emptyList<Any>(), got)
+        connect()
+        assertEquals(listOf<Any>(true), got)
+    }
+
+    @Test
     fun lastChoiceWins() {
         commands.setSpeed(1.5f)
+        commands.setSkipSilence(true)
         commands.setSpeed(2f)
+        commands.setSkipSilence(false)
         connect()
-        assertEquals(listOf<Any>(2f), got)
+        assertEquals(listOf<Any>(2f, false), got)
         commands.setSpeed(1f)
-        assertEquals("once connected, a choice goes straight through", listOf<Any>(2f, 1f), got)
+        commands.setSkipSilence(true)
+        assertEquals("once connected, a choice goes straight through", listOf<Any>(2f, false, 1f, true), got)
     }
 
     @Test
     fun reconnectAppliesAgain() {
         connect()
         commands.setSpeed(1.25f)
+        commands.setSkipSilence(true)
         got.clear()
         connect()
-        assertEquals(listOf<Any>(1.25f), got)
+        assertEquals(listOf<Any>(1.25f, true), got)
     }
 
     /** After a fold a new controller joins a session that already plays at its own speed. */
