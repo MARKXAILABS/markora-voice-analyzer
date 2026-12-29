@@ -33,21 +33,31 @@ internal class SilenceProcessor : BaseAudioProcessor() {
 
     private val gaps = ArrayDeque<Gap>()
     private var given = 0L
-    private var measured = false
 
-    /** Frames left out of the sound that was heard up to the last [heardUntil]. */
-    var skippedFrames = 0L
-        private set
+    private var skipped = 0L
+    private var skippedBefore = 0L // of it, in the streams before this one
+    private var measured = false
+    private var lost = false
 
     /**
-     * The first [heardUs] of this stream's output were heard. A gap counts from then on and not from when it was made:
+     * Frames left out of the sound that was heard up to the last [heardUntil], in all streams. It must not start again
+     * with a stream: the sink tells the screen of a gap only when this rises above its highest value.
+     */
+    val skippedFrames get() = if (lost) 0 else skipped
+
+    /**
+     * The first [heardUs] of this stream's output were heard; returns that less what [skippedFrames] counts of the streams
+     * before it, so that the two add up to the place in this one. A gap counts when it is heard and not when it is made:
      * the sink works up to 750 ms ahead of the ear, and the shown position would jump that much too early.
      */
-    fun heardUntil(heardUs: Long) {
-        if (!measured) skippedFrames = 0
+    fun heardUntil(heardUs: Long): Long {
+        if (!measured) skippedBefore = skipped
         measured = true
-        val frames = heardUs * inputAudioFormat.sampleRate / C.MICROS_PER_SECOND
-        while (gaps.isNotEmpty() && gaps.first().at <= frames) skippedFrames += gaps.removeFirst().frames
+        lost = false
+        val rate = inputAudioFormat.sampleRate
+        val frames = heardUs * rate / C.MICROS_PER_SECOND
+        while (gaps.isNotEmpty() && gaps.first().at <= frames) skipped += gaps.removeFirst().frames
+        return heardUs - skippedBefore * C.MICROS_PER_SECOND / rate
     }
 
     /** Anything but 16-bit samples passes by untouched: playback goes on without skipping, it does not fail. */
@@ -113,15 +123,16 @@ internal class SilenceProcessor : BaseAudioProcessor() {
         tailDue = false
         gaps.clear()
         given = 0
-        // The sink flushes at a toggle while the old stream is still heard: its count stands until the new one is
-        // measured. If this one never was, the count is older still, and a position too low is better than one too high:
-        // the renderer never lets the position go back.
-        if (!measured) skippedFrames = 0
+        // The sink flushes at a toggle while the old stream is still heard, and goes on with its count. If this stream was
+        // never measured, the count fits neither: none until the next one is. A position too low for that moment is better
+        // than one too high, because the renderer never lets the position go back.
+        lost = !measured
         measured = false
     }
 
     override fun onReset() {
         enabled = false
+        skipped = 0
         held = ShortArray(0)
         onFlush(StreamMetadata.DEFAULT)
     }
@@ -152,11 +163,8 @@ internal class SkipSilenceChain : AudioProcessorChain {
         return skipSilenceEnabled
     }
 
-    override fun getMediaDuration(playoutDuration: Long): Long {
-        val heardUs = if (sonic.isActive) sonic.getMediaDuration(playoutDuration) else playoutDuration
-        silence.heardUntil(heardUs)
-        return heardUs
-    }
+    override fun getMediaDuration(playoutDuration: Long): Long =
+        silence.heardUntil(if (sonic.isActive) sonic.getMediaDuration(playoutDuration) else playoutDuration)
 
     override fun getSkippedOutputFrameCount(): Long = silence.skippedFrames
 }
