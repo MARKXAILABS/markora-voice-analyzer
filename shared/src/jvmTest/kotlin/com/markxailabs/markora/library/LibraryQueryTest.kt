@@ -13,6 +13,7 @@ import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
+import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.flow.first
@@ -232,6 +233,32 @@ class LibraryQueryTest {
         // Combined: AND across groups, OR within one.
         assertEquals(listOf("d"), f(LibraryQuery(sources = setOf(SourceKind.DRIVE, SourceKind.IMPORT), states = setOf(StateFilter.NOT_YET_SAFE))))
         assertEquals(3, LibraryQuery(sources = setOf(SourceKind.DRIVE, SourceKind.IMPORT), dayEpoch = 1).activeCount)
+    }
+
+    /** D-19: four chips over the transcript's state. A recording without a badge yet (null) fits none of them. */
+    @Test
+    fun fourTranscriptChips() {
+        assertEquals(
+            listOf("Not transcribed", "Transcript in progress", "Transcript failed", "Transcribed"),
+            TranscriptFilter.entries.map(::transcriptLabel),
+        )
+        val e = engine()
+        val rows = TranscriptState.entries.map { row(it.name, base).copy(transcriptState = it) } + row("no badge", base)
+        fun f(vararg t: TranscriptFilter) = ids(e.apply(rows, emptySet(), LibraryQuery(transcripts = t.toSet()))).toSet()
+        assertEquals(setOf("NOT_TRANSCRIBED"), f(TranscriptFilter.NOT_TRANSCRIBED))
+        assertEquals(setOf("QUEUED", "TRANSCRIBING", "ON_HOLD"), f(TranscriptFilter.IN_PROGRESS))
+        assertEquals(setOf("FAILED"), f(TranscriptFilter.FAILED))
+        assertEquals(setOf("TRANSCRIBED", "NO_SPEECH"), f(TranscriptFilter.TRANSCRIBED))
+        // None, several, or all four can be chosen; only "none" shows the recording without a badge.
+        assertEquals(ids(rows).toSet(), f())
+        assertEquals(setOf("FAILED", "NOT_TRANSCRIBED"), f(TranscriptFilter.FAILED, TranscriptFilter.NOT_TRANSCRIBED))
+        assertEquals(ids(rows).toSet() - "no badge", f(*TranscriptFilter.entries.toTypedArray()))
+        // It counts as a filter, narrows together with the other groups, and "Clear filters" clears it.
+        val q = LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED, TranscriptFilter.IN_PROGRESS), sources = setOf(SourceKind.PLAUD))
+        assertEquals(3, q.activeCount)
+        assertEquals(LibraryQuery(), q.cleared())
+        assertTrue(e.view(rows, emptySet(), q.copy(sources = setOf(SourceKind.DRIVE))).isFilteredEmpty)
+        assertTrue(e.view(listOf(row("no badge", base)), emptySet(), LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED))).isFilteredEmpty)
     }
 
     @Test
