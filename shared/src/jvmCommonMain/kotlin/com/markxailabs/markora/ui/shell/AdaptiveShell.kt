@@ -81,6 +81,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 
@@ -240,16 +241,41 @@ private fun LibraryPanes(
         is FolderFilter.Id -> folders.firstOrNull { it.id == f.id }?.name ?: "All recordings"
     }
 
-    val playerState by player.state.collectAsState()
+    // The player's state goes to the detail as a flow: read here, its position would draw both panes again many times a second (T-18).
     val loadedId by library.loadedId.collectAsState()
+    val speed by library.playbackSpeed.collectAsState()
     val transcript = library.transcript
     val transcriptUi = transcript?.ui?.collectAsState()?.value ?: TranscriptUi.Empty
     val currentLine = transcript?.currentLine?.collectAsState()?.value
     // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
-    val shown = if (selected != null && selected.id == loadedId) {
-        playerState
-    } else {
-        PlayerState(PlayerStatus.IDLE, 0, selected?.durationMs, playerState.speed, null)
+    val fresh = remember(selected?.id, selected?.durationMs, speed) {
+        MutableStateFlow(PlayerState(PlayerStatus.IDLE, 0, selected?.durationMs, speed, null))
+    }
+    val id = selected?.id
+    val detailActions = remember(library, player, id, loadedId) {
+        DetailActions(
+            onPlayPause = {
+                when {
+                    id == null -> Unit
+                    id != loadedId -> library.play(id, player)
+                    player.state.value.status == PlayerStatus.PLAYING -> player.pause()
+                    else -> player.play()
+                }
+            },
+            onSeek = player::seekTo,
+            onSkip = player::skipBy,
+            onSpeed = {
+                player.setSpeed(it)
+                library.setPlaybackSpeed(it)
+            },
+            onRetryDownload = library::retryDownload,
+            onRetryPlayback = { if (id != null) library.play(id, player) },
+            onRename = { t -> if (id != null) library.renameRecording(id, t) },
+            onUseOriginalTitle = { if (id != null) library.useOriginalTitle(id) },
+            onMove = { folder -> if (id != null) library.moveRecording(id, folder) },
+            onAddFolder = library::createFolder,
+            onFileDetails = if (id == null) null else ({ library.fileDetails(id) }),
+        )
     }
 
     val showDetail = selectedId != null
@@ -341,31 +367,8 @@ private fun LibraryPanes(
                 AnimatedPane(Modifier.testTag(DETAIL_PANE_TAG)) {
                     RecordingDetail(
                         row = selected,
-                        player = shown,
-                        actions = DetailActions(
-                            onPlayPause = {
-                                val id = selected?.id
-                                when {
-                                    id == null -> Unit
-                                    id != loadedId -> library.play(id, player)
-                                    playerState.status == PlayerStatus.PLAYING -> player.pause()
-                                    else -> player.play()
-                                }
-                            },
-                            onSeek = player::seekTo,
-                            onSkip = player::skipBy,
-                            onSpeed = { speed ->
-                                player.setSpeed(speed)
-                                library.setPlaybackSpeed(speed)
-                            },
-                            onRetryDownload = library::retryDownload,
-                            onRetryPlayback = { selected?.id?.let { library.play(it, player) } },
-                            onRename = { t -> selected?.id?.let { library.renameRecording(it, t) } },
-                            onUseOriginalTitle = { selected?.id?.let { library.useOriginalTitle(it) } },
-                            onMove = { folder -> selected?.id?.let { library.moveRecording(it, folder) } },
-                            onAddFolder = library::createFolder,
-                            onFileDetails = selected?.id?.let { id -> { library.fileDetails(id) } },
-                        ),
+                        player = if (id != null && id == loadedId) player.state else fresh,
+                        actions = detailActions,
                         onBack = if (twoPane) null else ({ library.select(null) }),
                         folders = folders,
                         transcript = transcriptUi,
