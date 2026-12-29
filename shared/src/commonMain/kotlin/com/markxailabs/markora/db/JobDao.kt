@@ -23,32 +23,15 @@ interface JobDao {
      * sync re-queues anything not safe (D-07; the sync itself holds back [verifyFailedSince]). A DONE row whose recording is no longer safe (its file was
      * found missing by the startup check, D-13) is re-queued the same way.
      */
-    @OptIn(ExperimentalUuidApi::class)
     @Transaction
     suspend fun enqueue(kind: String, recordingId: String, nowMs: Long) {
-        insertIgnore(
-            JobEntity(
-                id = Uuid.generateV7().toString(),
-                kind = kind,
-                recordingId = recordingId,
-                dedupeKey = recordingId,
-                state = "QUEUED",
-                phase = null,
-                attempt = 0,
-                nextRunAtMs = nowMs,
-                leaseOwner = null,
-                leaseUntilMs = null,
-                progressDone = null,
-                progressTotal = null,
-                remoteRef = null,
-                resultRef = null,
-                errorKind = null,
-                errorDetail = null,
-                createdAtMs = nowMs,
-                updatedAtMs = nowMs,
-            ),
-        )
+        insertIgnore(newJob(kind, recordingId, dedupeKey = recordingId, nowMs))
         requeueIfNotSafe(kind, recordingId, nowMs)
+    }
+
+    /** D-01: one job per run (`dedupeKey` = transcript id), so asking twice for one run queues it once. Its recording is safe already. */
+    suspend fun enqueueTranscript(transcriptId: String, recordingId: String, nowMs: Long) {
+        insertIgnore(newJob("TRANSCRIBE", recordingId, dedupeKey = transcriptId, nowMs))
     }
 
     @Query(
@@ -168,3 +151,25 @@ interface JobDao {
         nowMs: Long,
     ): Int
 }
+
+@OptIn(ExperimentalUuidApi::class)
+private fun newJob(kind: String, recordingId: String, dedupeKey: String, nowMs: Long) = JobEntity(
+    id = Uuid.generateV7().toString(),
+    kind = kind,
+    recordingId = recordingId,
+    dedupeKey = dedupeKey,
+    state = "QUEUED",
+    phase = null,
+    attempt = 0,
+    nextRunAtMs = nowMs,
+    leaseOwner = null,
+    leaseUntilMs = null,
+    progressDone = null,
+    progressTotal = null,
+    remoteRef = null,
+    resultRef = null,
+    errorKind = null,
+    errorDetail = null,
+    createdAtMs = nowMs,
+    updatedAtMs = nowMs,
+)

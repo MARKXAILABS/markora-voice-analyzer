@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-enum class JobKind { DOWNLOAD_AUDIO }
+enum class JobKind { DOWNLOAD_AUDIO, TRANSCRIBE }
 
 /** C-05. WAITING_REMOTE never fails; BLOCKED keeps the partial; FAILED is "Needs attention". */
 enum class JobState { QUEUED, RUNNING, WAITING_REMOTE, BLOCKED, FAILED, DONE }
