@@ -1,6 +1,12 @@
 package com.markxailabs.markora.work
 
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.transcript.TranscriptState
+import com.markxailabs.markora.transcript.TranscriptState.FAILED
+import com.markxailabs.markora.transcript.TranscriptState.ON_HOLD
+import com.markxailabs.markora.transcript.TranscriptState.QUEUED
+import com.markxailabs.markora.transcript.TranscriptState.TRANSCRIBED
+import com.markxailabs.markora.transcript.TranscriptState.TRANSCRIBING
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.vault.VaultState
 import com.markxailabs.markora.vault.VaultState.DOWNLOADING
@@ -12,6 +18,7 @@ import com.markxailabs.markora.vault.VaultState.WAITING
 import com.markxailabs.markora.vault.VaultState.WAITING_FOR_PLAUD
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.count
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,6 +33,17 @@ class DownloadsAppearTest {
         ).count()
     }
 
+    /** The runs asked for, by the name WorkManager knows each under: one with a name already taken is dropped. */
+    private fun runs(vararg lists: List<Pair<VaultState, TranscriptState?>>) = runBlocking {
+        WakeWorker.downloadsAppear(
+            lists.map { states ->
+                states.mapIndexed { i, (v, t) ->
+                    RecordingRowModel("r$i", "", 0, null, SourceKind.PLAUD, v, null, false, null, transcriptState = t)
+                }
+            }.asFlow(),
+        ).toList()
+    }
+
     @Test
     fun enqueuedDownloadsAskForOneRunHoweverManyTheyAre() =
         assertEquals(1, signals(emptyList(), listOf(WAITING), listOf(WAITING, WAITING), listOf(DOWNLOADING, WAITING), listOf(SAFE, SAFE)))
@@ -37,4 +55,29 @@ class DownloadsAppearTest {
     @Test
     fun nothingToDownloadAsksForNothing() =
         assertEquals(0, signals(emptyList(), listOf(SAFE, NEEDS_ATTENTION, MISSING, PAUSED, WAITING_FOR_PLAUD)))
+
+    @Test
+    fun transcriptsAppearAskForOneRun() {
+        val one = runs(
+            listOf(SAFE to null),
+            listOf(SAFE to QUEUED),
+            listOf(SAFE to QUEUED, SAFE to QUEUED),
+            listOf(SAFE to TRANSCRIBING, SAFE to QUEUED),
+            listOf(SAFE to TRANSCRIBED, SAFE to TRANSCRIBED),
+        )
+        assertEquals(1, one.size)
+        assertEquals(2, runs(listOf(SAFE to QUEUED), listOf(SAFE to TRANSCRIBED), listOf(SAFE to QUEUED)).size)
+    }
+
+    @Test
+    fun nothingToTranscribeAsksForNothing() =
+        assertEquals(emptyList<Any>(), runs(listOf(SAFE to null, SAFE to ON_HOLD, SAFE to FAILED, SAFE to TRANSCRIBED)))
+
+    /** Under one name the second would be dropped: the run for the downloads is still going when the transcript appears. */
+    @Test
+    fun eachKindAsksForItself() {
+        val both = runs(listOf(DOWNLOADING to null, SAFE to null), listOf(DOWNLOADING to null, SAFE to QUEUED))
+        assertEquals(2, both.size)
+        assertEquals("two different runs", 2, both.toSet().size)
+    }
 }
