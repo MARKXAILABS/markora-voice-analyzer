@@ -27,6 +27,8 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The one player bar over both engines (C-10, D-22, UI-SPEC "Player bar"). Row 1: the seek slider (the
@@ -55,22 +58,23 @@ import com.markxailabs.markora.ui.TabularNumbers
  * disabled and no remaining time shows (P4-WR-06). Row 2: "−15 s" · Play/Pause · "+15 s", centred, with the speed
  * button at the trailing edge. Play/Pause is the only L2 (56 dp tonal face, 32 dp glyph); every other act is
  * a QuietButton (UI-SPEC Emphasis Map, D-24). Play state = glyph shape plus the moving time; LOADING puts a
- * 24 dp spinner inside the same face.
+ * 24 dp spinner inside the same face. The position changes many times a second and is read here and nowhere else (T-18).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerBar(
-    state: PlayerState,
+    state: StateFlow<PlayerState>,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkip: (Long) -> Unit,
     onSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val now by state.part { it }
     // Unknown until the engine reports it, or for good when the file has none: nothing is clamped to it then.
-    val duration = state.durationMs?.takeIf { it > 0 }
+    val duration = now.durationMs?.takeIf { it > 0 }
     var dragMs by remember { mutableStateOf<Long?>(null) }
-    val shownMs = (dragMs ?: state.positionMs).coerceIn(0L, duration ?: Long.MAX_VALUE)
+    val shownMs = (dragMs ?: now.positionMs).coerceIn(0L, duration ?: Long.MAX_VALUE)
     val caption = MaterialTheme.typography.bodySmall.merge(TabularNumbers)
 
     Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -102,16 +106,27 @@ fun PlayerBar(
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             QuietButton(onClick = { onSkip(-SKIP_MS) }, label = "−15 s")
-                            PlayPauseButton(state.status, onPlayPause)
+                            PlayPauseButton(now.status, onPlayPause)
                             QuietButton(onClick = { onSkip(SKIP_MS) }, label = "+15 s")
                         }
                     },
-                    speed = { Box { SpeedButton(state.speed, onSpeed) } },
+                    speed = { Box { SpeedButton(now.speed, onSpeed) } },
                     modifier = Modifier.fillMaxWidth().padding(top = Space.sm),
                 )
             }
         }
     }
+}
+
+/**
+ * What [of] reads from the player's state; who reads it is drawn again only when that part changes. Unlike collectAsState
+ * it shows another flow's value at once: the bar of a recording just opened never shows the place of the one before.
+ */
+@Composable
+internal fun <T> StateFlow<PlayerState>.part(of: (PlayerState) -> T): State<T> {
+    val shown = remember(this) { mutableStateOf(of(value)) }
+    LaunchedEffect(this) { collect { shown.value = of(it) } }
+    return shown
 }
 
 /**

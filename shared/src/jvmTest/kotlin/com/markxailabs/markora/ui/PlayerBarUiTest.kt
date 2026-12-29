@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.test.assertTrue
 import com.markxailabs.markora.fakes.FakePlayer
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.ui.player.PlayerBar
@@ -47,7 +48,7 @@ class PlayerBarUiTest {
         AppTheme(darkTheme = false) {
             val s by player.state.collectAsState()
             PlayerBar(
-                state = s,
+                state = player.state,
                 onPlayPause = { if (s.status == PlayerStatus.PLAYING) player.pause() else player.play() },
                 onSeek = player::seekTo,
                 onSkip = player::skipBy,
@@ -151,7 +152,7 @@ class PlayerBarUiTest {
         for (width in listOf(200, 320, 400, 1200)) runSkikoComposeUiTest(Size(width.toFloat(), 300f), Density(1f)) {
             setContent {
                 AppTheme(darkTheme = false) {
-                    Box(Modifier.requiredSize(width.dp, 300.dp)) { PlayerBar(ready(speed = 1.75f), {}, {}, {}, {}) }
+                    Box(Modifier.requiredSize(width.dp, 300.dp)) { PlayerBar(fixed(ready(speed = 1.75f)), {}, {}, {}, {}) }
                 }
             }
             val boxes = listOf(

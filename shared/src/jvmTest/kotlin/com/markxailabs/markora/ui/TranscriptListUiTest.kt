@@ -71,6 +71,7 @@ import com.markxailabs.markora.db.VaultDatabaseConstructor
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.SeededTranscript
 import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.ui.detail.DetailActions
@@ -125,7 +126,7 @@ class TranscriptListUiTest {
                 CompositionLocalProvider(LocalDateText provides SystemDateText) {
                     Box(Modifier.requiredSize(width.dp, height.dp)) {
                         RecordingDetail(
-                            row, PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null), DetailActions(),
+                            row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), DetailActions(),
                             transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
                         )
                     }

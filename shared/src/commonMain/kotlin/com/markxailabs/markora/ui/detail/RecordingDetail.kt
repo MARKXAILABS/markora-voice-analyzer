@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -25,8 +24,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -99,11 +98,20 @@ import com.markxailabs.markora.ui.library.formatDuration
 import com.markxailabs.markora.ui.library.glyph
 import com.markxailabs.markora.ui.library.sourceWord
 import com.markxailabs.markora.ui.player.PlayerBar
+import com.markxailabs.markora.ui.player.part
+import com.markxailabs.markora.ui.transcript.BackToCurrentLine
+import com.markxailabs.markora.ui.transcript.ClicksScrollNothing
+import com.markxailabs.markora.ui.transcript.FollowState
 import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.backRoom
+import com.markxailabs.markora.ui.transcript.rememberFollowState
+import com.markxailabs.markora.ui.transcript.touchesOf
 import com.markxailabs.markora.ui.transcript.transcriptItems
 import com.markxailabs.markora.ui.vaultStateWord
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.flow.StateFlow
 
 /** Every act the detail can take; the shell routes them to the player and the LibraryController. */
 class DetailActions(
@@ -231,13 +239,14 @@ const val STATUS_CARD_TAG = "status-card"
  * The recording detail pane (UI-SPEC Layout › Recording detail pane, E6). Stateless. Nothing selected: one
  * centred line, no button. Otherwise the title (up to 3 lines), the metadata block with the vault badge, and at
  * the bottom either the player bar (Play is the only L2) or the status card; a disabled player is never drawn.
- * [onBack] is non-null only when the detail covers the list (one pane).
+ * [onBack] is non-null only when the detail covers the list (one pane). Of [player] only the bar reads the position:
+ * the rest is drawn again when its status or its error changes, not at every tick (T-18).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecordingDetail(
     row: RecordingRowModel?,
-    player: PlayerState,
+    player: StateFlow<PlayerState>,
     actions: DetailActions,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
@@ -247,17 +256,39 @@ fun RecordingDetail(
     /** The index of the line being played, if any. */
     currentLine: Int? = null,
     transcriptActions: TranscriptActions = TranscriptActions(),
+    /** Where the list stands and what moves it; an editor, a menu or a find bar holds it still through this. */
+    follow: FollowState = rememberFollowState(row?.id),
 ) {
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var asking by remember(row?.id) { mutableStateOf(false) }
     var details by remember(row?.id) { mutableStateOf<FileDetails?>(null) }
     val scope = rememberCoroutineScope()
-    val card = row?.let { statusCardCopy(it, player) }
+    val engine by player.part { PlayerState(it.status, 0, null, 1f, it.error) }
+    val card = row?.let { statusCardCopy(it, engine) }
     // IDLE: this recording is not in the engine (another one may be, and may be playing), so there is nothing
     // here to move; only Play loads it (P3-WR-20).
-    val loaded = player.status != PlayerStatus.IDLE
-    val onSkip: (Long) -> Unit = { if (loaded) actions.onSkip(it) }
+    val loaded = engine.status != PlayerStatus.IDLE
+    val onSkip: (Long) -> Unit = {
+        if (loaded) {
+            follow.moved()
+            actions.onSkip(it)
+        }
+    }
+    val onSeek: (Long) -> Unit = {
+        if (loaded) {
+            follow.moved()
+            actions.onSeek(it)
+        }
+    }
+    val goTo = transcriptActions.onGoTo.takeIf { card == null }
+    val lines = (transcript as? TranscriptUi.Loaded)?.lines.orEmpty()
+    val onGoTo: ((TranscriptLine, Int?) -> Unit)? = if (goTo == null) null else ({ line, offset ->
+        follow.tapped(lines.indexOfFirst { it.id == line.id })
+        goTo(line, offset)
+    })
+    val follows = goTo != null && lines.isNotEmpty()
+    SideEffect { follow.line = currentLine.takeIf { follows } }
     val keys = if (row != null && card == null) Modifier.playerKeys(actions.onPlayPause, onSkip) else Modifier
     Surface(modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         if (row == null) {
@@ -296,42 +327,47 @@ fun RecordingDetail(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
             }
-            val state = detailState(row, player)
+            val state = detailState(row, engine)
             // A transcript needs the file here to be sent, not to be played (UI-SPEC: both read "Safe").
             val here = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
             // One list for everything: 31,000 lines are never composed together. Another recording starts at the top.
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
-                state = key(row.id) { rememberLazyListState() },
-                // Every item brings its own sides and gaps: a line's rail and its target run to the edge of the column.
-                contentPadding = PaddingValues(vertical = Space.lg),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                item(key = "title") {
-                    Column(
-                        // Starts where the text of the lines does.
-                        Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = Space.md, end = Space.lg, bottom = Space.md),
-                        verticalArrangement = Arrangement.spacedBy(Space.md),
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                ClicksScrollNothing(follow) {
+                    LazyColumn(
+                        Modifier.fillMaxSize().touchesOf(follow),
+                        state = follow.list,
+                        // Every item brings its own sides and gaps: a line's rail and its target run to the edge of the column.
+                        contentPadding = PaddingValues(top = Space.lg, bottom = if (follows) backRoom() else Space.lg),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(
-                            row.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag(DETAIL_TITLE_TAG),
+                        item(key = "title") {
+                            Column(
+                                // Starts where the text of the lines does.
+                                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = Space.md, end = Space.lg, bottom = Space.md),
+                                verticalArrangement = Arrangement.spacedBy(Space.md),
+                            ) {
+                                Text(
+                                    row.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag(DETAIL_TITLE_TAG),
+                                )
+                                Metadata(row, state, folders)
+                            }
+                        }
+                        transcriptItems(
+                            transcript,
+                            currentLine,
+                            onTranscribe = if (here && transcriptActions.onTranscribe != null) ({ asking = true }) else null,
+                            onGoTo = onGoTo,
                         )
-                        Metadata(row, state, folders)
                     }
                 }
-                transcriptItems(
-                    transcript,
-                    currentLine,
-                    onTranscribe = if (here && transcriptActions.onTranscribe != null) ({ asking = true }) else null,
-                    onGoTo = transcriptActions.onGoTo.takeIf { card == null },
-                )
+                BackToCurrentLine(follow, Modifier)
             }
             if (card == null) {
-                PlayerBar(player, actions.onPlayPause, { if (loaded) actions.onSeek(it) }, onSkip, actions.onSpeed)
+                PlayerBar(player, actions.onPlayPause, onSeek, onSkip, actions.onSpeed)
             } else {
                 StatusCard(card) {
                     if (card.action == "Retry playback") actions.onRetryPlayback() else actions.onRetryDownload(row.id)

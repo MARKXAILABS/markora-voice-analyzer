@@ -59,6 +59,7 @@ import com.markxailabs.markora.fakes.FakeS3
 import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.library.FolderDeleted
 import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.FolderResult
@@ -651,7 +652,7 @@ class LibraryUiTest {
                 CompositionLocalProvider(LocalDateText provides SystemDateText) {
                     Box(Modifier.requiredSize(700.dp, 800.dp)) {
                         RecordingDetail(
-                            r, PlayerState(PlayerStatus.IDLE, 0, 60_000, 1.0f, null),
+                            r, fixed(PlayerState(PlayerStatus.IDLE, 0, 60_000, 1.0f, null)),
                             DetailActions(
                                 onRename = { renamed += it },
                                 onUseOriginalTitle = { originals++ },
