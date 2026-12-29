@@ -62,6 +62,44 @@ interface TranscriptDao {
     )
     suspend fun sameRun(recordingId: String, deviceId: String, audioSha256: String, params: String): TranscriptEntity?
 
+    /** The user chose a run that is there already. Its new stamp makes it the current one; nothing else of it changes (D-02). */
+    @Query("UPDATE transcript SET activeHlc = :activeHlc WHERE id = :id AND completedAtMs IS NOT NULL")
+    suspend fun makeCurrent(id: String, activeHlc: String): Int
+
+    /**
+     * Whether this device has the paid answers for this audio and these settings: a completed run of any recording with the
+     * same audio, or one whose every part is answered though its lines are not there. A part that is not planned yet counts
+     * as missing.
+     */
+    @Query(
+        """SELECT EXISTS (SELECT 1 FROM transcript t WHERE t.deviceId = :deviceId AND t.audioSha256 = :audioSha256 AND t.params = :params
+             AND (t.completedAtMs IS NOT NULL OR EXISTS (SELECT 1 FROM job j
+               WHERE j.kind = 'TRANSCRIBE' AND j.dedupeKey = t.id AND j.progressTotal > 0 AND j.progressTotal = (
+                 SELECT COUNT(*) FROM transcript_chunk c WHERE c.transcriptId = t.id AND EXISTS (SELECT 1 FROM provider_request p
+                   WHERE p.deviceId = t.deviceId AND p.payloadKey = c.payloadKey AND p.state = 'DONE')))))""",
+    )
+    suspend fun isPaid(deviceId: String, audioSha256: String, params: String): Boolean
+
+    /**
+     * Every run of this device for a recording, the newest first, again after each change of a run, a job, a part or a request
+     * (#c-10-screen). Only this device's runs have a job here. Newest = inserted last, for a run as for its request, never by a clock.
+     */
+    @Query(
+        """SELECT t.id AS transcriptId, t.language, t.completedAtMs, j.state AS jobState, j.errorKind AS jobErrorKind,
+             j.errorDetail IS NOT NULL AS localFault, j.nextRunAtMs,
+             COALESCE(j.progressDone, 0) AS partsDone, COALESCE(j.progressTotal, 0) AS partsTotal,
+             (SELECT COUNT(*) FROM transcript_chunk c WHERE c.transcriptId = t.id) AS partsPlanned,
+             (SELECT COALESCE(SUM(c.uploadMs), 0) FROM transcript_chunk c WHERE c.transcriptId = t.id) AS uploadMsPlanned,
+             (SELECT c.spans FROM transcript_chunk c WHERE c.transcriptId = t.id ORDER BY c.idx DESC LIMIT 1) AS lastSpans,
+             p.state AS requestState, p.httpStatus AS requestHttpStatus, p.resubmitOfId AS requestResubmitOfId, p.uploadMs AS requestUploadMs
+           FROM transcript t
+           JOIN job j ON j.kind = 'TRANSCRIBE' AND j.dedupeKey = t.id
+           LEFT JOIN provider_request p ON p.rowid = (SELECT MAX(q.rowid) FROM provider_request q WHERE q.deviceId = t.deviceId
+             AND q.payloadKey IN (SELECT c.payloadKey FROM transcript_chunk c WHERE c.transcriptId = t.id))
+           WHERE t.recordingId = :recordingId ORDER BY t.rowid DESC""",
+    )
+    fun observeRuns(recordingId: String): Flow<List<TranscriptRunRow>>
+
     @Query("SELECT * FROM transcript_chunk WHERE transcriptId = :transcriptId ORDER BY idx")
     suspend fun parts(transcriptId: String): List<TranscriptChunkEntity>
 
@@ -84,6 +122,36 @@ interface TranscriptDao {
 }
 
 data class CurrentRun(val runId: String?, val onItsWay: Boolean)
+
+/**
+ * What the transcript card and the badge know about one run (#c-10-screen, D-14): stored values, so nothing has to be guessed
+ * from an error word.
+ */
+data class TranscriptRunRow(
+    val transcriptId: String,
+    val language: String,
+    val completedAtMs: Long?,
+    /** A `JobState` name. */
+    val jobState: String,
+    /** A `JobErrorKind` name. */
+    val jobErrorKind: String?,
+    /** This device failed, not the network and not Deepgram. */
+    val localFault: Boolean,
+    val nextRunAtMs: Long,
+    val partsDone: Long,
+    val partsTotal: Long,
+    /** The parts that have their place in the cutting plan; the others were never sent. */
+    val partsPlanned: Long,
+    val uploadMsPlanned: Long,
+    /** The spans of the last planned part: the plan goes on after them. */
+    val lastSpans: String?,
+    /** The newest request for a part of this run, by the order of insertion. A `ProviderRequestState` name. */
+    val requestState: String?,
+    val requestHttpStatus: Int?,
+    /** Not null: it repeats this request. */
+    val requestResubmitOfId: String?,
+    val requestUploadMs: Long?,
+)
 
 /** One line for a list: no word blobs. */
 data class TranscriptLineRow(

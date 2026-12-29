@@ -53,6 +53,13 @@ interface JobDao {
     )
     suspend fun retryTranscript(transcriptId: String, nowMs: Long): Int
 
+    /** The user asked again for a run that waits: due now, and its attempts still count. One that is at work or over is left alone. */
+    @Query(
+        """UPDATE job SET nextRunAtMs = :nowMs, updatedAtMs = :nowMs
+           WHERE kind = 'TRANSCRIBE' AND dedupeKey = :transcriptId AND state IN ('QUEUED', 'WAITING_REMOTE') AND nextRunAtMs > :nowMs""",
+    )
+    suspend fun hurryTranscript(transcriptId: String, nowMs: Long): Int
+
     /** The cause of a hold is gone, or is worth one more look: the runs held for one of [errorKinds] are due now, those held for another stay. */
     @Query(
         """UPDATE job SET state = 'QUEUED', nextRunAtMs = :nowMs, errorKind = NULL, errorDetail = NULL, updatedAtMs = :nowMs

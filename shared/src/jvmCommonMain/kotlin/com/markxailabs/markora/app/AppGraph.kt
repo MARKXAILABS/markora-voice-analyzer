@@ -129,7 +129,7 @@ class AppGraph(
     /** Asking for a transcript and what ends a hold (#c-08-requests). Each act starts the lane and does not wait for it. */
     val transcripts = TranscribeRequests(
         db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } }, httpVersion = { deepgram.httpVersion },
-        ledger = ledger,
+        ledger = ledger, nextHlc = ::nextHlc,
     )
 
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
