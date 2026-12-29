@@ -397,3 +397,8 @@ Exit gate — CLEAN — 2026-12-30 — amendment before the freeze: `provider_re
 Token census (T7, tokcensus.py --session bc661d95, whole execution session to date): TOTAL     18.1M | main      5.3M (88 calls) | 9 agents     12.8M; gsd-planner 2.6M and gsd-plan-checker 0.7M before the fix round and its re-check.
 plans_sha256 = cda6a9f02ea482ce73ef39d514018c731896713d9c6cfab856605d899b5425e3
 EXIT_GATE_CLEAN = true
+
+Exit gate — CLEAN — 2026-12-30 — second amendment before the freeze: one row of C-03, `segment_machine_text_kept`. The first `machineText` must be the text shown until then, the first `machineWords` the words held until then, and `words` changes only when `machineWords` is kept. Found by the executor of 03-02, decided by the Permanence Rule (decision log, 2026-12-30). No plan text changed; 41 plans, 24 waves. Independent plan-checker: 0 blockers, 1 warning, 4 infos; the warning is about a reading query (the "Edited" mark, 03-17), older than this change, not about the trigger, and goes to 03-17 as a dispatch note. Its model of the shipped SQL: 160,000 one-step updates, 0 accepted ones lose the provider's text or words, 0 legal acts refused, 0 differences between the row and the SQL — lint PASS (hard 0, 541,576 of 1,048,576 B live) · step0 PASS 0 / FAIL 63 (pre-execution guards) / SKIPPED 0 / SKIPPED-EXECUTED 17 (the 8 executed plans); false-green candidates 0 · consumers 0 precise, 0 uncovered (--tests '.:**/*Test.kt' --tests '.:**/test_*.py')
+Token census (T7, tokcensus.py --session bc661d95, whole execution session to date): TOTAL 28.4M | main 5.7M (93 calls) | 16 agents 22.7M
+plans_sha256 = c902f76dc777e214d8687293c8051b78c6e57afcf0b4bc127b8dc40b3e39bf8f
+EXIT_GATE_CLEAN = true
