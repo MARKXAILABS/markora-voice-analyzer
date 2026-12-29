@@ -53,6 +53,13 @@ interface JobDao {
     )
     suspend fun retryTranscript(transcriptId: String, nowMs: Long): Int
 
+    /** The cause of a hold is gone, or is worth one more look: the runs held for one of [errorKinds] are due now, those held for another stay. */
+    @Query(
+        """UPDATE job SET state = 'QUEUED', nextRunAtMs = :nowMs, errorKind = NULL, errorDetail = NULL, updatedAtMs = :nowMs
+           WHERE kind = 'TRANSCRIBE' AND state = 'BLOCKED' AND errorKind IN (:errorKinds)""",
+    )
+    suspend fun unblockTranscripts(errorKinds: List<String>, nowMs: Long): Int
+
     /** Startup only: a RUNNING job of [kind] has lost its process, so it is due now and does not wait for the dead lease. */
     @Query(
         """UPDATE job SET state = 'QUEUED', phase = NULL, leaseOwner = NULL, leaseUntilMs = NULL,

@@ -191,7 +191,7 @@ class TranscribeTracerTest {
             assertEquals(
                 RunFacts(
                     state = "FAILED", partsDone = 0, partsTotal = 1, uploadMs = 2_002, reportedMs = null, words = 0, speakers = 0,
-                    wallMs = null, expectedMicroUsd = SttPrice.microUsd(2_002, "hi"), httpStatus = 400, httpVersion = "HTTP/1.1", error = "HTTP_4XX",
+                    wallMs = null, expectedMicroUsd = SttPrice.microUsd(2_002, "hi"), httpStatus = 400, httpVersion = "HTTP/1.1", error = "REJECTED_AUDIO",
                 ),
                 requests.facts(id),
             )
@@ -286,25 +286,30 @@ class TranscribeTracerTest {
         }
     }
 
-    /** #c-06-http as far as one part needs it: the answers that are not sent again by themselves. */
+    /**
+     * #c-06-http through the real engine: what follows an answer by itself, in exact counts. One send each, but for the two
+     * rows that name another number: a 5xx and a status the table does not name go out three times in all.
+     */
     @Test
     fun oneSendWhateverTheAnswer() {
-        class Row(val reply: Reply, val ledger: String, val status: Int?, val job: String, val error: String)
+        class Row(val reply: Reply, val ledger: String, val status: Int?, val job: String, val error: String, val requests: Int = 1)
         for (r in listOf(
-            Row(Reply(status = 503), "FAILED", 503, "FAILED", "HTTP_5XX"),
-            Row(Reply(status = 400), "FAILED", 400, "FAILED", "HTTP_4XX"),
-            Row(Reply(status = 402), "FAILED", 402, "FAILED", "HTTP_4XX"),
-            Row(Reply(status = 404), "FAILED", 404, "FAILED", "HTTP_4XX"),
+            Row(Reply(status = 503), "FAILED", 503, "FAILED", "HTTP_5XX", requests = 3),
+            Row(Reply(status = 400), "FAILED", 400, "FAILED", "REJECTED_AUDIO"),
+            Row(Reply(status = 402), "FAILED", 402, "BLOCKED", "NO_CREDIT"),
+            Row(Reply(status = 404), "FAILED", 404, "FAILED", "HTTP_4XX", requests = 3),
             Row(Reply(status = 202), "FAILED", 202, "FAILED", "API_CHANGED"),
             Row(Reply(status = 401), "FAILED", 401, "BLOCKED", "AUTH"),
         )) world {
             server.answer(r.reply)
             val id = ask(plaudShape)
             pass()
-            clock.now += DAY
-            pass()
-            assertEquals(1, server.requests.size, "status ${r.status}")
-            assertEquals(r.ledger to r.status, ledgerRows().single().let { it.state to it.httpStatus })
+            repeat(5) {
+                clock.now += DAY
+                pass()
+            }
+            assertEquals(r.requests,server.requests.size, "status ${r.status}")
+            assertEquals(List(r.requests) { r.ledger to r.status }, ledgerRows().map { it.state to it.httpStatus })
             assertEquals(r.job to r.error, job(id).let { it.state to it.errorKind }, "status ${r.status}")
         }
     }
@@ -333,8 +338,7 @@ class TranscribeTracerTest {
             val id = ask(plaudShape)
             pass()
             assertEquals("BLOCKED" to "AUTH", job(id).let { it.state to it.errorKind })
-            assertEquals("FAILED", ledgerRows().single().state, "nothing stays UPLOADING")
-            assertEquals(0, server.requests.size)
+            assertEquals(0, count("provider_request") + server.requests.size, "no key, no row")
         }
         world {
             val id = ask(Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("cbr.mp3")))

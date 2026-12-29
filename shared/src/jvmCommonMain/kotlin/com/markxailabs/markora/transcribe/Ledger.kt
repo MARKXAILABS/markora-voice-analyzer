@@ -4,6 +4,7 @@ import androidx.room3.withWriteTransaction
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.db.ProviderRequestState
+import com.markxailabs.markora.db.Submission
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobErrorKind
 import com.markxailabs.markora.jobs.JobKind
@@ -25,7 +26,7 @@ sealed interface SendDecision {
     /** Lost, sent again by itself, and lost again: only the user can allow one more. */
     data class AskUser(val lostRequestId: String) : SendDecision
 
-    /** It was paid, and asking again would give the same. */
+    /** It was paid and asking again would give the same, or it was refused as often as it may be ([Ledger.MAX_COMPLETE_5XX]). */
     data class GiveUp(val errorKind: JobErrorKind) : SendDecision
 }
 
@@ -43,7 +44,8 @@ class EndNotWritten(
  * and every answer stored here before anyone reads it. It sees the rows of this device only.
  *
  * A lost answer, or a 504, is sent again by itself once; after that only the user's yes allows one more. That is read from
- * the rows alone, so neither a restart nor a job's attempts nor a clock can start it afresh.
+ * the rows alone, so neither a restart nor a job's attempts nor a clock can start it afresh. So is the cap on refusals that say
+ * nothing about the reason, [MAX_COMPLETE_5XX].
  *
  * `open` only so that tests can kill the app or fail the disk at any [write].
  */
@@ -77,9 +79,18 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
                 // A row that names another is a re-send already: the one that goes out by itself has been used.
                 if (newest.resubmitOfId == null || newest.agreedAtMs != null) SendDecision.Send(newest.id) else SendDecision.AskUser(newest.id)
             status in 200..299 -> SendDecision.GiveUp(JobErrorKind.API_CHANGED)
-            else -> SendDecision.Send(newest.resubmitOfId) // this one was free; what it stood in for may not have been
+            else -> gaveUp(rows)?.let { SendDecision.GiveUp(it) }
+                ?: SendDecision.Send(newest.resubmitOfId) // this one was free; what it stood in for may not have been
         }
     }
+
+    /** The complete uploads that ended in an [unnamed] status since the user's last yes, the newest first. */
+    private fun capped(rows: List<Submission>): List<Submission> = rows.takeWhile { it.agreedAtMs == null }
+        .filter { row -> row.sentAtMs != null && row.httpStatus?.let(::unnamed) != null }
+
+    /** The word of the newest of them once they are [MAX_COMPLETE_5XX], otherwise null. */
+    private fun gaveUp(rows: List<Submission>): JobErrorKind? =
+        capped(rows).takeIf { it.size >= MAX_COMPLETE_5XX }?.first()?.httpStatus?.let(::unnamed)
 
     /** The stored answer of a part, as [gzip] made it, or null while there is none. */
     suspend fun answer(payloadKey: String): ByteArray? = dao.answer(deviceId, payloadKey)
@@ -98,9 +109,12 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
             }
         }
 
-    /** Returns only when SENT is committed. Any other end must throw: the last block of the upload waits for this. */
-    suspend fun markSent(id: String) = write(RunWrite.SENT) {
-        check(dao.markSent(id, clock.nowMs()) == 1) { "the request is not uploading" }
+    /**
+     * Returns only when SENT is committed. Any other end must throw: the last block of the upload waits for this. [costMicroUsd]
+     * is the estimate for what is sent (D-05); the cost of a recording is the sum over its rows.
+     */
+    suspend fun markSent(id: String, costMicroUsd: Long? = null) = write(RunWrite.SENT) {
+        check(dao.markSent(id, clock.nowMs(), costMicroUsd) == 1) { "the request is not uploading" }
     }
 
     /** The answer, tried again while it is in memory. One that cannot be stored is a lost one: the ledger does not hold on to it. */
@@ -150,6 +164,16 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
     suspend fun agree(requestId: String, nowMs: Long): Int = dao.agree(requestId, nowMs)
 
     /**
+     * The user's own Retry of a part that the cap stopped: [MAX_COMPLETE_5XX] more. The yes is stored on the row that reached the
+     * cap, so a second tap adds nothing. A part that stopped for another reason gets no yes here. Throws like [decide].
+     */
+    suspend fun agreeAfterCap(payloadKey: String) {
+        if (decide(payloadKey) !is SendDecision.GiveUp) return
+        val rows = dao.submissions(deviceId, payloadKey)
+        if (gaveUp(rows) != null) agree(capped(rows).first().id, clock.nowMs())
+    }
+
+    /**
      * What the last process left behind (D-01): no upload of it is still running and nobody waits for its answers. Only
      * before the first pass of a process: later it would call a live request lost.
      */
@@ -164,5 +188,18 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
     companion object {
         const val PROVIDER = "deepgram"
         private const val TRIES = 3
+
+        /** So often a part goes out whole and is refused by a server error or an [unnamed] status, until the user says more (T-03-39-1). */
+        const val MAX_COMPLETE_5XX = 3
+
+        /**
+         * The two default rows of #c-06-http: how a run is refused by a status that has no row of its own, or null for one that
+         * has. [TranscribeJob] asks this too, so what it sends again and what the cap counts are the same statuses.
+         */
+        fun unnamed(status: Int): JobErrorKind? = when (status) {
+            in 200..299, 400, 401, 402, 403, 408, 413, 415, 422, 429, 504 -> null
+            in 500..599 -> JobErrorKind.HTTP_5XX
+            else -> JobErrorKind.HTTP_4XX
+        }
     }
 }

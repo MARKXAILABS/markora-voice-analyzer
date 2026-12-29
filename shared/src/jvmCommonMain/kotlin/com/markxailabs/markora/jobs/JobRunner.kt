@@ -29,7 +29,13 @@ enum class JobErrorKind {
 sealed interface JobOutcome {
     data class Done(val resultRef: String?) : JobOutcome
     /** [local]: this device failed, not the network and not the provider. Stored as the word `local` in `job.errorDetail` (#c-07-lane). */
-    data class Retry(val errorKind: JobErrorKind, val countsAsAttempt: Boolean = true, val local: Boolean = false) : JobOutcome
+    data class Retry(
+        val errorKind: JobErrorKind,
+        val countsAsAttempt: Boolean = true,
+        val local: Boolean = false,
+        /** Something was finished in this run, so the failures before it no longer count: the backoff starts again at attempt 1. */
+        val madeProgress: Boolean = false,
+    ) : JobOutcome
 
     /** WAITING_REMOTE until [untilMs]; never fails (Plaud upload unfinished, or the account needs reconnecting). */
     data class WaitRemote(val untilMs: Long, val errorKind: JobErrorKind = JobErrorKind.REMOTE_NOT_READY) : JobOutcome
@@ -103,7 +109,7 @@ class JobRunner(
         val (state, attempt, next, error) = when (outcome) {
             is JobOutcome.Done -> Row(JobState.DONE, job.attempt, end, null)
             is JobOutcome.Retry -> {
-                val attempt = job.attempt + if (outcome.countsAsAttempt) 1 else 0
+                val attempt = if (outcome.madeProgress) 1 else job.attempt + if (outcome.countsAsAttempt) 1 else 0
                 val delay = backoffMs(attempt)
                 if (outcome.countsAsAttempt && delay >= MAX_BACKOFF_MS) Row(JobState.FAILED, attempt, end, outcome.errorKind)
                 else Row(JobState.QUEUED, attempt, end + delay, outcome.errorKind)
