@@ -24,6 +24,12 @@ class OggOpusReader(path: Path) : Closeable {
     val channels: Int
     val preSkip: Int
 
+    /** Sample rate of the sound before it was encoded, as OpusHead says. Informative: Opus always counts in 48 kHz. */
+    val inputRate: Int
+
+    /** OpusHead's output gain in 1/256 dB, signed. A decoder applies it, so a rebuilt file must carry it. */
+    val outputGain: Int
+
     /** Audio pages of the Opus stream, in file order (header pages excluded). */
     val pages: List<Page>
 
@@ -39,7 +45,7 @@ class OggOpusReader(path: Path) : Closeable {
     init {
         try {
             val all = ArrayList<Page>()
-            var serial = -1
+            var serial: Int? = null // no number can stand for "none": all 32 bits are legal
             var cut = false
             var eos = false
             var pos = 0L
@@ -48,7 +54,11 @@ class OggOpusReader(path: Path) : Closeable {
                 val page = readPage(pos, len)
                 if (page == null) { cut = true; break }
                 val (p, pageSerial, pageEnd) = page
-                if (serial == -1) serial = pageSerial
+                // Grouped streams all begin before any other page (RFC 3533 §4): take the first that is Opus.
+                if (serial == null) {
+                    if (isOpusHead(pageData(p))) serial = pageSerial
+                    else if (p.headerType and 0x02 == 0) throw IOException("no stream starts with OpusHead")
+                }
                 if (pageSerial == serial) {
                     all += p
                     if (p.headerType and 0x04 != 0) { eos = true; pos = pageEnd; break }
@@ -57,9 +67,11 @@ class OggOpusReader(path: Path) : Closeable {
             }
             if (all.size < 2) throw IOException("not an Ogg Opus file: missing OpusHead/OpusTags pages")
             val head = pageData(all[0])
-            if (head.size < 19 || String(head, 0, 8, Charsets.US_ASCII) != "OpusHead") throw IOException("first packet is not OpusHead")
+            if (head.size < 19) throw IOException("OpusHead is cut short")
             channels = head[9].toInt() and 0xff
             preSkip = (head[10].toInt() and 0xff) or ((head[11].toInt() and 0xff) shl 8)
+            inputRate = le32(head, 12)
+            outputGain = (head[16].toInt() and 0xff) or (head[17].toInt() shl 8)
             val mapping = head[18].toInt() and 0xff
             if (channels !in 1..2 || mapping != 0) throw IOException("unsupported channel layout: $channels channels, mapping family $mapping")
             // OpusTags may span pages: audio starts on the page after the one where the tags packet ends.
@@ -103,6 +115,8 @@ class OggOpusReader(path: Path) : Closeable {
         val page = Page(pos, le64(header, 6), header[5].toInt() and 0xff, lacing, pos + 27 + nSeg)
         return Triple(page, le32(header, 14), pos + 27 + nSeg + dataLen)
     }
+
+    private fun isOpusHead(data: ByteArray): Boolean = data.size >= 8 && String(data, 0, 8, Charsets.US_ASCII) == "OpusHead"
 
     private fun pageData(p: Page): ByteArray {
         val data = ByteArray(p.lacing.sum())
