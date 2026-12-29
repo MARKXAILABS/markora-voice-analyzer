@@ -59,13 +59,19 @@ data class TranscriptChunkEntity(
 /** The money ledger (D-01): one row per submission, never reused. [state] is a [ProviderRequestState] name. */
 @Entity(
     tableName = "provider_request",
-    indices = [Index(value = ["payloadKey"]), Index(value = ["resubmitOfId"])],
+    indices = [Index(value = ["recordingId"]), Index(value = ["payloadKey"]), Index(value = ["resubmitOfId"])],
     foreignKeys = [
+        ForeignKey(RecordingEntity::class, ["id"], ["recordingId"], onDelete = ForeignKey.RESTRICT),
         ForeignKey(ProviderRequestEntity::class, ["id"], ["resubmitOfId"], onDelete = ForeignKey.RESTRICT),
     ],
 )
 class ProviderRequestEntity(
     @PrimaryKey val id: String,
+    /**
+     * The recording whose job sent this: its cost is the sum over the rows that name it. [payloadKey] cannot say it, because
+     * a part that is planned again gets a new key and a duplicate shares it.
+     */
+    val recordingId: String,
     val deviceId: String,
     val provider: String,
     val payloadKey: String,
