@@ -112,7 +112,7 @@ class AppGraph(
         clock,
     )
 
-    /** Asking for a transcript (#c-08-requests): the only thing that starts the lane so far. */
+    /** Asking for a transcript and what ends a hold (#c-08-requests): the only things that start the lane so far. */
     val transcripts = TranscribeRequests(
         db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } }, httpVersion = { deepgram.httpVersion },
         ledger = ledger,
@@ -159,6 +159,8 @@ class AppGraph(
         scope.async {
             // Here, not in the pass: a wake that joins a running pass has no pass of its own to carry its reason.
             if (reason == WakeReason.SYNC_NOW) step(reason, "runNow") { db.jobDao().runNow(jobRunner.kinds, clock.nowMs()) }
+            // For an opening only, because each one asks Deepgram again about a run without credit (#c-08-requests).
+            if (reason == WakeReason.APP_OPEN) step(reason, "appOpened") { transcripts.appOpened() }
             pending.set(true)
             while (pending.get() && wakeMutex.tryLock()) {
                 try {
@@ -194,7 +196,8 @@ class AppGraph(
      * Its first pass begins with the startup sweep. When that fails, nothing runs and the next wake tries it again; once a pass
      * has started it never runs again, or it would call a live request lost.
      *
-     * Not here yet: its timer, its part in [wake] and [wakeAndWait] and the seed of [nextHlc] (03-07).
+     * Not here yet: its timer, its part in [wakeAndWait] and in a [wake] that is no opening of the app, and the seed of
+     * [nextHlc] (03-07).
      */
     suspend fun wakeTranscribe() {
         scope.async {

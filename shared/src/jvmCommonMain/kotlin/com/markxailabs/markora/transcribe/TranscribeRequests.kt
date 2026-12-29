@@ -7,6 +7,7 @@ import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.jobs.JobErrorKind
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.transcript.SttParams
 import com.markxailabs.markora.transcript.SttPrice
@@ -98,16 +99,45 @@ class TranscribeRequests(
      * The user's yes after an answer was lost twice (D-06): one more send, which may be charged again. The yes is stored first
      * and the run queued second, so a kill in between loses nothing. A second tap finds no part that still asks.
      */
-    suspend fun tryAgainAnyway(transcriptId: String) {
-        for (part in db.transcriptDao().parts(transcriptId)) {
-            val next = try {
-                ledger.decide(part.payloadKey)
-            } catch (_: EndNotWritten) {
-                break // nothing to agree to before that end is written; the run's next pass tries it again
-            }
-            if (next is SendDecision.AskUser) ledger.agree(next.lostRequestId, clock.nowMs())
+    suspend fun tryAgainAnyway(transcriptId: String) = again(transcriptId) { payloadKey ->
+        val next = ledger.decide(payloadKey)
+        if (next is SendDecision.AskUser) ledger.agree(next.lostRequestId, clock.nowMs())
+    }
+
+    /**
+     * The user's Retry of a run that failed (D-06): three more complete uploads for a part that the cap stopped. It is no yes to a
+     * second charge, which is [tryAgainAnyway], and a paid answer that cannot be used is not asked for again.
+     */
+    suspend fun retry(transcriptId: String) = again(transcriptId, ledger::agreeAfterCap)
+
+    private suspend fun again(transcriptId: String, yes: suspend (payloadKey: String) -> Unit) {
+        try {
+            for (part in db.transcriptDao().parts(transcriptId)) yes(part.payloadKey)
+        } catch (_: EndNotWritten) {
+            // Nothing to agree to before that end is written; the run's next pass tries it again.
         }
         db.jobDao().retryTranscript(transcriptId, clock.nowMs())
+        wake()
+    }
+
+    /** A key was saved: the runs held for the key go on. */
+    suspend fun keyChanged() = unblock(JobErrorKind.AUTH)
+
+    /** The user says there is credit again: the runs held for it go on, and no run waits out its backoff. */
+    suspend fun tryNow() {
+        db.jobDao().runNow(listOf(JobKind.TRANSCRIBE.name), clock.nowMs())
+        unblock(JobErrorKind.NO_CREDIT)
+    }
+
+    /**
+     * The app was opened (D-06): each run held for missing credit is asked about once more, and a 402 holds it again. Only a
+     * person may bring this about, by the opening or by [tryNow]. From a timer, a worker or the lane's own start it would send
+     * the audio again and again with nobody there (T-03-39-5).
+     */
+    suspend fun appOpened() = unblock(JobErrorKind.NO_CREDIT)
+
+    private suspend fun unblock(held: JobErrorKind) {
+        db.jobDao().unblockTranscripts(listOf(held.name), clock.nowMs())
         wake()
     }
 

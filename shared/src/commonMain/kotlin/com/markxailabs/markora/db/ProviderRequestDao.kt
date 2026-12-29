@@ -60,7 +60,7 @@ interface ProviderRequestDao {
     @Query("UPDATE provider_request SET state = 'LOST', endedAtMs = :nowMs WHERE id = :id AND state = 'SENT'")
     suspend fun markLost(id: String, nowMs: Long): Int
 
-    /** The user's yes to one more send. Set once, so it never carries over to the next loss. */
+    /** The user's yes: to one more send after a loss, or to three more after the cap. Set once, so it never carries over to the next one. */
     @Query(
         """UPDATE provider_request SET agreedAtMs = :nowMs
            WHERE id = :id AND agreedAtMs IS NULL AND state IN ('LOST', 'FAILED')""",
@@ -86,7 +86,7 @@ interface ProviderRequestDao {
      * share a millisecond and a clock can be set back. No row is ever removed, so `rowid` keeps that order (#c-05-ledger).
      */
     @Query(
-        """SELECT id, state, httpStatus, resubmitOfId, agreedAtMs FROM provider_request
+        """SELECT id, state, httpStatus, sentAtMs, resubmitOfId, agreedAtMs FROM provider_request
            WHERE deviceId = :deviceId AND payloadKey = :payloadKey ORDER BY rowid DESC""",
     )
     suspend fun submissions(deviceId: String, payloadKey: String): List<Submission>
@@ -100,4 +100,11 @@ interface ProviderRequestDao {
 }
 
 /** What decides whether a part may be sent, of one row. The answer stays in the table. */
-data class Submission(val id: String, val state: String, val httpStatus: Int?, val resubmitOfId: String?, val agreedAtMs: Long?)
+data class Submission(
+    val id: String,
+    val state: String,
+    val httpStatus: Int?,
+    val sentAtMs: Long?,
+    val resubmitOfId: String?,
+    val agreedAtMs: Long?,
+)
