@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
@@ -280,7 +281,7 @@ class SpendLedgerTest {
         val read = suspend { graph.transcripts.facts(run)!! }
         assertEquals("RUNNING", read().state, "control: refused, and the state is not written")
 
-        val held = finish(graph::wakeTranscribe, read, asked::isCompleted, patienceMs = 1_500)
+        val held = withTimeout(30_000) { finish(graph::wakeTranscribe, read, asked::isCompleted, patienceMs = 1_500) }
         assertEquals("RUNNING", held.state, "a state that never settles is given up, and named as it is")
         launch { delay(1_500); release.complete(Unit) }
         assertEquals("WAITING_REMOTE" to "REMOTE_NOT_READY", finish(graph::wakeTranscribe, read, asked::isCompleted).let { it.state to it.error })
