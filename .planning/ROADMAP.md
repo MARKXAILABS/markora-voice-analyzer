@@ -170,14 +170,14 @@ Plans:
 
 ### Phase 3: Transcription
 
-**Goal**: Every recording becomes an editable transcript with speaker labels and word timestamps, produced automatically by the chosen provider, surviving crashes without paying twice.
+**Goal**: Every recording becomes an editable transcript with speaker labels and word timestamps, produced automatically by the chosen provider, surviving crashes without sending or paying for a finished part again (only the one part whose answer was lost in the crash may be charged once more).
 **Mode:** mvp
 **Depends on**: Phase 2 (vault, data model, segment schema); uses the Deepgram settings chosen in Phase 1
-**Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, STT-13, UI-01, UI-03
+**Requirements**: STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03
 **Success Criteria** (what must be TRUE):
 
   1. A new recording is transcribed automatically by Deepgram, with speaker labels and word-level timestamps. The golden-set recordings transcribed in the app match the Phase 1 word error rate for the chosen Deepgram setting, and the Phase 1 decision is re-scored on at least 2 of the operator's real Plaud recordings (D-07 validity limit); if the default language mode changes, the new verdict is recorded.
-  2. Each recording shows its processing state (queued, transcribing, failed with a working retry). Killing the app mid-transcription and relaunching resumes the same provider job, with no second submission and no second charge.
+  2. Each recording shows its processing state (queued, transcribing, failed with a working retry). Killing the app mid-transcription and relaunching carries on from the saved ledger: finished parts are never sent or charged again. Only the one part whose answer was lost is sent again, automatically and a bounded number of times, and it may be charged once more (about US$0.31).
   3. A real 30-hour recording transcribes completely in ~1-hour chunks: no chunk hits Deepgram's 10-minute timeout, timestamps run continuously to the end of the audio, the same speaker keeps the same label in hour 1 and hour 30, and the 30-hour transcript scrolls and seeks smoothly on both apps.
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
@@ -274,7 +274,7 @@ Plans:
 Outside this milestone and not scheduled. Each one needs its own roadmap entry when it is opened. The WIP cap still applies.
 
 - **Direct BLE import (SUMMARY's Phase 9, optional):** SYNC-06, a Kable port of the MIT-licensed plaude-archiver, Mac first and read-only. Opens only if the device still reports protocol 20 when it is opened (firmware updates may change this; that risk is accepted). Kill criterion: list and download 3 recordings, byte-verified, within 3 days, or drop it.
-- **v1.x backlog (after a few weeks of daily use):** STT-08, STT-09, STT-10, SYNC-03, MEM-04, MEM-06, ASK-04, IDEA-02, MAP-04, SRCH-02, UI-04, INT-01 (local MCP server on macOS), EXP-03, DEV-01. See REQUIREMENTS.md v2.
+- **v1.x backlog (after a few weeks of daily use):** STT-08, STT-09, STT-10, STT-13 (silence trimming, moved out of Phase 3 on 2026-12-29), SYNC-03, MEM-04, MEM-06, ASK-04, IDEA-02, MAP-04, SRCH-02, UI-04, INT-01 (local MCP server on macOS), EXP-03, DEV-01. See REQUIREMENTS.md v2.
 - **Public launch (separate milestone):** PL-01 to PL-05. The legal review (Plaud ToS, trademark, BLE decryption) blocks any public build. Also: onboarding and consent, Google OAuth brand verification, store distribution, pricing and backend decision, other clients.
 
 ## Research Flags

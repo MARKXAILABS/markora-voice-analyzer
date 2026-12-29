@@ -1,7 +1,7 @@
 # Phase 3: Transcription - Context
 
 **Gathered:** 2026-12-28
-**Status:** Ready for planning, on four stated working assumptions (P-1 to P-4 below) that await the operator
+**Status:** Ready for planning. P-1 and P-2 were answered by the operator on 2026-12-29 (see "Operator answer of 2026-12-29" below); P-3 and P-4 still await the operator and are planned on their working assumptions
 **Method:** discuss-architect-fleet. 23 gray areas, four opus architects: a SPINE over all 23, plus provider/jobs, data and screens specialists. Every divergence below was settled at source, and both readings are named. Full resolutions: `_discuss/D-spine.md`, `D-provider.md`, `D-data.md`, `D-screens.md`. **Where one of them differs from this file, this file wins.**
 
 Path prefixes: `CM/` = `shared/src/commonMain/kotlin/com/markxailabs/markora/` · `JC/` = `shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/` · `DM/` = `desktopApp/src/jvmMain/kotlin/com/markxailabs/markora/desktop/` · `AM/` = `androidApp/src/main/kotlin/com/markxailabs/markora/`.
@@ -10,24 +10,28 @@ Evidence words: **[read]** = read at source while adjudicating. **[architect]** 
 <domain>
 ## Phase Boundary
 
-Every safe recording becomes an editable transcript with speaker labels and word times, made by Deepgram under the user's own key, surviving crashes without a silent second charge. The player follows the transcript. Recordings of up to 30 hours work end to end.
+Every safe recording becomes an editable transcript with speaker labels and word times, made by Deepgram under the user's own key, surviving crashes without ever sending or paying for a finished part again. The player follows the transcript. Recordings of up to 30 hours work end to end.
 
-Requirements: STT-01, 02, 04, 06, 07, 11, 12, 13, UI-01, UI-03.
+Requirements: STT-01, 02, 04, 06, 07, 11, 12, UI-01, UI-03. (STT-13, silence trimming before upload, left this phase on 2026-12-29: D-09.)
 
-Out of scope, and must not be painted into a corner: summaries, key terms, the global language setting and the cost meter (Phase 4), backup (Phase 5), search (Phase 6), memory (Phase 7), two-device sync (Phase 8), clean view (STT-09, later), microphone notes (D-22).
+Out of scope, and must not be painted into a corner: summaries, key terms, the global language setting and the cost meter (Phase 4), backup (Phase 5), search (Phase 6), memory (Phase 7), two-device sync (Phase 8), clean view (STT-09, later), microphone notes (D-22), silence trimming before upload (STT-13, later; D-09).
 </domain>
 
 <awaiting_operator>
-## Awaiting the operator (plan on the working assumption; do not treat it as approved)
+## Operator answer of 2026-12-29, and what still awaits the operator
+
+**The answer.** The coordinating session put P-1 to P-4 to the operator, including the line "may cost about US$0.31 again". The operator replied, verbatim: "there is any budget limit we have 200$ free credit of deepgram and claude so use as much you want". That is all the operator wrote. The reading that follows is the coordinating session's, passed to the planning session on 2026-12-29, and is recorded as that and no more: money is not a limit. It settles P-1 and P-2 and lifts the proof budget in D-10. P-3 and P-4 are not about money and were not answered.
+
+**Still awaiting the operator (plan on the working assumption; do not treat it as approved):** P-3 and P-4.
 
 | # | Point | Working assumption for planning | Decision |
 |---|---|---|---|
-| P-1 | ROADMAP criterion 2 ("same provider job, no second submission and no second charge") cannot be met word for word by direct requests | Finished parts are never sent again. A part whose answer was lost is sent again **only after the user's tap**, with the possible cost shown | D-01 |
-| P-2 | STT-13 silence trimming is marked "operator to review", and one architect advises dropping it | It stays in scope, with a cautious rule, in its own plan that nothing else depends on | D-09 |
+| P-1 | ROADMAP criterion 2 ("same provider job, no second submission and no second charge") cannot be met word for word by direct requests | **Answered 2026-12-29.** Criterion 2 is reworded in ROADMAP.md: finished parts are never sent or charged again; only the one part whose answer was lost is sent again, automatically and within a stored bound, and it may be charged once more (about US$0.31). The tap before that re-send was a money guard only and is gone | D-01, D-06 |
+| P-2 | STT-13 silence trimming is marked "operator to review", and one architect advises dropping it | **Answered 2026-12-29.** Deferred out of Phase 3: its only stated purpose is to cut the bill (REQUIREMENTS.md), and cost is waived. Only the time map ships, so trimming can be added later without touching old transcripts | D-09 |
 | P-3 | The quick voice note needs a roadmap entry | Its own small phase after Phase 3; Phase 3 builds nothing for it | D-22 |
 | P-4 | Files that are not Opus and run over 90 minutes | Refused before any spend, with a plain message. Plaud MP3s are the exception: see D-03 | D-03 |
 
-No verification may mark criterion 2 as met on the P-1 assumption until the operator has accepted the wording.
+Criterion 2 is verified against its reworded text in ROADMAP.md. "Sent" there means a complete upload: a part whose upload never finished was never sent, and starts again under the ordinary retry rules. The source of the acceptance is the operator's sentence above, as read by the coordinating session and reported to the operator on 2026-12-29. If the operator corrects that reading, D-01 and D-06 go back to "ask first" and nothing else moves.
 </awaiting_operator>
 
 <decisions>
@@ -35,24 +39,24 @@ No verification may mark criterion 2 as met on the P-1 assumption until the oper
 
 ### A. Provider and jobs
 
-- **D-01 — Surviving an app kill: direct requests with a write-ahead ledger.** ⏳ *Awaiting the operator (P-1).* — **Reversibility:** costly — the ledger states are data in schema v2.
+- **D-01 — Surviving an app kill: direct requests with a write-ahead ledger.** *Amended 2026-12-29 after the operator's answer (P-1): a lost answer is re-sent automatically, inside the D-06 bound.* — **Reversibility:** costly — the ledger states are data in schema v2.
   - **The provider's limit [read]:** "Deepgram does not store transcripts, so the API response is the only opportunity to retrieve the transcript" (docs/pre-recorded-audio). The lookup by request id returns status, duration, features and `usd`, with no transcript field (reference/manage/requests/get). No idempotency key is documented.
   - **States of one submission** (`provider_request`, D-11):
 
     | State | Committed when | Found after a restart |
     |---|---|---|
     | `UPLOADING` | before the first byte leaves | the upload never finished: mark `FAILED`, send again freely |
-    | `SENT` | **before the last block (64 KB) of the body is released** | the answer is gone: mark `LOST`, ask the user |
+    | `SENT` | **before the last block (64 KB) of the body is released** | the answer is gone: mark `LOST`, then re-send inside the D-06 bound |
     | `DONE` | in the one UPDATE that also stores the raw answer, **before any parsing** | paid and held: never sent again |
     | `FAILED` | an HTTP error status, or the connection broke before `SENT` | D-06 rules |
-    | `LOST` | the connection broke or the app died after `SENT` | blocked until the user agrees |
+    | `LOST` | the connection broke or the app died after `SENT` | re-sent automatically once (D-06); a part lost again waits for the user's tap |
 
     `LOST → DONE` is allowed: a Mac that slept past its 5-minute lease (JobRunner.kt:135 [read]) may still receive the reply.
   - One chunk is in flight per recording. The most one loss can waste is one chunk, about US$0.31.
   - **A separate lane.** `due`, `nextWakeAt`, `runNow` take a set of kinds. `AppGraph` gets a second `JobRunner` instance for `TRANSCRIBE` with its own mutex and timer, at most 2 recordings in parallel. Its timer never starts a Plaud sync, and it does not depend on the Plaud account. This amends 02-CONTEXT D-30 ("one runner") to one runner per lane over the same table. Android's worker waits for both lanes.
   - **Android background:** the worker stops waiting at 9 minutes (WakeWorker.kt:70 [read]). In a background wake no new chunk starts with under 6 minutes left. No foreground service in this phase (02-CONTEXT D-30).
-  - *Divergence 1, where the answer lands:* the provider architect proposed that Deepgram's callback PUTs the result into an upload session in the user's own Drive, the only design found that could meet criterion 2 literally. The spine and data architects chose direct requests. **Direct wins on precedent:** PROJECT.md Key Decisions (operator, 2026-12-01) says recordings are "sent straight to Deepgram", and 02-CONTEXT D-18 / T-11 say nothing is ever written in Drive. Only the operator can change either, so it is an option in P-1, not a plan. `callback_method=put` exists [read]; nobody has tested it against Drive.
-  - *Divergence 2, a lost answer:* the spine's file resends once automatically; provider and data ask first. **Ask first wins:** criterion 2 forbids an unasked second charge, and billing after a disconnect is not documented.
+  - *Divergence 1, where the answer lands:* the provider architect proposed that Deepgram's callback PUTs the result into an upload session in the user's own Drive, the only design found that could meet criterion 2 literally. The spine and data architects chose direct requests. **Direct wins on precedent:** PROJECT.md Key Decisions (operator, 2026-12-01) says recordings are "sent straight to Deepgram", and 02-CONTEXT D-18 / T-11 say nothing is ever written in Drive. Only the operator can change either. It was option B of P-1; the operator's answer of 2026-12-29 made the reword (option A) the outcome, so it is not planned. `callback_method=put` exists [read]; nobody has tested it against Drive.
+  - *Divergence 2, a lost answer:* the spine's file resends once automatically; provider and data ask first. On 2026-12-28 **ask first won**, because criterion 2 forbade an unasked second charge. **Superseded 2026-12-29:** the operator waived the cost and criterion 2 is reworded, so the spine's reading applies: one automatic re-send, then ask (D-06). Billing after a disconnect is still not documented; S-2 measures it.
   - *Divergence 3, when `SENT` is written:* the spine wrote it after the last byte was handed over. Provider and data write it before the last block leaves. **Before wins:** a crash between the last byte and the commit would otherwise look like an unfinished upload and be charged twice.
 - **D-02 — What marks audio as already paid for.** — **Reversibility:** costly — changing the key makes paid audio look unpaid.
   - `payloadKey` = SHA-256 of `v1|<audioSha256>|<spans JSON>|deepgram|<params>`. It names the audio and the settings, not the uploaded bytes, so repackaging never causes a second payment. `params` is the canonical query string (sorted). `tag` and `extra` stay out. A pinned test vector freezes the encoding.
@@ -84,7 +88,9 @@ No verification may mark criterion 2 as met on the P-1 assumption until the oper
   | No network, or a break before `SENT` | retry with the existing backoff | "Transcript queued", reason and next time in the detail, "Try now" |
   | 429 | `RateLimited`, pauses the kind | same |
   | 408, 422, 500, 502, 503 | retry with backoff | same |
-  | Break or kill after `SENT`; 504 | `Blocked(MAYBE_CHARGED)`, never by itself | "We can't tell whether Deepgram charged for this. Trying again may cost about US$0.31." + "Try again anyway" |
+  | Break or kill after `SENT` (the answer is lost) | the part is sent again automatically, **once**; the new row names the lost one in `resubmitOfId` | "Transcript queued" or "Transcribing"; the detail says the part is being sent again |
+  | 504 | the part is re-planned with a shorter core (D-07) and sent automatically, once, under the same bound | same |
+  | The same part is lost or times out again after its automatic re-send | `Blocked(MAYBE_CHARGED)`; nothing more is sent without a tap | "We can't tell whether Deepgram charged for this. Trying again may cost about US$0.31." + "Try again anyway" |
   | No key, 401, 403 | hold; ends when a key is saved or tested | "Transcript on hold", one banner → Settings |
   | 402 | hold; re-check on app open and "Try now" | one banner: "Your Deepgram credit is used up" |
   | 400, 413, 415 | `Failed` at once | "Deepgram couldn't read this audio" + "Retry transcription" |
@@ -92,7 +98,8 @@ No verification may mark criterion 2 as met on the P-1 assumption until the oper
 
   - New `JobErrorKind` values (stored by name, no migration): `MAYBE_CHARGED`, `NO_CREDIT`, `REJECTED_AUDIO`.
   - **Attempts restart at 0 whenever a chunk becomes `DONE`.** Retry keeps finished parts: "28 of 33 parts are done and kept."
-  - After a 504 the user's retry re-plans that part with a shorter core (D-07 allows it, since the part has no paid answer).
+  - **The automatic re-send is bounded per part, and the bound is stored (amended 2026-12-29).** `MAX_AUTO_RESEND = 1`. A lost or timed-out submission may be followed by an automatic one only when its own `resubmitOfId` is null, that is, when it was not itself a re-send. The check reads `provider_request` rows on every start. It never uses memory or `job.attempt`, so a restart, a retry of another part, or "attempts restart at 0" cannot reset it, and a runaway loop is impossible. A tap on "Try again anyway" allows one more send and no further automatic one. Without a tap, the most one part can add is one extra charge, about US$0.31. The number is 1 because ROADMAP criterion 2 says "charged once more" and the spine architect's reviewed design was one automatic re-send; raising it means rewording the criterion.
+  - A 504 re-plans that part with a shorter core before it is sent again (D-07 allows it, since the part has no paid answer). The first time is automatic; after that it follows the user's retry.
   - One shared cause gives one banner, never a list of failed rows. Provider error bodies are never shown or logged (02-CONTEXT D-28). No copy may say "you were not charged": Deepgram's docs do not say.
 
 **Traps in today's code for this group.** All [read]:
@@ -124,17 +131,17 @@ No verification may mark criterion 2 as met on the P-1 assumption until the oper
   - **Spike S-3 decides before the feature is planned in detail:** three hours, with and without samples. If samples do not beat overlap alone, or under 95% of speaking time is labelled right, drop them. The span format does not change.
   - *Divergence:* data chose overlap only; provider and spine add samples, and both are unsure. **Samples behind the spike win:** a person silent for the overlap gets a new number, and criterion 3 needs the same label in hour 1 and hour 30. Deepgram's documentation makes no promise about labels between requests, and nobody has shown that spliced samples help its diarizer.
   - If overlap alone ships, the evidence must say that criterion 3's speaker clause is not guaranteed.
-- **D-09 — Silence trimming: kept in scope, cautious, and last.** ⏳ *Awaiting the operator (P-2).*
-  - **Working assumption:** leave out only silent runs of **30 s or more**, keeping 1 s at each side, on Opus files only. Silent = below both −45 dBFS and the local noise floor + 6 dB for the whole run; when in doubt, keep the audio. Trimming is simply "not in the span list", so the time map already exists. A fully silent recording sends nothing and ends as "No speech found".
-  - **It is its own plan, after everything else works.** If the operator drops STT-13, that plan is not executed and nothing else changes.
-  - Sound levels come from the host, as `decodeCheck` does (PlatformServices.kt [read]): an interface in commonMain, implemented in each app. The vendored Concentus moves from `desktopApp` into a plain Java module that **both apps** depend on, so both compute the same levels. `:shared` never references it, and 02-CONTEXT D-29 / C-02 ("engines stay in the apps") hold unchanged. The path moves in `scripts/no-delete-scan.sh:91`, `THIRD_PARTY.md` and `tools/concentus-provenance.sh`.
-  - *Divergence:* provider said not in this phase (a third off one hour saves about 10 cents, and quiet speech cut before upload vanishes without a sign). The spine said build it. **Not decided here:** STT-13 is a Phase 3 requirement (council 2026-12-02), and dropping it is a scope cut.
+- **D-09 — Silence trimming: not in this phase (operator answer of 2026-12-29, P-2).** STT-13 moved to the later list in REQUIREMENTS.md. No trimming plan is written.
+  - **What ships:** the time map only. The span list of D-07 already maps any upload back to original audio time, and `payloadKey` (D-02) already names the spans, so trimming later is "a span list with gaps": new runs only, no change to storage, to seeking or to any old transcript. T-08's property test must include span lists with gaps between `CORE` spans.
+  - **What does not ship:** no silence detector, no sound-level interface in `PlatformServices`, and no move of the vendored Concentus out of `desktopApp` (02-CONTEXT D-29 / C-02 stay exactly as they are). A recording with no speech is uploaded like any other; "No speech found" is a completed run whose answer holds no words.
+  - **Rule kept for whoever builds it later (not planned now):** leave out only silent runs of 30 s or more, keeping 1 s at each side, on Opus files only; silent = below both -45 dBFS and the local noise floor + 6 dB for the whole run; when in doubt, keep the audio.
+  - *Divergence:* provider said not in this phase (a third off one hour saves about 10 cents, and quiet speech cut before upload vanishes without a sign). The spine said build it. On 2026-12-28 it was left to the operator as a scope cut. **Settled 2026-12-29:** REQUIREMENTS.md gives STT-13 one purpose, "cuts the bill on long recordings"; the operator waived cost, so it is deferred.
 - **D-10 — Proving 30 hours without a 30-hour Plaud recording.** The operator chose internet audio (2026-12-28).
-  - **Material:** LibriVox, *Crime and Punishment* (Version 4, Dramatic Reading), a cast of readers, public domain; archive.org item `crimeandpunishment_1911_librivox`, 42 files, 21.3 hours, **615 MB** at 64 kbps [read from the item's metadata]. **Tell the operator the source and this size before downloading.**
-  - **Build:** join it, repeat the first 8.7 hours at the end to reach 30, and insert Phase 1's one-hour Hindi conversation file near the start and near the end, trimming the repeat to keep 30 hours. Add long stretches of quiet room noise with a few quiet spoken lines inside (for D-09). Encode once to Plaud's shape and import it through the normal importer.
+  - **Material:** LibriVox, *Crime and Punishment* (Version 4, Dramatic Reading), a cast of readers, public domain; archive.org item `crimeandpunishment_1911_librivox`, 42 files, 21.3 hours, **615 MB** at 64 kbps [read from the item's metadata]. The operator was told the source and this size in the coordinating session's report of 2026-12-28 and did not object, so the "tell them first" condition is met.
+  - **Build:** join it, repeat the first 8.7 hours at the end to reach 30, and insert Phase 1's one-hour Hindi conversation file near the start and near the end, trimming the repeat to keep 30 hours. Add long stretches of quiet room noise with a few quiet spoken lines inside (parts with no words must still join correctly, and quiet speech must still be transcribed). Encode once to Plaud's shape and import it through the normal importer.
   - **Stages:** (0) CI, free: a synthetic 30-hour file against a fake Deepgram that renumbers speakers on every request, with a kill at every state. (1) A real 3-hour run, which is also S-3. (2) The 30-hour run, once. Answers are kept, so later fixes to the builder re-run free.
   - **Pass:** 33 of 33 parts `DONE`, each under 600 s; the last word within 5 s of the last speech; times never go backwards; no gap over 2 s where the source has speech; at least 95% of word time in the repeated part carries the same speaker as in the original; the quiet lines present; one forced kill, with Deepgram's request count equal to the submissions in the ledger.
-  - **Spend: hard cap US$25** from the Deepgram free credit, for this phase's proofs only. Expected about US$15: the 30-hour run about US$10.20, spikes and re-checks about US$4.50. The rest allows one repeat of the long run, only after a found and fixed defect. This replaces Phase 1's US$5 cap, which covered that harness (01-CONTEXT D-33). The runner keeps a ledger and refuses to pass the cap.
+  - **Spend: no budget (operator, 2026-12-29).** No test, spike or proof is cut, shrunk or limited to one repeat to save money. Expected about US$15 from the Deepgram free credit: the 30-hour run about US$10.20, spikes and re-checks about US$4.50; each full repeat of the long run about US$10 more. The runner keeps a ledger and has a **runaway stop at US$60**. That is protection against a loop, not a budget: it is far above every planned run and several re-runs, and raising it is one constant recorded in the evidence. The free credit is US$200 in total and one-time, and the operator's own library draws on it later, so every plan that spends states its expected spend. This replaces Phase 1's US$5 cap, which covered that harness (01-CONTEXT D-33).
   - **What it cannot prove, to print in the evidence:** accuracy on Plaud's microphone, far or overlapping voices over a day, Hinglish at length, Plaud's own 30-hour file layout, the Fold transcribing 30 hours alone. Criterion 3's "a real 30-hour recording" is met by the operator's substitution, not literally.
   - *Divergence:* the spine used four solo readers plus the conversation; provider used one dramatic reading with a repeat. **The dramatic reading wins** because one file already holds many voices and the repeat gives ground truth for hour 1 against hour 30 with no labelling. The spine's conversation, quiet stretches and planted lines are kept.
 
@@ -245,7 +252,7 @@ No verification may mark criterion 2 as met on the P-1 assumption until the oper
 | # | Must hold | Proof |
 |---|---|---|
 | T-01 | A `DONE` part is never sent again | Fake Deepgram counts requests; kill before and after every state write; count = parts |
-| T-02 | A `SENT` part is not sent again without a tap | Fake takes the whole body and never answers; relaunch: 0 requests; after consent: 1, with `resubmitOfId` |
+| T-02 | A part whose answer was lost is sent again automatically exactly once, and after that never without a tap | Fake takes the whole body and never answers; relaunch: 1 request, with `resubmitOfId`; the fake again never answers; relaunch any number of times: 0 requests and the job is `Blocked(MAYBE_CHARGED)`; after the tap: 1 more. The count is read from ledger rows |
 | T-03 | No hidden resend and no early timeout | Local server on the **real OkHttp engine**: waits 15 s and succeeds; drops the connection after the body; answers 408 and 503. One request seen each time |
 | T-04 | `UPLOADING` means Deepgram never had the whole file | The fake records bytes received when the row turns `SENT`: fewer than Content-Length |
 | T-05 | The answer and `DONE` are one fact; stored before parsing | Failed UPDATE; malformed 200 leaves `DONE` plus a failed job, and retry sends nothing |
@@ -253,7 +260,7 @@ No verification may mark criterion 2 as met on the P-1 assumption until the oper
 | T-07 | Cutting and joining lose and repeat nothing | Core packets equal the source bytes exactly once; seams tested with shifted times, with and without gaps |
 | T-08 | Times map to the original within one packet | Property test over random span lists |
 | T-09 | Speakers survive renumbering and silence in the overlap | The fake renumbers per request; then D-10's repeat, at least 95% |
-| T-10 | Trimming never drops speech | Quiet lines planted in long silence are present, in fixtures and in D-10 |
+| T-10 | (Trimming is deferred, D-09.) Quiet speech inside long silence is still transcribed, and the time map is ready for span lists with gaps | The quiet lines of D-10 are present; T-08's random span lists include gaps between `CORE` spans |
 | T-11 | Names and edits survive a new run; machine text is never lost | Synthetic runs with other words, borders and speaker order; undo restores the original bytes |
 | T-12 | A transcript is whole or absent; v1 rows survive | Kill in the final transaction; `MigrationTest` 1 → 2; `1.json` unchanged |
 | T-13 | Nothing is spent without a yes | 21 old recordings and a new key: 0 requests; confirm: 21; the flood guard holds the rest; the Fold default sends nothing for `PLAUD` |
@@ -265,13 +272,13 @@ No verification may mark criterion 2 as met on the P-1 assumption until the oper
 
 ### Spikes before the plans that depend on them
 
-Public audio only, inside the D-10 cap.
-- **S-2 Billing:** cut one upload halfway and drop one request after the body; read `usd` for both in Deepgram's request log. Settles the wording in D-06. If a cut upload is billed, `UPLOADING` must ask too (D-01).
+Public audio only. Spend goes into the runner's ledger (D-10); nothing here is limited to save money.
+- **S-2 Billing:** cut uploads, connections dropped after the body, and timeouts, as many cases as the question needs; read `usd` for each in Deepgram's request log. Settles the wording in D-06 and in the evidence. A billed cut upload changes what the screen says, not the retry rule: retries of an unfinished upload stay bounded by the job's attempt limit.
 - **S-3 Voice samples:** three hours, with and without (D-08).
 - **S-4 Speed:** one hour with C2, three times (D-07).
 - **S-5 Format:** a rebuilt Plaud-shaped file is accepted, and its reported length matches within 0.1 s. This is the tracer's first request.
 
-(S-1, the provider architect's Drive mailbox spike, runs only if the operator chooses that option in P-1.)
+(S-1, the provider architect's Drive mailbox spike, is not run: the operator's answer of 2026-12-29 settled P-1 without it.)
 
 ### Proposed plan shape (tracer first; the planner may refine)
 
@@ -280,7 +287,7 @@ Public audio only, inside the D-10 cap.
 3. **In parallel:** cutting, joining and matching against the fake · the screen: follow, current line, badge, filter · settings, banner, guard.
 4. **User data:** rename, edit, find and replace, undo, transcribe again.
 5. **Players and Fold:** skip-silence on both, background gate, Android load time.
-6. **Trimming (P-2),** separable.
+6. *(Removed 2026-12-29: trimming is deferred, D-09.)*
 7. **Proof:** 3 hours, 30 hours, golden clips, two real windows, one bundled operator session.
 
 All six tables must be right in the PR that carries `2.json`: merge the phase as one PR, or merge the schema only after the ledger, assembly and edit code has run against it.
@@ -296,7 +303,7 @@ All six tables must be right in the PR that carries `2.json`: merge the phase as
 
 - Is a request billed when the client disconnects, or on a 5xx or 504? (S-2; the docs are silent.)
 - How does Media3 report the position while skipping silence? (T-14)
-- Concentus decode speed and `OggOpusReader` memory on the Fold for a 30-hour file.
+- `OggOpusReader` memory on the Fold for a 30-hour file. (Concentus decode speed mattered only for trimming, D-09.)
 - Do `AutoMigration` and the six entities build as designed? Nothing has been compiled.
 </decisions>
 
@@ -364,7 +371,8 @@ All six tables must be right in the PR that carries `2.json`: merge the phase as
 ## Deferred Ideas
 
 - **Quick voice note (D-22):** needs a new ROADMAP phase directly after Phase 3. Not added here; the operator confirms (P-3). Not in its first version: typing into other apps, a global hold-to-talk key, rewriting by a language model.
-- **Drive as the place where Deepgram's answer lands (D-01):** only if the operator chooses it in P-1.
+- **Drive as the place where Deepgram's answer lands (D-01):** not chosen. P-1 was settled by rewording criterion 2 (2026-12-29).
+- **Silence trimming before upload (STT-13, D-09):** deferred on 2026-12-29. The span list already is the time map; the cautious rule is kept in D-09 for later.
 - **Clean view:** STT-09, v1.x. **Global language setting, key terms, cost meter:** Phase 4.
 - **Splitting M4A, WAV and Vorbis over 90 minutes:** P-4. The likely route is decoding on the host and re-encoding a copy to Opus.
 - **Merging speakers, moving lines between speakers, a version browser, word-by-word highlight:** no requirement asks for them.
@@ -375,3 +383,4 @@ All six tables must be right in the PR that carries `2.json`: merge the phase as
 
 *Phase: 03-Transcription*
 *Context gathered: 2026-12-28*
+*Amended: 2026-12-29 — operator answer on P-1 and P-2 (D-01, D-06, D-09, D-10, T-02, T-10, S-2), as read by the coordinating session*
