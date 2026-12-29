@@ -577,7 +577,7 @@ class RenderBackstopTest {
     /**
      * The narrowest pane at the largest text size, in letters as wide as the widest system font we may meet: every text is
      * drawn with the letter spacing that makes "Recording" [WIDE_EM] wide in the Heading, whatever this system's font is. On
-     * a Mac that is 17 to 28 % wider than its own font, so a word that only fits here is found here and not on the Linux runner.
+     * a Mac that is 17 % wider than its own font, so a word that only fits here is found here and not on the Linux runner.
      */
     @Test
     fun wideFontAt280() {
@@ -601,7 +601,7 @@ class RenderBackstopTest {
             val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
             val em = title.layout().layoutInput.style.fontSize.value * 2 // px at this text size
             fun word() = title.layout().multiParagraph.intrinsics.minIntrinsicWidth
-            // Measured where it is drawn: the Mac's font comes in two spacings, 4.6 and 5.0 em for this word.
+            // The Mac's own font: 5.0 em. For a plain Text without a font family by name, a test is told another font's 4.6 em.
             spacing = ((WIDE_EM - word() / em) / WIDE_WORD.length).coerceAtLeast(0f)
             waitForIdle()
             assertTrue(word() >= WIDE_EM * em - 1f, "the wide letters are under test: '$WIDE_WORD' is ${word()} px")
