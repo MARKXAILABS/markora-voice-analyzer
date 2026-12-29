@@ -75,7 +75,7 @@ class SilenceProcessorTest {
     private fun recording(rate: Int, channels: Int, random: Random): ShortArray {
         var out = ShortArray(0)
         repeat(12) { n ->
-            val frames = random.nextInt(rate / 100, if (n % 3 == 0) rate * 3 else rate)
+            val frames = if (n % 4 == 1) random.nextInt(rate, rate * 3) else random.nextInt(rate / 100, rate)
             val peak = if (n % 2 == 0) 12_000 else SilenceRule.LEVEL
             out += ShortArray(frames * channels) { random.nextInt(-peak, peak + 1).toShort() }
         }
@@ -202,11 +202,15 @@ class SilenceProcessorTest {
 
     @Test
     fun otherFormatsRefused() {
+        // Alone: the speed changer after it throws at 24 bits, which the sink turns into 16 before either sees them.
+        chain.applySkipSilenceEnabled(true)
+        val silence = chain.audioProcessors.first()
         for (encoding in listOf(C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_24BIT)) {
-            start(AudioFormat(48_000, 2, encoding))
-            assertFalse(pipeline.isOperational)
+            assertEquals(AudioFormat.NOT_SET, silence.configure(AudioFormat(48_000, 2, encoding)))
+            assertFalse(silence.isActive)
+            silence.flush(StreamMetadata.DEFAULT)
         }
-        start(pcm16(48_000, 2))
-        assertTrue(pipeline.isOperational)
+        assertEquals(pcm16(48_000, 2), silence.configure(pcm16(48_000, 2)))
+        assertTrue(silence.isActive)
     }
 }

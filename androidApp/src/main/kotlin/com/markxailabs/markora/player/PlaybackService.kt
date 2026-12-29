@@ -1,10 +1,14 @@
 package com.markxailabs.markora.player
 
+import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
@@ -65,6 +69,17 @@ internal fun ExoPlayer.Builder.forRecordings(): ExoPlayer.Builder = setAudioAttr
     /* handleAudioFocus = */ true,
 ).setHandleAudioBecomingNoisy(true)
 
+/** Media3's renderers with one change: the audio sink skips silence by the app's own rule ([SkipSilenceChain], D-18). */
+@OptIn(UnstableApi::class)
+private class SkipSilenceRenderers(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParameters: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+            .setAudioProcessorChain(SkipSilenceChain())
+            .build()
+}
+
 /**
  * The one owner of Android playback (D-20, T-10): an ExoPlayer inside a MediaSessionService, so a fold/unfold
  * (an Activity recreation) never stops audio. The UI never touches this player; [AndroidPlayer] reaches it
@@ -76,7 +91,7 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, SkipSilenceRenderers(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, playerExtractors()))
             .forRecordings()
             .build()
