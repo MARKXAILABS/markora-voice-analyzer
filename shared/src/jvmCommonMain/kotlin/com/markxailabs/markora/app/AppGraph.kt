@@ -2,7 +2,7 @@ package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
-import com.markxailabs.markora.core.Hlc
+import com.markxailabs.markora.core.HlcStamps
 import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
@@ -38,6 +38,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -93,29 +94,42 @@ class AppGraph(
 
     /** The ledger-driven Drive import (C-14, 02-17), shared by every DRIVE-BUILD variant; null without Drive. */
     val driveInbox: DriveInbox? = driveClient?.let { DriveInbox(it, importer, db.driveInboxDao(), clock) }
-    private val lastHlc = AtomicReference<String?>(null)
+    private val stamps = HlcStamps(clock, prefs.deviceId, db.transcriptDao()::greatestHlc)
 
-    /** The next HLC stamp for a user edit on this device (C-03): monotonic within the process, ordered by wall time across. */
-    fun nextHlc(): String = lastHlc.updateAndGet { Hlc.next(it, clock.nowMs(), prefs.deviceId) }!!
+    /** The next HLC stamp for an edit on this device (C-03). Everything that stamps comes here and waits for the seed (#c-07-lane). */
+    suspend fun nextHlc(): String = stamps.next()
 
     private val ledger = Ledger(db, clock, prefs.deviceId)
     private val deepgram = DeepgramClient(http, providerKeys)
+
+    /** When the host ends this process, by [clock]: what the last [wakeAndWait] was told, until a [wake] from the app's screens. */
+    @Volatile private var hostDeadlineMs: Long? = null
+
+    /**
+     * The deadline first, because the host's gate may write down money for a part that then would not start. It stays in force
+     * after [wakeAndWait] has returned, or the lane's timer would start a part in a process that Android is about to stop. A
+     * minute after it has passed it is over: a process that still runs then is one that nobody ended.
+     */
+    private val laneGate = PartGate { uploadMs ->
+        val now = clock.nowMs()
+        PartGate.enoughTime(hostDeadlineMs?.takeIf { now < it + DEADLINE_OVER_MS }, now) && partGate.mayStart(uploadMs)
+    }
 
     /** The transcription lane's own runner (D-01): it claims no download, and [jobRunner] claims no transcript. */
     val transcribeRunner = JobRunner(
         db,
         mapOf(
             JobKind.TRANSCRIBE to TranscribeJob(
-                db, vault, deepgram, ledger, Assembler(db, ledger, clock, ::nextHlc), clock, partGate,
+                db, vault, deepgram, ledger, Assembler(db, ledger, clock, ::nextHlc), clock, laneGate,
             ),
         ),
         clock,
     )
 
-    /** Asking for a transcript and what ends a hold (#c-08-requests): the only things that start the lane so far. */
+    /** Asking for a transcript and what ends a hold (#c-08-requests). Each act starts the lane and does not wait for it. */
     val transcripts = TranscribeRequests(
         db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } }, httpVersion = { deepgram.httpVersion },
-        ledger = ledger,
+        ledger = ledger, nextHlc = ::nextHlc,
     )
 
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
@@ -139,101 +153,132 @@ class AppGraph(
         secretsUnavailable = secretsUnavailable,
     )
 
-    private val wakeMutex = Mutex()
-    private val pending = AtomicBoolean(false)
+    /**
+     * One lane (D-01, #c-07-lane): the jobs of its own [runner], one pass at a time, and a timer for them. The two lanes share
+     * the table and nothing else, so neither waits for the other or fails with it.
+     */
+    private inner class Lane(private val runner: JobRunner, private val wakeForTimer: suspend () -> Unit) {
+        private val mutex = Mutex()
+        private val pending = AtomicBoolean(false)
+        private val nextWake = AtomicReference<Job?>(null)
+
+        /** Concurrent calls coalesce: one that finds a pass running only marks [pending], and that pass goes round once more. */
+        suspend fun run(pass: suspend () -> Unit) {
+            pending.set(true)
+            while (pending.get() && mutex.tryLock()) {
+                try {
+                    while (pending.getAndSet(false)) pass()
+                } finally {
+                    mutex.unlock()
+                }
+            }
+        }
+
+        /** [run], but it returns only when no pass is running and none is pending. */
+        suspend fun runAndWait(pass: suspend () -> Unit) {
+            pending.set(true)
+            do mutex.withLock { while (pending.getAndSet(false)) pass() } while (pending.get())
+        }
+
+        /** The due jobs, after [first]. The timer is set also when this ends on an error, which leaves its own jobs leased. */
+        suspend fun runJobs(first: suspend () -> Unit = {}) {
+            try {
+                first()
+                runner.runDue()
+            } finally {
+                armNextWake()
+            }
+        }
+
+        /**
+         * Nothing else wakes the app when a retry's backoff runs out, or the lease of a job whose runner was killed
+         * (C-05), so the job sat until the next tap or background sync. One timer wakes it for the earliest of
+         * them; every pass sets it afresh, so an earlier time always replaces a later one.
+         */
+        private suspend fun armNextWake() {
+            val at = db.jobDao().nextWakeAt(runner.kinds)
+            val next = at?.let { wakeDelayMs(it, clock.nowMs()) }?.let { delayMs ->
+                scope.launch(start = CoroutineStart.LAZY) {
+                    delay(delayMs)
+                    nextWake.compareAndSet(coroutineContext[Job], null) // the pass it starts must not cancel this wake
+                    wakeForTimer()
+                }
+            }
+            nextWake.getAndSet(next)?.cancel()
+            next?.start()
+        }
+    }
+
+    private val downloadLane = Lane(jobRunner) { wake(WakeReason.TIMER) }
+    private val transcribeLane = Lane(transcribeRunner) { wakeTranscribe() }
 
     @Volatile private var started = false
 
     /**
      * One pass (D-30, T-02-08-3): on the first wake the vault startup check, the clearing of a killed app's import
-     * copies and the Phase-1 import adoption run once; then one sync if Plaud was ever connected, then the due jobs. Concurrent wakes coalesce: a wake that
-     * arrives while one runs only marks [pending], and the running pass goes round once more, so no reason is
-     * lost and sync never runs twice at once. Each step fails alone (P3-WR-07): it is logged by class name, the
-     * later steps still run, and nothing escapes (a wake comes from a timer, a worker or a tap: there is nobody
-     * to throw to). A startup step that failed is tried again on the next wake.
+     * copies and the Phase-1 import adoption run once; then one sync if Plaud was ever connected, then the due jobs.
+     * Concurrent wakes coalesce ([Lane.run]), so no reason is lost and sync never runs twice at once. Each step fails
+     * alone (P3-WR-07): it is logged by class name, the later steps still run, and nothing escapes (a wake comes from a
+     * timer, a worker or a tap: there is nobody to throw to). A startup step that failed is tried again on the next wake.
      *
      * The pass runs in the app's scope and the caller only waits for it: Android cancels the worker's wake after
-     * 9 minutes, and a pass cancelled with it would strand its download under a live lease and lose [pending].
+     * 9 minutes, and a pass cancelled with it would strand its download under a live lease and lose a pending wake.
+     *
+     * Every wake starts the transcription lane too and does not wait for it (D-01).
      */
     suspend fun wake(reason: WakeReason) {
+        if (reason != WakeReason.TIMER) hostDeadlineMs = null // somebody is at the app: its process is not about to end
         scope.async {
             // Here, not in the pass: a wake that joins a running pass has no pass of its own to carry its reason.
             if (reason == WakeReason.SYNC_NOW) step(reason, "runNow") { db.jobDao().runNow(jobRunner.kinds, clock.nowMs()) }
             // For an opening only, because each one asks Deepgram again about a run without credit (#c-08-requests).
             if (reason == WakeReason.APP_OPEN) step(reason, "appOpened") { transcripts.appOpened() }
-            pending.set(true)
-            while (pending.get() && wakeMutex.tryLock()) {
-                try {
-                    while (pending.getAndSet(false)) runOnce(reason)
-                } finally {
-                    wakeMutex.unlock()
-                }
-            }
+            scope.launch { wakeTranscribe() }
+            downloadLane.run { runOnce(reason) }
         }.await()
     }
 
     /**
-     * [wake], but the caller waits until no pass is running and none is pending: Android's worker must hold its
-     * run time while a pass it joined is still downloading (P1-WR-01). Cancelling the caller leaves the pass running.
+     * [wake], but the caller waits until neither lane has a pass running or pending: Android's worker must hold its
+     * run time while a pass it joined is still at work (P1-WR-01). Cancelling the caller leaves both passes running.
+     *
+     * [deadlineMs]: when the host ends the process, by [clock]; null when it does not. With less than
+     * [PartGate.MIN_LEFT_MS] left the transcription lane starts no new part (D-01).
      */
-    suspend fun wakeAndWait(reason: WakeReason) {
-        scope.async {
-            pending.set(true)
-            do wakeMutex.withLock { while (pending.getAndSet(false)) runOnce(reason) } while (pending.get())
-        }.await()
+    suspend fun wakeAndWait(reason: WakeReason, deadlineMs: Long? = null) {
+        hostDeadlineMs = deadlineMs
+        awaitAll(
+            scope.async { transcribeLane.runAndWait(::transcribeOnce) },
+            scope.async { downloadLane.runAndWait { runOnce(reason) } },
+        )
     }
 
-    private val transcribeMutex = Mutex()
-    private val transcribePending = AtomicBoolean(false)
-
-    /** Written and read under [transcribeMutex] only. */
+    /** Written and read inside a pass of [transcribeLane] only. */
     private var transcribeStarted = false
 
     /**
-     * The transcription lane alone (D-01, #c-07-lane): no Plaud sync, no Drive step, no account check, and its own mutex, so
-     * neither lane waits for the other. As with [wake], a call that finds a pass running makes that pass go round once more.
+     * The transcription lane alone (D-01, #c-07-lane): no Plaud sync, no Drive step, no account check. As with [wake], a call
+     * that finds a pass running makes that pass go round once more. Its own timer calls this and nothing else.
      *
-     * Its first pass begins with the startup sweep. When that fails, nothing runs and the next wake tries it again; once a pass
-     * has started it never runs again, or it would call a live request lost.
-     *
-     * Not here yet: its timer, its part in [wakeAndWait] and in a [wake] that is no opening of the app, and the seed of
-     * [nextHlc] (03-07).
+     * One limit: [JobRunner.runDue] finishes its batch before it looks for new work, so a recording asked for while a long run
+     * is going waits until that pass ends. Nothing is lost or paid twice by it, and its card says "It starts when the
+     * recordings before it are done."
      */
     suspend fun wakeTranscribe() {
-        scope.async {
-            transcribePending.set(true)
-            while (transcribePending.get() && transcribeMutex.tryLock()) {
-                try {
-                    while (transcribePending.getAndSet(false)) step("TRANSCRIBE", "transcripts") {
-                        if (!transcribeStarted) ledger.sweepAtStartup()
-                        transcribeStarted = true
-                        transcribeRunner.runDue()
-                    }
-                } finally {
-                    transcribeMutex.unlock()
-                }
-            }
-        }.await()
+        scope.async { transcribeLane.run(::transcribeOnce) }.await()
     }
 
-    private val nextWake = AtomicReference<Job?>(null)
-
     /**
-     * Nothing else wakes the app when a retry's backoff runs out, or the lease of a job whose runner was killed
-     * (C-05), so the download sat until the next tap or background sync. One timer wakes it for the earliest of
-     * them; every pass sets it afresh, so an earlier time always replaces a later one.
+     * The first pass begins with the startup sweep. When that fails, nothing runs and the next wake tries it again; once a pass
+     * has started it never runs again, or it would call a live request lost.
      */
-    private suspend fun armNextWake() {
-        val at = db.jobDao().nextWakeAt(jobRunner.kinds)
-        val next = at?.let {
-            scope.launch(start = CoroutineStart.LAZY) {
-                delay(wakeDelayMs(at, clock.nowMs()))
-                nextWake.compareAndSet(coroutineContext[Job], null) // the pass it starts must not cancel this wake
-                wake(WakeReason.TIMER)
+    private suspend fun transcribeOnce() {
+        step("TRANSCRIBE", "transcripts") {
+            transcribeLane.runJobs {
+                if (!transcribeStarted) ledger.sweepAtStartup()
+                transcribeStarted = true
             }
         }
-        nextWake.getAndSet(next)?.cancel()
-        next?.start()
     }
 
     private suspend fun runOnce(reason: WakeReason) {
@@ -259,13 +304,7 @@ class AppGraph(
         }
         // The queued downloads belong to the bound account: another one is never asked for their files.
         if (syncEngine.lastFailure.value?.errorKind != SyncEngine.DIFFERENT_ACCOUNT) {
-            step(reason, "downloads") {
-                try {
-                    jobRunner.runDue()
-                } finally {
-                    armNextWake() // also when the run ends on an error, which leaves its own jobs leased
-                }
-            }
+            step(reason, "downloads") { downloadLane.runJobs() }
         }
         driveInbox?.let { runDriveInbox(reason, it) }
     }
@@ -304,6 +343,9 @@ class AppGraph(
     }
 
     companion object {
+        /** Android ends a worker a minute after its deadline of 9 minutes. */
+        private const val DEADLINE_OVER_MS = 60_000L
+
         /** What the hosts call: the production HTTP engine stays inside :shared (C-02, T-02-08-2). [partGate]: #c-07-lane. */
         fun create(
             platform: PlatformServices,

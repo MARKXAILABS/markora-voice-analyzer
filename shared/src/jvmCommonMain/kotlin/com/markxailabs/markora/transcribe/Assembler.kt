@@ -29,7 +29,7 @@ class Assembler(
     private val db: VaultDatabase,
     private val ledger: Ledger,
     private val clock: Clock,
-    private val nextHlc: () -> String,
+    private val nextHlc: suspend () -> String,
 ) {
     suspend fun assemble(transcriptId: String): AssembleResult {
         val runs = db.transcriptDao()

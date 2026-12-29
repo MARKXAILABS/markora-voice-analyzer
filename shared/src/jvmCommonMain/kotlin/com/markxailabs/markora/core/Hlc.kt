@@ -1,5 +1,7 @@
 package com.markxailabs.markora.core
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 
 /**
@@ -21,5 +23,22 @@ object Hlc {
             }
         }
         return String.format(Locale.ROOT, "%015d-%04x-%s", wall, counter, deviceId)
+    }
+}
+
+/**
+ * The stamps of one process, each greater than the one before. The first waits for [greatestStored], so a stamp made after a
+ * restart sorts after everything stored, also when the clock was set back (#c-07-lane). When that cannot be read, [next]
+ * throws, nothing is stamped, and the next call reads it again.
+ */
+class HlcStamps(private val clock: Clock, private val deviceId: String, private val greatestStored: suspend () -> String?) {
+    private val mutex = Mutex()
+    private var seeded = false
+    private var last: String? = null
+
+    suspend fun next(): String = mutex.withLock {
+        if (!seeded) last = greatestStored()
+        seeded = true
+        Hlc.next(last, clock.nowMs(), deviceId).also { last = it }
     }
 }

@@ -3,6 +3,7 @@ package com.markxailabs.markora.transcribe
 import androidx.room3.useReaderConnection
 import androidx.room3.withWriteTransaction
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.core.HlcStamps
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.TranscriptEntity
@@ -58,7 +59,8 @@ data class RunFacts(
  * Asking for a transcript (D-02, D-04). The look for a run that is already there and the insert of a new one are one write
  * transaction, so two quick taps give one run, one job and one paid request. [wake] starts the lane; nobody waits for it.
  *
- * Still to come (03-07): a kept run becomes the current one, and a run that failed is queued again.
+ * What is kept is looked for in this device's rows only, on purpose: another device's payment is not known here before that
+ * device's data arrives, in Phase 5 or 8, so until then the same recording can be paid once on each device (D-04).
  */
 class TranscribeRequests(
     private val db: VaultDatabase,
@@ -68,8 +70,14 @@ class TranscribeRequests(
     private val httpVersion: () -> String? = { null },
     /** The app hands in the one its lane uses: a request whose end is not written yet is known to that one alone. */
     private val ledger: Ledger = Ledger(db, clock, deviceId),
+    /** The app hands in `AppGraph.nextHlc`, the one source of stamps in a process. */
+    private val nextHlc: suspend () -> String = HlcStamps(clock, deviceId, db.transcriptDao()::greatestHlc)::next,
 ) {
-    /** [language] is a Deepgram code or `multi`. */
+    /**
+     * [language] is a Deepgram code or `multi`. The same recording with the same settings has one run: when it is complete it
+     * becomes the current one and nothing is sent; otherwise, also when it failed, it is due now. That allows no send which the
+     * [Ledger] does not allow, so asking again is no yes to a second charge ([tryAgainAnyway]).
+     */
     suspend fun request(recordingId: String, language: String): RequestResult {
         val params = SttParams.query(language)
         val result = db.withWriteTransaction {
@@ -78,11 +86,16 @@ class TranscribeRequests(
             val blob = db.audioBlobDao().get(sha)
             if (blob == null || blob.localLostAtMs != null) return@withWriteTransaction RequestResult.NotSafe
             val runs = db.transcriptDao()
-            val same = runs.sameRun(recordingId, deviceId, sha, params)
-            if (same != null) {
-                return@withWriteTransaction if (same.completedAtMs != null) RequestResult.KeptResult(same.id) else RequestResult.Queued(same.id)
-            }
             val now = clock.nowMs()
+            val same = runs.sameRun(recordingId, deviceId, sha, params)
+            if (same?.completedAtMs != null) {
+                runs.makeCurrent(same.id, nextHlc())
+                return@withWriteTransaction RequestResult.KeptResult(same.id)
+            }
+            if (same != null) {
+                if (db.jobDao().retryTranscript(same.id, now) == 0) db.jobDao().hurryTranscript(same.id, now)
+                return@withWriteTransaction RequestResult.Queued(same.id)
+            }
             val run = TranscriptEntity(
                 id = Ids.newV7(), recordingId = recordingId, audioSha256 = sha, deviceId = deviceId, provider = Ledger.PROVIDER,
                 model = MODEL, language = language, params = params, createdAtMs = now,
@@ -93,6 +106,15 @@ class TranscribeRequests(
         }
         if (result is RequestResult.Queued) wake()
         return result
+    }
+
+    /**
+     * Whether [request] would be served from answers that are paid for and stored, so that the dialog names no price. False for a
+     * run that is held or given up without an answer: [request] sends nothing for it either, but there is no kept result.
+     */
+    suspend fun isPaid(recordingId: String, language: String): Boolean {
+        val sha = db.recordingDao().getById(recordingId)?.audioSha256 ?: return false
+        return db.transcriptDao().isPaid(deviceId, sha, SttParams.query(language))
     }
 
     /**
