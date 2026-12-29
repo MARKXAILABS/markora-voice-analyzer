@@ -1,11 +1,16 @@
 package com.markxailabs.markora.transcribe
 
+import androidx.room3.useReaderConnection
 import androidx.room3.withWriteTransaction
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.Ids
+import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.transcript.SttParams
+import com.markxailabs.markora.transcript.SttPrice
+import java.io.IOException
 
 /** What became of a request for a transcript (#c-08-requests). */
 sealed interface RequestResult {
@@ -23,6 +28,32 @@ sealed interface RequestResult {
 }
 
 /**
+ * What a run came to, for the proof runner (#c-13-runner): numbers, enum words and a protocol name. It is printed into files of a
+ * public repository, so no text, name, id or key may ever join it (T-03-05-3).
+ */
+data class RunFacts(
+    /** A `JobState` name. */
+    val state: String,
+    val partsDone: Long,
+    val partsTotal: Long,
+    /** What was planned to be sent, in ms of audio. */
+    val uploadMs: Long,
+    /** The length Deepgram reports for it; null until every part has a readable answer. */
+    val reportedMs: Long?,
+    val words: Long,
+    val speakers: Long,
+    /** From the request to its finished lines; null until then. */
+    val wallMs: Long?,
+    val expectedMicroUsd: Long,
+    /** Of the latest submission. */
+    val httpStatus: Int?,
+    /** Of the latest answer in this process: it is not stored. */
+    val httpVersion: String?,
+    /** A `JobErrorKind` name. */
+    val error: String?,
+)
+
+/**
  * Asking for a transcript (D-02, D-04). The look for a run that is already there and the insert of a new one are one write
  * transaction, so two quick taps give one run, one job and one paid request. [wake] starts the lane; nobody waits for it.
  *
@@ -33,6 +64,7 @@ class TranscribeRequests(
     private val clock: Clock,
     private val deviceId: String,
     private val wake: () -> Unit = {},
+    private val httpVersion: () -> String? = { null },
 ) {
     /** [language] is a Deepgram code or `multi`. */
     suspend fun request(recordingId: String, language: String): RequestResult {
@@ -60,7 +92,58 @@ class TranscribeRequests(
         return result
     }
 
+    /** The numbers of one run of this device, or null when there is no such run. */
+    suspend fun facts(transcriptId: String): RunFacts? {
+        val run = db.transcriptDao().get(transcriptId) ?: return null
+        val job = db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, transcriptId) ?: return null
+        val parts = db.transcriptDao().parts(transcriptId)
+        val uploadMs = parts.sumOf { it.uploadMs }
+        return RunFacts(
+            state = job.state,
+            partsDone = job.progressDone ?: 0,
+            partsTotal = job.progressTotal ?: 0,
+            uploadMs = uploadMs,
+            reportedMs = reportedMs(parts),
+            words = number("SELECT SUM(LENGTH(words)) / $BYTES_PER_WORD FROM transcript_segment WHERE transcriptId = ?", transcriptId) ?: 0,
+            speakers = number("SELECT COUNT(DISTINCT speakerId) FROM transcript_segment WHERE transcriptId = ?", transcriptId) ?: 0,
+            wallMs = run.completedAtMs?.let { it - run.createdAtMs },
+            expectedMicroUsd = SttPrice.microUsd(uploadMs, run.language),
+            httpStatus = number(
+                """SELECT httpStatus FROM provider_request WHERE deviceId = ? AND payloadKey IN
+                   (SELECT payloadKey FROM transcript_chunk WHERE transcriptId = ?) ORDER BY rowid DESC LIMIT 1""",
+                deviceId, transcriptId,
+            )?.toInt(),
+            httpVersion = httpVersion(),
+            error = job.errorKind,
+        )
+    }
+
+    private suspend fun reportedMs(parts: List<TranscriptChunkEntity>): Long? {
+        if (parts.isEmpty()) return null
+        return parts.sumOf { part ->
+            val stored = db.providerRequestDao().answer(deviceId, part.payloadKey) ?: return null
+            try {
+                DeepgramAnswer.parse(gunzip(stored, DeepgramClient.MAX_ANSWER_BYTES)).durationMs
+            } catch (_: IOException) {
+                return null
+            } catch (_: IllegalArgumentException) { // not an answer; the message can quote it
+                return null
+            }
+        }
+    }
+
+    /** The first number of a read-only [sql], or null when there is none. */
+    private suspend fun number(sql: String, vararg args: String): Long? = db.useReaderConnection { c ->
+        c.usePrepared(sql) { st ->
+            args.forEachIndexed { i, arg -> st.bindText(i + 1, arg) }
+            if (st.step() && !st.isNull(0)) st.getLong(0) else null
+        }
+    }
+
     private companion object {
+        /** Four Int32 per word (`PackedWords`). */
+        const val BYTES_PER_WORD = 16
+
         /** The model that `SttParams.DEFAULT_QUERY` names. */
         const val MODEL = "nova-3"
     }

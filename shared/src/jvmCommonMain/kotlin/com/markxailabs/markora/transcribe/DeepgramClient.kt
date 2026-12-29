@@ -50,6 +50,11 @@ class DeepgramClient(
     private val keys: ProviderKeys,
     private val maxAnswerBytes: Long = MAX_ANSWER_BYTES,
 ) {
+    /** The protocol of the last answer, `HTTP/1.1` or `HTTP/2.0`; null until one came. For [RunFacts] only: it is in no log and no row. */
+    @Volatile
+    var httpVersion: String? = null
+        private set
+
     /**
      * [query] is the stored parameter string of the run; [tag] goes into the address only. [markSent] is called once,
      * before the last block of [body] can leave, in the engine's coroutine and not the caller's; when it throws, the upload stays
@@ -86,6 +91,7 @@ class DeepgramClient(
             setBody(HeldUpload(body, markSent))
         }.execute { resp ->
             val status = resp.status.value
+            httpVersion = resp.version.toString()
             if (status !in 200..299) return@execute ListenResult.Http(status, retryAfterMs(resp.headers[HttpHeaders.RetryAfter]))
             val channel = resp.bodyAsChannel()
             val bytes = channel.readBuffer(maxAnswerBytes + 1).readByteArray() // one byte over the limit is enough to know
