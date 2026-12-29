@@ -7,6 +7,7 @@ import com.markxailabs.markora.plaud.retryAfterMs
 import com.markxailabs.markora.settings.KeyPresence
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
+import com.markxailabs.markora.settings.SaveResult
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.preparePost
@@ -56,6 +57,18 @@ class DeepgramClient(
         private set
 
     /**
+     * Why nothing can be sent now, [ListenResult.NoKey] or [ListenResult.KeyUnreadable], or null when there is a key. Asked before
+     * a row is opened: without a key there is no request to account for (#c-06-http).
+     */
+    suspend fun keyProblem(): ListenResult? {
+        val key = keys.read(Provider.DEEPGRAM) ?: return noKey()
+        return if (ProviderKeys.check(key.reveal()) == SaveResult.SAVED) null else ListenResult.NoKey
+    }
+
+    private suspend fun noKey(): ListenResult =
+        if (keys.last4(Provider.DEEPGRAM) == KeyPresence.StorageUnavailable) ListenResult.KeyUnreadable else ListenResult.NoKey
+
+    /**
      * [query] is the stored parameter string of the run; [tag] goes into the address only. [markSent] is called once,
      * before the last block of [body] can leave, in the engine's coroutine and not the caller's; when it throws, the upload stays
      * incomplete and the result is [ListenResult.Broken].
@@ -83,8 +96,7 @@ class DeepgramClient(
     }
 
     private suspend fun send(query: String, tag: String, body: UploadBody, markSent: suspend () -> Unit): ListenResult {
-        val key = keys.read(Provider.DEEPGRAM)
-            ?: return if (keys.last4(Provider.DEEPGRAM) == KeyPresence.StorageUnavailable) ListenResult.KeyUnreadable else ListenResult.NoKey
+        val key = keys.read(Provider.DEEPGRAM) ?: return noKey()
         return http.client(Audience.DEEPGRAM_LISTEN).preparePost("$LISTEN_URL?$query") {
             parameter("tag", tag)
             header(HttpHeaders.Authorization, "Token ${key.reveal()}")

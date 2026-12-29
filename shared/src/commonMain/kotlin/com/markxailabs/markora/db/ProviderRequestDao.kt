@@ -36,8 +36,12 @@ interface ProviderRequestDao {
         nowMs: Long,
     )
 
-    @Query("UPDATE provider_request SET state = 'SENT', sentAtMs = :nowMs WHERE id = :id AND state = 'UPLOADING'")
-    suspend fun markSent(id: String, nowMs: Long): Int
+    /** [costMicroUsd] is the estimate for this send, written with the state: a row that was sent always has its price. */
+    @Query(
+        """UPDATE provider_request SET state = 'SENT', sentAtMs = :nowMs, costMicroUsd = :costMicroUsd
+           WHERE id = :id AND state = 'UPLOADING'""",
+    )
+    suspend fun markSent(id: String, nowMs: Long, costMicroUsd: Long? = null): Int
 
     /** T-05: the answer and DONE are one fact, written before any parsing. A lost row whose answer still arrives is paid too. */
     @Query(

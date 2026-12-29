@@ -98,9 +98,12 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
             }
         }
 
-    /** Returns only when SENT is committed. Any other end must throw: the last block of the upload waits for this. */
-    suspend fun markSent(id: String) = write(RunWrite.SENT) {
-        check(dao.markSent(id, clock.nowMs()) == 1) { "the request is not uploading" }
+    /**
+     * Returns only when SENT is committed. Any other end must throw: the last block of the upload waits for this. [costMicroUsd]
+     * is the estimate for what is sent (D-05); the cost of a recording is the sum over its rows.
+     */
+    suspend fun markSent(id: String, costMicroUsd: Long? = null) = write(RunWrite.SENT) {
+        check(dao.markSent(id, clock.nowMs(), costMicroUsd) == 1) { "the request is not uploading" }
     }
 
     /** The answer, tried again while it is in memory. One that cannot be stored is a lost one: the ledger does not hold on to it. */
@@ -164,5 +167,15 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
     companion object {
         const val PROVIDER = "deepgram"
         private const val TRIES = 3
+
+        /**
+         * The two default rows of #c-06-http: how a run is refused by a status that has no row of its own, or null for one that
+         * has. [TranscribeJob] asks this too, so what it sends again and what the cap counts are the same statuses.
+         */
+        fun unnamed(status: Int): JobErrorKind? = when (status) {
+            in 200..299, 400, 401, 402, 403, 408, 413, 415, 422, 429, 504 -> null
+            in 500..599 -> JobErrorKind.HTTP_5XX
+            else -> JobErrorKind.HTTP_4XX
+        }
     }
 }
