@@ -5,10 +5,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -33,8 +37,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.db.FolderWithCount
@@ -568,7 +574,77 @@ class RenderBackstopTest {
         }
     }
 
+    /**
+     * The narrowest pane at the largest text size, in letters as wide as the widest system font we may meet: every text is
+     * drawn with the letter spacing that makes "Recording" [WIDE_EM] wide in the Heading, whatever this system's font is. On
+     * a Mac that is 17 to 28 % wider than its own font, so a word that only fits here is found here and not on the Linux runner.
+     */
+    @Test
+    fun wideFontAt280() {
+        val texts = listOf(TranscriptListUiTest.ENGLISH, TranscriptListUiTest.HINDI, TranscriptListUiTest.MIXED)
+        val lines = texts.mapIndexed { i, text -> TranscriptLine(i + 1L, 107_000_000L + i * 1_000L, 107_000_900L + i * 1_000L, "s1", text, edited = true) }
+        val ui = TranscriptUi.Loaded("r", lines, listOf(SpeakerLabel("s1", SHORT_NAME)))
+        val model = row("r", WIDE_WORD).copy(verifiedAtMs = noon, remoteGone = true, transcriptState = TranscriptState.TRANSCRIBING, transcriptPct = 99)
+        var spacing by mutableStateOf(0f)
+        renderAt(
+            "wideFontAt280",
+            {
+                WideLetters(spacing) {
+                    RecordingDetail(
+                        model, fixed(PlayerState(PlayerStatus.PAUSED, 0, 108_000_000L, 1.0f, null)), DetailActions(),
+                        transcript = ui, currentLine = 1, transcriptActions = TranscriptActions(onGoTo = { _, _ -> }),
+                    )
+                }
+            },
+            widths = listOf(280), fontScale = 2f, height = 12_000,
+        ) { width ->
+            val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
+            val em = title.layout().layoutInput.style.fontSize.value * 2 // px at this text size
+            fun word() = title.layout().multiParagraph.intrinsics.minIntrinsicWidth
+            // Measured where it is drawn: the Mac's font comes in two spacings, 4.6 and 5.0 em for this word.
+            spacing = ((WIDE_EM - word() / em) / WIDE_WORD.length).coerceAtLeast(0f)
+            waitForIdle()
+            assertTrue(word() >= WIDE_EM * em - 1f, "the wide letters are under test: '$WIDE_WORD' is ${word()} px")
+            textsWhole("$width wide", width)
+            assertEquals(onNode(hasText(texts[0]), useUnmergedTree = true).bounds().left, title.bounds().left, 0.5f, "the title starts where the lines' text does")
+        }
+    }
+
+    /** Only a word that is saved by it takes the title's side: other titles, and a word no pane could hold, keep 16 dp at both sides. */
+    @Test
+    fun titleKeepsItsSides() {
+        for ((name, title) in mapOf("long" to LONG_TITLE, "hopeless" to "Donaudampfschifffahrtsgesellschaft")) {
+            renderAt(
+                "titleKeepsItsSides-$name",
+                { RecordingDetail(row("t", title), fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions()) },
+                widths = listOf(280, 312), fontScale = 2f,
+            ) { width ->
+                val node = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
+                assertEquals(16f, node.bounds().left, 0.5f, "$width $name: the start")
+                assertEquals(width - 32, node.layout().layoutInput.constraints.maxWidth, "$width $name: the room between the sides")
+                assertTrue(node.layout().lineCount > 1, "$width $name: a wrapping title is under test")
+            }
+        }
+    }
+
+    /** Every style the detail uses, with [spacing] em after each letter. */
+    @Composable
+    private fun WideLetters(spacing: Float, content: @Composable () -> Unit) {
+        fun TextStyle.wide() = copy(letterSpacing = spacing.em)
+        val typography = with(AppTypography) {
+            copy(
+                headlineSmall = headlineSmall.wide(), titleSmall = titleSmall.wide(), labelLarge = labelLarge.wide(),
+                bodyLarge = bodyLarge.wide(), bodyMedium = bodyMedium.wide(), bodySmall = bodySmall.wide(),
+            )
+        }
+        MaterialTheme(MaterialTheme.colorScheme, typography = typography, content = content)
+    }
+
     private companion object {
+        const val WIDE_WORD = "Recording"
+
+        /** A little more than the widest font measured: Verdana at weight 600 is 5.7 em, and breaks this word as the Linux runner did. */
+        const val WIDE_EM = 5.85f
         const val SHORT_NAME = "Al"
         const val LONG_NAME = "Sample Speaker With Forty Letters In All"
         const val LONG_TITLE = "Weekly planning call with the site team and the client"
