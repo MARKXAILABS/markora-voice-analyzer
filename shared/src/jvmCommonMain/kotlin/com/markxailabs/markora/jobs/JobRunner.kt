@@ -17,11 +17,20 @@ enum class JobKind { DOWNLOAD_AUDIO, TRANSCRIBE }
 /** C-05. WAITING_REMOTE never fails; BLOCKED keeps the partial; FAILED is "Needs attention". */
 enum class JobState { QUEUED, RUNNING, WAITING_REMOTE, BLOCKED, FAILED, DONE }
 
-enum class JobErrorKind { NETWORK, HTTP_4XX, HTTP_5XX, URL_EXPIRED, DISK_FULL, VERIFY_FAILED, REMOTE_NOT_READY, AUTH, API_CHANGED }
+/**
+ * Stored by name; new ones go at the end. For a transcript (D-06): MAYBE_CHARGED = nothing more is sent without the user's
+ * yes; NO_CREDIT = the account is empty; REJECTED_AUDIO = the provider cannot read the file.
+ */
+enum class JobErrorKind {
+    NETWORK, HTTP_4XX, HTTP_5XX, URL_EXPIRED, DISK_FULL, VERIFY_FAILED, REMOTE_NOT_READY, AUTH, API_CHANGED,
+    MAYBE_CHARGED, NO_CREDIT, REJECTED_AUDIO,
+}
 
 sealed interface JobOutcome {
     data class Done(val resultRef: String?) : JobOutcome
-    data class Retry(val errorKind: JobErrorKind, val countsAsAttempt: Boolean = true) : JobOutcome
+    /** [local]: this device failed, not the network and not the provider. Stored as the word `local` in `job.errorDetail` (#c-07-lane). */
+    data class Retry(val errorKind: JobErrorKind, val countsAsAttempt: Boolean = true, val local: Boolean = false) : JobOutcome
+
     /** WAITING_REMOTE until [untilMs]; never fails (Plaud upload unfinished, or the account needs reconnecting). */
     data class WaitRemote(val untilMs: Long, val errorKind: JobErrorKind = JobErrorKind.REMOTE_NOT_READY) : JobOutcome
     data class Blocked(val errorKind: JobErrorKind) : JobOutcome
@@ -118,12 +127,12 @@ class JobRunner(
         AppLog.event("job", "kind" to job.kind, "state" to state.name, "error" to error?.name, "attempt" to attempt)
     }
 
-    /** The outcome plus an errorDetail (exception class simple name only, T-12) for an unexpected throw. */
+    /** The outcome plus an errorDetail: `local`, or for an unexpected throw the exception's class simple name only (T-12). */
     private suspend fun runHandler(job: JobEntity): Pair<JobOutcome, String?> {
         val handler = handlers[JobKind.entries.firstOrNull { it.name == job.kind }]
             ?: return JobOutcome.Failed(JobErrorKind.API_CHANGED) to "no-handler"
         return try {
-            handler.run(job) to null
+            handler.run(job).let { it to if (it is JobOutcome.Retry && it.local) "local" else null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

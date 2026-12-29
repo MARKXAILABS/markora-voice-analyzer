@@ -1,57 +1,168 @@
 package com.markxailabs.markora.transcribe
 
 import androidx.room3.withWriteTransaction
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.db.ProviderRequestState
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobErrorKind
+import com.markxailabs.markora.jobs.JobKind
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+/** What may happen to a part now (#c-05-ledger). */
+sealed interface SendDecision {
+    /** It is paid for, and its answer is stored. */
+    data class UseAnswer(val requestId: String) : SendDecision
+
+    /** A request may be on its way: a second one would be paid twice. */
+    data object Wait : SendDecision
+
+    /** Send it. [resubmitOfId] names the request whose answer never came, or null for a part that was never charged. */
+    data class Send(val resubmitOfId: String?) : SendDecision
+
+    /** Lost, sent again by itself, and lost again: only the user can allow one more. */
+    data class AskUser(val lostRequestId: String) : SendDecision
+
+    /** It was paid, and asking again would give the same. */
+    data class GiveUp(val errorKind: JobErrorKind) : SendDecision
+}
+
+/** The writes of one run, in their order; FAILED and LOST stand in for DONE. Named for the crash tests, as `CommitStep` is. */
+enum class RunWrite { PART, UPLOADING, SENT, DONE, FAILED, LOST, LINES }
+
+/** The end of a request could not be written. The ledger keeps it and writes it before it decides again. */
+class EndNotWritten(
+    /** An earlier pass could not write it either, so the job's attempt counts. */
+    val stillNot: Boolean,
+) : Exception()
 
 /**
- * Who may send, and what became of it (D-01, #c-05-ledger). One row per submission, committed before the first byte, and
- * every answer stored here before anyone reads it. It sees the rows of this device only.
+ * Who may send, and what became of it (D-01, D-06, #c-05-ledger). One row per submission, committed before the first byte,
+ * and every answer stored here before anyone reads it. It sees the rows of this device only.
  *
- * It knows no re-send yet: a part that is under way, paid or lost is never sent a second time. The rules for that, the
- * startup sweep and the repeated tries of a failed write come with 03-06.
+ * A lost answer, or a 504, is sent again by itself once; after that only the user's yes allows one more. That is read from
+ * the rows alone, so neither a restart nor a job's attempts nor a clock can start it afresh.
+ *
+ * `open` only so that tests can kill the app or fail the disk at any [write].
  */
-class Ledger(private val db: VaultDatabase, private val clock: Clock, private val deviceId: String) {
+open class Ledger(private val db: VaultDatabase, private val clock: Clock, private val deviceId: String) {
     private val dao = db.providerRequestDao()
 
-    suspend fun states(payloadKey: String): Set<ProviderRequestState> =
-        dao.states(deviceId, payloadKey).mapTo(HashSet(), ProviderRequestState::valueOf)
+    /** By request: the end that the disk refused so far. Without it the row would look alive, and its part would wait for ever. */
+    private val kept = ConcurrentHashMap<String, suspend () -> Any>()
+
+    /** Every write of a run goes through here, those of the job and of the assembler too. */
+    open suspend fun <T> write(step: RunWrite, sql: suspend () -> T): T = sql()
+
+    /** Throws [EndNotWritten] while a request that is over cannot be recorded, whichever part it belongs to. */
+    suspend fun decide(payloadKey: String): SendDecision {
+        for ((id, end) in kept) {
+            tried(end) ?: throw EndNotWritten(stillNot = true)
+            kept.remove(id)
+        }
+        return rule(payloadKey)
+    }
+
+    /** 03-RESEARCH.md, Pattern 4. The newest row is the one inserted last. */
+    private suspend fun rule(payloadKey: String): SendDecision {
+        val rows = dao.submissions(deviceId, payloadKey)
+        rows.firstOrNull { it.state == ProviderRequestState.DONE.name }?.let { return SendDecision.UseAnswer(it.id) }
+        if (rows.any { it.state == ProviderRequestState.UPLOADING.name || it.state == ProviderRequestState.SENT.name }) return SendDecision.Wait
+        val newest = rows.firstOrNull() ?: return SendDecision.Send(null)
+        val status = newest.httpStatus
+        return when {
+            newest.state == ProviderRequestState.LOST.name || status == 504 ->
+                // A row that names another is a re-send already: the one that goes out by itself has been used.
+                if (newest.resubmitOfId == null || newest.agreedAtMs != null) SendDecision.Send(newest.id) else SendDecision.AskUser(newest.id)
+            status in 200..299 -> SendDecision.GiveUp(JobErrorKind.API_CHANGED)
+            else -> SendDecision.Send(newest.resubmitOfId) // this one was free; what it stood in for may not have been
+        }
+    }
 
     /** The stored answer of a part, as [gzip] made it, or null while there is none. */
     suspend fun answer(payloadKey: String): ByteArray? = dao.answer(deviceId, payloadKey)
 
     /**
-     * Writes the row that allows one send. False, and no row, when this part may be charged already: that is looked up in
-     * the transaction of the insert, so two jobs with the same audio cannot both get a yes. [recordingId] is the recording
+     * Writes the row that allows one send. False, and no row, when the rule no longer says exactly this send: it is asked again
+     * in the transaction of the insert, so two jobs with the same audio cannot both get a yes. [recordingId] is the recording
      * whose job sends, for its cost.
      */
-    suspend fun open(id: String, recordingId: String, payloadKey: String, uploadMs: Long): Boolean = db.withWriteTransaction {
-        val free = states(payloadKey).all { it == ProviderRequestState.FAILED }
-        if (free) dao.open(id, recordingId, deviceId, PROVIDER, payloadKey, uploadMs, resubmitOfId = null, nowMs = clock.nowMs())
-        free
-    }
+    suspend fun open(id: String, recordingId: String, payloadKey: String, uploadMs: Long, resubmitOfId: String?): Boolean =
+        write(RunWrite.UPLOADING) {
+            db.withWriteTransaction {
+                val allowed = rule(payloadKey) == SendDecision.Send(resubmitOfId)
+                if (allowed) dao.open(id, recordingId, deviceId, PROVIDER, payloadKey, uploadMs, resubmitOfId, clock.nowMs())
+                allowed
+            }
+        }
 
     /** Returns only when SENT is committed. Any other end must throw: the last block of the upload waits for this. */
-    suspend fun markSent(id: String) = check(dao.markSent(id, clock.nowMs()) == 1) { "the request is not uploading" }
+    suspend fun markSent(id: String) = write(RunWrite.SENT) {
+        check(dao.markSent(id, clock.nowMs()) == 1) { "the request is not uploading" }
+    }
 
-    suspend fun markDone(id: String, responseGz: ByteArray, httpStatus: Int) =
+    /** The answer, tried again while it is in memory. One that cannot be stored is a lost one: the ledger does not hold on to it. */
+    suspend fun markDone(id: String, responseGz: ByteArray, httpStatus: Int) {
         // The provider's own request id stays inside the answer: reading it out first would be parsing before storing.
-        check(dao.markDone(id, responseGz, providerRequestId = null, httpStatus, clock.nowMs()) == 1) { "the request is over" }
+        val sql = suspend { write(RunWrite.DONE) { dao.markDone(id, responseGz, providerRequestId = null, httpStatus, clock.nowMs()) } }
+        end(id, sql, instead = { broken(id) })
+    }
 
+    /** A lost row stays lost: an error that comes late does not say what was charged. */
     suspend fun markFailed(id: String, httpStatus: Int?, error: JobErrorKind) {
-        dao.markFailed(id, httpStatus, error.name, clock.nowMs())
+        end(id, { failed(id, httpStatus, error) })
     }
 
     /** No answer came. True when the whole upload may have arrived (LOST), false when it broke before that (FAILED). */
-    suspend fun markBroken(id: String): Boolean = db.withWriteTransaction {
-        val lost = dao.markLost(id, clock.nowMs()) == 1
-        if (!lost) dao.markFailed(id, null, JobErrorKind.NETWORK.name, clock.nowMs())
-        lost
+    suspend fun markBroken(id: String): Boolean = end(id, { broken(id) })
+
+    private suspend fun failed(id: String, httpStatus: Int?, error: JobErrorKind) =
+        write(RunWrite.FAILED) { dao.markFailed(id, httpStatus, error.name, clock.nowMs()) }
+
+    private suspend fun broken(id: String): Boolean {
+        val lost = write(RunWrite.LOST) { dao.markLost(id, clock.nowMs()) } == 1
+        if (!lost) failed(id, null, JobErrorKind.NETWORK)
+        return lost
+    }
+
+    /** Runs [sql] or, when it fails for good, keeps [instead] for the next [decide] and throws [EndNotWritten]. */
+    private suspend fun <T : Any> end(id: String, sql: suspend () -> T, instead: suspend () -> Any = sql): T =
+        tried(sql) ?: run {
+            kept[id] = instead
+            throw EndNotWritten(stillNot = false)
+        }
+
+    /** Null when all [TRIES] failed. The request is over whatever the app does now, so a cancelled job still writes its end. */
+    private suspend fun <T : Any> tried(sql: suspend () -> T): T? = withContext(NonCancellable) {
+        repeat(TRIES) {
+            try {
+                return@withContext sql()
+            } catch (e: Exception) {
+                AppLog.event("stt.ledger", "error" to e::class.simpleName)
+            }
+        }
+        null
+    }
+
+    /** The user's yes to one more send. It is stored on the row that was lost, once. */
+    suspend fun agree(requestId: String, nowMs: Long): Int = dao.agree(requestId, nowMs)
+
+    /**
+     * What the last process left behind (D-01): no upload of it is still running and nobody waits for its answers. Only
+     * before the first pass of a process: later it would call a live request lost.
+     */
+    suspend fun sweepAtStartup() = db.withWriteTransaction {
+        val now = clock.nowMs()
+        val broken = dao.failUploading(deviceId, now)
+        val lost = dao.loseSent(deviceId, now)
+        val jobs = db.jobDao().requeueRunning(JobKind.TRANSCRIBE.name, now)
+        AppLog.event("stt.sweep", "broken" to broken, "lost" to lost, "jobs" to jobs)
     }
 
     companion object {
         const val PROVIDER = "deepgram"
+        private const val TRIES = 3
     }
 }

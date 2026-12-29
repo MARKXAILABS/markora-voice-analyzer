@@ -45,6 +45,21 @@ interface JobDao {
     )
     suspend fun requeueIfNotSafe(kind: String, recordingId: String, nowMs: Long): Int
 
+    /** The user's own retry of a run that stopped: due now, its attempts at 0. It allows no send by itself; the ledger does (D-06). */
+    @Query(
+        """UPDATE job SET state = 'QUEUED', attempt = 0, nextRunAtMs = :nowMs, errorKind = NULL,
+           errorDetail = NULL, updatedAtMs = :nowMs
+           WHERE kind = 'TRANSCRIBE' AND dedupeKey = :transcriptId AND state IN ('FAILED', 'BLOCKED')""",
+    )
+    suspend fun retryTranscript(transcriptId: String, nowMs: Long): Int
+
+    /** Startup only: a RUNNING job of [kind] has lost its process, so it is due now and does not wait for the dead lease. */
+    @Query(
+        """UPDATE job SET state = 'QUEUED', phase = NULL, leaseOwner = NULL, leaseUntilMs = NULL,
+           nextRunAtMs = :nowMs, updatedAtMs = :nowMs WHERE kind = :kind AND state = 'RUNNING'""",
+    )
+    suspend fun requeueRunning(kind: String, nowMs: Long): Int
+
     /**
      * Recordings whose download failed verification after [sinceMs]. Such a failure is usually permanent and costs
      * a whole download, so a sync leaves these alone for a while; the user's own retry calls [enqueue] at once.
