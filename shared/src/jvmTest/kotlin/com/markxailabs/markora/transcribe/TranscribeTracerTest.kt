@@ -3,6 +3,7 @@ package com.markxailabs.markora.transcribe
 import androidx.room3.useReaderConnection
 import com.markxailabs.markora.audio.OggOpusReader
 import com.markxailabs.markora.audio.OggOpusWriter
+import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Hlc
 import com.markxailabs.markora.db.JobEntity
 import com.markxailabs.markora.db.ProviderRequestEntity
@@ -37,6 +38,7 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPInputStream
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.createTempFile
@@ -301,6 +303,29 @@ class TranscribeTracerTest {
         assertEquals("DONE", job(id).state)
         assertEquals(3, runs.lines(id).size)
         assertEquals(1 to 0, count("provider_request") to server.requests.size)
+    }
+
+    /** T-03-28-3: a parser quotes what it could not read, so a careless log line would hold a transcript. */
+    @Test
+    fun logsNoTextKeyOrId() {
+        val logged = CopyOnWriteArrayList<String>()
+        val savedSink = AppLog.sink
+        AppLog.sink = { logged += it }
+        try {
+            for (body in listOf(SPEECH, "Hello, not JSON".encodeToByteArray())) world {
+                server.answer(Reply(body = body))
+                val run = ask(plaudShape)
+                pass()
+                val row = ledgerRows().single()
+                for (secret in listOf("Hello", "यह", SENTINEL_KEY, run, row.id, row.recordingId, row.payloadKey, "api.deepgram.com")) {
+                    assertEquals(emptyList(), logged.filter { secret in it })
+                }
+            }
+        } finally {
+            AppLog.sink = savedSink
+        }
+        assertEquals(2, logged.count { it.startsWith("stt.lines ") }, "control: both ends were logged: $logged")
+        assertEquals(2, logged.count { it.startsWith("stt.part ") })
     }
 
     /** The stored bytes are a real gzip file, and one that is damaged, cut or larger than allowed is an [IOException]. */
