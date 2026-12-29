@@ -1,0 +1,198 @@
+package com.markxailabs.markora.desktop.transcribe
+
+import com.markxailabs.markora.secrets.Secret
+import java.io.IOException
+import java.math.BigDecimal
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Path
+import java.time.Duration
+import java.time.LocalDate
+
+/** One request in Deepgram's log. Not a data class: its id and tags must not print. [usd] is null when the log names no amount. */
+internal class LogEntry(val id: String, val tags: Set<String>, val code: Int?, val usd: BigDecimal?)
+
+/** Deepgram answered with [status] instead of its log. */
+internal class LogRefused(val status: Int) : IOException("status $status")
+
+/** The entries of one page of `GET /v1/projects/{id}/requests`. Anything that is not such a page is an [IOException]. */
+internal fun logEntries(page: String): List<LogEntry> = list(Json(page).document(), "requests").map(::entry)
+
+private fun list(json: Any?, field: String): List<*> = (json as? Map<*, *>)?.get(field) as? List<*> ?: throw IOException("no $field")
+
+/** Deepgram's documentation shows the tags as a list on one page and as one string on another. The tag is in the path as well. */
+private fun entry(json: Any?): LogEntry {
+    val e = json as? Map<*, *> ?: throw IOException("no entry")
+    val response = e["response"] as? Map<*, *>
+    val details = response?.get("details") as? Map<*, *>
+    val tags = when (val t = details?.get("tags")) {
+        is List<*> -> t.filterIsInstance<String>()
+        is String -> t.split(',', ' ')
+        else -> emptyList()
+    }
+    return LogEntry(
+        id = e["request_id"] as? String ?: "",
+        tags = tags.toSet() + Regex("[?&]tag=([^&]+)").findAll(e["path"] as? String ?: "").map { it.groupValues[1] },
+        code = ((response?.get("code") ?: e["code"]) as? BigDecimal)?.toInt(),
+        usd = details?.get("usd") as? BigDecimal,
+    )
+}
+
+/**
+ * Reads the cost of requests from Deepgram's management API, with the key that is there and no stronger one (T-03-08-3). It only
+ * ever asks with GET. Ids stay in here (T-03-08-1).
+ */
+internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com")) {
+    private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(60)).build() // follows no redirect
+
+    /** Every entry of the key's projects since [from]. */
+    fun since(from: LocalDate, key: Secret): List<LogEntry> = list(Json(get("/v1/projects", key)).document(), "projects").flatMap { project ->
+        val id = (project as? Map<*, *>)?.get("project_id") as? String
+        if (id == null || !ID.matches(id)) throw IOException("no project")
+        val found = LinkedHashMap<String, LogEntry>()
+        for (page in 0 until MAX_PAGES) {
+            val before = found.size
+            logEntries(get("/v1/projects/$id/requests?start=$from&limit=1000&page=$page", key)).forEach { found.putIfAbsent(it.id, it) }
+            if (found.size == before) break
+        }
+        found.values.map { if (it.usd == null) withAmount(id, it, key) else it }
+    }
+
+    /** The list may leave the amount out; the request's own page has it (docs/using-logs-usage). */
+    private fun withAmount(project: String, listed: LogEntry, key: Secret): LogEntry {
+        if (!ID.matches(listed.id)) return listed
+        val json = try {
+            Json(get("/v1/projects/$project/requests/${listed.id}", key)).document() as? Map<*, *>
+        } catch (_: LogRefused) {
+            return listed
+        }
+        val own = entry(json?.get("request") ?: json)
+        return LogEntry(listed.id, listed.tags + own.tags, own.code ?: listed.code, own.usd)
+    }
+
+    private fun get(path: String, key: Secret): String {
+        val request = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(60)).header("Authorization", "Token ${key.reveal()}").build()
+        val answer = http.send(request, HttpResponse.BodyHandlers.ofString())
+        if (answer.statusCode() != 200) throw LogRefused(answer.statusCode())
+        return answer.body()
+    }
+
+    private companion object {
+        val ID = Regex("[A-Za-z0-9-]+")
+        const val MAX_PAGES = 50
+    }
+}
+
+/** Statuses with which Deepgram turns a request away unread. Their 0 says nothing about what a broken upload costs. */
+private val TURNED_AWAY = setOf(401, 402, 403, 429)
+
+/**
+ * Mode `usage`: one line for each case of the run and the two words that follow from them ([billed]). A key that may not read the log
+ * gives `unknown`; any other failure gives no result. The log can lag, so a missing entry is `absent`.
+ */
+internal fun usage(run: String, key: Secret, folder: Path, lookup: UsageLookup, ledger: SpendLedger): Int {
+    val cases = madeCases(folder)
+    if (cases.isEmpty()) {
+        say("cases", "none")
+        return 1
+    }
+    val log = try {
+        lookup.since(cases.minOf { it.day }.minusDays(1), key)
+    } catch (e: IOException) {
+        val status = (e as? LogRefused)?.status
+        if (status != 403) {
+            say("usage_log", "failed")
+            if (status != null) say("usage_status", status) else say("error", e::class.simpleName)
+            return 1
+        }
+        null
+    }
+    say("usage_log", if (log == null) "unreadable" else "read")
+    log?.let { say("log_entries", it.size) }
+    val amounts = cases.map { case ->
+        val entry = log?.firstOrNull { case.tag in it.tags }
+        val usd = entry?.usd?.takeUnless { it.signum() == 0 && entry.code in TURNED_AWAY }
+        val status = if (log == null) "unreadable" else if (entry == null) "absent" else entry.code ?: "pending"
+        say("${run}_${case.kind.word}_${case.number}", "status=$status usd=${usd?.toPlainString() ?: "absent"}")
+        case.kind to usd
+    }
+    say("cut_upload_billed", billed(amounts.filter { it.first == Break.CUT }.map { it.second }))
+    say("dropped_after_body_billed", billed(amounts.filter { it.first == Break.DROPPED }.map { it.second }))
+    saySpend(run, cases.sumOf { it.microUsd }, ledger)
+    return 0
+}
+
+/**
+ * One JSON document as Map, List, String, BigDecimal, Boolean and null.
+ *
+ * ponytail: the JSON library is not on this module's compile classpath, and a new line in its build file is a change of
+ * dependencies. Use `kotlinx.serialization.json` here when it comes.
+ */
+private class Json(private val text: String) {
+    private var at = 0
+
+    fun document(): Any? = value().also { if (next() != null) bad() }
+
+    /** The next character that is no space, not taken. */
+    private fun next(): Char? {
+        while (at < text.length && text[at].isWhitespace()) at++
+        return text.getOrNull(at)
+    }
+
+    private fun take(c: Char) = if (next() == c) at++ else bad()
+
+    private fun value(): Any? = when (next()) {
+        '{' -> items('}') { string().also { take(':') } to value() }.toMap()
+        '[' -> items(']') { value() }
+        '"' -> string()
+        else -> {
+            val word = WORD.matchAt(text, at)?.value ?: bad()
+            at += word.length
+            when (word) {
+                "true" -> true
+                "false" -> false
+                "null" -> null
+                else -> BigDecimal(word)
+            }
+        }
+    }
+
+    private fun <T> items(end: Char, item: () -> T): List<T> {
+        at++
+        val out = ArrayList<T>()
+        if (next() == end) return out.also { at++ }
+        while (true) {
+            out += item()
+            if (next() == end) return out.also { at++ }
+            take(',')
+        }
+    }
+
+    private fun string(): String {
+        next()
+        val raw = STRING.matchAt(text, at)?.value ?: bad()
+        at += raw.length
+        return ESCAPE.replace(raw.substring(1, raw.length - 1)) {
+            val c = it.value[1]
+            when (c) {
+                'u' -> it.value.substring(2).toInt(16).toChar()
+                'n' -> '\n'
+                'r' -> '\r'
+                't' -> '\t'
+                'b' -> '\b'
+                'f' -> '\u000c'
+                else -> c
+            }.toString()
+        }
+    }
+
+    private fun bad(): Nothing = throw IOException("not JSON") // never a piece of the text
+
+    private companion object {
+        val WORD = Regex("""true|false|null|-?\d+(\.\d+)?([eE][+-]?\d{1,3})?""")
+        val STRING = Regex(""""[^"\\]*+(?:\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])[^"\\]*+)*+"""")
+        val ESCAPE = Regex("""\\(?:u[0-9a-fA-F]{4}|.)""")
+    }
+}
