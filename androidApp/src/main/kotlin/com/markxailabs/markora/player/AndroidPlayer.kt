@@ -49,6 +49,7 @@ class AndroidPlayer(context: Context) : Player {
     // Main thread only.
     private var controller: MediaController? = null
     private var durationHintMs: Long? = null
+    private val remembered = RememberedCommands(sendSpeed = { speed -> control { it.setPlaybackSpeed(speed) } })
 
     /** What the current load shows until its item is with the controller; a load that failed stays until the next one. */
     private var load: PlayerState? = null
@@ -70,6 +71,7 @@ class AndroidPlayer(context: Context) : Player {
         future.addListener({
             controller = runCatching { future.get() }.getOrNull()
             controller?.addListener(listener)
+            remembered.onConnected()
             // Joining mid-playback (after a fold): pick up what the service is already doing. After the
             // assignment: refresh() reads `controller`, and a steady PLAYING session sends no event to wake it.
             refresh()
@@ -116,7 +118,7 @@ class AndroidPlayer(context: Context) : Player {
 
     override fun setSpeed(speed: Float) {
         val s = clampSpeed(speed) // throws on the caller's thread, as the contract says
-        control { it.setPlaybackSpeed(s) }
+        onMain { remembered.setSpeed(s) }
     }
 
     /** Releases this controller only. The service keeps playing if it was (D-20); it stops itself when idle. */
@@ -172,6 +174,24 @@ class AndroidPlayer(context: Context) : Player {
         _state.value = shown
         main.removeCallbacks(tick)
         if (shown.status == PlayerStatus.PLAYING) main.postDelayed(tick, TICK_MS)
+    }
+}
+
+/**
+ * The choices that hold for every recording, kept because a command sent before the controller connects goes nowhere: a
+ * saved speed was lost on a slow start. [onConnected] sends them again. With no choice made it sends nothing, so a
+ * controller that joins after a fold leaves the session as it plays.
+ */
+internal class RememberedCommands(private val sendSpeed: (Float) -> Unit) {
+    private var speed: Float? = null
+
+    fun setSpeed(speed: Float) {
+        this.speed = speed
+        sendSpeed(speed)
+    }
+
+    fun onConnected() {
+        speed?.let(sendSpeed)
     }
 }
 
