@@ -81,6 +81,11 @@ import com.markxailabs.markora.ui.settings.SettingsUiState
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.ui.shell.FOLDER_COLUMN_WIDTH_DP
 import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.ui.player.formatTime
+import com.markxailabs.markora.ui.transcript.SpeakerLabel
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptLine
+import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.io.File
@@ -120,15 +125,16 @@ class RenderBackstopTest {
         widths: List<Int> = WIDTHS,
         fontScale: Float = 1f,
         dark: Boolean = false,
+        height: Int = HEIGHT,
         check: ComposeUiTest.(width: Int) -> Unit,
     ) {
         for (width in widths) {
             // The window is the frame (density 1: dp == px), so sheets and popups get the real width too.
-            runSkikoComposeUiTest(Size(width.toFloat(), HEIGHT.toFloat()), Density(1f, fontScale)) {
+            runSkikoComposeUiTest(Size(width.toFloat(), height.toFloat()), Density(1f, fontScale)) {
                 setContent {
                     AppTheme(darkTheme = dark) {
                         CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                            Box(Modifier.requiredSize(width.dp, HEIGHT.dp).testTag(FRAME)) { content(width) }
+                            Box(Modifier.requiredSize(width.dp, height.dp).testTag(FRAME)) { content(width) }
                         }
                     }
                 }
@@ -507,7 +513,52 @@ class RenderBackstopTest {
         }
     }
 
+    // ---- the transcript's lines -----------------------------------------------------------------------------
+
+    /**
+     * M-05: 60-word lines in each script, said by a voice with a short and one with a long name, at every width the two
+     * devices have and every text size up to 2.0. All of it is whole; only the long name may end in "…", so the time, the
+     * mark and the text never pay for it, and it is never pressed to nothing.
+     */
+    @Test
+    fun renders280To720() {
+        val texts = listOf(TranscriptListUiTest.ENGLISH, TranscriptListUiTest.HINDI, TranscriptListUiTest.MIXED)
+        val starts = listOf(4_000L, 65_000L, 3_725_000L, 36_000_000L, 72_000_000L, 107_999_000L)
+        val lines = starts.mapIndexed { i, ms -> TranscriptLine(i + 1L, ms, ms + 900, if (i % 2 == 0) "s1" else "s2", texts[i % 3], edited = i >= 2) }
+        val ui = TranscriptUi.Loaded("r", lines, listOf(SpeakerLabel("s1", SHORT_NAME), SpeakerLabel("s2", LONG_NAME)))
+        for (scale in listOf(1f, 1.3f, 2f)) for (dark in listOf(false, true)) {
+            val what = "x$scale-${if (dark) "dark" else "light"}"
+            renderAt(
+                "renders280To720-$what",
+                {
+                    RecordingDetail(
+                        row("r"), PlayerState(PlayerStatus.PAUSED, 0, 108_000_000L, 1.0f, null), DetailActions(),
+                        transcript = ui, currentLine = 2, transcriptActions = TranscriptActions(onGoTo = { _, _ -> }),
+                    )
+                },
+                widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, height = 12_000,
+            ) { width ->
+                textsWhole("$width $what", width, except = setOf(LONG_NAME))
+                fun shown(text: String) = onAllNodes(hasText(text), useUnmergedTree = true)
+                for (text in texts) assertEquals(2, shown(text).fetchSemanticsNodes().size, "$width $what: every line is on the frame")
+                assertEquals(4, shown("Edited").fetchSemanticsNodes().size, "$width $what: the marks")
+                lines.forEachIndexed { i, line ->
+                    val name = shown(if (i % 2 == 0) SHORT_NAME else LONG_NAME)[i / 2]
+                    val time = shown(formatTime(line.startMs))[0].bounds()
+                    val place = "$width $what line $i"
+                    assertTrue(name.bounds().right + 7.5f <= time.left, "$place: the name and the time stand apart")
+                    val full = name.layout().multiParagraph.intrinsics.maxIntrinsicWidth
+                    assertTrue(name.bounds().width >= minOf(full, 48f) - 0.5f, "$place: ${name.bounds().width} px are left of a name of $full px")
+                    if (name.layout().isLineEllipsized(0)) assertEquals(LONG_NAME, name.layout().layoutInput.text.text, "$place: a short name is whole")
+                }
+                if (width <= 360) assertTrue(shown(LONG_NAME)[2].layout().isLineEllipsized(0), "$width $what: the name is what gives way")
+            }
+        }
+    }
+
     private companion object {
+        const val SHORT_NAME = "Al"
+        const val LONG_NAME = "Sample Speaker With Forty Letters In All"
         const val LONG_TITLE = "Weekly planning call with the site team and the client"
         val WIDTHS = listOf(360, 400, 752, 840, 1200) // 360 and 752: the Fold's cover and inner screens as measured
         const val HEIGHT = 900
