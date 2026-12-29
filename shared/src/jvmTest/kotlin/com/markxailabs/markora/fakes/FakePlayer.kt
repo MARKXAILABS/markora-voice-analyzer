@@ -22,5 +22,6 @@ class FakePlayer(initial: PlayerState = PlayerState(PlayerStatus.IDLE, 0, null, 
     override fun seekTo(ms: Long) { calls += "seekTo($ms)" }
     override fun skipBy(deltaMs: Long) { calls += "skipBy($deltaMs)" }
     override fun setSpeed(speed: Float) { calls += "setSpeed($speed)" }
+    override fun setSkipSilence(on: Boolean) { calls += "setSkipSilence($on)" }
     override fun close() { calls += "close" }
 }
