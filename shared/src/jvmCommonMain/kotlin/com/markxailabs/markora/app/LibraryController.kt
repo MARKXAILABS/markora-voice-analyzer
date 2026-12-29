@@ -88,8 +88,8 @@ class LibraryController(
     private val wake: suspend (WakeReason) -> Unit,
     syncFailure: StateFlow<SyncFailure?> = MutableStateFlow(null),
     private val prefs: LocalPrefs,
-    /** HLC stamps for user edits (C-03): AppGraph's `Hlc.next` over `LocalPrefs.deviceId`. */
-    private val hlc: () -> String,
+    /** HLC stamps for user edits (C-03): [AppGraph.nextHlc], whose first stamp waits for the greatest stored one (#c-07-lane). */
+    private val hlc: suspend () -> String,
     val engine: LibraryEngine = LibraryEngine(clock),
     /** The Mac host: a locked keychain raises KEYCHAIN_LOCKED only there (D-26). */
     private val isMac: Boolean = false,

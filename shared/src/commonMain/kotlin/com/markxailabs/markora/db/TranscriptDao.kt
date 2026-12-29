@@ -27,6 +27,16 @@ interface TranscriptDao {
     @Query("UPDATE transcript SET completedAtMs = :nowMs, activeHlc = :activeHlc WHERE id = :id AND completedAtMs IS NULL")
     suspend fun complete(id: String, nowMs: Long, activeHlc: String): Int
 
+    /** The greatest stamp in any of the eight HLC columns, those of the library (v1) and of the transcripts; null when there is none. */
+    @Query(
+        """SELECT MAX(hlc) FROM (
+             SELECT MAX(userTitleHlc) AS hlc FROM recording UNION ALL SELECT MAX(folderHlc) FROM recording
+             UNION ALL SELECT MAX(nameHlc) FROM folder UNION ALL SELECT MAX(deletedHlc) FROM folder
+             UNION ALL SELECT MAX(activeHlc) FROM transcript UNION ALL SELECT MAX(nameHlc) FROM speaker
+             UNION ALL SELECT MAX(hlc) FROM transcript_edit UNION ALL SELECT MAX(revokedHlc) FROM transcript_edit)""",
+    )
+    suspend fun greatestHlc(): String?
+
     @Query("SELECT * FROM transcript WHERE id = :id")
     suspend fun get(id: String): TranscriptEntity?
 
