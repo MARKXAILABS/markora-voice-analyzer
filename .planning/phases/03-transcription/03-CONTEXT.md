@@ -61,7 +61,7 @@ Criterion 2 is verified against its reworded text in ROADMAP.md. "Sent" there me
 - **D-02 — What marks audio as already paid for.** — **Reversibility:** costly — changing the key makes paid audio look unpaid.
   - `payloadKey` = SHA-256 of `v1|<audioSha256>|<spans JSON>|deepgram|<params>`. It names the audio and the settings, not the uploaded bytes, so repackaging never causes a second payment. `params` is the canonical query string (sorted). `tag` and `extra` stay out. A pinned test vector freezes the encoding.
   - **Paid = a `provider_request` row in `DONE` with its answer.** Before each send, look up `DONE` by `payloadKey` and use it. Duplicates (`duplicateOfId`) share the audio hash, so they share the payment.
-  - **The database refuses a double submission:** a `no_double_submit` trigger (SQL in D-data.md, D-02) aborts an insert when this device already has an `UPLOADING`, `SENT` or `DONE` row for the key, or a `LOST` one that the new row does not name in `resubmitOfId`.
+  - **The database refuses a double submission:** a `no_double_submit` trigger (SQL in D-data.md, D-02) aborts an insert when this device already has an `UPLOADING`, `SENT` or `DONE` row for the key, or a `LOST` one that the new row does not name in `resubmitOfId`. **Amended 2026-12-29 from research (03-RESEARCH.md Pattern 4, every insert case executed):** that trigger alone accepts a second automatic re-send and lets a re-send whose upload broke reset the bound. Use the pair in 03-RESEARCH.md "The amended guard": `no_double_submit` with `AND q.state <> 'FAILED'`, plus `no_auto_resend_twice`. The user's tap is stored in the new nullable column `provider_request.agreedAtMs` on the lost row, so it survives a kill and never carries over to the next loss. An ordinary retry after a `FAILED` row copies that row's `resubmitOfId`. A 504 re-plan updates the chunk's `spans` and `payloadKey` and inserts the new `UPLOADING` row, naming the 504 row, in one transaction. At startup one sweep in `AppGraph`, before the lane starts, turns this device's `UPLOADING` rows into `FAILED` and `SENT` rows into `LOST`.
   - Asking again with the same audio and settings returns the existing transcript, free, and the dialog says so.
   - *Divergence:* the spine keyed a chunk by its index and a planner version; provider and data key by the spans. **Spans win:** two devices, or a re-planned part, can cut differently, and an index key would then name two different pieces of audio.
 - **D-03 — What is uploaded, and on which network.** ⏳ *The length limit awaits the operator (P-4).*
@@ -100,6 +100,7 @@ Criterion 2 is verified against its reworded text in ROADMAP.md. "Sent" there me
   - **Attempts restart at 0 whenever a chunk becomes `DONE`.** Retry keeps finished parts: "28 of 33 parts are done and kept."
   - **The automatic re-send is bounded per part, and the bound is stored (amended 2026-12-29).** `MAX_AUTO_RESEND = 1`. A lost or timed-out submission may be followed by an automatic one only when its own `resubmitOfId` is null, that is, when it was not itself a re-send. The check reads `provider_request` rows on every start. It never uses memory or `job.attempt`, so a restart, a retry of another part, or "attempts restart at 0" cannot reset it, and a runaway loop is impossible. A tap on "Try again anyway" allows one more send and no further automatic one. Without a tap, the most one part can add is one extra charge, about US$0.31. The number is 1 because ROADMAP criterion 2 says "charged once more" and the spine architect's reviewed design was one automatic re-send; raising it means rewording the criterion.
   - A 504 re-plans that part with a shorter core before it is sent again (D-07 allows it, since the part has no paid answer). The first time is automatic; after that it follows the user's retry.
+  - **Complete uploads that end in 500, 502 or 503 are bounded too (2026-12-29, research Pitfall 2).** At most 3 for one part, counted from `provider_request` rows; then the job is `Failed` with "Retry transcription". `job.attempt` alone would allow 11, and whether a 5xx is billed is not documented.
   - One shared cause gives one banner, never a list of failed rows. Provider error bodies are never shown or logged (02-CONTEXT D-28). No copy may say "you were not charged": Deepgram's docs do not say.
 
 **Traps in today's code for this group.** All [read]:
@@ -153,7 +154,7 @@ Criterion 2 is verified against its reworded text in ROADMAP.md. "Sent" there me
   |---|---|---|
   | `transcript` | one run | `id` v7, `recordingId`, `audioSha256`, `deviceId`, `provider`, `model`, `language`, `params`, `createdAtMs`, `completedAtMs?`, `activeHlc?`. Current = the completed row with the greatest `activeHlc` |
   | `transcript_chunk` | the saved cutting plan | PK (`transcriptId`, `idx`); `spans` JSON (D-07), `uploadMs`, `payloadKey` (indexed), `stitch?` JSON: the seam and label → speaker with the evidence in ms |
-  | `provider_request` | the money ledger, one row per submission, never reused | `id` v7 (also sent as `tag`), `deviceId`, `provider`, `payloadKey` (indexed), `state` (D-01), `resubmitOfId?`, `uploadMs`, `costMicroUsd?`, `providerRequestId?`, `httpStatus?`, `errorKind?`, `startedAtMs`, `sentAtMs?`, `endedAtMs?`, `responseGz?` |
+  | `provider_request` | the money ledger, one row per submission, never reused | `id` v7 (also sent as `tag`), `deviceId`, `provider`, `payloadKey` (indexed), `state` (D-01), `resubmitOfId?`, `agreedAtMs?` (the user's tap on a lost row: set once on that row, never on a new one), `uploadMs`, `costMicroUsd?`, `providerRequestId?`, `httpStatus?`, `errorKind?`, `startedAtMs`, `sentAtMs?`, `endedAtMs?`, `responseGz?` |
   | `speaker` | a person in a **recording** | `id` v7, `recordingId`, `ordinal` (**not** unique), `name?`, `nameHlc?` |
   | `transcript_segment` | one line | `id` INTEGER PK (local; Phase 6 needs a stable rowid), `transcriptId`, `idx` (unique together), `startMs`, `endMs`, `speakerId?`, `text`, `words`, `machineText?`, `machineWords?` |
   | `transcript_edit` | a user correction, tied to audio time | `id` v7, `recordingId`, `startMs`, `endMs`, `beforeText`, `afterText`, `batchId`, `hlc`, `revokedHlc?` |
@@ -203,7 +204,7 @@ Criterion 2 is verified against its reworded text in ROADMAP.md. "Sent" there me
 - **D-18 — Skip silence: real quiet in the audio, through one new Player member.** Speed already ships.
   - `Player` gains `fun setSkipSilence(on: Boolean) {}`. Nothing else in the interface changes. Off at first, kept per device next to the speed. Each host has a test that its override works.
   - Quiet of 1,000 ms or more is shortened to 300 ms; the level starts at 512 of 32767 and is settled by T-14. One set of constants for both hosts.
-  - **Android:** the UI holds a `MediaController`, so the service builds its audio sink with a silence processor using our constants and accepts one custom session command from our own package. **Mac:** a silence finder sits before Sonic, and the position is computed from the last skip already played; today it is `anchor + played × speed` (DesktopPlayer.kt:222-225 [read]).
+  - **Android:** the UI holds a `MediaController`, so the service builds its audio sink with a silence processor using our constants (not Media3's stock `SilenceSkippingAudioProcessor`: it keeps half its minimum at each side of a pause and cannot turn 1,000 ms into 300 ms; research Pattern 7: one pure `SilenceRule` in `CM/player/`, wrapped in a `BaseAudioProcessor` on Android and called before Sonic on the Mac) and accepts one custom session command from our own package. **Mac:** a silence finder sits before Sonic, and the position is computed from the last skip already played; today it is `anchor + played × speed` (DesktopPlayer.kt:222-225 [read]).
   - *Divergence:* the spine left the interface alone and jumped word gaps of 3 s or more; screens added the member. **The member wins on precedent:** C-10 says "Phase 3 may ADD members with defaults", and 02-CONTEXT D-22 says UI-01 adds skip-silence there [read]. Word gaps would also hide speech Deepgram missed, and would do nothing for recordings with no transcript, which on the Fold is most of them (D-04).
 - **D-19 — A second badge beside Safe.** `TranscriptState`, derived like `deriveVaultState`, never stored:
 
@@ -304,7 +305,7 @@ All six tables must be right in the PR that carries `2.json`: merge the phase as
 - Is a request billed when the client disconnects, or on a 5xx or 504? (S-2; the docs are silent.)
 - How does Media3 report the position while skipping silence? (T-14)
 - `OggOpusReader` memory on the Fold for a 30-hour file. (Concentus decode speed mattered only for trimming, D-09.)
-- Do `AutoMigration` and the six entities build as designed? Nothing has been compiled.
+- Do `AutoMigration` and the six entities build as designed? Research (2026-12-29) built and ran them in a throwaway copy outside the repository: `AutoMigration(1, 2)` only creates tables and indexes and `1.json` is unchanged. The tracer proves it in the real tree.
 </decisions>
 
 <canonical_refs>
@@ -383,4 +384,4 @@ All six tables must be right in the PR that carries `2.json`: merge the phase as
 
 *Phase: 03-Transcription*
 *Context gathered: 2026-12-28*
-*Amended: 2026-12-29 — operator answer on P-1 and P-2 (D-01, D-06, D-09, D-10, T-02, T-10, S-2), as read by the coordinating session*
+*Amended: 2026-12-29 — operator answer on P-1 and P-2 (D-01, D-06, D-09, D-10, T-02, T-10, S-2), as read by the coordinating session; research findings folded into D-02, D-06, D-11 and D-18 the same day*

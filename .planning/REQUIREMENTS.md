@@ -16,7 +16,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 
 ### Transcription (BYOK speech-to-text)
 
-- [ ] **STT-01**: Each new recording is transcribed automatically by **Deepgram** (Nova-3, pre-recorded API, diarization included), through a crash-safe job queue that never pays twice for the same audio
+- [ ] **STT-01**: Each new recording is transcribed automatically by **Deepgram** (Nova-3, pre-recorded API, diarization included), through a crash-safe job queue that never sends or pays for a finished part again (reworded 2026-12-29 with ROADMAP Phase 3 criterion 2: only a part whose answer was lost in a crash may be charged once more)
 - [ ] **STT-02**: Transcripts carry speaker labels and word-level timestamps
 - [x] **STT-03**: Speech in any language Deepgram supports is transcribed: the default is Nova-3 multilingual code-switching (`language=multi`, 55 languages, Hindi + English mixed), and the user can pin one language per recording or globally (any Nova-3 monolingual language, Nova-2 fallback). The default setting for Hinglish (`multi` vs `hi`) is chosen by measured word error rate on a golden set of the operator's own recordings
 - [ ] **STT-04**: User can rename a speaker and the name updates everywhere in that recording
