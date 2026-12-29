@@ -381,8 +381,7 @@ class SkipSilenceTest {
             p.setSkipSilence(true)
             p.load(file, null)
             p.play()
-            p.hear(line, 4_000)
-            await("the position inside the silence") { p.state.value.positionMs > 60_000 }
+            await("the position inside the silence") { line.play(100); p.state.value.positionMs > 60_000 } // the line plays only what is queued by then
             p.restarting(line) { p.seekTo(10_000) }
             p.pause()
             assertEquals(PlayerStatus.PAUSED, p.state.value.status)
