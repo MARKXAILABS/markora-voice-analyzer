@@ -181,6 +181,80 @@ class NoDeleteTriggerTest {
         }
     }
 
+    /** What is kept first is the text that was shown until then, never another one. */
+    @Test
+    fun machineTextIsTheShownText() = runBlocking {
+        val db = openVaultDatabase(dir.resolve("first-text.db"))
+        try {
+            seed(db)
+            seedTranscript(db)
+            val seeded = storedLine(db)
+            refused(db, "UPDATE transcript_segment SET machineText = 'x'")
+            refused(db, "UPDATE transcript_segment SET machineText = 'x', text = 'mine'")
+            refused(db, "UPDATE transcript_segment SET machineText = 'mine', machineWords = words, text = 'mine', words = x'02'")
+            assertEquals(seeded, storedLine(db))
+
+            db.exec("UPDATE transcript_segment SET machineText = text, text = 'mine'") // the words are still the provider's own
+            assertEquals(listOf("mine", seeded[1], seeded[0], null), storedLine(db))
+        } finally {
+            db.close()
+        }
+    }
+
+    /** The same for the word borders, which do not follow from a kept text. */
+    @Test
+    fun machineWordsAreKept() = runBlocking {
+        val db = openVaultDatabase(dir.resolve("first-words.db"))
+        try {
+            seed(db)
+            seedTranscript(db)
+            val seeded = storedLine(db)
+            refused(db, "UPDATE transcript_segment SET machineWords = x'04'")
+            refused(db, "UPDATE transcript_segment SET machineText = text, machineWords = x'02', text = 'mine', words = x'02'")
+            refused(db, "UPDATE transcript_segment SET machineText = text, text = 'mine', words = x'02'")
+            refused(db, "UPDATE transcript_segment SET machineWords = words, words = x'02'") // the text is not kept yet
+            assertEquals(seeded, storedLine(db))
+
+            // A kept text does not open the words: they are kept by the update that first changes them.
+            db.exec("UPDATE transcript_segment SET machineText = text, text = 'mine'")
+            refused(db, "UPDATE transcript_segment SET words = x'02'")
+            db.exec("UPDATE transcript_segment SET machineWords = words, words = x'02'")
+            assertEquals(listOf("mine", "02", seeded[0], seeded[1]), storedLine(db))
+        } finally {
+            db.close()
+        }
+    }
+
+    /** Edit, edit again, "Use Deepgram's text", undo, and an edit that leaves this line as it is: one form of UPDATE. */
+    @Test
+    fun everyActIsOneUpdate() = runBlocking {
+        val db = openVaultDatabase(dir.resolve("acts.db"))
+        try {
+            seed(db)
+            seedTranscript(db)
+            val (text, words) = storedLine(db)
+            for ((newText, newWords) in listOf(text to words, "mine" to "02", "" to "", text to words, "mine" to "02")) {
+                db.exec(
+                    "UPDATE transcript_segment SET machineText = COALESCE(machineText, text), " +
+                        "machineWords = COALESCE(machineWords, words), text = '$newText', words = x'$newWords'",
+                )
+                assertEquals(listOf(newText, newWords, text, words), storedLine(db))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    /** Text, words, machine text and machine words of the one seeded line, the blobs as hex. */
+    private suspend fun storedLine(db: VaultDatabase): List<String?> = db.useReaderConnection { c ->
+        c.usePrepared(
+            "SELECT text, hex(words), machineText, CASE WHEN machineWords IS NOT NULL THEN hex(machineWords) END FROM transcript_segment",
+        ) { st ->
+            st.step()
+            List(4) { if (st.isNull(it)) null else st.getText(it) }
+        }
+    }
+
     private suspend fun assertAllGuardsHold(db: VaultDatabase) {
         val triggers = db.useReaderConnection { t ->
             t.usePrepared("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'") { st ->
