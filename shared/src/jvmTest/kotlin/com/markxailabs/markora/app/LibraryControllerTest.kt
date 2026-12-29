@@ -6,6 +6,8 @@ import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceAccountEntity
 import com.markxailabs.markora.db.SyncStateEntity
+import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.fakes.FakeDecodeCheck
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
@@ -23,6 +25,8 @@ import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.ui.library.ImportNotice
+import com.markxailabs.markora.ui.library.rowSummary
+import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -40,6 +44,7 @@ import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** What the library's state holder does while the app stays open: the day changes, a database read fails. Virtual time. */
@@ -355,6 +360,53 @@ class LibraryControllerTest {
         } finally {
             AppLog.sink = saved
         }
+    }
+
+    /** D-19: what a screen reader hears of a row: the audio's word first and unchanged, then the transcript's. */
+    @Test
+    fun rowSaysTheTranscriptWord() = world {
+        fun row() = library.rows.value.single()
+        fun said() = rowSummary(row(), SystemDateText)
+        runBlocking { db.recordingDao().insertIgnore(recording(clock.now)) }
+        eventually("the recording") { library.rows.value.size == 1 }
+        assertNull(row().transcriptState, "its audio is not here and it has no run: no word")
+        assertTrue(said().endsWith(", 1 s, Waiting"), said())
+
+        safeRecording()
+        assertTrue(said().endsWith(", 1 min, Safe, Not transcribed"), said())
+        assertEquals(said().removeSuffix(", Not transcribed"), rowSummary(row().copy(transcriptState = null), SystemDateText), "without a state it is as before")
+
+        runBlocking {
+            db.transcriptDao().insertRun(
+                TranscriptEntity(
+                    id = "t", recordingId = "r1", audioSha256 = "a".repeat(64), deviceId = "device-1", provider = "deepgram",
+                    model = "nova-3", language = "multi", params = "language=multi", createdAtMs = clock.now,
+                ),
+            )
+            db.jobDao().enqueueTranscript("t", "r1", clock.now)
+        }
+        eventually("queued") { said().endsWith(", Safe, Transcript queued") }
+        runBlocking { sql("UPDATE job SET state = 'RUNNING', progressDone = 13, progressTotal = 33") }
+        eventually("at work") { said().endsWith(", Safe, Transcribing 39%") }
+        assertNull(row().progressPct, "the parts of the transcript are no download")
+        runBlocking { sql("UPDATE job SET state = 'BLOCKED', errorKind = 'AUTH'") }
+        eventually("held") { said().endsWith(", Safe, Transcript on hold") }
+        assertNull(row().transcriptPct)
+
+        runBlocking {
+            db.transcriptDao().complete("t", clock.now, activeHlc = "1")
+            sql("UPDATE job SET state = 'DONE', errorKind = NULL")
+        }
+        eventually("ended without a word") { said().endsWith(", Safe, No speech found") }
+        runBlocking {
+            db.transcriptDao().insertLines(
+                listOf(TranscriptSegmentEntity(transcriptId = "t", idx = 0, startMs = 0, endMs = 1, speakerId = null, text = "one", words = ByteArray(16))),
+            )
+        }
+        eventually("ended with words") { said().endsWith(", Safe, Transcribed") }
+
+        runBlocking { db.audioBlobDao().markLost("a".repeat(64), clock.now) }
+        eventually("the audio is lost, its transcript is not") { said().endsWith(", Missing, Transcribed") }
     }
 
     /** One selection for the detail and its transcript. */

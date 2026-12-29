@@ -1,10 +1,22 @@
 package com.markxailabs.markora.library
 
+import androidx.room3.useReaderConnection
+import androidx.room3.useWriterConnection
 import com.markxailabs.markora.app.LocalPrefs
 import com.markxailabs.markora.app.PrefKey
+import com.markxailabs.markora.db.JobEntity
+import com.markxailabs.markora.db.LIBRARY_ROWS
+import com.markxailabs.markora.db.LibraryRow
+import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.TranscriptSegmentEntity
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -17,7 +29,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** D-24 and the three UI-02 probe edges (adjacency, empty, ordering) on the pure engine. */
+/** D-24 and the three UI-02 probe edges (adjacency, empty, ordering) on the pure engine; then the query that feeds it. */
 class LibraryQueryTest {
     private val kolkata = ZoneId.of("Asia/Kolkata")
     private val london = ZoneId.of("Europe/London")
@@ -292,5 +304,151 @@ class LibraryQueryTest {
         assertEquals(1.5f, LocalPrefs(fresh).playbackSpeed)
         LocalPrefs(fresh)[PrefKey.PLAYBACK_SPEED] = "9"
         assertEquals(1.0f, LocalPrefs(fresh).playbackSpeed)
+    }
+
+    /** The library's one query on a real Room file (D-19, UI-03). */
+    private fun vault(block: suspend VaultDatabase.() -> Unit) = runBlocking {
+        val db = openVaultDatabase(createTempDirectory("library-rows").resolve("vault.db"))
+        try {
+            db.block()
+        } finally {
+            db.close()
+        }
+    }
+
+    private suspend fun VaultDatabase.sql(statement: String) = useWriterConnection { c -> c.usePrepared(statement) { it.step() } }
+
+    private suspend fun VaultDatabase.libraryRows() = recordingDao().observeLibraryRows().first()
+
+    private suspend fun VaultDatabase.recording(id: String) = recordingDao().insertIgnore(
+        RecordingEntity(
+            id = id, sourceKind = "PLAUD", sourceAccountId = null, sourceKey = id, title = "Fixture", userTitle = null,
+            userTitleHlc = null, recordedAtMs = 1, durationMs = 9_000, audioVariant = "AUDIO", audioSha256 = null,
+            duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
+            sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = 1,
+        ),
+    )
+
+    private suspend fun VaultDatabase.run(id: String, recordingId: String = "r") = transcriptDao().insertRun(
+        TranscriptEntity(
+            id = id, recordingId = recordingId, audioSha256 = "ab".repeat(32), deviceId = "device-1", provider = "deepgram",
+            model = "nova-3", language = "multi", params = "language=multi", createdAtMs = 1,
+        ),
+    )
+
+    private suspend fun VaultDatabase.job(id: String, run: String, state: String, at: Long, done: Long? = null, total: Long? = null, error: String? = null) =
+        jobDao().insertIgnore(
+            JobEntity(
+                id = id, kind = "TRANSCRIBE", recordingId = "r", dedupeKey = run, state = state, phase = null, attempt = 0, nextRunAtMs = at,
+                leaseOwner = null, leaseUntilMs = null, progressDone = done, progressTotal = total, remoteRef = null, resultRef = null,
+                errorKind = error, errorDetail = null, createdAtMs = at, updatedAtMs = at,
+            ),
+        )
+
+    private suspend fun VaultDatabase.line(run: String) = transcriptDao().insertLines(
+        listOf(TranscriptSegmentEntity(transcriptId = run, idx = 0, startMs = 0, endMs = 1, speakerId = null, text = "one", words = ByteArray(16))),
+    )
+
+    @Test
+    fun twoRunsOneRow() = vault {
+        assertEquals(emptyList(), libraryRows(), "an empty library")
+        recording("r")
+        recording("other")
+        jobDao().enqueue("DOWNLOAD_AUDIO", "r", nowMs = 50) // newer than both runs, and no concern of theirs
+        jobDao().byDedupe("DOWNLOAD_AUDIO", "r")!!.let { jobDao().setProgress(it.id, 7, 9, 50) }
+        for (id in listOf("a", "b")) run(id)
+        line("a")
+        transcriptDao().complete("a", 10, activeHlc = "1")
+        job("j1", "a", "DONE", at = 10, done = 1, total = 1)
+        job("j2", "b", "RUNNING", at = 20, done = 13, total = 33)
+
+        suspend fun r(): LibraryRow {
+            val rows = libraryRows()
+            assertEquals(listOf("other", "r"), rows.map { it.id }.sorted(), "two runs and three jobs are still one row")
+            rows.single { it.id == "other" }.let {
+                assertEquals(listOf(null, null, null, false, false), listOf(it.jobState, it.transcriptJobState, it.transcriptPartsTotal, it.hasCurrentRun, it.currentRunHasWords))
+            }
+            return rows.single { it.id == "r" }
+        }
+        r().let {
+            assertEquals(listOf<Any?>("QUEUED", 7L, 9L), listOf(it.jobState, it.progressDone, it.progressTotal), "the download keeps its own columns")
+            assertEquals(listOf<Any?>("RUNNING", null, 13L, 33L), listOf(it.transcriptJobState, it.transcriptErrorKind, it.transcriptPartsDone, it.transcriptPartsTotal))
+            assertEquals(true to true, it.hasCurrentRun to it.currentRunHasWords, "the finished run is there while the next one works")
+        }
+        assertEquals(r(), r(), "read twice, the same")
+
+        // The next run ends without a word: it is the current one now, and the words of the older run are not its own.
+        transcriptDao().complete("b", 30, activeHlc = "2")
+        assertEquals("b", transcriptDao().currentRun("r")?.id)
+        r().let { assertEquals(true to false, it.hasCurrentRun to it.currentRunHasWords) }
+        transcriptDao().makeCurrent("a", activeHlc = "3")
+        r().let { assertEquals(true to true, it.hasCurrentRun to it.currentRunHasWords, "the kept run was chosen again") }
+
+        assertEquals(1, recordingDao().setDuplicateOf("r", "other"))
+        assertEquals(listOf("other"), libraryRows().map { it.id }, "a duplicate stays hidden, its runs too")
+    }
+
+    @Test
+    fun sameMillisecondIsStable() {
+        val jobs = listOf(Triple("j1", "a", "FAILED"), Triple("j3", "b", "RUNNING"), Triple("j2", "c", "BLOCKED"))
+        for (order in listOf(jobs, jobs.reversed())) vault {
+            recording("r")
+            for ((id, run, state) in order) {
+                run(run)
+                job(id, run, state, at = 20, error = if (state == "RUNNING") null else "AUTH")
+            }
+            repeat(3) { libraryRows().single().let { assertEquals("RUNNING" to null, it.transcriptJobState to it.transcriptErrorKind) } }
+
+            run("d")
+            job("j0", "d", "QUEUED", at = 21)
+            assertEquals("QUEUED", libraryRows().single().transcriptJobState, "the time of creation comes before the id")
+        }
+    }
+
+    /** #c-02-schema: an answer and the word times of 30 hours are megabytes, and this query runs on every change. */
+    @Test
+    fun rowQueryNeverReadsBlobs() {
+        for (blob in listOf("responseGz", "words", "machineWords")) {
+            assertFalse(Regex("\\b$blob\\b", RegexOption.IGNORE_CASE).containsMatchIn(LIBRARY_ROWS), "the library query names $blob")
+        }
+        assertFalse('*' in LIBRARY_ROWS, "and it takes no column it does not name")
+        assertTrue("transcript_segment" in LIBRARY_ROWS && "TRANSCRIBE" in LIBRARY_ROWS, "this is the text that was meant")
+    }
+
+    @Test
+    fun tenThousandRows() = vault {
+        val each = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)"
+        sql(
+            """INSERT INTO recording (id, sourceKind, sourceKey, title, recordedAtMs, missedListCount, discoveredAtMs)
+               $each SELECT 'r' || i, 'PLAUD', 'k' || i, 'Fixture', i, 0, i FROM n""",
+        )
+        sql(
+            """INSERT INTO transcript (id, recordingId, audioSha256, deviceId, provider, model, language, params, createdAtMs, completedAtMs, activeHlc)
+               $each SELECT 't' || i, 'r' || i, 'ab', 'device-1', 'deepgram', 'nova-3', 'multi', 'language=multi', i, i, 'h' || i FROM n""",
+        )
+        sql(
+            """INSERT INTO job (id, kind, recordingId, dedupeKey, state, attempt, nextRunAtMs, createdAtMs, updatedAtMs)
+               $each SELECT 'j' || i, 'TRANSCRIBE', 'r' || i, 't' || i, 'DONE', 0, i, i, i FROM n""",
+        )
+        sql(
+            """INSERT INTO transcript_segment (transcriptId, idx, startMs, endMs, text, words)
+               $each SELECT 't' || i, 0, 0, 1, 'one', x'00' FROM n WHERE i % 2 = 0""",
+        )
+
+        val plan = useReaderConnection { c ->
+            c.usePrepared("EXPLAIN QUERY PLAN $LIBRARY_ROWS") { st ->
+                val detail = st.getColumnNames().indexOf("detail")
+                buildList { while (st.step()) add(st.getText(detail)) }
+            }
+        }
+        assertEquals(emptyList(), plan.filter { it.startsWith("SCAN") }, "a table is read whole: $plan")
+        for (index in listOf("index_job_recordingId", "index_transcript_recordingId", "index_transcript_segment_transcriptId_idx")) {
+            assertTrue(plan.any { it.startsWith("SEARCH") && index in it }, "$index is not used: $plan")
+        }
+
+        val rows = libraryRows()
+        assertEquals(10_000, rows.size)
+        assertEquals(setOf("DONE" to true), rows.map { it.transcriptJobState to it.hasCurrentRun }.toSet())
+        assertEquals(5_000, rows.count { it.currentRunHasWords })
     }
 }
