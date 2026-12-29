@@ -77,6 +77,10 @@ interface ProviderRequestDao {
     @Query("SELECT * FROM provider_request WHERE id = :id")
     suspend fun get(id: String): ProviderRequestEntity?
 
+    /** The states of every submission of one part by this device. */
+    @Query("SELECT state FROM provider_request WHERE deviceId = :deviceId AND payloadKey = :payloadKey")
+    suspend fun states(deviceId: String, payloadKey: String): List<String>
+
     /** The stored answer of a part this device has paid for, or null. */
     @Query(
         """SELECT responseGz FROM provider_request

@@ -23,6 +23,12 @@ import com.markxailabs.markora.secrets.SecretStore
 import com.markxailabs.markora.settings.KeyTestClient
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.sync.SyncEngine
+import com.markxailabs.markora.transcribe.Assembler
+import com.markxailabs.markora.transcribe.DeepgramClient
+import com.markxailabs.markora.transcribe.Ledger
+import com.markxailabs.markora.transcribe.PartGate
+import com.markxailabs.markora.transcribe.TranscribeJob
+import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.vault.DownloadJob
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.client.engine.HttpClientEngine
@@ -55,6 +61,7 @@ class AppGraph(
     engine: HttpClientEngine,
     private val scope: CoroutineScope,
     val clock: Clock,
+    partGate: PartGate = PartGate.OPEN,
 ) {
     val db: VaultDatabase = openVaultDatabase(platform.dataDir.resolve("vault.db"))
     val vault = VaultStore(platform.dataDir, clock)
@@ -90,6 +97,22 @@ class AppGraph(
 
     /** The next HLC stamp for a user edit on this device (C-03): monotonic within the process, ordered by wall time across. */
     fun nextHlc(): String = lastHlc.updateAndGet { Hlc.next(it, clock.nowMs(), prefs.deviceId) }!!
+
+    private val ledger = Ledger(db, clock, prefs.deviceId)
+
+    /** The transcription lane's own runner (D-01): it claims no download, and [jobRunner] claims no transcript. */
+    val transcribeRunner = JobRunner(
+        db,
+        mapOf(
+            JobKind.TRANSCRIBE to TranscribeJob(
+                db, vault, DeepgramClient(http, providerKeys), ledger, Assembler(db, ledger, clock, ::nextHlc), clock, partGate,
+            ),
+        ),
+        clock,
+    )
+
+    /** Asking for a transcript (#c-08-requests): the only thing that starts the lane so far. */
+    val transcripts = TranscribeRequests(db, clock, prefs.deviceId, wake = { scope.launch { wakeTranscribe() } })
 
     val library = LibraryController(
         db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure, prefs, ::nextHlc,
@@ -150,6 +173,28 @@ class AppGraph(
         }.await()
     }
 
+    private val transcribeMutex = Mutex()
+    private val transcribePending = AtomicBoolean(false)
+
+    /**
+     * The transcription lane alone (D-01, #c-07-lane): no Plaud sync, no Drive step, no account check, and its own mutex, so
+     * neither lane waits for the other. As with [wake], a call that finds a pass running makes that pass go round once more.
+     *
+     * Not here yet: its timer, its part in [wake] and [wakeAndWait] and the seed of [nextHlc] (03-07), the startup sweep (03-06).
+     */
+    suspend fun wakeTranscribe() {
+        scope.async {
+            transcribePending.set(true)
+            while (transcribePending.get() && transcribeMutex.tryLock()) {
+                try {
+                    while (transcribePending.getAndSet(false)) step("TRANSCRIBE", "transcripts") { transcribeRunner.runDue() }
+                } finally {
+                    transcribeMutex.unlock()
+                }
+            }
+        }.await()
+    }
+
     private val nextWake = AtomicReference<Job?>(null)
 
     /**
@@ -204,8 +249,8 @@ class AppGraph(
         driveInbox?.let { runDriveInbox(reason, it) }
     }
 
-    /** Runs one step of a pass; null when it failed (logged by class name only). */
-    private suspend fun <T : Any> step(reason: WakeReason, name: String, block: suspend () -> T): T? = try {
+    /** Runs one step of a pass; null when it failed (logged by class name only). [reason] is a [WakeReason] or a lane's name. */
+    private suspend fun <T : Any> step(reason: Any, name: String, block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
         throw e
@@ -238,9 +283,13 @@ class AppGraph(
     }
 
     companion object {
-        /** What the hosts call: the production HTTP engine stays inside :shared (C-02, T-02-08-2). */
-        fun create(platform: PlatformServices, scope: CoroutineScope, clock: Clock = SystemClock): AppGraph =
-            AppGraph(platform, OkHttp.create(), scope, clock)
+        /** What the hosts call: the production HTTP engine stays inside :shared (C-02, T-02-08-2). [partGate]: #c-07-lane. */
+        fun create(
+            platform: PlatformServices,
+            scope: CoroutineScope,
+            clock: Clock = SystemClock,
+            partGate: PartGate = PartGate.OPEN,
+        ): AppGraph = AppGraph(platform, OkHttp.create(), scope, clock, partGate)
 
         /**
          * A second past [atMs]. A job already due (its backoff ran out during the pass that had tried it) waits one
