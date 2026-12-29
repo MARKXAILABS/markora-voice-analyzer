@@ -337,7 +337,7 @@ Server: JDK `HttpServer` on 127.0.0.1, reached through an OkHttp application int
 |---|---|---|
 | none | yes | null |
 | `DONE` | never; use the answer | — |
-| `LOST`, or `FAILED` with `httpStatus = 504`; own `resubmitOfId` null | yes, automatically | that row's id |
+| `LOST`, or `FAILED` with `httpStatus = 504`; own `resubmitOfId` null | yes, automatically (but see 03-CONTRACTS.md C-05 when a duplicate recording already planned the part again) | that row's id |
 | same, own `resubmitOfId` set, no consent | **no**: `Blocked(MAYBE_CHARGED)` | — |
 | same, with consent | yes, one send | that row's id |
 | any other `FAILED` | yes, ordinary retry | **copy that row's `resubmitOfId`** |
@@ -359,6 +359,16 @@ The last line is easy to miss and is the hole in the planned design.
 | 504 twice, third key naming the second row, no tap | **accepted** | refused |
 | 504 twice, third key **unlinked** | accepted | **accepted** (handler must prevent it) |
 | Ordinary retry after 503; other device, same key | accepted | accepted |
+
+Rows added with the correction of 2026-12-29 (see "The amended guard"; the middle column is the pair as first written):
+
+| Insert | First amended pair | Corrected pair |
+|---|---|---|
+| `LOST`, re-send 504, tap, the agreed send naming the re-send | **refused** | accepted |
+| 504, re-send 504, no tap, third send naming the first row, same key or a re-planned key each time | **accepted** | refused |
+| `LOST`, re-send 504, no tap, third send naming the lost row | **accepted** | refused |
+| `LOST`, `LOST`, tap, agreed send 504, one more send naming the tapped row | **accepted** | refused |
+| `LOST`, a re-send whose upload broke, retry naming the lost row | accepted | accepted |
 
 **Consent must be stored.** The tap has to survive a kill before the new row exists, and must not carry over to the next loss. The design has no place for it. Recommended: a nullable column `provider_request.agreedAtMs`, set by the tap on the lost row and never on a new row. It is one more column in a table that is not frozen yet; add it before `2.json` reaches main.
 
@@ -565,7 +575,8 @@ WHEN EXISTS (SELECT 1 FROM provider_request p
     AND (p.state IN ('UPLOADING','SENT','DONE')
       OR (p.state = 'LOST' AND p.id IS NOT NEW.resubmitOfId
           AND NOT EXISTS (SELECT 1 FROM provider_request q
-                          WHERE q.resubmitOfId = p.id AND q.state <> 'FAILED'))))
+                          WHERE q.resubmitOfId = p.id
+                            AND (q.state <> 'FAILED' OR q.httpStatus = 504)))))
 BEGIN SELECT RAISE(ABORT, 'no-double-submit: this audio was already sent'); END;
 
 CREATE TRIGGER IF NOT EXISTS no_auto_resend_twice BEFORE INSERT ON provider_request
@@ -574,10 +585,14 @@ WHEN EXISTS (SELECT 1 FROM provider_request p WHERE p.id = NEW.resubmitOfId
   OR (NEW.resubmitOfId IS NULL AND EXISTS (SELECT 1 FROM provider_request p
       WHERE p.payloadKey = NEW.payloadKey AND p.deviceId = NEW.deviceId
         AND (p.resubmitOfId IS NOT NULL OR p.httpStatus = 504)))
+  OR EXISTS (SELECT 1 FROM provider_request q WHERE q.resubmitOfId = NEW.resubmitOfId
+             AND (q.state <> 'FAILED' OR q.httpStatus = 504))
 BEGIN SELECT RAISE(ABORT, 'no-double-submit: this part was already sent again'); END;
 ```
 
-The first differs from D-data.md only by `AND q.state <> 'FAILED'`. For Phase 8, another device's rows must be merged in id order, or history could be refused.
+**Corrected 2026-12-29 (plan check, second pass).** This block is the only copy of the SQL; every other file cites it. As first written, both statements asked only for a child that is not `FAILED`. That was wrong in two ways, both executed in SQLite: after `LOST`, a re-send that ended in 504 and the user's tap, the agreed send was refused, so "Try again anyway" could never work for that part; and with no tap a third send that named the first row again was accepted (504 then 504, also with a re-planned key each time; `LOST` then 504; and a second send after one tap). The two changes: in `no_double_submit` a re-send counts as made when it is not `FAILED` or is `FAILED` with 504, and `no_auto_resend_twice` has a third condition that refuses a row whose named row already has such a child. A trigger is created `IF NOT EXISTS` and may never be dropped, so this text must be final before `2.json` is on main.
+
+The first statement differs from D-data.md only by the condition on `q`. For Phase 8, another device's rows must be merged in id order, or history could be refused.
 
 ### Upload body
 
@@ -632,13 +647,13 @@ Refusing `ByteArrayContent` here turns "always stream" into a check instead of a
 | A6 | `v2` speakers work for every pinned language | Deepgram table | 400 for that language; map to "couldn't read" |
 | A7 | A custom Media3 chain keeps the position right | Pattern 7 | T-14 on the Fold |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **`agreedAtMs`, or another place for the tap?** D-11 does not list the column. Recommendation: add it; decide before `2.json` freezes.
-2. **A cap on 5xx re-sends** (Pitfall 2). Recommendation: count complete uploads that ended in 5xx for one key and stop at 3. D-06 says "retry with backoff" and gives no number.
-3. **D-18's numbers against the stock processor.** Recommendation: the shared `SilenceRule`, which keeps D-18 as written.
-4. **D-01 calls every HTTP error `FAILED`, so a 504 is `FAILED`** while also "maybe charged". This file follows that and treats 504 by its status. Storing it as `LOST` would be simpler, but changes a locked table.
-5. **P-3 and P-4** still await the operator.
+1. **`agreedAtMs`, or another place for the tap?** D-11 does not list the column. Recommendation: add it; decide before `2.json` freezes. **RESOLVED:** the column is in schema v2 (03-CONTRACTS.md #c-02-schema, #c-05-ledger).
+2. **A cap on 5xx re-sends** (Pitfall 2). Recommendation: count complete uploads that ended in 5xx for one key and stop at 3. D-06 says "retry with backoff" and gives no number. **RESOLVED:** `MAX_COMPLETE_5XX = 3` (#c-05-ledger).
+3. **D-18's numbers against the stock processor.** Recommendation: the shared `SilenceRule`, which keeps D-18 as written. **RESOLVED:** the shared `SilenceRule` (#c-11-player).
+4. **D-01 calls every HTTP error `FAILED`, so a 504 is `FAILED`** while also "maybe charged". This file follows that and treats 504 by its status. Storing it as `LOST` would be simpler, but changes a locked table. **RESOLVED:** a 504 stays `FAILED` and is treated by its status (#c-05-ledger, #c-06-http).
+5. **P-3 and P-4** still await the operator. **RESOLVED for planning:** both are built on the working assumptions of 03-CONTEXT.md; P-4 lives in 03-18 alone, P-3 changes nothing. The answers themselves stay with the operator and are asked in the plan return.
 
 ## Environment Availability
 

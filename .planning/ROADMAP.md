@@ -182,7 +182,120 @@ Plans:
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
 
-**Plans**: TBD
+**Plans**: 0/40 plans executed
+
+**Wave 1**
+
+- [ ] 03-01-PLAN.md — First third of the tracer: schema v2, second job lane, one run in as a job and out as lines; draft PR (W1)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
+- [ ] 03-04-PLAN.md — Skip silence: one shared rule, on the Mac player (W2)
+- [ ] 03-26-PLAN.md — Tracer: rebuilt Ogg, payload key, line rule, as pure functions (W2)
+- [ ] 03-27-PLAN.md — Tracer: guarded upload that can never turn into two (W2)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+
+- [ ] 03-02-PLAN.md — The database refuses deletes, changes to paid rows and the repeated sends it can see; migration 1 to 2 (W3)
+- [ ] 03-28-PLAN.md — Tracer closed: vault file to stored lines on the real HTTP engine, in the running app graph (W3)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+
+- [ ] 03-03-PLAN.md — Transcript in the detail, tap a word to go there (W4)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+
+- [ ] 03-05-PLAN.md — Proof runner with its spend ledger; operator enters its key; S-5, the first real request (W5)
+
+**Wave 6** *(blocked on Wave 5 completion)*
+
+- [ ] 03-06-PLAN.md — Money safety: lost answers, one re-send, kill tests (W6)
+
+**Wave 7** *(blocked on Wave 6 completion)*
+
+- [ ] 03-39-PLAN.md — Money safety: one total table of outcomes, bounded repeats, and the check of a credit hold when the app opens (W7)
+
+**Wave 8** *(blocked on Wave 7 completion)*
+
+- [ ] 03-07-PLAN.md — Second lane beside sync and downloads; asking, retrying, trying again (W8)
+
+**Wave 9** *(blocked on Wave 8 completion)*
+
+- [ ] 03-08-PLAN.md — Spikes S-2 (what a broken request costs) and S-4 (how long an hour takes) (W9)
+- [ ] 03-09-PLAN.md — Transcript state beside Safe, derived in the list query (W9)
+
+**Wave 10** *(blocked on Wave 9 completion)*
+
+- [ ] 03-10-PLAN.md — Android: skip silence, remembered player choices, background gate (W10)
+- [ ] 03-11-PLAN.md — Cutting long recordings, the time map, a shorter part after a timeout (W10)
+- [ ] 03-29-PLAN.md — Transcript state badge: seven shapes, seven words (W10)
+
+**Wave 11** *(blocked on Wave 10 completion)*
+
+- [ ] 03-13-PLAN.md — Joining parts without losing or doubling a word, matching speakers; 30 hours against a fake (W11)
+- [ ] 03-30-PLAN.md — Filter by transcript state; one shared quiet chip (W11)
+
+**Wave 12** *(blocked on Wave 11 completion)*
+
+- [ ] 03-12-PLAN.md — Reading surface: line anatomy, current line, 30 hours of lines (W12)
+- [ ] 03-15-PLAN.md — Spike S-3: voice samples, kept or removed by numbers (W12)
+
+**Wave 13** *(blocked on Wave 12 completion)*
+
+- [ ] 03-31-PLAN.md — Following the voice, and one way back (W13)
+
+**Wave 14** *(blocked on Wave 13 completion)*
+
+- [ ] 03-14-PLAN.md — Language list, price, "Transcribe again" (W14)
+
+**Wave 15** *(blocked on Wave 14 completion)*
+
+- [ ] 03-33-PLAN.md — Skip-silence chip in the player bar (W15)
+
+**Wave 16** *(blocked on Wave 15 completion)*
+
+- [ ] 03-32-PLAN.md — Transcript card: every state explains itself, repair with the price in view (W16)
+
+**Wave 17** *(blocked on Wave 16 completion)*
+
+- [ ] 03-16-PLAN.md — Automatic for new recordings; Settings row (W17)
+- [ ] 03-17-PLAN.md — Edits, find, names and undo as data (W17)
+- [ ] 03-19-PLAN.md — Keyboard belongs to the focused text field; CI proves the cases ran (W17)
+
+**Wave 18** *(blocked on Wave 17 completion)*
+
+- [ ] 03-34-PLAN.md — One question for older recordings, one banner per cause (W18)
+- [ ] 03-35-PLAN.md — A new run keeps every edit and name (W18)
+
+**Wave 19** *(blocked on Wave 18 completion)*
+
+- [ ] 03-18-PLAN.md — Files too long to send; MP3 cutting only if the library needs it (P-4) (W19)
+- [ ] 03-36-PLAN.md — Line menu and editor; leaving a line or the recording saves (W19)
+
+**Wave 20** *(blocked on Wave 19 completion)*
+
+- [ ] 03-20-PLAN.md — Pass list as code, golden clips through the app, start of the 30-hour run (W20)
+- [ ] 03-37-PLAN.md — Speaker names on screen, Undo (W20)
+- [ ] 03-40-PLAN.md — Nothing typed is lost when the Mac app quits or the Fold app is left (W20)
+
+**Wave 21** *(blocked on Wave 20 completion)*
+
+- [ ] 03-21-PLAN.md — Find and replace, Mac shortcuts (W21)
+- [ ] 03-22-PLAN.md — Verdicts on the 30-hour run and the golden clips; scorer for real windows (W21)
+
+**Wave 22** *(blocked on Wave 21 completion)*
+
+- [ ] 03-23-PLAN.md — Rendered measurements M-01 to M-13, privacy sweep (W22)
+- [ ] 03-38-PLAN.md — Speed over 30 hours on the Mac; files and debug-only suite for the Fold (W22)
+
+**Wave 23** *(blocked on Wave 22 completion)*
+
+- [ ] 03-24-PLAN.md — The one operator session: keys, Mac, Fold, two real recordings (W23)
+
+**Wave 24** *(blocked on Wave 23 completion)*
+
+- [ ] 03-25-PLAN.md — Evidence table and the operator's decision on the merge that carries 2.json (W24)
+
 **UI hint**: yes
 
 ### Phase 4: Summaries, Mind Maps and Cost Control
@@ -294,7 +407,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
 | 2. Vault and Import | 24/24 | In Progress|  |
-| 3. Transcription | 0/TBD | Not started | - |
+| 3. Transcription | 0/40 | Not started | - |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
 | 6. Search and Ask | 0/TBD | Not started | - |
