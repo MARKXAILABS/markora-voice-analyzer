@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -46,6 +48,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
@@ -53,7 +56,21 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.room3.Room
+import androidx.room3.useWriterConnection
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.markxailabs.markora.app.TranscriptController
+import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.db.VaultDatabaseConstructor
+import com.markxailabs.markora.db.openVaultDatabase
+import com.markxailabs.markora.fakes.SeededTranscript
+import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.ui.detail.DetailActions
@@ -67,7 +84,17 @@ import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.transcriptItems
+import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -344,6 +371,206 @@ class TranscriptListUiTest {
                 assertEquals(if (plays) listOf<Pair<Long, Int?>>(1L to 0) else emptyList(), went, "$state: the tap")
             }
         }
+    }
+
+    // ---- thirty hours ---------------------------------------------------------------------------------------
+
+    /** A database driver that writes down every run of a statement and counts the blobs that are read through it. */
+    private class ReadingDriver(private val real: SQLiteDriver = BundledSQLiteDriver()) : SQLiteDriver by real {
+        val statements = CopyOnWriteArrayList<String>()
+        val blobs = AtomicInteger()
+
+        override fun open(fileName: String): SQLiteConnection {
+            val connection = real.open(fileName)
+            return object : SQLiteConnection by connection {
+                override fun prepare(sql: String): SQLiteStatement {
+                    val statement = connection.prepare(sql)
+                    return object : SQLiteStatement by statement {
+                        private var fresh = true // a prepared statement is kept and run again
+
+                        override fun step(): Boolean {
+                            if (fresh) statements += sql
+                            fresh = false
+                            return statement.step()
+                        }
+
+                        override fun reset() {
+                            fresh = true
+                            statement.reset()
+                        }
+
+                        override fun getBlob(index: Int) = statement.getBlob(index).also { blobs.incrementAndGet() }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun waitFor(what: String, check: () -> Boolean) {
+        repeat(1_000) {
+            if (check()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("timed out waiting for: $what")
+    }
+
+    /** D-15: 30 hours are opened by one read of the lines alone. The words stay in the database until a line is tapped. */
+    @Test
+    fun seededThirtyHours() {
+        val file = createTempDirectory("seeded").resolve("seeded.db")
+        openVaultDatabase(file).let { db ->
+            runBlocking { SeededTranscript.writeTo(db) }
+            db.close()
+        }
+        val driver = ReadingDriver()
+        val db = Room.databaseBuilder<VaultDatabase>(file.toString()) { VaultDatabaseConstructor.initialize() }
+            .setDriver(driver).setQueryCoroutineContext(Dispatchers.IO).build()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val transcript = TranscriptController(db, scope, TranscribeRequests(db, TestClock(), "device-1")) { _, _, _ -> }
+            transcript.open(SeededTranscript.RECORDING_ID)
+            waitFor("the lines") { transcript.ui.value is TranscriptUi.Loaded }
+            val opened = transcript.ui.value as TranscriptUi.Loaded
+            val written = SeededTranscript.lines()
+            assertEquals(31_000, opened.lines.size)
+            assertEquals(written.map { it.text }, opened.lines.map { it.text }, "every line, in order")
+            assertEquals(written.map { it.startMs }, opened.lines.map { it.startMs })
+            assertTrue(opened.lines.last().endMs in 107_990_000..108_000_000, "it lasts 30 hours")
+            assertEquals(8, opened.lines.mapNotNull { it.speakerId }.distinct().size)
+            assertEquals(List(8) { "Speaker ${it + 1}" }, opened.speakers.map { it.name })
+
+            // Another run begins: which run is the current one is asked again, the lines are not watched and not read again.
+            val runs = db.transcriptDao()
+            fun asked() = driver.statements.count { "onItsWay" in it }
+            val before = asked()
+            runBlocking { runs.insertRun(TranscriptEntity("another", SeededTranscript.RECORDING_ID, "ab", "device-1", "deepgram", "nova-3", "hi", "p", createdAtMs = 3)) }
+            waitFor("the question to be asked again") { asked() > before }
+            Thread.sleep(200)
+            fun lineReads() = driver.statements.filter { it.startsWith("SELECT") && "transcript_segment" in it }
+            assertEquals(1, lineReads().size, "one read: ${lineReads()}")
+            assertEquals(0, driver.blobs.get(), "no word blob is read")
+
+            assertTrue(runBlocking { runs.words(opened.lines[30_000].id) }!!.isNotEmpty())
+            assertEquals(1, driver.blobs.get(), "the count works: this one is a blob")
+        } finally {
+            scope.cancel()
+            runBlocking { scope.coroutineContext[Job]?.join() } // a live query must not meet a closed database
+            db.close()
+        }
+    }
+
+    /** The list hands a line to the screen only by asking for it here, so what was never asked for was never composed. */
+    private class AskedLines(private val all: List<TranscriptLine>) : AbstractList<TranscriptLine>() {
+        val asked = sortedSetOf<Int>()
+        override val size get() = all.size
+        override fun get(index: Int) = all[index].also { asked += index }
+    }
+
+    @Test
+    fun jumpToHour29() {
+        val lines = AskedLines(SeededTranscript.lines().map { TranscriptLine(it.idx + 1L, it.startMs, it.endMs, it.speakerId, it.text, edited = false) })
+        val hour29 = SeededTranscript.lines().indexOfFirst { it.startMs >= 29 * 3_600_000L }
+        val ui = TranscriptUi.Loaded("r", lines, List(8) { SpeakerLabel("${SeededTranscript.RECORDING_ID}-s${it + 1}", "Speaker ${it + 1}") })
+        detail({ ui }, currentLine = { hour29 }) {
+            val rows = hasClickAction() and hasAnyAncestor(hasScrollToIndexAction())
+            fun onScreen() = onAllNodes(rows).fetchSemanticsNodes().size
+            assertTrue(onScreen() in 3..20, "${onScreen()} lines at the start")
+
+            onNode(hasScrollToIndexAction()).performScrollToIndex(1 + hour29) // the title is the first item
+            waitForIdle()
+            val here = onNode(hasStateDescription("Current line"))
+            here.assert(hasText("29:00:0", substring = true) and hasText(SeededTranscript.lines()[hour29].text))
+            val list = onNode(hasScrollToIndexAction()).box()
+            assertEquals(list.top + 24, here.box().top, "it stands at the top of the list, under the list's own 24 dp")
+            assertTrue(onScreen() in 3..20, "${onScreen()} lines after the jump")
+            val between = lines.asked.count { it in 1_000..hour29 - 1_000 }
+            assertEquals(0, between, "$between lines on the way were composed")
+        }
+    }
+
+    // ---- loading, failure and the smallest cases -------------------------------------------------------------
+
+    @Test
+    fun loadingAfter300ms() {
+        val spinner = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate) // the player's slider has a range
+        var ui by mutableStateOf<TranscriptUi>(TranscriptUi.Loading)
+        detail({ ui }) {
+            mainClock.autoAdvance = false
+            // The detail was drawn with the clock running; a second opening is timed from its first frame.
+            ui = loaded(line(1, "one"))
+            mainClock.advanceTimeBy(100)
+            ui = TranscriptUi.Loading
+            mainClock.advanceTimeByFrame()
+            mainClock.advanceTimeBy(280)
+            assertEquals(0, count("Loading transcript…"), "nothing before 300 ms")
+            assertEquals(0, onAllNodes(spinner, useUnmergedTree = true).fetchSemanticsNodes().size)
+            mainClock.advanceTimeBy(60)
+            val word = text("Loading transcript…").box()
+            val turning = onNode(spinner, useUnmergedTree = true).box()
+            assertEquals(Size(16f, 16f), turning.size, "the spinner")
+            assertTrue(turning.right <= word.left && turning.center.y in word.top..word.bottom, "side by side: $turning, $word")
+            assertEquals(16f, turning.left, "where the lines will stand")
+
+            ui = loaded(line(1, "one"))
+            mainClock.advanceTimeBy(100)
+            assertEquals(listOf(0, 1), listOf(count("Loading transcript…"), count("one")), "gone with the first line")
+        }
+    }
+
+    /** Through the real read: a table that is not there, and the detail on what the controller makes of it. */
+    @Test
+    fun unreadableShowsCard() {
+        val db = openVaultDatabase(createTempDirectory("unreadable").resolve("vault.db"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            runBlocking {
+                db.recordingDao().insertIgnore(
+                    RecordingEntity(
+                        id = "r", sourceKind = "IMPORT", sourceAccountId = null, sourceKey = "r", title = "Fixture", userTitle = null,
+                        userTitleHlc = null, recordedAtMs = 1, durationMs = 9_000, audioVariant = "AUDIO", audioSha256 = null,
+                        duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
+                        sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = 1,
+                    ),
+                )
+                db.transcriptDao().insertRun(TranscriptEntity("run", "r", "ab", "device-1", "deepgram", "nova-3", "multi", "p", createdAtMs = 1))
+                db.transcriptDao().complete("run", 2, "1")
+                db.useWriterConnection { c -> c.usePrepared("ALTER TABLE transcript_segment RENAME TO gone") { it.step() } }
+            }
+            val transcript = TranscriptController(db, scope, TranscribeRequests(db, TestClock(), "device-1")) { _, _, _ -> }
+            transcript.open("r")
+            waitFor("an answer") { transcript.ui.value != TranscriptUi.Loading }
+            for (width in listOf(280, 360, 720)) detail({ transcript.ui.value }, width) {
+                val headline = text("Couldn't open this transcript").box()
+                val body = text("It is still stored on this device. Close the recording and open it again.")
+                assertTrue(body.box().top >= headline.bottom && body.box().right <= width - 16, "$width: the body stands under the headline")
+                assertEquals(0, onAllNodes(hasText("Transcribe…")).fetchSemanticsNodes().size, "$width: nothing is offered that costs money")
+            }
+        } finally {
+            scope.cancel()
+            runBlocking { scope.coroutineContext[Job]?.join() }
+            db.close()
+        }
+    }
+
+    @Test
+    fun oneLineTranscript() = detail({ loaded(line(1, "one", startMs = 0)) }, currentLine = { 0 }) {
+        lineOf("one").assert(hasText("Speaker 1") and hasText("0:00") and hasStateDescription("Current line"))
+        assertEquals(84f, lineOf("one").box().height)
+        text("one").performTouchInput { click(Offset(2f, 10f)) }
+        assertEquals(listOf<Pair<Long, Int?>>(1L to 0), went)
+    }
+
+    /** The user cleared the line: its place, its time and its mark stay, and a tap still goes to its start. */
+    @Test
+    fun removedTextLine() = detail({ loaded(line(1, "one"), line(2, "", edited = true), line(3, "three")) }, currentLine = { 1 }) {
+        val removed = lineOf("Text removed")
+        removed.assert(hasText("0:08") and hasText("Edited") and hasStateDescription("Current line"))
+        assertEquals(84f, removed.box().height, "the same item as every line")
+        assertEquals(LightColors.onSurfaceVariant, text("Text removed").layout().layoutInput.style.color, "not the voice's words")
+        assertEquals(1, count("Text removed"))
+        text("Text removed").performTouchInput { click(Offset(40f, 10f)) }
+        waitForIdle()
+        assertEquals(listOf<Pair<Long, Int?>>(2L to null), went, "there is no word to go to")
     }
 
     internal companion object {
