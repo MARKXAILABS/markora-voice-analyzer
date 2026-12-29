@@ -174,7 +174,7 @@ internal suspend fun transcribe(
             return 1
         }
     }
-    val facts = finish(graph, transcript) { refused }
+    val facts = finish(graph::wakeTranscribe, { checkNotNull(graph.transcripts.facts(transcript)) { "no such run" } }, { refused })
     print(facts)
     if (refused) say("stopped_by", "spend_ledger")
     println("SPEND $run: expected_usd=${usd(facts.expectedMicroUsd)} ledger_usd=${ledger.spentMicroUsd()?.let(::usd) ?: "unreadable"} stop_usd=$RUNAWAY_STOP_USD")
@@ -182,16 +182,21 @@ internal suspend fun transcribe(
 }
 
 /**
- * Wakes the lane until the run is over. It has no timer of its own yet (03-07). A run that waits for longer than [PATIENCE_MS]
+ * Wakes the lane until the run is over. It has no timer of its own yet (03-07). A run that waits for longer than [patienceMs]
  * without working is left as it is: that is a request whose answer was lost with an earlier process, and nobody sends it again.
  */
-private suspend fun finish(graph: AppGraph, transcript: String, refused: () -> Boolean): RunFacts {
+internal suspend fun finish(
+    wake: suspend () -> Unit,
+    read: suspend () -> RunFacts,
+    refused: () -> Boolean,
+    patienceMs: Long = PATIENCE_MS,
+): RunFacts {
     var waitingSince = System.nanoTime()
     while (true) {
-        graph.wakeTranscribe()
-        val facts = checkNotNull(graph.transcripts.facts(transcript)) { "no such run" }
+        wake()
+        val facts = read()
         if (facts.state != "WAITING_REMOTE") waitingSince = System.nanoTime()
-        val over = facts.state in setOf("DONE", "FAILED", "BLOCKED") || refused() || (System.nanoTime() - waitingSince) / 1_000_000 > PATIENCE_MS
+        val over = facts.state in setOf("DONE", "FAILED", "BLOCKED") || refused() || (System.nanoTime() - waitingSince) / 1_000_000 > patienceMs
         if (over) return facts
         delay(1_000)
     }
