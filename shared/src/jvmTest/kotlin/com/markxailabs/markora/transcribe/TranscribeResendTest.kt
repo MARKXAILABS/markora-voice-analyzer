@@ -526,6 +526,7 @@ class TranscribeResendTest {
             check("equal start times, the ids in the other order", { SendDecision.AskUser(it("a")) }, Row("b", "LOST"), Row("a", "LOST", names = "b"))
             check("equal start times", { SendDecision.AskUser(it("b")) }, Row("a", "LOST"), Row("b", "LOST", names = "a"))
             check("inserted last with the older clock", { SendDecision.Send(it("a")) }, Row("a", "LOST", at = 9), Row("b", "FAILED", 503, names = "a", at = 3))
+            check("lost twice, the clock set back in between", { SendDecision.AskUser(it("b")) }, Row("a", "LOST", at = 9), Row("b", "LOST", names = "a", at = 3))
             check("another device's rows", { SendDecision.Send(null) }, Row("a", "DONE", 200, device = "device-2"), Row("b", "SENT", device = "device-2"))
 
             // A late error proves nothing about the charge: the row stays lost, and the bound stays with it.
