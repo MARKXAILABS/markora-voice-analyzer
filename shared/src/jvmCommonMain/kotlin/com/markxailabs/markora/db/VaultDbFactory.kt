@@ -21,7 +21,11 @@ fun openVaultDatabase(file: Path): VaultDatabase =
         .addCallback(NoDeleteTriggers)
         .build()
 
-/** Every abort message starts with `no-delete` so a caught SQLite error names the guard that refused. */
+/**
+ * Every abort message starts with `no-delete`, or with `no-double-submit` in the two money triggers (T-06), so a caught
+ * SQLite error names the guard that refused. A trigger is created only when its name is missing and is never dropped: the
+ * text that first shipped stays.
+ */
 internal object NoDeleteTriggers : RoomDatabase.Callback() {
     val SQL = listOf(
         """CREATE TRIGGER IF NOT EXISTS no_delete_recording BEFORE DELETE ON recording
@@ -34,6 +38,28 @@ internal object NoDeleteTriggers : RoomDatabase.Callback() {
         """CREATE TRIGGER IF NOT EXISTS recording_never_unsafe BEFORE UPDATE OF audioSha256 ON recording
            WHEN OLD.audioSha256 IS NOT NULL AND (NEW.audioSha256 IS NULL OR NEW.audioSha256 <> OLD.audioSha256)
            BEGIN SELECT RAISE(ABORT, 'no-delete: a stored recording keeps its audio'); END""",
+        // The two money triggers, word for word from 03-RESEARCH.md "The amended guard". They judge live sends only: a row
+        // that arrives as UPLOADING. In the second one the bracket after the state test must hold all three conditions.
+        """CREATE TRIGGER IF NOT EXISTS no_double_submit BEFORE INSERT ON provider_request
+           WHEN NEW.state = 'UPLOADING' AND (
+             EXISTS (SELECT 1 FROM provider_request p
+               WHERE p.payloadKey = NEW.payloadKey AND p.deviceId = NEW.deviceId
+                 AND (p.state IN ('UPLOADING','SENT','DONE')
+                   OR (p.state = 'LOST' AND p.id IS NOT NEW.resubmitOfId
+                       AND NOT EXISTS (SELECT 1 FROM provider_request q
+                                       WHERE q.resubmitOfId = p.id
+                                         AND (q.state <> 'FAILED' OR q.httpStatus = 504))))))
+           BEGIN SELECT RAISE(ABORT, 'no-double-submit: this audio was already sent'); END""",
+        """CREATE TRIGGER IF NOT EXISTS no_auto_resend_twice BEFORE INSERT ON provider_request
+           WHEN NEW.state = 'UPLOADING' AND (
+             EXISTS (SELECT 1 FROM provider_request p WHERE p.id = NEW.resubmitOfId
+                     AND p.resubmitOfId IS NOT NULL AND p.agreedAtMs IS NULL)
+             OR (NEW.resubmitOfId IS NULL AND EXISTS (SELECT 1 FROM provider_request p
+                 WHERE p.payloadKey = NEW.payloadKey AND p.deviceId = NEW.deviceId
+                   AND (p.resubmitOfId IS NOT NULL OR p.httpStatus = 504)))
+             OR EXISTS (SELECT 1 FROM provider_request q WHERE q.resubmitOfId = NEW.resubmitOfId
+                        AND (q.state <> 'FAILED' OR q.httpStatus = 504)))
+           BEGIN SELECT RAISE(ABORT, 'no-double-submit: this part was already sent again'); END""",
     )
 
     override suspend fun onOpen(connection: SQLiteConnection) {
