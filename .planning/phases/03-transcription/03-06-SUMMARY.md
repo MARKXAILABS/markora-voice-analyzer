@@ -2,7 +2,7 @@
 phase: 03-transcription
 plan: 06
 subsystem: transcription
-status: partial
+status: complete
 tags: [money-ledger, resend, crash-safety, startup-sweep, deepgram]
 requires:
   - phase: 03-transcription
@@ -18,7 +18,7 @@ estimate:
 actuals:
   tokens: 21600
   tasks: 2
-  commits: 4
+  commits: 5 # this plan's own; the range from plan_head_before now also holds the merged commits of 03-05
 plan_head_before: 054174b49d9235b16e7277dcbd336cb6f8143fe2
 tech-stack:
   added: []
@@ -38,7 +38,9 @@ key-files:
     - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/transcribe/Assembler.kt
     - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/transcribe/TranscribeRequests.kt
     - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/AppGraph.kt
+    - shared/src/jvmTest/kotlin/com/markxailabs/markora/transcribe/TranscribeTracerTest.kt
 key-decisions:
+  - "The older test's rows for a dropped answer and a 504 stay and state the rule of D-06: two uploads, linked, then BLOCKED/MAYBE_CHARGED (decided by the orchestrator)"
   - "markFailed leaves a LOST row as it is: an error that comes late does not say what was charged (C-05 allows only LOST to DONE)"
   - "The bound of one automatic re-send is read from resubmitOfId and agreedAtMs of the newest row, so there is no counter and no MAX_AUTO_RESEND constant"
   - "A request that ends by an exception (app closed, guard refusal) is settled before the exception goes on"
@@ -82,7 +84,7 @@ coverage:
 
 **The ledger's rows alone decide whether a part may be sent: a lost answer goes out once more, a second loss waits for the user, and no kill or refused write pays twice without a linked row.**
 
-**Open: one older test is red.** `TranscribeTracerTest.oneSendWhateverTheAnswer` still expects the behaviour before this plan. It was not edited, because an existing test may only be reported. See "Open decision". The status is `partial` until that is settled; both tasks are done.
+**Nothing is open.** Both tasks are done. The one older test that was red, `TranscribeTracerTest.oneSendWhateverTheAnswer`, is green since `9d4b45f`; see "Decision: two rows of an older test".
 
 ## Commits
 
@@ -92,13 +94,16 @@ coverage:
 | `6f7533f` | feat: decide, agree, the sweep, kept end states and their use |
 | `43dc20c` | test: the crash cases |
 | `bd4d0bf` | test: one more row of the decision table (lost twice, the clock set back in between) |
+| `9d4b45f` | test: the older case's rows for a dropped answer and a 504 state the re-send rule |
 
-## Open decision: two rows of an older test
+## Decision: two rows of an older test
 
-`oneSendWhateverTheAnswer` says in its KDoc "Until 03-06 brings the re-send rules, a send that may be charged is the only one". Its first two rows, a dropped answer and a 504, expect 1 request and a FAILED job. The plan asks for a re-send and then BLOCKED/MAYBE_CHARGED. It fails at the first row: "status null expected:<1> but was:<2>".
+`oneSendWhateverTheAnswer` said in its KDoc "Until 03-06 brings the re-send rules, a send that may be charged is the only one". Its first two rows, a dropped answer and a 504, expected 1 request and a FAILED job, so this plan's re-send turned it red. The executor stopped and reported it.
 
-- Proposed: take those two rows out of the case and drop "Until 03-06 … the only one" from its KDoc. `lostThenAnswered`, `restartDoesNotReset` and `no504Loop` cover both answers with exact counts. The alternative is to keep them there with 2 requests and BLOCKED/MAYBE_CHARGED after a third pass.
-- The case stops at its first row, so the six others (503, 400, 402, 404, 202, 401) do not run in it now. The same expectations were run in a scratch test that was not committed: all six hold.
+- **Decided by the orchestrator (council log, option B):** the two rows stay and state the rule of D-06 and C-05. The executor's proposal, to drop them, was not taken.
+- **Why the test changed and not the source:** the old expectation was written to end with this plan, and D-06 orders the re-send. The source did what D-06 and C-05 say at the first run; it was not touched.
+- **Now:** `twoSendsWhenTheAnswerIsLost` checks for both answers: two complete uploads, state and HTTP status of both ledger rows, the second row names the first in `resubmitOfId`, the job is BLOCKED with MAYBE_CHARGED, and nothing more is sent in passes a day apart.
+- The six other rows (503, 400, 402, 404, 202, 401) and their assertions stand word for word in `oneSendWhateverTheAnswer`, and they run in it again. Its KDoc is corrected.
 
 ## Kill points (T-01)
 
@@ -129,12 +134,14 @@ Requests at Deepgram and rows with `sentAtMs`, once the run is complete. Printed
 |---|---|
 | `<automated>` block of Task 1, verbatim | 0 |
 | `<automated>` block of Task 2, verbatim | 0 |
-| 17 suites of `:shared:jvmTest`, those of the plan's verification among them: 180 cases, 1 failed (above) | 1 |
+| 17 suites of `:shared:jvmTest`, those of the plan's verification among them: 180 cases, 1 failed (the older case above, before `9d4b45f`) | 1 |
+| After the change of `9d4b45f`, on the merged base: `:shared:jvmTest` with `*TranscribeTracerTest` (13), `*TranscribeResendTest` (14), `*TranscribeCrashTest` (11), `*TranscribeLaneTest` (5), `*AppGraphE2ETest` (29), `*DownloadJobTest` (25): 97 cases, 0 failed, 0 skipped | 0 |
 | `:shared:compileAndroidMain :desktopApp:compileTestKotlinJvm` | 0 |
 | no-delete, schema-freeze, licence-header, app-name scans | 0 |
 | `tools/privacy-files.sh` | 0 |
 | `git diff --exit-code -- shared/schemas` | 0 |
 
+- The other suites of the 17 were not run again after `9d4b45f`, which changes one test file only.
 - CI only: the whole shared suite, and `ConfirmDialogFocusTest` with the window, Keychain and audio suites of desktopApp.
 - No case of `JobRunnerTest` or `DownloadJobTest` was changed.
 
@@ -173,4 +180,4 @@ Requests at Deepgram and rows with `sentAtMs`, once the run is complete. Printed
 
 ## Self-Check: PASSED
 
-The three created files exist and the four commits are on the branch.
+The three created files exist and the five commits are on the branch.
