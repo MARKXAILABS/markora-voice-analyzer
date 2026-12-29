@@ -3,6 +3,9 @@ package com.markxailabs.markora.net
 import com.markxailabs.markora.plaud.PlaudTool
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.pluginOrNull
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -13,7 +16,10 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.content.ByteArrayContent
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.TextContent
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -23,6 +29,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -30,6 +38,9 @@ import kotlin.test.assertTrue
  * Drive trash path or `trashed` body, a foreign host, plain http, and IP-literal / loopback S3 hosts; a
  * presigned S3 request never carries Authorization; the Plaud tool enum has only the five read-only names Plaud's
  * live tools/list offers; no main source set builds an HttpClient anywhere but net/HttpClients.kt.
+ *
+ * D-20: audio leaves through one door only. `DEEPGRAM_LISTEN` lets through a POST to api.deepgram.com/v1/listen with
+ * the model-improvement opt-out and a streamed body, and nothing else.
  */
 class HttpGuardTest {
     private val sent = CopyOnWriteArrayList<String>()
@@ -39,14 +50,16 @@ class HttpGuardTest {
     }
     private val http = HttpClients(engine)
 
-    private fun refused(a: Audience, url: String, block: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {}) = runBlocking {
+    /** With [reason], the refusal must be that one: a listen request has several walls, and each case tests its own. */
+    private fun refused(a: Audience, url: String, reason: String? = null, block: HttpRequestBuilder.() -> Unit = {}) = runBlocking {
         val before = sent.size
         val e = assertFailsWith<HttpGuardViolation>("$a $url must be refused") { http.client(a).request(url, block) }
         assertFalse(e.message.orEmpty().contains(url), "the violation message must not carry the URL (T-12)")
         assertEquals(before, sent.size, "a refused request reached the engine: ${sent.drop(before)}")
+        if (reason != null) assertEquals("http guard: $reason", e.message, "refused, but by another rule")
     }
 
-    private fun allowed(a: Audience, url: String, block: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {}) = runBlocking {
+    private fun allowed(a: Audience, url: String, block: HttpRequestBuilder.() -> Unit = {}) = runBlocking {
         val before = sent.size
         assertEquals(HttpStatusCode.OK, http.client(a).request(url, block).status)
         assertEquals(before + 1, sent.size)
@@ -54,9 +67,9 @@ class HttpGuardTest {
 
     @Test
     fun deleteIsRefusedForEveryAudience() {
-        for ((a, url) in VALID) {
-            refused(a, url) { method = HttpMethod.Delete }
-            allowed(a, url) // the same URL with GET goes through: the method is what was refused
+        for ((a, url, shape) in VALID) {
+            refused(a, url, "delete") { shape(); method = HttpMethod.Delete }
+            allowed(a, url, shape) // the same request with its own method goes through: the method is what was refused
         }
     }
 
@@ -82,13 +95,13 @@ class HttpGuardTest {
 
     @Test
     fun foreignHostsAndPlainHttpAreRefused() {
-        for ((a, _) in VALID) {
-            refused(a, "https://evil.example.com/x")
-            refused(a, "https://mcp.plaud.ai.evil.example.com/x")
+        for ((a, _, shape) in VALID) {
+            refused(a, "https://evil.example.com/x", "host-not-allowed-for-$a", shape)
+            refused(a, "https://mcp.plaud.ai.evil.example.com/x", "host-not-allowed-for-$a", shape)
         }
         refused(Audience.S3_DOWNLOAD, "https://www.googleapis.com/x") // an allowed host of ANOTHER audience
         refused(Audience.PLAUD_MCP, "https://api.anthropic.com/x")
-        for ((a, url) in VALID) refused(a, url.replace("https://", "http://"))
+        for ((a, url, shape) in VALID) refused(a, url.replace("https://", "http://"), "not-https", shape)
     }
 
     @Test
@@ -134,16 +147,105 @@ class HttpGuardTest {
         assertEquals(listOf("shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/net/HttpClients.kt"), out)
     }
 
+    @Test
+    fun listenAllowsTheExactRequest() {
+        allowed(Audience.DEEPGRAM_LISTEN, LISTEN, STREAMED_POST)
+        assertTrue(sent.single().startsWith("POST api.deepgram.com/v1/listen "), "another request reached the engine: $sent")
+        allowed(Audience.DEEPGRAM_LISTEN, "https://api.deepgram.com/v1/listen?language=multi&mip_opt_out=true&model=nova-3&tag=t", STREAMED_POST)
+        // Deepgram answers after up to 10 minutes (D-20): this client alone waits longer than OkHttp's 10 s.
+        for (a in Audience.entries) {
+            val timeouts = http.client(a).pluginOrNull(HttpTimeout)
+            if (a == Audience.DEEPGRAM_LISTEN) assertNotNull(timeouts) else assertNull(timeouts, "$a must keep the engine's own timeouts")
+        }
+    }
+
+    @Test
+    fun listenRefusesOtherHosts() {
+        for (host in listOf("api.anthropic.com", "api.deepgram.com.evil.example.com", "xapi.deepgram.com", "deepgram.com", "127.0.0.1", "[::1]")) {
+            refused(Audience.DEEPGRAM_LISTEN, LISTEN.replace("api.deepgram.com", host), "host-not-allowed-for-DEEPGRAM_LISTEN", STREAMED_POST)
+        }
+    }
+
+    @Test
+    fun listenRefusesOtherMethods() {
+        for (m in listOf(HttpMethod.Get, HttpMethod.Put)) {
+            refused(Audience.DEEPGRAM_LISTEN, LISTEN, "listen-shape") { STREAMED_POST(); method = m }
+        }
+    }
+
+    @Test
+    fun listenRefusesOtherPaths() {
+        for (path in listOf("/v1/listen/", "/v1/speak", "/v1/auth/token", "/v1/Listen", "/v2/listen", "/")) {
+            refused(Audience.DEEPGRAM_LISTEN, LISTEN.replace("/v1/listen", path), "listen-shape", STREAMED_POST)
+        }
+    }
+
+    @Test
+    fun listenNeedsTheOptOut() {
+        for (query in listOf(
+            "", "?model=nova-3", "?mip_opt_out=false", "?mip_opt_out", "?mip_opt_out=",
+            "?tag=mip_opt_out=true", "?tag=mip_opt_out%3Dtrue", "?x_mip_opt_out=true",
+            "?mip_opt_out=true&mip_opt_out=false", // which of the two Deepgram would follow is not documented
+        )) refused(Audience.DEEPGRAM_LISTEN, "https://api.deepgram.com/v1/listen$query", "listen-shape", STREAMED_POST)
+    }
+
+    /** OkHttp sends a byte-array body again by itself (T-03), so such a request is never let out. */
+    @Test
+    fun listenRefusesByteArrayBody() {
+        refused(Audience.DEEPGRAM_LISTEN, LISTEN, "listen-shape") {
+            method = HttpMethod.Post
+            setBody(ByteArrayContent(ByteArray(8)))
+        }
+        refused(Audience.DEEPGRAM_LISTEN, LISTEN, "listen-shape") {
+            method = HttpMethod.Post
+            setBody(ByteArray(8)) // Ktor turns it into a byte-array content before Send
+        }
+    }
+
+    /** A new audience without a valid request here would be skipped by every loop above. */
+    @Test
+    fun everyAudienceHasAValidRequest() {
+        assertEquals(Audience.entries.toSet(), VALID.map { it.audience }.toSet())
+        for ((a, url, shape) in VALID) allowed(a, url, shape)
+    }
+
+    /** The key test's audience is a separate one: the rules for audio neither loosen nor tighten it. */
+    @Test
+    fun keyTestUnchanged() {
+        for (url in listOf("https://api.deepgram.com/v1/projects", "https://api.anthropic.com/v1/models")) {
+            allowed(Audience.PROVIDER_TEST, url)
+            allowed(Audience.PROVIDER_TEST, url) { method = HttpMethod.Post; setBody(ByteArrayContent(ByteArray(8))) }
+            refused(Audience.PROVIDER_TEST, url, "delete") { method = HttpMethod.Delete }
+            refused(Audience.PROVIDER_TEST, url.replace("https://", "http://"), "not-https")
+        }
+        for (host in listOf("api.deepgram.com.evil.example.com", "mcp.plaud.ai", "www.googleapis.com", "127.0.0.1")) {
+            refused(Audience.PROVIDER_TEST, "https://$host/v1/projects", "host-not-allowed-for-PROVIDER_TEST")
+        }
+    }
+
+    /** One request its audience must let through: the URL and what else it needs to be valid (none = a plain GET). */
+    private data class Valid(val audience: Audience, val url: String, val shape: HttpRequestBuilder.() -> Unit = {})
+
     private companion object {
+        const val LISTEN = "https://api.deepgram.com/v1/listen?mip_opt_out=true"
+
+        val STREAMED_POST: HttpRequestBuilder.() -> Unit = {
+            method = HttpMethod.Post
+            setBody(object : OutgoingContent.WriteChannelContent() {
+                override suspend fun writeTo(channel: ByteWriteChannel) = channel.writeFully(ByteArray(8))
+            })
+        }
+
         val VALID = listOf(
-            Audience.PLAUD_AUTH to "https://mcp.plaud.ai/token",
-            Audience.PLAUD_MCP to "https://mcp.plaud.ai/mcp",
-            Audience.S3_DOWNLOAD to "https://bucket.s3.amazonaws.com/a.ogg?X-Amz-Signature=x",
-            Audience.PROVIDER_TEST to "https://api.deepgram.com/v1/projects",
-            Audience.PROVIDER_TEST to "https://api.anthropic.com/v1/models",
-            Audience.GOOGLE_AUTH to "https://oauth2.googleapis.com/token",
-            Audience.GOOGLE_AUTH to "https://accounts.google.com/o/oauth2/v2/auth",
-            Audience.GOOGLE_DRIVE to "https://www.googleapis.com/drive/v3/files",
+            Valid(Audience.PLAUD_AUTH, "https://mcp.plaud.ai/token"),
+            Valid(Audience.PLAUD_MCP, "https://mcp.plaud.ai/mcp"),
+            Valid(Audience.S3_DOWNLOAD, "https://bucket.s3.amazonaws.com/a.ogg?X-Amz-Signature=x"),
+            Valid(Audience.PROVIDER_TEST, "https://api.deepgram.com/v1/projects"),
+            Valid(Audience.PROVIDER_TEST, "https://api.anthropic.com/v1/models"),
+            Valid(Audience.DEEPGRAM_LISTEN, LISTEN, STREAMED_POST),
+            Valid(Audience.GOOGLE_AUTH, "https://oauth2.googleapis.com/token"),
+            Valid(Audience.GOOGLE_AUTH, "https://accounts.google.com/o/oauth2/v2/auth"),
+            Valid(Audience.GOOGLE_DRIVE, "https://www.googleapis.com/drive/v3/files"),
         )
     }
 }
