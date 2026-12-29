@@ -1,18 +1,9 @@
 package com.markxailabs.markora.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.vault.VaultState
 
 /** The UI-SPEC word for a state; "Downloading 42%" only when the size is known. */
@@ -44,14 +35,9 @@ val VaultState.glyph: ImageVector
         VaultState.CANT_PLAY_HERE -> Glyphs.VolumeOff
     }
 
-/**
- * Glyph + word at rest, never hue alone (D-13, T-03). Safe is the quietest; every other state uses full
- * ink, and hue on the glyph only reinforces. The word is also the merged node's description, so tests
- * and screen readers read the state, never a colour.
- */
+/** The state of the audio. Safe is the quietest; every other state uses full ink. */
 @Composable
 fun VaultStateBadge(state: VaultState, progressPct: Int?, modifier: Modifier = Modifier) {
-    val word = vaultStateWord(state, progressPct)
     val c = MaterialTheme.colorScheme
     val ink = if (state == VaultState.SAFE) c.onSurfaceVariant else c.onSurface
     val tint = when (state) {
@@ -59,12 +45,5 @@ fun VaultStateBadge(state: VaultState, progressPct: Int?, modifier: Modifier = M
         VaultState.NEEDS_ATTENTION, VaultState.DAMAGED, VaultState.MISSING -> c.error
         else -> c.onSurfaceVariant
     }
-    Row(
-        modifier.semantics(mergeDescendants = true) { contentDescription = word },
-        horizontalArrangement = Arrangement.spacedBy(Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(state.glyph, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-        Text(word, color = ink, style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers))
-    }
+    StateBadge(state.glyph, vaultStateWord(state, progressPct), ink, tint, modifier)
 }

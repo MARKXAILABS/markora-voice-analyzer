@@ -89,6 +89,7 @@ import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
+import com.markxailabs.markora.ui.TranscriptStateBadge
 import com.markxailabs.markora.ui.VaultStateBadge
 import com.markxailabs.markora.ui.activeLanguage
 import com.markxailabs.markora.ui.glyph
@@ -531,6 +532,7 @@ private fun Metadata(row: RecordingRowModel, state: VaultState, folders: List<Fo
             val verified = row.verifiedAtMs
             if (safe && verified != null) Text("· verified ${dates.dateTime(verified)}", style = label, color = c.onSurfaceVariant)
         }
+        row.transcriptState?.let { TranscriptStateBadge(it, row.transcriptPct) }
         if (row.remoteGone) GlyphLine(Glyphs.CloudOff, "Removed from Plaud")
     }
 }

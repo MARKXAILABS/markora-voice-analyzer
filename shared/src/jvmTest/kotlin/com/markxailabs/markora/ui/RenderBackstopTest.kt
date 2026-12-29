@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -46,6 +47,8 @@ import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.StateFilter
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.transcript.TranscriptState
+import com.markxailabs.markora.transcript.transcriptStateWord
 import com.markxailabs.markora.ui.alerts.ALERT_BANNER_TAG
 import com.markxailabs.markora.ui.alerts.AlertBanners
 import com.markxailabs.markora.ui.alerts.alertCopy
@@ -114,13 +117,16 @@ class RenderBackstopTest {
         case: String,
         content: @Composable (width: Int) -> Unit,
         target: (width: Int) -> SemanticsMatcher = { hasTestTag(FRAME) },
+        widths: List<Int> = WIDTHS,
+        fontScale: Float = 1f,
+        dark: Boolean = false,
         check: ComposeUiTest.(width: Int) -> Unit,
     ) {
-        for (width in WIDTHS) {
+        for (width in widths) {
             // The window is the frame (density 1: dp == px), so sheets and popups get the real width too.
-            runSkikoComposeUiTest(Size(width.toFloat(), HEIGHT.toFloat()), Density(1f)) {
+            runSkikoComposeUiTest(Size(width.toFloat(), HEIGHT.toFloat()), Density(1f, fontScale)) {
                 setContent {
-                    AppTheme(darkTheme = false) {
+                    AppTheme(darkTheme = dark) {
                         CompositionLocalProvider(LocalDateText provides SystemDateText) {
                             Box(Modifier.requiredSize(width.dp, HEIGHT.dp).testTag(FRAME)) { content(width) }
                         }
@@ -414,7 +420,95 @@ class RenderBackstopTest {
         }
     }
 
+    // ---- E12, E13: the transcript badge ---------------------------------------------------------------------
+
+    /** Every text on the frame but [except] is whole, inside the frame, and touches no other text. */
+    private fun ComposeUiTest.textsWhole(what: String, width: Int, except: Set<String> = emptySet()): Map<String, Rect> {
+        val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+        val boxes = List(texts.fetchSemanticsNodes().size) { i ->
+            val layout = texts[i].layout()
+            val text = layout.layoutInput.text.text
+            if (text !in except) {
+                layout.whole("$what: '$text'")
+                // A word broken in the middle is a cut word too: a line ends at a space or at the end of the text.
+                for (l in 0 until layout.lineCount - 1) assertTrue(text[layout.getLineEnd(l) - 1] == ' ', "$what: '$text' breaks inside a word at line $l")
+            }
+            for (l in 0 until layout.lineCount) assertTrue(layout.getLineRight(l) <= layout.size.width + 0.5f, "$what: '$text' is wider than its place")
+            text to texts[i].bounds().also { assertTrue(it.left >= 0f && it.right <= width + 0.5f, "$what: '$text' leaves the frame: $it") }
+        }
+        for (a in boxes.indices) for (b in a + 1 until boxes.size) {
+            assertFalse(boxes[a].second.overlaps(boxes[b].second), "$what: '${boxes[a].first}' lies on '${boxes[b].first}'")
+        }
+        return boxes.toMap()
+    }
+
+    /** The badge that says [word]: 16 dp of glyph, 4 dp of gap and its word on one line, none of it squeezed. */
+    private fun ComposeUiTest.badgeWhole(what: String, word: String): Rect {
+        val badge = onNode(hasTestTag(STATE_BADGE_TAG) and hasContentDescription(word), useUnmergedTree = true)
+        val text = onNode(hasText(word) and hasAnyAncestor(hasTestTag(STATE_BADGE_TAG)), useUnmergedTree = true)
+        val layout = text.layout()
+        assertEquals(1, layout.lineCount, "$what: '$word' on one line")
+        layout.whole("$what: '$word'")
+        assertEquals(20f + text.bounds().width, badge.bounds().width, 0.5f, "$what: the glyph of '$word' is squeezed")
+        return badge.bounds()
+    }
+
+    /** E12-overflow, E12-long-text: the state words stay whole; the title gives way first, then the meta line goes on below. */
+    @Test
+    fun rowAt360() {
+        for (scale in listOf(1f, 1.3f)) for (dark in listOf(false, true)) for (title in listOf("Hi", LONG_TITLE, MIXED_HEADING)) {
+            val base = row("r", title).copy(durationMs = 3_900_000L, transcriptState = TranscriptState.ON_HOLD)
+            val rows = mapOf(
+                "held" to base, "held-drive" to base.copy(source = SourceKind.DRIVE), "held-gone" to base.copy(remoteGone = true),
+                "half" to base.copy(vaultState = VaultState.WAITING_FOR_PLAUD, transcriptState = TranscriptState.TRANSCRIBING, transcriptPct = 40),
+            )
+            for ((name, model) in rows) {
+                val what = "$name x$scale ${if (dark) "dark" else "light"} ${title.length}"
+                renderAt(
+                    "rowAt360-${what.replace(' ', '-')}", { Surface { RecordingRow(model, selected = true, onClick = {}, onRetry = {}) } },
+                    widths = listOf(360), fontScale = scale, dark = dark,
+                ) { width ->
+                    val texts = textsWhole(what, width, except = setOf(title))
+                    val titleBox = onNode(hasText(title), useUnmergedTree = true)
+                    assertEquals(1, titleBox.layout().lineCount, "$what: the title is one line")
+                    val vault = badgeWhole(what, vaultStateWord(model.vaultState, null))
+                    val transcript = badgeWhole(what, transcriptStateWord(model.transcriptState!!, model.transcriptPct))
+                    assertTrue(titleBox.bounds().right <= minOf(vault.left, transcript.left), "$what: the title runs under a badge")
+                    assertEquals(4f, transcript.top - vault.bottom, 0.5f, "$what: the gap between the badges")
+                    assertEquals(1, onNode(hasText("1 h 05 min ·"), useUnmergedTree = true).layout().lineCount, "$what: the duration is not broken in two")
+                    if (model.remoteGone) {
+                        val duration = texts.getValue("1 h 05 min ·")
+                        assertTrue(texts.getValue("Removed from Plaud").top >= duration.bottom + 3.5f, "$what: the meta line goes on below: $texts")
+                    }
+                }
+            }
+        }
+    }
+
+    /** E13-overflow, E13-long-text: at the two narrowest detail panes the date wraps in its own place, the second badge under it. */
+    @Test
+    fun detailAt280And312() {
+        for (scale in listOf(1f, 1.3f)) for (dark in listOf(false, true)) for (state in listOf(TranscriptState.ON_HOLD, TranscriptState.TRANSCRIBING)) {
+            val model = row("d", LONG_TITLE).copy(verifiedAtMs = noon, transcriptState = state, transcriptPct = if (state == TranscriptState.TRANSCRIBING) 99 else null)
+            val what = "${state.name.lowercase()} x$scale ${if (dark) "dark" else "light"}"
+            renderAt(
+                "detailAt280And312-${what.replace(' ', '-')}",
+                { RecordingDetail(model, PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null), DetailActions()) },
+                widths = listOf(280, 312), fontScale = scale, dark = dark,
+            ) { width ->
+                val vault = badgeWhole("$width $what", "Safe")
+                val transcript = badgeWhole("$width $what", transcriptStateWord(state, model.transcriptPct))
+                val verified = onNode(hasText("· verified ${SystemDateText.dateTime(noon)}"), useUnmergedTree = true)
+                verified.layout().whole("$width $what: the verified date")
+                assertTrue(verified.layout().lineCount >= 2, "$width $what: the wrapping date is under test")
+                assertEquals(8f, transcript.top - maxOf(vault.bottom, verified.bounds().bottom), 0.5f, "$width $what: the second badge is on its own line under both")
+                assertTrue(maxOf(vault.right, verified.bounds().right, transcript.right) <= width - 23.5f, "$width $what: inside the pane's 24 dp padding")
+            }
+        }
+    }
+
     private companion object {
+        const val LONG_TITLE = "Weekly planning call with the site team and the client"
         val WIDTHS = listOf(360, 400, 752, 840, 1200) // 360 and 752: the Fold's cover and inner screens as measured
         const val HEIGHT = 900
         const val COMPACT = 600 // UI-SPEC: compact below 600 dp

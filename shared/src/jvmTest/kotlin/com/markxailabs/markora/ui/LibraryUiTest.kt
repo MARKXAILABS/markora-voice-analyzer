@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -92,6 +93,8 @@ import com.markxailabs.markora.ui.library.LibraryEmpty
 import com.markxailabs.markora.ui.library.LibraryScreen
 import com.markxailabs.markora.ui.library.LibraryUiState
 import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.transcript.TranscriptState
+import com.markxailabs.markora.ui.library.RecordingRow
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.vault.VaultState
@@ -310,6 +313,40 @@ class LibraryUiTest {
         onNodeWithText("Z–A").assertExists()
         onNodeWithText("Z–A").performClick()
         assertEquals(SortDir.DESC, q().dir)
+    }
+
+    // ---- E12 transcript state in the row --------------------------------------------------------------------
+
+    /** The bar counts finished parts. With one part there is nothing to count, and a bar that only loops is not drawn. */
+    @Test
+    fun barOnlyForSeveralParts() = runSkikoComposeUiTest(window, Density(1f)) {
+        val done = row("a").copy(transcriptState = TranscriptState.TRANSCRIBED)
+        var model by mutableStateOf(done)
+        setContent {
+            AppTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Box(Modifier.requiredSize(360.dp, 200.dp)) { RecordingRow(model, selected = false, onClick = {}, onRetry = {}) }
+                }
+            }
+        }
+        fun bars() = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.config[SemanticsProperties.ProgressBarRangeInfo] }
+        assertEquals(emptyList(), bars(), "a finished transcript")
+
+        model = done.copy(transcriptState = TranscriptState.TRANSCRIBING)
+        waitForIdle()
+        onNode(hasText("Transcribing"), useUnmergedTree = true).assertExists()
+        assertEquals(emptyList(), bars(), "one part")
+
+        model = done.copy(transcriptState = TranscriptState.TRANSCRIBING, transcriptPct = 40)
+        waitForIdle()
+        onNode(hasText("Transcribing 40%"), useUnmergedTree = true).assertExists()
+        assertEquals(listOf(ProgressBarRangeInfo(0.4f, 0f..1f)), bars(), "several parts: how many are done")
+
+        // The download keeps its bar, and there is never more than one.
+        model = done.copy(vaultState = VaultState.DOWNLOADING, progressPct = 70, transcriptState = null)
+        waitForIdle()
+        assertEquals(listOf(ProgressBarRangeInfo(0.7f, 0f..1f)), bars(), "a download")
     }
 
     // ---- E4 folders -----------------------------------------------------------------------------------------

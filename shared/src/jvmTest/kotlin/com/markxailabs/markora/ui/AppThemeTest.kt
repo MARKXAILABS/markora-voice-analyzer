@@ -83,7 +83,7 @@ class AppThemeTest {
     @Test fun everyGlyphHasItsOwnPathData() {
         val getters = Glyphs::class.java.declaredMethods
             .filter { it.parameterCount == 0 && it.returnType == ImageVector::class.java && it.name.startsWith("get") }
-        assertTrue(getters.size >= 39, "only ${getters.size} glyphs")
+        assertTrue(getters.size >= 49, "only ${getters.size} glyphs")
         val shapes = getters.associate { it.name to (it.invoke(Glyphs) as ImageVector).pathNodes() }
         assertTrue(shapes.values.all { it.isNotEmpty() }, "a glyph has no paths")
         val dupes = shapes.entries.groupBy({ it.value }, { it.key }).values.filter { it.size > 1 }
