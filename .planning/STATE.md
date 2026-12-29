@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v1.0
 milestone_name: Personal Tool
-current_phase: 3
-current_phase_name: transcription
+current_phase: 03
+current_phase_name: Transcription
 status: executing
-stopped_at: "Phase 3 planned: 40 plans, checker loop clean, exit gate logged"
-last_updated: "2026-12-29T15:41:54.884Z"
-last_activity: 2026-12-28
-last_activity_desc: Phase 02 execution started
-state_head: 54bc3d759a870d42b558ae765710bc9187d0debf
+stopped_at: Completed 03-01-PLAN.md
+last_updated: "2026-12-29T17:40:22.349Z"
+last_activity: 2026-12-29
+last_activity_desc: Phase 03 execution started
+state_head: c01598ded424441686bae1d3176a3310c5ca48b6
 progress:
   total_phases: 8
   completed_phases: 1
   total_plans: 80
-  completed_plans: 40
+  completed_plans: 41
 ---
 
 # Project State
@@ -24,14 +24,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-01)
 
 **Core value:** Every Plaud recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.
-**Current focus:** Phase 02 — Vault and Import
+**Current focus:** Phase 03 — Transcription
 
 ## Current Position
 
-Phase: 3 (transcription) — READY TO EXECUTE
-Plan: 0 of 40
-Status: Phase 3 planned: 40 plans in 24 waves, plan-checker loop clean, exit gate logged in 03-CONTEXT.md; nothing executed. Phase 2 (Vault and Import) is merged (PR 5, main b862e7d green) and still open: verification human_needed (02-UAT.md waits on the operator)
-Last activity: 2026-12-29 - Phase 3 UI contract, research and plans written and checked on gsd/phase-03-transcription (not pushed); operator answered scope points P-1 and P-2, P-3 and P-4 still await the operator
+Phase: 03 (Transcription) — EXECUTING
+Plan: 2 of 40
+Status: Ready to execute
+Last activity: 2026-12-29 — Phase 03 execution started
 
 Progress: [█░░░░░░░░░] 13%
 
@@ -79,6 +79,7 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P23 | ~16 min (11:14Z-11:30Z commits 7df87a3..8636435) | 2 tasks | 11 files |
 | Phase 02 P24 | 9min | 2 tasks | 3 files |
 | Phase 02 P12 | three operator sessions | 3 tasks | Fold run 2026-12-23 |
+| Phase 03 P01 | 1h32m | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -144,6 +145,10 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-23: paging guards page-overflow, page-echo, page-repeat, page-cap (MAX_LIST_PAGES=500) end the sync INCOMPLETE with their own reason; ids dedupe across pages; O-2 list_total = distinct ids
 - [Phase 02]: 02-23: list times accept ISO-8601 with Z/offset or 13/10-digit epoch strings; zone-less is format:<field>; recordedAt = min(start_at, created_at); list duration not stored (WINDOWS #41)
 - [Phase 02]: 02-24: PlaudTool is exactly get_current_user, list_files, get_file, get_note, get_transcript (D-14 amendment); SCHEMA_MAJOR deleted; WINDOWS #39 fixed, #35/#38/#41 open
+- [Phase 03]: 03-01: schema v2 ships by AutoMigration(1, 2), which only creates; the six tables match C-02 column for column
+- [Phase 03]: 03-01: ledger statements name the states they may leave; markFailed never changes a LOST row, a late answer still turns it DONE
+- [Phase 03]: 03-01: JobRunner.kinds is the one source of a lane's kinds; due, nextWakeAt, runNow and unblockIfSpace take it
+- [Phase 03]: 03-01: CI gate pending: push, draft PR and the CI verdict are the orchestrator's
 
 ### Pending Todos
 
@@ -179,6 +184,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-29T15:41:54.610Z
-Stopped at: Phase 3 planned: 40 plans, checker loop clean, exit gate logged
-Resume file: .planning/phases/03-transcription/03-01-PLAN.md
+Last session: 2026-12-29T17:40:22.276Z
+Stopped at: Completed 03-01-PLAN.md
+Resume file: None
