@@ -37,6 +37,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.ui.detail.DetailActions
@@ -71,7 +72,7 @@ class RecordingDetailUiTest {
     private fun ComposeUiTest.detail(row: RecordingRowModel, actions: DetailActions, status: PlayerStatus = PlayerStatus.PAUSED) = setContent {
         AppTheme(darkTheme = false) {
             CompositionLocalProvider(LocalDateText provides SystemDateText, LocalClipboardManager provides clipboard) {
-                Box(Modifier.requiredSize(600.dp, 700.dp)) { RecordingDetail(row, PlayerState(status, 60_000, 125_000, 1.0f, null), actions) }
+                Box(Modifier.requiredSize(600.dp, 700.dp)) { RecordingDetail(row, fixed(PlayerState(status, 60_000, 125_000, 1.0f, null)), actions) }
             }
         }
     }
@@ -188,7 +189,7 @@ class RecordingDetailUiTest {
             CompositionLocalProvider(LocalDateText provides SystemDateText) {
                 Box(Modifier.requiredSize(600.dp, 700.dp)) {
                     RecordingDetail(
-                        row, PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null), DetailActions(),
+                        row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), DetailActions(),
                         transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
                     )
                 }

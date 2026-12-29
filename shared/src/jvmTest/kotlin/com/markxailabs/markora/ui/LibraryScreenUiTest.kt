@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.ui.detail.statusCardCopy
@@ -82,7 +83,7 @@ class LibraryScreenUiTest {
         frame { LibraryScreen(state, actions, compact = true, importNotices = notices ?: MutableSharedFlow()) }
 
     private fun ComposeUiTest.detail(row: RecordingRowModel?, player: PlayerState = idle(), width: Int = 1000) =
-        frame(width = width) { RecordingDetail(row, player, DetailActions()) }
+        frame(width = width) { RecordingDetail(row, fixed(player), DetailActions()) }
 
     private fun idle(status: PlayerStatus = PlayerStatus.IDLE) = PlayerState(status, 0, 125_000, 1.0f, null)
 

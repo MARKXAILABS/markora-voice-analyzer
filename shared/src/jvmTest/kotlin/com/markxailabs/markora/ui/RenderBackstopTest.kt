@@ -39,6 +39,7 @@ import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.library.DurationBand
 import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.FolderResult
@@ -364,7 +365,7 @@ class RenderBackstopTest {
     /** E6-long-text: a long Devanagari + Latin detail Heading takes at most 3 lines with no clipped line box. */
     @Test
     fun e6MixedScriptHeading() = renderAt("e6MixedScriptHeading", {
-        RecordingDetail(row("h", MIXED_HEADING), PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null), DetailActions())
+        RecordingDetail(row("h", MIXED_HEADING), fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions())
     }) { width ->
         val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
         val l = title.layout()
@@ -500,7 +501,7 @@ class RenderBackstopTest {
             val what = "${state.name.lowercase()} x$scale ${if (dark) "dark" else "light"}"
             renderAt(
                 "detailAt280And312-${what.replace(' ', '-')}",
-                { RecordingDetail(model, PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null), DetailActions()) },
+                { RecordingDetail(model, fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions()) },
                 widths = listOf(280, 312), fontScale = scale, dark = dark,
             ) { width ->
                 val vault = badgeWhole("$width $what", "Safe")
@@ -533,7 +534,7 @@ class RenderBackstopTest {
                 "renders280To720-$what",
                 {
                     RecordingDetail(
-                        row("r"), PlayerState(PlayerStatus.PAUSED, 0, 108_000_000L, 1.0f, null), DetailActions(),
+                        row("r"), fixed(PlayerState(PlayerStatus.PAUSED, 0, 108_000_000L, 1.0f, null)), DetailActions(),
                         transcript = ui, currentLine = 2, transcriptActions = TranscriptActions(onGoTo = { _, _ -> }),
                     )
                 },

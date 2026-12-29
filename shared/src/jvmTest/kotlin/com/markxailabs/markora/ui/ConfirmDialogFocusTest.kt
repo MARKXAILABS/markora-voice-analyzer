@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.settings.Provider
@@ -75,7 +76,7 @@ class ConfirmDialogFocusTest {
     private fun Detail() = CompositionLocalProvider(LocalDateText provides SystemDateText) {
         RecordingDetail(
             RecordingRowModel("r", "Standup", clock.now, 1_800_000, SourceKind.PLAUD, VaultState.SAFE, null, remoteGone = false, folderId = null),
-            PlayerState(PlayerStatus.IDLE, 0, 1_800_000, 1.0f, null),
+            fixed(PlayerState(PlayerStatus.IDLE, 0, 1_800_000, 1.0f, null)),
             DetailActions(),
             transcriptActions = TranscriptActions(onTranscribe = { _, _ -> }),
         )

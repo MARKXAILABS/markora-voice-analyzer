@@ -33,6 +33,7 @@ import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.transcript.TranscriptState
@@ -164,7 +165,7 @@ class StateChannelCensusTest {
                 Column {
                     Box(Modifier.requiredSize(360.dp, 100.dp).testTag(ROW)) { RecordingRow(model(), selected = false, onClick = {}, onRetry = {}) }
                     Box(Modifier.requiredSize(360.dp, 700.dp).testTag(DETAIL)) {
-                        RecordingDetail(model(), PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null), DetailActions())
+                        RecordingDetail(model(), fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions())
                     }
                 }
             }
