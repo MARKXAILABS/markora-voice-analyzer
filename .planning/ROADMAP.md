@@ -182,7 +182,7 @@ Plans:
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
 
-**Plans**: 5/41 plans executed
+**Plans**: 7/41 plans executed
 
 **Wave 1**
 
@@ -197,8 +197,8 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] 03-02-PLAN.md — The database refuses deletes, changes to paid rows and the repeated sends it can see; migration 1 to 2 (W3)
-- [ ] 03-28-PLAN.md — Tracer closed: vault file to stored lines on the real HTTP engine, in the running app graph (W3)
+- [x] 03-02-PLAN.md — The database refuses deletes, changes to paid rows and the repeated sends it can see; migration 1 to 2 (W3)
+- [x] 03-28-PLAN.md — Tracer closed: vault file to stored lines on the real HTTP engine, in the running app graph (W3)
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
@@ -408,7 +408,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
 | 2. Vault and Import | 24/24 | In Progress|  |
-| 3. Transcription | 5/41 | In Progress|  |
+| 3. Transcription | 7/41 | In Progress|  |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
 | 6. Search and Ask | 0/TBD | Not started | - |
