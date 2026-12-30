@@ -243,7 +243,8 @@ private fun Modifier.sidesGiveWay(start: Dp, end: Dp) = layout { label, constrai
 /**
  * Every on/off chip (UI-SPEC S-3): chosen = check + weight 600, a 1 dp `outline` in both states, never a tonal fill.
  * [reserveCheck] keeps the check's room and the 600 width while the chip is off, for places where nothing beside it may
- * move. The filter groups leave it out: there the chips wrap anyway.
+ * move. Its sides are narrower then, because such a chip shares its row with others: 4 dp before the check, whose glyph has
+ * 3 dp of its own, 4 dp after it and 8 dp behind the label. The filter groups leave it out: there the chips wrap anyway.
  */
 @Composable
 fun QuietFilterChip(selected: Boolean, onClick: () -> Unit, label: String, reserveCheck: Boolean = false, modifier: Modifier = Modifier) {
@@ -270,6 +271,9 @@ fun QuietFilterChip(selected: Boolean, onClick: () -> Unit, label: String, reser
             selectedLabelColor = c.onSurface,
             selectedLeadingIconColor = c.onSurface,
         ),
+        horizontalArrangement = if (reserveCheck) Arrangement.spacedBy(Space.xs) else FilterChipDefaults.horizontalArrangement(),
+        // Material leaves nothing above and below: at text size 2.0 a letter like p would stand on the border.
+        contentPadding = PaddingValues(start = if (reserveCheck) Space.xs else Space.sm, top = Space.xs, end = Space.sm, bottom = Space.xs),
         // Material lifts a chosen chip on hover; with no fill its shadow would show through as one.
         elevation = null,
         border = FilterChipDefaults.filterChipBorder(

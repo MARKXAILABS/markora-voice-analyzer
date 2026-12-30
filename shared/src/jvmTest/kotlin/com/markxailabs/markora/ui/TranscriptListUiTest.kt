@@ -342,7 +342,7 @@ class TranscriptListUiTest {
     /** M-06, over every target of the detail: 48 dp both ways, and none lies on another unless it is inside it. */
     @Test
     fun targetsAre48() = inBothLetters { wide ->
-        for (width in listOf(280, 312, 360, 720)) for (scale in listOf(1f, 2f)) detail({ loaded(line(1, "a"), line(2, "b", edited = true), line(3, "c")) }, width, fontScale = scale, wide = wide) {
+        for (width in listOf(280, 312, 360, 720)) for (scale in listOf(1f, 2f)) detail({ loaded(line(1, "a"), line(2, "b", edited = true), line(3, "c")) }, width, height = 1_000, fontScale = scale, wide = wide) {
             assertTrue(listOf("a", "b").all { of -> onAllNodes(hasText(of) and hasClickAction()).fetchSemanticsNodes().size == 1 }, "lines are on screen")
             val targets = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.touchBoundsInRoot to it.config.getOrNull(SemanticsProperties.Text).toString() }
             for ((box, what) in targets) assertTrue(box.width >= 48 && box.height >= 48, "$width x$scale: $what is ${box.width} x ${box.height}")

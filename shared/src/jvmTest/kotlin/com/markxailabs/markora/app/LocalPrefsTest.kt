@@ -85,6 +85,27 @@ class LocalPrefsTest {
         )
     }
 
+    /** D-18: off on a fresh install, and the choice lasts over a restart, both ways. */
+    @Test
+    fun skipSilenceIsRemembered() {
+        assertEquals(false, LocalPrefs(dir).skipSilence)
+        LocalPrefs(dir).skipSilence = true
+        assertEquals(true, LocalPrefs(dir).skipSilence)
+        LocalPrefs(dir).skipSilence = false
+        assertEquals(false, LocalPrefs(dir).skipSilence)
+    }
+
+    /** T-03-33-1: from an old or damaged file, anything but true reads as off. */
+    @Test
+    fun unknownValueIsOff() {
+        for (value in listOf("", "1", "on", "yes", "TRUE", "tru", "true!", "null")) {
+            LocalPrefs(dir)[PrefKey.SKIP_SILENCE] = value
+            assertEquals(false, LocalPrefs(dir).skipSilence, "'$value'")
+        }
+        LocalPrefs(dir)[PrefKey.SKIP_SILENCE] = "true" // the same key is the one that is read
+        assertEquals(true, LocalPrefs(dir).skipSilence)
+    }
+
     /** A file cut inside a letter still opens: the app starts, with every line that is whole. */
     @Test
     fun aCutOffFileStillOpens() {

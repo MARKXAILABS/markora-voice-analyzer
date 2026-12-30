@@ -22,7 +22,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.room3.useReaderConnection
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.LocalPrefs
 import com.markxailabs.markora.app.RecordingRoute
 import com.markxailabs.markora.app.WakeReason
 import com.markxailabs.markora.fakes.FakeNet
@@ -58,6 +63,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import androidx.compose.ui.test.performSemanticsAction
+import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.vault.VaultState
@@ -97,6 +103,7 @@ class AdaptiveShellUiTest {
         openSettings: Flow<Unit> = emptyFlow(),
         openRecording: Flow<RecordingRoute> = emptyFlow(),
         second: Boolean = false,
+        open: State<Boolean> = mutableStateOf(true),
         block: ComposeUiTest.(World) -> Unit,
     ) =
         runSkikoComposeUiTest(window, Density(1f)) {
@@ -105,7 +112,7 @@ class AdaptiveShellUiTest {
                 setContent {
                     AppTheme(darkTheme = false) {
                         Box(Modifier.requiredSize(width.dp, height.dp)) {
-                            AdaptiveShell(
+                            if (open.value) AdaptiveShell(
                                 w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
                                 windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings, openRecording = openRecording,
                             )
@@ -234,6 +241,69 @@ class AdaptiveShellUiTest {
         assertEquals(1, w.platform.players.size, "a second player was made")
         onNodeWithContentDescription("Pause").performClick()
         assertEquals("pause", player.calls.last())
+    }
+
+    /** D-18: a tap reaches the player once and is kept on this device; the next tap undoes both. No card, no chip (E30-error). */
+    @Test
+    fun chipReachesPlayerAndSetting() = shellTest(1000, 800) { w ->
+        val player = w.platform.players.single()
+        fun skips() = player.calls.filter { it.startsWith("setSkipSilence") }
+        fun stored() = LocalPrefs(w.platform.dataDir).skipSilence // what the next start reads
+        onNode(rowMatcher).performClick()
+        val chip = onNodeWithText("Skip silence")
+        chip.assertIsNotSelected()
+        assertEquals(listOf("setSkipSilence(false)"), skips())
+        assertEquals(false, stored())
+
+        chip.performClick()
+        waitUntil(timeoutMillis = 5_000) { skips().size == 2 }
+        chip.assertIsSelected()
+        assertEquals(true, stored())
+
+        chip.performClick()
+        waitUntil(timeoutMillis = 5_000) { skips().size == 3 }
+        chip.assertIsNotSelected()
+        assertEquals(false, stored())
+
+        // It is one setting for the player, not one for each recording: loading and playing ask for nothing more.
+        onNodeWithContentDescription("Play").performClick()
+        waitUntil(timeoutMillis = 5_000) { player.loads.size == 1 }
+        waitForIdle()
+        assertEquals(listOf("setSkipSilence(false)", "setSkipSilence(true)", "setSkipSilence(false)"), skips())
+
+        player.state.value = PlayerState(PlayerStatus.ERROR, 0, null, 1.0f, PlayerError.DECODE_FAILED)
+        waitForIdle()
+        onNodeWithText("Retry playback").assertExists()
+        chip.assertDoesNotExist()
+    }
+
+    /** Android's service keeps the last value it was sent, so each new player is told the saved one, "off" too, and then each change. */
+    @Test
+    fun appliedToANewPlayer() {
+        val open = mutableStateOf(true)
+        shellTest(1000, 800, open = open) { w ->
+            fun skips() = w.platform.players.map { p -> p.calls.filter { it.startsWith("setSkipSilence") }.map { it.substringAfter('(').removeSuffix(")") } }
+            fun becomes(vararg each: List<String>) {
+                waitUntil(timeoutMillis = 5_000) { skips() == each.toList() }
+                waitForIdle()
+                assertEquals(each.toList(), skips())
+            }
+            fun reopen() {
+                open.value = false
+                waitForIdle()
+                open.value = true
+                waitForIdle()
+            }
+            becomes(listOf("false"))
+            w.graph.library.setSkipSilence(true)
+            becomes(listOf("false", "true"))
+            reopen()
+            becomes(listOf("false", "true"), listOf("true"))
+            w.graph.library.setSkipSilence(false)
+            becomes(listOf("false", "true"), listOf("true", "false"))
+            reopen()
+            becomes(listOf("false", "true"), listOf("true", "false"), listOf("false"))
+        }
     }
 
     /** D-15: another part of the app opens a recording at a moment: it is shown, loaded, moved and left silent, once. */

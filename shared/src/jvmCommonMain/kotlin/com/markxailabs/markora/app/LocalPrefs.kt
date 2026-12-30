@@ -19,7 +19,7 @@ import java.nio.file.StandardOpenOption
 import java.util.Properties
 
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
-enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, CALENDAR_OPEN, WATCHED_FOLDER_PATH }
+enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, SKIP_SILENCE, CALENDAR_OPEN, WATCHED_FOLDER_PATH }
 
 /**
  * Per-device settings outside the DB (C-02): one `prefs.properties` in `dataDir`, rewritten whole with
@@ -89,6 +89,11 @@ class LocalPrefs(dataDir: Path) {
     var playbackSpeed: Float
         get() = get(PrefKey.PLAYBACK_SPEED)?.toFloatOrNull()?.takeIf { it in 0.75f..2.0f } ?: 1.0f
         set(v) = set(PrefKey.PLAYBACK_SPEED, v.toString())
+
+    /** "Skip silence" (D-18), off on a fresh install; anything but true reads as off (T-03-33-1). */
+    var skipSilence: Boolean
+        get() = get(PrefKey.SKIP_SILENCE) == "true"
+        set(v) = set(PrefKey.SKIP_SILENCE, v.toString())
 
     /** The inline calendar's expanded state (UI-SPEC Library list pane item 4: "the collapsed state persists per device"). */
     var calendarOpen: Boolean

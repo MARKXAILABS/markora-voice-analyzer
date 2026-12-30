@@ -349,6 +349,16 @@ class LibraryController(
         prefs.playbackSpeed = speed
     }
 
+    private val _skipSilence = MutableStateFlow(prefs.skipSilence)
+
+    /** "Skip silence", kept per device like the speed (D-18); the shell tells the player. */
+    val skipSilence: StateFlow<Boolean> = _skipSilence.asStateFlow()
+
+    fun setSkipSilence(on: Boolean) {
+        _skipSilence.value = on
+        prefs.skipSilence = on
+    }
+
     fun syncNow() {
         scope.launch { wake(WakeReason.SYNC_NOW) }
     }

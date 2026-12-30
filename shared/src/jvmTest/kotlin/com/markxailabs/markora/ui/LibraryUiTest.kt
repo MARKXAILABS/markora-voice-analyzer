@@ -32,6 +32,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -690,7 +691,7 @@ class LibraryUiTest {
 
         onNodeWithContentDescription("Recording options").performClick()
         onNodeWithText("Move to folder…").performClick()
-        val options = onAllNodes(hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        val options = onAllNodes(hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and hasAnyAncestor(isDialog()))
             .fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString() }
         assertEquals(listOf("Unfiled", "Trip", "Work"), options, "Unfiled first, then the live folders")
         onNode(hasText("Unfiled") and isSelected()).assertExists() // its folder is gone, so it starts on Unfiled

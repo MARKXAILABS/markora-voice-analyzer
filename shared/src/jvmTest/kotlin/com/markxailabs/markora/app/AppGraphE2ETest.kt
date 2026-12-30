@@ -140,7 +140,9 @@ class AppGraphE2ETest {
             waitUntil(timeoutMillis = 5_000) { "play" in player.calls }
             // D-10: the hint is the verified file's duration, not Plaud's listed one.
             val verifiedMs = runBlocking { w.graph.db.audioBlobDao().get(sha)?.durationMs }
-            assertEquals(listOf("load($verifiedMs)", "play"), player.calls.take(2))
+            // The shell tells every new player the saved "Skip silence" first, "off" too (03-33); this check is about what
+            // `load` is given.
+            assertEquals(listOf("load($verifiedMs)", "play"), player.calls.filterNot { it.startsWith("setSkipSilence") }.take(2))
         } finally {
             w.close()
         }
