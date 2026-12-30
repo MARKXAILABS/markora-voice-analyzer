@@ -186,15 +186,17 @@ class RecordingDetailUiTest {
 
     private fun ComposeUiTest.withTranscript(
         row: RecordingRowModel, ui: () -> TranscriptUi, actions: TranscriptActions = transcriptActions, currentLine: () -> Int? = { null },
-        detail: DetailActions = DetailActions(),
+        detail: DetailActions = DetailActions(), wide: Boolean = false,
     ) = setContent {
         AppTheme(darkTheme = false) {
-            CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                Box(Modifier.requiredSize(600.dp, 700.dp)) {
-                    RecordingDetail(
-                        row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), detail,
-                        transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
-                    )
+            WideLetters(wide) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Box(Modifier.requiredSize(600.dp, 700.dp)) {
+                        RecordingDetail(
+                            row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), detail,
+                            transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
+                        )
+                    }
                 }
             }
         }
@@ -262,19 +264,20 @@ class RecordingDetailUiTest {
 
     /** D-02, D-12: a second transcript is asked for in one place, in the dialog of the first one, and says what stays. */
     @Test
-    fun transcribeAgainIsInTheOverflow() {
+    fun transcribeAgainIsInTheOverflow() = inBothLetters { wide ->
+        asked.clear()
         val none = listOf(TranscriptUi.Empty, TranscriptUi.Loading, TranscriptUi.Waiting, TranscriptUi.Unreadable)
         for (ui in none) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
-            withTranscript(safe, { ui }, detail = DetailActions(onRename = {}))
+            withTranscript(safe, { ui }, detail = DetailActions(onRename = {}), wide = wide)
             onNodeWithContentDescription("Recording options").performClick()
             onNodeWithText("Rename").assertExists()
             onNodeWithText("Transcribe again…").assertDoesNotExist()
         }
-        runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) { itAsksForTheSecondOne() }
+        runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) { itAsksForTheSecondOne(wide) }
     }
 
-    private fun ComposeUiTest.itAsksForTheSecondOne() {
-        withTranscript(safe.copy(durationMs = 1_800_000), { spoken }, detail = DetailActions(onRename = {}, onFileDetails = { null }))
+    private fun ComposeUiTest.itAsksForTheSecondOne(wide: Boolean) {
+        withTranscript(safe.copy(durationMs = 1_800_000), { spoken }, detail = DetailActions(onRename = {}, onFileDetails = { null }), wide = wide)
         fun menu() = onNodeWithContentDescription("Recording options").performClick()
         menu()
         val items = listOf("Transcribe again…", "Rename", "Move to folder…", "Show file details")
@@ -302,10 +305,10 @@ class RecordingDetailUiTest {
 
     /** No act behind it, or no audio here to send: the item is not there, with or without a transcript. */
     @Test
-    fun nothingToSendMeansNoSecondTranscript() {
+    fun nothingToSendMeansNoSecondTranscript() = inBothLetters { wide ->
         val cases = listOf(safe to TranscriptActions(), safe.copy(vaultState = VaultState.MISSING, verifiedAtMs = null) to transcriptActions)
         for ((row, actions) in cases) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
-            withTranscript(row, { spoken }, actions, detail = DetailActions(onRename = {}))
+            withTranscript(row, { spoken }, actions, detail = DetailActions(onRename = {}), wide = wide)
             onNodeWithContentDescription("Recording options").performClick()
             onNodeWithText("Rename").assertExists()
             onNodeWithText("Transcribe again…").assertDoesNotExist()
