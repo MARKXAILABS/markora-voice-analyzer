@@ -85,8 +85,6 @@ import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.player.SKIP_MS
-import com.markxailabs.markora.transcript.SttPrice
-import com.markxailabs.markora.ui.ConfirmDialog
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
@@ -105,6 +103,7 @@ import com.markxailabs.markora.ui.player.part
 import com.markxailabs.markora.ui.transcript.BackToCurrentLine
 import com.markxailabs.markora.ui.transcript.ClicksScrollNothing
 import com.markxailabs.markora.ui.transcript.FollowState
+import com.markxailabs.markora.ui.transcript.TranscribeDialog
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
@@ -149,23 +148,6 @@ fun formatSize(bytes: Long): String {
         bytes < gb -> "${tenths(mb)} MB"
         else -> "${tenths(gb)} GB"
     }
-}
-
-/** What the price is for and what is asked for: every language in one recording. The list to choose from comes with 03-14. */
-private const val LANGUAGE = "multi"
-
-/** What the user agrees to before a transcript costs anything (D-05). */
-private fun costSentence(durationMs: Long?): String {
-    val cost = durationMs?.let { "${formatDuration(it)}, about ${usd(SttPrice.microUsd(it, LANGUAGE))}." }
-        ?: "The length of this recording isn't known, so the cost can't be estimated."
-    return "$cost Your Deepgram account is charged, or its free credit is used."
-}
-
-/** To the cent below a dollar and to ten cents from there on; never less than a cent, because it is never free. */
-private fun usd(micro: Long): String {
-    val cents = ((micro + 5_000) / 10_000).coerceAtLeast(1)
-    val shown = if (cents < 100) cents else (micro + 50_000) / 100_000 * 10
-    return "US$${shown / 100}.${(shown % 100).toString().padStart(2, '0')}"
 }
 
 /** The status card that replaces the player bar (UI-SPEC "Detail status card"); [action] is a label or null. */
@@ -300,8 +282,12 @@ fun RecordingDetail(
             }
             return@Surface
         }
+        val state = detailState(row, engine)
+        // A transcript needs the file here to be sent, not to be played (UI-SPEC: both read "Safe").
+        val here = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
+        val ask: (() -> Unit)? = if (here && transcriptActions.onTranscribe != null) ({ asking = true }) else null
         Column(Modifier.fillMaxSize()) {
-            // UI-SPEC detail top bar: Back on compact only; the overflow (Rename, Move to folder…, Show file details) at every width.
+            // UI-SPEC detail top bar: Back on compact only; the overflow, in the order of Surface 6, at every width.
             if (onBack != null || actions.onRename != null) {
                 TopAppBar(
                     title = {},
@@ -314,6 +300,9 @@ fun RecordingDetail(
                                 var menu by remember { mutableStateOf(false) }
                                 IconAction(Glyphs.MoreVert, "Recording options") { menu = true }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    if (ask != null && transcript is TranscriptUi.Loaded) {
+                                        DropdownMenuItem(text = { Text("Transcribe again…") }, onClick = { menu = false; ask() })
+                                    }
                                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                                     DropdownMenuItem(text = { Text("Move to folder…") }, onClick = { menu = false; moving = true })
                                     val fileDetails = actions.onFileDetails
@@ -330,9 +319,6 @@ fun RecordingDetail(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 )
             }
-            val state = detailState(row, engine)
-            // A transcript needs the file here to be sent, not to be played (UI-SPEC: both read "Safe").
-            val here = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
             // One list for everything: 31,000 lines are never composed together. Another recording starts at the top.
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                 ClicksScrollNothing(follow) {
@@ -363,7 +349,7 @@ fun RecordingDetail(
                         transcriptItems(
                             transcript,
                             currentLine,
-                            onTranscribe = if (here && transcriptActions.onTranscribe != null) ({ asking = true }) else null,
+                            onTranscribe = ask,
                             onGoTo = onGoTo,
                         )
                     }
@@ -381,17 +367,18 @@ fun RecordingDetail(
     }
     val transcribe = transcriptActions.onTranscribe
     if (asking && row != null && transcribe != null) {
-        ConfirmDialog(
-            title = "Transcribe this recording",
-            body = costSentence(row.durationMs),
-            safeLabel = "Don't transcribe",
-            confirmLabel = "Transcribe recording",
-            onSafe = { asking = false },
-            onConfirm = {
-                asking = false
-                transcribe(row.id, LANGUAGE)
+        TranscribeDialog(
+            row.durationMs,
+            again = transcript is TranscriptUi.Loaded,
+            isPaid = { transcriptActions.isPaid(row.id, it) },
+            onDismiss = { asking = false },
+            onTranscribe = { language ->
+                // Leaving comes first (M-08): a second tap before the next frame finds nothing to pay for.
+                if (asking) {
+                    asking = false
+                    transcribe(row.id, language)
+                }
             },
-            destructive = false,
         )
     }
     details?.let { FileDetailsDialog(it) { details = null } }

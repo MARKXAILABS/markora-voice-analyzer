@@ -120,6 +120,7 @@ class ConfirmDialogFocusTest {
                 "LibraryScreen.kt" to 1, // the refused-files list (one Close button, not a confirm)
                 "FolderPane.kt" to 1, // NameDialog: New folder / Rename folder / Rename recording (a text field, not a confirm)
                 "RecordingDetail.kt" to 2, // Move to folder (a radio list) and File details (Copy hash / Close): neither destroys anything
+                "TranscribeDialog.kt" to 1, // the list of languages (it only chooses; the priced confirm is the shared one)
             ),
             grepCount("AlertDialog("),
         )

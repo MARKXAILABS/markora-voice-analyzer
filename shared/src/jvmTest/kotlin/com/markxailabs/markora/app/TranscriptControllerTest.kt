@@ -1,15 +1,34 @@
 package com.markxailabs.markora.app
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runSkikoComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.RecordingEntity
+import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SpeakerEntity
 import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.FakePlayer
 import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
@@ -19,8 +38,16 @@ import com.markxailabs.markora.privacy.SENTINEL_TEXT
 import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.ui.AppTheme
+import com.markxailabs.markora.ui.detail.DetailActions
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.library.RecordingRowModel
+import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
+import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -40,6 +67,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The open transcript (D-15): its lines once per run, the line being played as an index, and where a tap leads. Virtual time. */
+@OptIn(ExperimentalTestApi::class)
 class TranscriptControllerTest {
     private class World {
         val clock = TestClock()
@@ -181,6 +209,118 @@ class TranscriptControllerTest {
 
         runBlocking { db.transcriptDao().complete(job.dedupeKey, clock.now, "1") }
         eventually("a run without a word") { lines() == emptyList<String>() }
+    }
+
+    /** The real screen over this vault. `asked` is what it passed on, so that a second call shows even where the vault absorbs it. */
+    private fun World.onScreen(block: ComposeUiTest.(asked: List<String>) -> Unit) = runSkikoComposeUiTest(Size(800f, 900f), Density(1f)) {
+        val asked = mutableListOf<String>() // written and read on this test's thread alone
+        val real = transcript.actions
+        val counted = TranscriptActions(
+            onTranscribe = { id, language -> asked += "$id $language"; assertNotNull(real.onTranscribe)(id, language) },
+            onGoTo = real.onGoTo, isPaid = real.isPaid,
+        )
+        setContent {
+            AppTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    val ui by transcript.ui.collectAsState()
+                    RecordingDetail(
+                        RecordingRowModel("r1", "Standup", 1_764_000_000_000L, 9_000L, SourceKind.PLAUD, VaultState.SAFE, null, remoteGone = false, folderId = null),
+                        fixed(PlayerState(PlayerStatus.IDLE, 0, null, 1f, null)), DetailActions(onRename = {}), transcript = ui, transcriptActions = counted,
+                    )
+                }
+            }
+        }
+        block(asked)
+    }
+
+    private fun ComposeUiTest.askAgain() {
+        onNodeWithContentDescription("Recording options").performClick()
+        onNodeWithText("Transcribe again…").performClick()
+        onNodeWithText("Hindi").performClick()
+    }
+
+    private val confirmAgain = hasText("Transcribe again") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
+    /** Counted in the tables: a run without a job, or a job that is not due, shows here too. */
+    private suspend fun World.runsAndJobs(): Pair<Int, Int> = db.useReaderConnection { c ->
+        c.usePrepared("SELECT (SELECT COUNT(*) FROM transcript), (SELECT COUNT(*) FROM job)") { it.step(); it.getInt(0) to it.getInt(1) }
+    }
+
+    /** D-12: a second transcript in another language is a run of its own, and the first one stays on screen until it is there. */
+    @Test
+    fun secondRunStarts() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "Hello there")
+        }
+        transcript.open("r1")
+        eventually("the lines") { lines() == listOf("Hello there") }
+        assertEquals(1 to 0, runBlocking { runsAndJobs() }, "control")
+        val seen = CopyOnWriteArrayList<TranscriptUi>()
+        scope.launch { transcript.ui.collect { seen += it } }
+
+        onScreen { asked ->
+            askAgain()
+            assertEquals(1 to 0, runBlocking { runsAndJobs() }, "nothing before the confirm")
+            onNode(confirmAgain).performClick()
+            assertEquals(listOf("r1 hi"), asked)
+            eventually("the second run") { runBlocking { runsAndJobs() } == 2 to 1 }
+            repeat(3) { time.scheduler.runCurrent() }
+            onNodeWithText("Hello there").assertExists()
+        }
+        val run = runBlocking { db.transcriptDao().get(db.jobDao().due(listOf(JobKind.TRANSCRIBE.name), clock.now).single().dedupeKey) }
+        assertEquals("hi" to null, run?.let { it.language to it.completedAtMs })
+        assertEquals(listOf("Loaded"), seen.map { it::class.simpleName }, "the lines never left the screen")
+        assertEquals("run-1", runBlocking { db.transcriptDao().currentRun("r1") }?.id)
+    }
+
+    /** M-08: leaving the dialog is part of the act, so the second tap of one frame finds nothing to call. */
+    @Test
+    fun doubleTapOneRun() {
+        fun ComposeUiTest.tapTwice(confirm: SemanticsMatcher) {
+            val tap = assertNotNull(onNode(confirm).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            runOnUiThread { repeat(2) { tap() } } // both before the next frame can take the button away
+        }
+        world {
+            runBlocking { recording("r1") }
+            transcript.open("r1")
+            eventually("no run") { transcript.ui.value == TranscriptUi.Empty }
+            onScreen { asked ->
+                onNodeWithText("Transcribe…").performClick()
+                tapTwice(hasText("Transcribe recording"))
+                assertEquals(listOf("r1 multi"), asked)
+                eventually("the run") { runBlocking { runsAndJobs() }.first > 0 }
+                repeat(3) { time.scheduler.runCurrent() }
+                assertEquals(1 to 1, runBlocking { runsAndJobs() })
+            }
+        }
+        world {
+            runBlocking {
+                recording("r1")
+                run("run-1", "r1", "1", "Hello there")
+            }
+            transcript.open("r1")
+            eventually("the lines") { lines() != null }
+            onScreen { asked ->
+                askAgain()
+                tapTwice(confirmAgain)
+                assertEquals(listOf("r1 hi"), asked)
+                eventually("the second run") { runBlocking { runsAndJobs() }.first > 1 }
+                repeat(3) { time.scheduler.runCurrent() }
+                assertEquals(2 to 1, runBlocking { runsAndJobs() })
+            }
+        }
+    }
+
+    /** A price is shown when the vault cannot say whether a language is paid for: never a promise that nothing is sent. */
+    @Test
+    fun paidIsNotGuessed() = world {
+        runBlocking {
+            recording("r1")
+            assertEquals(false, transcript.actions.isPaid("r1", "multi"))
+            sql("ALTER TABLE provider_request RENAME TO gone")
+            assertEquals(false, transcript.actions.isPaid("r1", "multi"))
+        }
     }
 
     /** A database that cannot be read is not "no transcript": that would offer to pay for one that is there. */

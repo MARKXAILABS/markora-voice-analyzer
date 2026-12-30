@@ -19,6 +19,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
@@ -184,14 +186,17 @@ class RecordingDetailUiTest {
 
     private fun ComposeUiTest.withTranscript(
         row: RecordingRowModel, ui: () -> TranscriptUi, actions: TranscriptActions = transcriptActions, currentLine: () -> Int? = { null },
+        detail: DetailActions = DetailActions(), wide: Boolean = false,
     ) = setContent {
         AppTheme(darkTheme = false) {
-            CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                Box(Modifier.requiredSize(600.dp, 700.dp)) {
-                    RecordingDetail(
-                        row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), DetailActions(),
-                        transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
-                    )
+            WideLetters(wide) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Box(Modifier.requiredSize(600.dp, 700.dp)) {
+                        RecordingDetail(
+                            row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), detail,
+                            transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
+                        )
+                    }
                 }
             }
         }
@@ -229,7 +234,7 @@ class RecordingDetailUiTest {
         val cases = listOf(
             2_002L to "2 s, about US$0.01. $charge",
             11_490_000L to "3 h 11 min, about US$1.00. $charge", // 99.58 cents
-            108_000_000L to "30 h 00 min, about US$9.40. $charge",
+            108_000_000L to "30 h 00 min, about US$9.70. $charge", // 33 parts: 32 overlaps of 2 minutes are sent, and paid for, twice
             null to "The length of this recording isn't known, so the cost can't be estimated. $charge",
         )
         for ((ms, sentence) in cases) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
@@ -256,6 +261,59 @@ class RecordingDetailUiTest {
         listOf(line, line.copy(id = 2, startMs = 5_000, text = "नमस्ते everyone"), line.copy(id = 3, startMs = 65_000, speakerId = "s2", text = "Hello")),
         listOf(SpeakerLabel("s1", "Speaker 1"), SpeakerLabel("s2", "Asha")),
     )
+
+    /** D-02, D-12: a second transcript is asked for in one place, in the dialog of the first one, and says what stays. */
+    @Test
+    fun transcribeAgainIsInTheOverflow() = inBothLetters { wide ->
+        asked.clear()
+        val none = listOf(TranscriptUi.Empty, TranscriptUi.Loading, TranscriptUi.Waiting, TranscriptUi.Unreadable)
+        for (ui in none) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+            withTranscript(safe, { ui }, detail = DetailActions(onRename = {}), wide = wide)
+            onNodeWithContentDescription("Recording options").performClick()
+            onNodeWithText("Rename").assertExists()
+            onNodeWithText("Transcribe again…").assertDoesNotExist()
+        }
+        runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) { itAsksForTheSecondOne(wide) }
+    }
+
+    private fun ComposeUiTest.itAsksForTheSecondOne(wide: Boolean) {
+        withTranscript(safe.copy(durationMs = 1_800_000), { spoken }, detail = DetailActions(onRename = {}, onFileDetails = { null }), wide = wide)
+        fun menu() = onNodeWithContentDescription("Recording options").performClick()
+        menu()
+        val items = listOf("Transcribe again…", "Rename", "Move to folder…", "Show file details")
+        val tops = items.map { onNodeWithText(it).getUnclippedBoundsInRoot().top }
+        assertEquals(tops.sorted(), tops, "the order of the UI-SPEC")
+        onNodeWithText("Transcribe again…").performClick()
+        onNodeWithText("Rename").assertDoesNotExist()
+        assertEquals(2, onAllNodesWithText("Transcribe again").fetchSemanticsNodes().size, "the title and the act")
+        onNodeWithText("Transcribe this recording").assertDoesNotExist()
+        onNodeWithText("Your edits and speaker names are kept.").assertExists()
+        onNodeWithText("30 min, about US$0.16. Your Deepgram account is charged, or its free credit is used.").assertExists()
+        waitForIdle()
+        onNodeWithText("Keep this transcript").assertIsFocused()
+        onNodeWithText("Keep this transcript").performClick()
+        onNodeWithText("Keep this transcript").assertDoesNotExist()
+        assertEquals(emptyList(), asked)
+
+        menu()
+        onNodeWithText("Transcribe again…").performClick()
+        onNodeWithText("Hindi").performClick()
+        onNode(hasText("Transcribe again") and hasClickAction()).performClick()
+        onNodeWithText("Keep this transcript").assertDoesNotExist()
+        assertEquals(listOf("r hi"), asked)
+    }
+
+    /** No act behind it, or no audio here to send: the item is not there, with or without a transcript. */
+    @Test
+    fun nothingToSendMeansNoSecondTranscript() = inBothLetters { wide ->
+        val cases = listOf(safe to TranscriptActions(), safe.copy(vaultState = VaultState.MISSING, verifiedAtMs = null) to transcriptActions)
+        for ((row, actions) in cases) runSkikoComposeUiTest(Size(800f, 800f), Density(1f)) {
+            withTranscript(row, { spoken }, actions, detail = DetailActions(onRename = {}), wide = wide)
+            onNodeWithContentDescription("Recording options").performClick()
+            onNodeWithText("Rename").assertExists()
+            onNodeWithText("Transcribe again…").assertDoesNotExist()
+        }
+    }
 
     /** D-15: from asking to reading. Speaker, time and text of each line; a speaker is named when it changes. */
     @Test
