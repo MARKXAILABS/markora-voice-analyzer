@@ -140,26 +140,29 @@ class LibraryUiTest {
         width: Int = 1000,
         initial: LibraryQuery = LibraryQuery(),
         month: YearMonth = YearMonth.of(2026, 12),
+        wide: Boolean = false,
     ): () -> LibraryQuery {
         var q by mutableStateOf(initial)
         setContent {
             AppTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                    Box(Modifier.requiredSize(width.dp, 900.dp)) {
-                        val v = engine.view(all, emptySet(), q)
-                        val empty = when {
-                            v.isFolderEmpty -> LibraryEmpty.FOLDER_EMPTY
-                            v.isFilteredEmpty -> LibraryEmpty.FILTERED_EMPTY
-                            else -> LibraryEmpty.NO_RECORDINGS
+                WideLetters(wide) {
+                    CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                        Box(Modifier.requiredSize(width.dp, 900.dp)) {
+                            val v = engine.view(all, emptySet(), q)
+                            val empty = when {
+                                v.isFolderEmpty -> LibraryEmpty.FOLDER_EMPTY
+                                v.isFilteredEmpty -> LibraryEmpty.FILTERED_EMPTY
+                                else -> LibraryEmpty.NO_RECORDINGS
+                            }
+                            LibraryScreen(
+                                LibraryUiState(
+                                    v.rows, groups = v.groups, empty = empty, totalCount = all.size, query = q,
+                                    calendar = engine.monthGrid(month, engine.countsByDay(all), q.dayEpoch), calendarOpen = true,
+                                ),
+                                LibraryActions(onQuery = { q = it }, onClearFilters = { q = q.cleared() }),
+                                compact = width < 600,
+                            )
                         }
-                        LibraryScreen(
-                            LibraryUiState(
-                                v.rows, groups = v.groups, empty = empty, totalCount = all.size, query = q,
-                                calendar = engine.monthGrid(month, engine.countsByDay(all), q.dayEpoch), calendarOpen = true,
-                            ),
-                            LibraryActions(onQuery = { q = it }, onClearFilters = { q = q.cleared() }),
-                            compact = width < 600,
-                        )
                     }
                 }
             }
@@ -338,8 +341,8 @@ class LibraryUiTest {
 
     /** E28-overflow, E28-long-text: at 360 dp the four chips wrap onto more rows and none is cut, chosen or not. */
     @Test
-    fun transcriptGroupWholeAt360() = runSkikoComposeUiTest(phone, Density(1f)) {
-        library(listOf(row("a")), width = 360)
+    fun transcriptGroupWholeAt360() = inBothLetters { wide -> runSkikoComposeUiTest(phone, Density(1f)) {
+        library(listOf(row("a")), width = 360, wide = wide)
         onNodeWithContentDescription("Filters").performClick()
         waitForIdle()
         fun top(text: String) = onNode(inPanel(text), useUnmergedTree = true).getUnclippedBoundsInRoot().top
@@ -363,7 +366,7 @@ class LibraryUiTest {
         }
         for (label in transcriptWords) onNode(inPanel(label) and hasClickAction()).assert(isSelected())
         check()
-    }
+    } }
 
     /** E28-zero-one-many and E28-partial: none, one or several; a recording without a badge shows only with none chosen. */
     @Test
@@ -392,9 +395,9 @@ class LibraryUiTest {
 
     /** E28-long-text: the active chips name the transcript, read whole at 360 dp, show the drawn ×, and take off only themselves. */
     @Test
-    fun activeTranscriptChipsWholeAt360() = runSkikoComposeUiTest(phone, Density(1f)) {
+    fun activeTranscriptChipsWholeAt360() = inBothLetters { wide -> runSkikoComposeUiTest(phone, Density(1f)) {
         val q = library(
-            listOf(row("a").copy(transcriptState = TranscriptState.FAILED)), width = 360,
+            listOf(row("a").copy(transcriptState = TranscriptState.FAILED)), width = 360, wide = wide,
             initial = LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED, TranscriptFilter.IN_PROGRESS)),
         )
         for (label in listOf("Transcript failed", "Transcript in progress")) {
@@ -412,7 +415,7 @@ class LibraryUiTest {
         onNodeWithContentDescription("Remove filter: Transcript in progress").performClick()
         assertEquals(LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED)), q())
         onNode(hasText("Recording a"), useUnmergedTree = true).assertExists()
-    }
+    } }
 
     /** E28-empty: a transcript choice that matches nothing says so and offers the way out. */
     @Test

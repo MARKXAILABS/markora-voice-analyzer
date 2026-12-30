@@ -5,14 +5,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -37,10 +33,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppAlert
 import com.markxailabs.markora.db.FolderWithCount
@@ -124,7 +118,7 @@ class RenderBackstopTest {
 
     /**
      * One fresh composition per width (no snackbar or sheet state carries over), [check] on it, then the PNG of
-     * [target] (the whole frame unless the case names a popup node).
+     * [target] (the whole frame unless the case names a popup node). In [wide] letters see [inBothLetters].
      */
     private fun renderAt(
         case: String,
@@ -134,6 +128,7 @@ class RenderBackstopTest {
         fontScale: Float = 1f,
         dark: Boolean = false,
         height: Int = HEIGHT,
+        wide: Boolean = false,
         check: ComposeUiTest.(width: Int) -> Unit,
     ) {
         for (width in widths) {
@@ -141,14 +136,16 @@ class RenderBackstopTest {
             runSkikoComposeUiTest(Size(width.toFloat(), height.toFloat()), Density(1f, fontScale)) {
                 setContent {
                     AppTheme(darkTheme = dark) {
-                        CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                            Box(Modifier.requiredSize(width.dp, height.dp).testTag(FRAME)) { content(width) }
+                        WideLetters(wide) {
+                            CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                                Box(Modifier.requiredSize(width.dp, height.dp).testTag(FRAME)) { content(width) }
+                            }
                         }
                     }
                 }
                 waitForIdle()
                 check(width)
-                val out = File(RENDERS, "$case-$width.png")
+                val out = File(RENDERS, "$case${if (wide) "-wide" else ""}-$width.png")
                 out.parentFile.mkdirs()
                 assertTrue(ImageIO.write(onNode(target(width)).captureToImage().toAwtImage(), "png", out), "no PNG writer")
             }
@@ -341,11 +338,11 @@ class RenderBackstopTest {
 
     /** E5-long-text: at 400 dp every banner action sits under the body; at 840 and 1200 they are trailing. */
     @Test
-    fun e5BannerActionsStack() {
+    fun e5BannerActionsStack() = inBothLetters { wide ->
         val alert = AppAlert(AlertKind.DROP_LIST, 3)
         val copy = alertCopy(alert)
         assertEquals(2, copy.actions.size, "the two-action banner is under test")
-        renderAt("e5BannerActionsStack", { width -> AlertBanners(listOf(alert), { {} }, compact = width < COMPACT) }) { width ->
+        renderAt("e5BannerActionsStack", { width -> AlertBanners(listOf(alert), { {} }, compact = width < COMPACT) }, wide = wide) { width ->
             val inBanner = hasAnyAncestor(hasTestTag(ALERT_BANNER_TAG))
             val bodyText = onNode(hasText(copy.body) and inBanner, useUnmergedTree = true)
             bodyText.layout().whole("$width: banner body")
@@ -370,16 +367,18 @@ class RenderBackstopTest {
 
     /** E6-long-text: a long Devanagari + Latin detail Heading takes at most 3 lines with no clipped line box. */
     @Test
-    fun e6MixedScriptHeading() = renderAt("e6MixedScriptHeading", {
-        RecordingDetail(row("h", MIXED_HEADING), fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions())
-    }) { width ->
-        val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
-        val l = title.layout()
-        assertTrue(l.lineCount in 1..3, "$width: ${l.lineCount} lines")
-        if (!l.isLineEllipsized(l.lineCount - 1)) l.whole("$width: heading")
-        l.roomyLines("$width: heading")
-        title.inkInsideBox("$width: heading")
-        if (width <= 400) assertTrue(l.lineCount >= 2, "$width: the long heading is under test (wraps)")
+    fun e6MixedScriptHeading() = inBothLetters { wide ->
+        renderAt("e6MixedScriptHeading", {
+            RecordingDetail(row("h", MIXED_HEADING), fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions())
+        }, wide = wide) { width ->
+            val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
+            val l = title.layout()
+            assertTrue(l.lineCount in 1..3, "$width: ${l.lineCount} lines")
+            if (!l.isLineEllipsized(l.lineCount - 1)) l.whole("$width: heading")
+            l.roomyLines("$width: heading")
+            title.inkInsideBox("$width: heading")
+            if (width <= 400) assertTrue(l.lineCount >= 2, "$width: the long heading is under test (wraps)")
+        }
     }
 
     // ---- E7 -------------------------------------------------------------------------------------------------
@@ -469,8 +468,8 @@ class RenderBackstopTest {
 
     /** E12-overflow, E12-long-text: the state words stay whole; the title gives way first, then the meta line goes on below. */
     @Test
-    fun rowAt360() {
-        for (scale in listOf(1f, 1.3f)) for (dark in listOf(false, true)) for (title in listOf("Hi", LONG_TITLE, MIXED_HEADING)) {
+    fun rowAt360() = inBothLetters { wide ->
+        for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) for (title in listOf("Hi", LONG_TITLE, MIXED_HEADING)) {
             val base = row("r", title).copy(durationMs = 3_900_000L, transcriptState = TranscriptState.ON_HOLD)
             val rows = mapOf(
                 "held" to base, "held-drive" to base.copy(source = SourceKind.DRIVE), "held-gone" to base.copy(remoteGone = true),
@@ -480,7 +479,7 @@ class RenderBackstopTest {
                 val what = "$name x$scale ${if (dark) "dark" else "light"} ${title.length}"
                 renderAt(
                     "rowAt360-${what.replace(' ', '-')}", { Surface { RecordingRow(model, selected = true, onClick = {}, onRetry = {}) } },
-                    widths = listOf(360), fontScale = scale, dark = dark,
+                    widths = listOf(360), fontScale = scale, dark = dark, wide = wide,
                 ) { width ->
                     val texts = textsWhole(what, width, except = setOf(title))
                     val titleBox = onNode(hasText(title), useUnmergedTree = true)
@@ -501,14 +500,14 @@ class RenderBackstopTest {
 
     /** E13-overflow, E13-long-text: at the two narrowest detail panes the date wraps in its own place, the second badge under it. */
     @Test
-    fun detailAt280And312() {
-        for (scale in listOf(1f, 1.3f)) for (dark in listOf(false, true)) for (state in listOf(TranscriptState.ON_HOLD, TranscriptState.TRANSCRIBING)) {
+    fun detailAt280And312() = inBothLetters { wide ->
+        for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) for (state in listOf(TranscriptState.ON_HOLD, TranscriptState.TRANSCRIBING)) {
             val model = row("d", LONG_TITLE).copy(verifiedAtMs = noon, transcriptState = state, transcriptPct = if (state == TranscriptState.TRANSCRIBING) 99 else null)
             val what = "${state.name.lowercase()} x$scale ${if (dark) "dark" else "light"}"
             renderAt(
                 "detailAt280And312-${what.replace(' ', '-')}",
                 { RecordingDetail(model, fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions()) },
-                widths = listOf(280, 312), fontScale = scale, dark = dark,
+                widths = listOf(280, 312), fontScale = scale, dark = dark, wide = wide,
             ) { width ->
                 val vault = badgeWhole("$width $what", "Safe")
                 val transcript = badgeWhole("$width $what", transcriptStateWord(state, model.transcriptPct))
@@ -529,12 +528,12 @@ class RenderBackstopTest {
      * mark and the text never pay for it, and it is never pressed to nothing.
      */
     @Test
-    fun renders280To720() {
+    fun renders280To720() = inBothLetters { wide ->
         val texts = listOf(TranscriptListUiTest.ENGLISH, TranscriptListUiTest.HINDI, TranscriptListUiTest.MIXED)
         val starts = listOf(4_000L, 65_000L, 3_725_000L, 36_000_000L, 72_000_000L, 107_999_000L)
         val lines = starts.mapIndexed { i, ms -> TranscriptLine(i + 1L, ms, ms + 900, if (i % 2 == 0) "s1" else "s2", texts[i % 3], edited = i >= 2) }
         val ui = TranscriptUi.Loaded("r", lines, listOf(SpeakerLabel("s1", SHORT_NAME), SpeakerLabel("s2", LONG_NAME)))
-        for (scale in listOf(1f, 1.3f, 2f)) for (dark in listOf(false, true)) {
+        for (scale in listOf(1f, 1.3f, 2f)) for (dark in themesFor(wide)) {
             val what = "x$scale-${if (dark) "dark" else "light"}"
             renderAt(
                 "renders280To720-$what",
@@ -544,7 +543,7 @@ class RenderBackstopTest {
                         transcript = ui, currentLine = 2, transcriptActions = TranscriptActions(onGoTo = { _, _ -> }),
                     )
                 },
-                widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, height = 12_000,
+                widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, height = 12_000, wide = wide,
             ) { width ->
                 textsWhole("$width $what", width, except = setOf(LONG_NAME))
                 fun shown(text: String) = onAllNodes(hasText(text), useUnmergedTree = true)
@@ -575,9 +574,8 @@ class RenderBackstopTest {
     }
 
     /**
-     * The narrowest pane at the largest text size, in letters as wide as the widest system font we may meet: every text is
-     * drawn with the letter spacing that makes "Recording" [WIDE_EM] wide in the Heading, whatever this system's font is. On
-     * a Mac that is 17 % wider than its own font, so a word that only fits here is found here and not on the Linux runner.
+     * The whole detail in the narrowest pane at the largest text size, in letters as wide as the widest system font we may
+     * meet ([WideLetters]). On a Mac that is 17 % wider than its own font.
      */
     @Test
     fun wideFontAt280() {
@@ -585,25 +583,22 @@ class RenderBackstopTest {
         val lines = texts.mapIndexed { i, text -> TranscriptLine(i + 1L, 107_000_000L + i * 1_000L, 107_000_900L + i * 1_000L, "s1", text, edited = true) }
         val ui = TranscriptUi.Loaded("r", lines, listOf(SpeakerLabel("s1", SHORT_NAME)))
         val model = row("r", WIDE_WORD).copy(verifiedAtMs = noon, remoteGone = true, transcriptState = TranscriptState.TRANSCRIBING, transcriptPct = 99)
-        var spacing by mutableStateOf(0f)
         renderAt(
             "wideFontAt280",
             {
-                WideLetters(spacing) {
+                // One space for both weights: more than any font measured needs at weight 400, and this case has always held it.
+                WideLetters(oneSpace = true) {
                     RecordingDetail(
                         model, fixed(PlayerState(PlayerStatus.PAUSED, 0, 108_000_000L, 1.0f, null)), DetailActions(),
                         transcript = ui, currentLine = 1, transcriptActions = TranscriptActions(onGoTo = { _, _ -> }),
                     )
                 }
             },
-            widths = listOf(280), fontScale = 2f, height = 12_000,
+            widths = listOf(280), fontScale = 2f, height = 12_000, wide = true,
         ) { width ->
             val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
             val em = title.layout().layoutInput.style.fontSize.value * 2 // px at this text size
             fun word() = title.layout().multiParagraph.intrinsics.minIntrinsicWidth
-            // The Mac's own font: 5.0 em. For a plain Text without a font family by name, a test is told another font's 4.6 em.
-            spacing = ((WIDE_EM - word() / em) / WIDE_WORD.length).coerceAtLeast(0f)
-            waitForIdle()
             assertTrue(word() >= WIDE_EM * em - 1f, "the wide letters are under test: '$WIDE_WORD' is ${word()} px")
             textsWhole("$width wide", width)
             assertEquals(onNode(hasText(texts[0]), useUnmergedTree = true).bounds().left, title.bounds().left, 0.5f, "the title starts where the lines' text does")
@@ -612,12 +607,12 @@ class RenderBackstopTest {
 
     /** Only a word that is saved by it takes the title's side: other titles, and a word no pane could hold, keep 16 dp at both sides. */
     @Test
-    fun titleKeepsItsSides() {
+    fun titleKeepsItsSides() = inBothLetters { wide ->
         for ((name, title) in mapOf("long" to LONG_TITLE, "hopeless" to "Donaudampfschifffahrtsgesellschaft")) {
             renderAt(
                 "titleKeepsItsSides-$name",
                 { RecordingDetail(row("t", title), fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions()) },
-                widths = listOf(280, 312), fontScale = 2f,
+                widths = listOf(280, 312), fontScale = 2f, wide = wide,
             ) { width ->
                 val node = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true)
                 assertEquals(16f, node.bounds().left, 0.5f, "$width $name: the start")
@@ -627,24 +622,7 @@ class RenderBackstopTest {
         }
     }
 
-    /** Every style the detail uses, with [spacing] em after each letter. */
-    @Composable
-    private fun WideLetters(spacing: Float, content: @Composable () -> Unit) {
-        fun TextStyle.wide() = copy(letterSpacing = spacing.em)
-        val typography = with(AppTypography) {
-            copy(
-                headlineSmall = headlineSmall.wide(), titleSmall = titleSmall.wide(), labelLarge = labelLarge.wide(),
-                bodyLarge = bodyLarge.wide(), bodyMedium = bodyMedium.wide(), bodySmall = bodySmall.wide(),
-            )
-        }
-        MaterialTheme(MaterialTheme.colorScheme, typography = typography, content = content)
-    }
-
     private companion object {
-        const val WIDE_WORD = "Recording"
-
-        /** A little more than the widest font measured: Verdana at weight 600 is 5.7 em, and breaks this word as the Linux runner did. */
-        const val WIDE_EM = 5.85f
         const val SHORT_NAME = "Al"
         const val LONG_NAME = "Sample Speaker With Forty Letters In All"
         const val LONG_TITLE = "Weekly planning call with the site team and the client"

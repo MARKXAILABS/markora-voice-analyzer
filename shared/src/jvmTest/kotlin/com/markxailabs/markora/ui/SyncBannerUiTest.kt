@@ -211,12 +211,14 @@ class SyncBannerUiTest {
         Expect(AppAlert(AlertKind.DRIVE_ACCESS_REMOVED), "Google Drive access removed", "Drive imports are paused. Reconnect Google Drive to resume.", listOf("Reconnect Google Drive"), true),
     )
 
-    private fun ComposeUiTest.banner(alerts: List<AppAlert>, widthDp: Int = 1000, wired: Boolean = true, alertState: MutableState<List<AppAlert>>? = null, compact: Boolean = widthDp < 600) {
+    private fun ComposeUiTest.banner(alerts: List<AppAlert>, widthDp: Int = 1000, wired: Boolean = true, alertState: MutableState<List<AppAlert>>? = null, compact: Boolean = widthDp < 600, wide: Boolean = false) {
         val state = alertState ?: mutableStateOf(alerts)
         setContent {
             AppTheme(darkTheme = false) {
-                Box(Modifier.requiredSize(widthDp.dp, 900.dp)) {
-                    AlertBanners(state.value, { if (wired) ({}) else null }, compact = compact)
+                WideLetters(wide) {
+                    Box(Modifier.requiredSize(widthDp.dp, 900.dp)) {
+                        AlertBanners(state.value, { if (wired) ({}) else null }, compact = compact)
+                    }
                 }
             }
         }
@@ -439,9 +441,9 @@ class SyncBannerUiTest {
      * capture stays out of git (C-01); this asserts the layout facts it would show.
      */
     @Test
-    fun compactActionsStackUnderBody() = runComposeUiTest {
+    fun compactActionsStackUnderBody() = inBothLetters { wide -> runComposeUiTest {
         val drop = contract.single { it.alert.kind == AlertKind.DROP_LIST }
-        banner(listOf(drop.alert), widthDp = 400)
+        banner(listOf(drop.alert), widthDp = 400, wide = wide)
         val body = onNode(hasText(drop.bodyPart, substring = true) and inBanner).fetchSemanticsNode().boundsInRoot
         for (label in drop.actions) {
             val button = onNode(hasText(label) and hasClickAction() and inBanner)
@@ -457,7 +459,7 @@ class SyncBannerUiTest {
         }
         val bannerBounds = banners().onFirst().fetchSemanticsNode().boundsInRoot
         assertTrue(bannerBounds.width <= 400f * density.density + 0.5f, "the banner overflows 400 dp")
-    }
+    } }
 
     /** WINDOWS #35: a missing Plaud tool raises its own banner, and INCOMPLETE stays quiet beside it. */
     @Test
@@ -472,18 +474,18 @@ class SyncBannerUiTest {
      * sliver that breaks words mid-word.
      */
     @Test
-    fun narrowPaneStacksActionsOnExpandedWindow() = runComposeUiTest {
+    fun narrowPaneStacksActionsOnExpandedWindow() = inBothLetters { wide -> runComposeUiTest {
         val alert = AppAlert(AlertKind.API_CHANGED)
         val copy = alertCopy(alert)
         assertTrue(copy.actions.isNotEmpty(), "the API_CHANGED banner has an action under test")
-        banner(listOf(alert), widthDp = 360, compact = false)
+        banner(listOf(alert), widthDp = 360, compact = false, wide = wide)
         val body = onNode(hasText(copy.body) and inBanner).fetchSemanticsNode().boundsInRoot
         assertTrue(body.width >= 200f * density.density, "the body is squeezed to ${body.width / density.density} dp")
         for (a in copy.actions) {
             val button = onNode(hasText(a.label) and hasClickAction() and inBanner).fetchSemanticsNode().boundsInRoot
             assertTrue(button.top >= body.bottom, "${a.label} is beside the body in a 360 dp pane")
         }
-    }
+    } }
 
     /**
      * UI E7: Plaud reports 11 while 10 arrive → the MISMATCH banner names both; "Show sync details" opens Settings,

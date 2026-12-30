@@ -29,8 +29,20 @@ class WideLettersTest {
     @Test
     fun asWideInAnyFont() {
         for (family in listOf(FontFamily.Default, FontFamily.Monospace)) runSkikoComposeUiTest(Size(900f, 400f), Density(1f, 2f)) {
-            setContent { AppTheme(darkTheme = false) { WideLetters(family = family) { Text(WIDE_WORD, style = MaterialTheme.typography.headlineSmall) } } }
-            assertEquals(WIDE_EM * 44, layouts().single().multiParagraph.intrinsics.maxIntrinsicWidth, 1f, "$family") // 22 sp at a text size of 2.0
+            setContent {
+                AppTheme(darkTheme = false) {
+                    WideLetters(family = family) {
+                        Column {
+                            Text(WIDE_WORD, style = MaterialTheme.typography.headlineSmall) // 22 sp, weight 600
+                            for (sample in WIDE_REGULAR.keys) Text(sample, style = MaterialTheme.typography.bodyLarge) // 16 sp, weight 400
+                        }
+                    }
+                }
+            }
+            val widths = layouts().map { it.multiParagraph.intrinsics.maxIntrinsicWidth }
+            assertEquals(WIDE_EM * 44, widths.first(), 1f, "$family at weight 600")
+            val over = WIDE_REGULAR.values.zip(widths.drop(1)) { target, w -> w - target * 32 }
+            assertTrue(over.all { it >= -1f }, "$family at weight 400 is too narrow by $over px")
         }
     }
 
