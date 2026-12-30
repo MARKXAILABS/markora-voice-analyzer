@@ -272,7 +272,8 @@ fun QuietFilterChip(selected: Boolean, onClick: () -> Unit, label: String, reser
             selectedLeadingIconColor = c.onSurface,
         ),
         horizontalArrangement = if (reserveCheck) Arrangement.spacedBy(Space.xs) else FilterChipDefaults.horizontalArrangement(),
-        contentPadding = if (reserveCheck) PaddingValues(start = Space.xs, end = Space.sm) else FilterChipDefaults.ContentPadding,
+        // Material leaves nothing above and below: at text size 2.0 a letter like p would stand on the border.
+        contentPadding = PaddingValues(start = if (reserveCheck) Space.xs else Space.sm, top = Space.xs, end = Space.sm, bottom = Space.xs),
         // Material lifts a chosen chip on hover; with no fill its shadow would show through as one.
         elevation = null,
         border = FilterChipDefaults.filterChipBorder(

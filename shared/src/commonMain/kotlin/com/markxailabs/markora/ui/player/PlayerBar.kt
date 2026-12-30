@@ -156,7 +156,7 @@ private fun ControlsRow(cluster: @Composable () -> Unit, chip: @Composable () ->
         val beside = least <= room
         val sp = s.single().measure(loose.copy(maxWidth = if (beside) room - gap - ch.width else w))
         val group = if (beside) ch.width + gap + sp.width else maxOf(ch.width, sp.width)
-        // A chip in a row of its own has 8 dp of touch room above and below it, so the rows stand closer there.
+        // A chip in a row of its own brings its touch room above and below, so the rows stand closer there.
         val under = ch.height + Space.xs.roundToPx()
         val groupHeight = if (beside) maxOf(ch.height, sp.height) else under + sp.height
         val centred = (w - cl.width) / 2
