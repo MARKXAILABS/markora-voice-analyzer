@@ -142,6 +142,8 @@ fun AdaptiveShell(
     LaunchedEffect(player) {
         val saved = library.playbackSpeed.value
         if (player.state.value.speed != saved) player.setSpeed(saved)
+        // The saved value, "off" too, and then each change: Android's service keeps the last one it was sent (03-10).
+        library.skipSilence.collect(player::setSkipSilence)
     }
 
     fun goTo(route: Any) = nav.navigate(route) {
@@ -252,7 +254,8 @@ private fun LibraryPanes(
         MutableStateFlow(PlayerState(PlayerStatus.IDLE, 0, selected?.durationMs, speed, null))
     }
     val id = selected?.id
-    val detailActions = remember(library, player, id, loadedId) {
+    val skipSilence by library.skipSilence.collectAsState()
+    val detailActions = remember(library, player, id, loadedId, skipSilence) {
         DetailActions(
             onPlayPause = {
                 when {
@@ -268,6 +271,8 @@ private fun LibraryPanes(
                 player.setSpeed(it)
                 library.setPlaybackSpeed(it)
             },
+            skipSilence = skipSilence,
+            onSkipSilence = library::setSkipSilence,
             onRetryDownload = library::retryDownload,
             onRetryPlayback = { if (id != null) library.play(id, player) },
             onRename = { t -> if (id != null) library.renameRecording(id, t) },

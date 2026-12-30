@@ -121,6 +121,9 @@ class DetailActions(
     val onSeek: (Long) -> Unit = {},
     val onSkip: (Long) -> Unit = {},
     val onSpeed: (Float) -> Unit = {},
+    /** "Skip silence" (D-18): the setting of this device, not a part of the player's state. */
+    val skipSilence: Boolean = false,
+    val onSkipSilence: (Boolean) -> Unit = {},
     val onRetryDownload: (String) -> Unit = {},
     val onRetryPlayback: () -> Unit = {},
     /** "Save title" (D-10); null hides the overflow menu (no act, no control). */
@@ -357,7 +360,7 @@ fun RecordingDetail(
                 BackToCurrentLine(follow, Modifier)
             }
             if (card == null) {
-                PlayerBar(player, actions.onPlayPause, onSeek, onSkip, actions.onSpeed)
+                PlayerBar(player, actions.onPlayPause, onSeek, onSkip, actions.onSpeed, actions.skipSilence, actions.onSkipSilence)
             } else {
                 StatusCard(card) {
                     if (card.action == "Retry playback") actions.onRetryPlayback() else actions.onRetryDownload(row.id)
