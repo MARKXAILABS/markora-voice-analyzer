@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -242,42 +243,76 @@ fun QuietFilterChip(selected: Boolean, onClick: () -> Unit, label: String, reser
     )
 }
 
-/** Dialog actions only: `onSurface` ink (`error` for a destructive confirm). */
+/**
+ * Dialog actions only: `onSurface` ink (`error` for a destructive confirm). A button whose words can change while the dialog is
+ * open names all of them in [labels] and is always as wide as the widest, so the one beside it stays where it is.
+ */
 @Composable
-fun QuietTextButton(onClick: () -> Unit, label: String, destructive: Boolean = false, modifier: Modifier = Modifier) {
+fun QuietTextButton(
+    onClick: () -> Unit,
+    label: String,
+    destructive: Boolean = false,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    labels: List<String> = emptyList(),
+) {
     val c = MaterialTheme.colorScheme
     TextButton(
         onClick = onClick,
         modifier = modifier,
+        enabled = enabled,
         colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) c.error else c.onSurface),
-    ) { Text(label) }
+    ) { RoomFor(labels, alignment = Alignment.Center) { Text(label) } }
+}
+
+/** [content] in a place that has room for each of [texts], so that nothing around it moves when its words or their weight change. */
+@Composable
+fun RoomFor(
+    texts: List<String>,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+    alignment: Alignment = Alignment.TopStart,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier, contentAlignment = alignment) {
+        for (t in texts) Text(t, Modifier.drawWithContent {}.clearAndSetSemantics {}, fontWeight = fontWeight) // never drawn, never read out
+        content()
+    }
 }
 
 /**
  * Every destructive confirm (UI-SPEC "Destructive and reversible confirmations"): [safeLabel] is the dismiss act
  * and takes keyboard focus when the dialog opens ("default focus first"), so Enter or Space right after opening
  * never destroys; [confirmLabel] carries `error` ink when [destructive]. A tap outside or Esc is the safe act.
+ * [content] stands below the [body], for a choice that is part of the question; [confirmLabels] as in [QuietTextButton].
  */
 @Composable
 fun ConfirmDialog(
     title: String,
-    body: String,
+    body: String?,
     safeLabel: String,
     confirmLabel: String,
     onSafe: () -> Unit,
     onConfirm: () -> Unit,
     destructive: Boolean = true,
+    confirmLabels: List<String> = emptyList(),
+    content: (@Composable () -> Unit)? = null,
 ) {
     AlertDialog(
         onDismissRequest = onSafe,
         title = { Text(title) },
-        text = { Text(body) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                body?.let { Text(it) }
+                content?.invoke()
+            }
+        },
         dismissButton = {
             val focus = remember { FocusRequester() }
             QuietTextButton(onClick = onSafe, label = safeLabel, modifier = Modifier.focusRequester(focus))
             LaunchedEffect(focus) { focus.requestFocus() }
         },
-        confirmButton = { QuietTextButton(onClick = onConfirm, label = confirmLabel, destructive = destructive) },
+        confirmButton = { QuietTextButton(onClick = onConfirm, label = confirmLabel, destructive = destructive, labels = confirmLabels) },
     )
 }
 

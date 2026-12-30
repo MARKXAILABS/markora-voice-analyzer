@@ -57,7 +57,7 @@ class TranscriptController(
         .flatMapLatest { s -> if (s == null) flowOf(null) else combine(_ui, s.loadedId, s.player.state, ::lineAt) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val actions = TranscriptActions(onTranscribe = ::transcribe, onGoTo = ::goToWord)
+    val actions = TranscriptActions(onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid)
 
     /** Shows the transcript of [recordingId]. Opening the same one again does nothing, unless it could not be read. */
     fun open(recordingId: String?) {
@@ -106,6 +106,16 @@ class TranscriptController(
             }
             AppLog.event("transcript.ask", "outcome" to outcome)
         }
+    }
+
+    /** A vault that cannot answer has promised nothing: the dialog then shows the price. */
+    private suspend fun isPaid(recordingId: String, language: String): Boolean = try {
+        requests.isPaid(recordingId, language)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("transcript.paid", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
+        false
     }
 
     private fun goToWord(line: TranscriptLine, offset: Int?) {
