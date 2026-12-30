@@ -44,4 +44,6 @@ class TranscriptActions(
     val onTranscribe: ((recordingId: String, language: String) -> Unit)? = null,
     /** Goes to the word at a character offset of a line, or to the line's start without one. Never starts sound. */
     val onGoTo: ((line: TranscriptLine, offset: Int?) -> Unit)? = null,
+    /** Whether [onTranscribe] would use a kept answer and send nothing (D-02). False when that is not known: then a price is shown. */
+    val isPaid: suspend (recordingId: String, language: String) -> Boolean = { _, _ -> false },
 )
