@@ -171,7 +171,7 @@ No other older assertion changed.
 
 ## What later plans must know
 
-- **03-11 extends `ChunkPlan.kt`, it does not create it.** Its gate finds `CORE_MS` as written. When S-4 changes the value, every price follows by itself. Until 03-11 a recording over an hour is still sent as one upload, so its estimate is up to 3% too high.
+- **03-11 extends `ChunkPlan.kt`, it does not create it.** Its gate finds `CORE_MS` as written. When S-4 changes the value, every price follows by itself. Until 03-11 a recording over an hour is still sent as one upload, so its estimate is up to about 4% too high.
 - **03-17:** `joinsWithSpace` goes to `SttLanguages`. The code of mixed speech, `multi`, is not in the list.
 - **03-32 and 03-34:** prices through `aboutUsd` with a sum of `uploadMsOf`, or `aboutUsdOf` for one recording. Never add "about": it is in the text.
 - **03-32:** a second button that starts a run goes through `ask` in `RecordingDetail`, so that it opens this dialog.
