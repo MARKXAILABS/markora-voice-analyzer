@@ -115,7 +115,8 @@ class TranscriptFollowUiTest {
     }
 
     private fun detail(
-        width: Int = 360, height: Int = 900, fontScale: Float = 1f, dark: Boolean = false, motionScale: Float = 1f, check: ComposeUiTest.(Stage) -> Unit,
+        width: Int = 360, height: Int = 900, fontScale: Float = 1f, dark: Boolean = false, motionScale: Float = 1f, wide: Boolean = false,
+        check: ComposeUiTest.(Stage) -> Unit,
     ) = runSkikoComposeUiTest(
         Size(width.toFloat(), height.toFloat()), Density(1f, fontScale),
         effectContext = object : MotionDurationScale { override val scaleFactor = motionScale },
@@ -123,20 +124,22 @@ class TranscriptFollowUiTest {
         val s = Stage()
         setContent {
             AppTheme(darkTheme = dark) {
-                CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                    Box(Modifier.requiredSize(width.dp, height.dp)) {
-                        RecordingDetail(
-                            s.row, fixed(PlayerState(PlayerStatus.PLAYING, 0, 60_000, 1.0f, null)),
-                            DetailActions(onSeek = { s.acts += "seek" }, onSkip = { s.acts += "skip" }),
-                            transcript = s.ui, currentLine = s.line,
-                            transcriptActions = TranscriptActions(
-                                onGoTo = { line, _ ->
-                                    s.acts += "go ${line.id - 1}"
-                                    s.onGo(line.id.toInt() - 1)
-                                },
-                            ),
-                            follow = rememberFollowState("r").also { s.follow = it },
-                        )
+                WideLetters(wide) {
+                    CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                        Box(Modifier.requiredSize(width.dp, height.dp)) {
+                            RecordingDetail(
+                                s.row, fixed(PlayerState(PlayerStatus.PLAYING, 0, 60_000, 1.0f, null)),
+                                DetailActions(onSeek = { s.acts += "seek" }, onSkip = { s.acts += "skip" }),
+                                transcript = s.ui, currentLine = s.line,
+                                transcriptActions = TranscriptActions(
+                                    onGoTo = { line, _ ->
+                                        s.acts += "go ${line.id - 1}"
+                                        s.onGo(line.id.toInt() - 1)
+                                    },
+                                ),
+                                follow = rememberFollowState("r").also { s.follow = it },
+                            )
+                        }
                     }
                 }
             }
@@ -388,8 +391,8 @@ class TranscriptFollowUiTest {
     }
 
     @Test
-    fun buttonCoversOnlyTheList() {
-        for (width in listOf(280, 360, 720)) for (scale in listOf(1f, 1.3f, 2f)) for (dark in listOf(false, true)) detail(width, fontScale = scale, dark = dark) { s ->
+    fun buttonCoversOnlyTheList() = inBothLetters { wide ->
+        for (width in listOf(280, 360, 720)) for (scale in listOf(1f, 1.3f, 2f)) for (dark in themesFor(wide)) detail(width, fontScale = scale, dark = dark, wide = wide) { s ->
             val what = "$width x$scale dark=$dark"
             val list = list()
             readElsewhere(s)
