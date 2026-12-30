@@ -255,6 +255,8 @@ class TranscribeDialogUiTest {
                 radio("English").performClick()
                 assertEquals(before, places(confirm), "$what: one language")
                 rows += lines
+                onNode(hasText(confirm) and BUTTON).performClick() // an unknown length stops nobody
+                assertEquals(listOf("en"), it.asked, what)
             }
         }
         assertTrue(rows.any { it.size == 2 }, "control: the sentences differ in rows somewhere, or this proves nothing: $rows")
