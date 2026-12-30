@@ -2,7 +2,7 @@
 phase: 03-transcription
 plan: 33
 subsystem: ui
-status: partial
+status: complete
 tags: [skip-silence, player-bar, chip, preferences, compose]
 requires:
   - phase: 03-transcription
@@ -16,9 +16,9 @@ affects: [03-21, 03-23, 03-24]
 estimate:
   tokens: 50000
 actuals:
-  tokens: 8572
+  tokens: 8840
   tasks: 1
-  commits: 6
+  commits: 8
 plan_head_before: cf9ab4a35695203f94d27e902116637921ffdcad
 tech-stack:
   added: []
@@ -33,6 +33,7 @@ key-files:
     - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LibraryController.kt
     - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/app/LocalPrefs.kt
     - shared/src/jvmCommonMain/kotlin/com/markxailabs/markora/ui/shell/AdaptiveShell.kt
+    - shared/src/jvmTest/kotlin/com/markxailabs/markora/app/AppGraphE2ETest.kt
     - shared/src/jvmTest/kotlin/com/markxailabs/markora/app/LocalPrefsTest.kt
     - shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/AdaptiveShellUiTest.kt
     - shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/LibraryUiTest.kt
@@ -84,10 +85,9 @@ coverage:
     verification:
       - kind: integration
         ref: "shared/src/jvmTest/kotlin/com/markxailabs/markora/app/AppGraphE2ETest.kt#wakeToPlay"
-        status: fail
-    human_judgment: true
-    rationale: "wakeToPlay takes the first two calls to the player and now meets setSkipSilence(false) first. The file is outside this plan; the change of its one line waits for the orchestrator"
-duration: "not measured: two executors, with a checkpoint between them"
+        status: pass
+    human_judgment: false
+duration: "not measured: three executors, with a checkpoint before the second and before the third"
 completed: 2026-12-30
 ---
 
@@ -95,7 +95,7 @@ completed: 2026-12-30
 
 **One tap on "Skip silence" in the player bar shortens the pauses, on both devices, and the choice stays on the device; nothing else on the bar moves and both times stay the recording's own.**
 
-**`status: partial`: the source is done and the plan's gate is green, but one older test outside this plan is red and waits for a decision** (`AppGraphE2ETest.wakeToPlay`, see "Open"). Push, pull request and CI are the orchestrator's. No money was spent.
+**The plan is complete: the plan's gate is green, and the one older test that the chip had turned red (`AppGraphE2ETest.wakeToPlay`) is green with its one decided line.** The whole suite was not run after that line: the orchestrator runs it on the merged tree. Push, pull request and CI are the orchestrator's too. No money was spent.
 
 ## Commits
 
@@ -107,16 +107,26 @@ completed: 2026-12-30
 | `56c0cc0` | test: at text size 2.0 the chip's label keeps clear of its border, seen red |
 | `b49e2ad` | fix: 4 dp above and below the label of the shared chip |
 | `860d9e2` | fix: the chip keeps its distance to "+15 s" at text size 2.0 |
+| `3a097a6` | test: the whole-app test looks past the saved skip-silence setting |
 
-The first two are the first executor's, the other four the second's. `af5ebca` does not compile without `fe4857e`.
+The first two are the first executor's, the next four the second's, the last one the third's. `af5ebca` does not compile without `fe4857e`. `commits: 8` in the head of this file also counts the earlier summary commit (`4fb5a8a`).
 
 ## Gates
 
-All hidden (`UIElement`), on the source of `860d9e2`.
+All hidden (`UIElement`).
+
+The third executor, on the source of `3a097a6`:
 
 | Check | Exit |
 |---|---|
-| `<automated>` block of the plan, verbatim (compared with the plan's text by a script): `PlayerBarUiTest`, `LocalPrefsTest`, `AdaptiveShellUiTest`, the named cases, no-delete scan | 0 |
+| `AppGraphE2ETest` (29), `AdaptiveShellUiTest` (19), `PlayerBarUiTest` (12), `LocalPrefsTest` (7): no failure, no error, none skipped | 0 |
+| `<automated>` block of the plan, verbatim (cut out of the plan file by a script and run): `PlayerBarUiTest`, `LocalPrefsTest`, `AdaptiveShellUiTest`, the named cases, no-delete scan | 0 |
+| `tools/privacy-files.sh`, schema-freeze scan | 0 |
+
+The second executor, on the source of `860d9e2`, before the one test line (not repeated, but for the block above):
+
+| Check | Exit |
+|---|---|
 | `LibraryUiTest` (23), `TranscriptListUiTest` (16), `PlayerBarUiTest` (12), `AdaptiveShellUiTest` (19), `TranscriptFollowUiTest` (9), `RecordingDetailUiTest` (16), `RenderBackstopTest` (14), `StateChannelCensusTest` (4), `AppThemeTest` (10), `LibraryScreenUiTest` (18), `TranscribeDialogUiTest` (7), `LocalPrefsTest` (7), `LibraryControllerTest` (11), `LibraryQueryTest` (22) | 0 |
 | The whole shared suite but `ConfirmDialogFocusTest`: 746 cases in 77 classes, 2 min | **1**: 745 green, `AppGraphE2ETest.wakeToPlay` red |
 | `:desktopApp:compileKotlinJvm :shared:compileAndroidMain :shared:compileTestKotlinJvm :desktopApp:compileTestKotlinJvm` | 0 |
@@ -124,13 +134,13 @@ All hidden (`UIElement`), on the source of `860d9e2`.
 
 **CI only:** `ConfirmDialogFocusTest`, desktop `MacChromeTest`, and the desktop and Android suites.
 
-## Open
+## Closed: `AppGraphE2ETest.wakeToPlay`
 
-**`AppGraphE2ETest.wakeToPlay`, line 143, is red since `fe4857e`.** It expects `[load(5000), play]` as the first two calls to the player and gets `[setSkipSilence(false), load(5000)]`.
+It was red from `fe4857e` to `860d9e2`: it expected `[load(5000), play]` as the first two calls to the player and got `[setSkipSilence(false), load(5000)]`.
 
 - The source is right: the plan orders that the shell sends the saved value when it gets a player (`appliedToANewPlayer`), and "off" too, because Android's service keeps the last value.
-- The check is about something else (D-10: the length that is handed to `load`). It counts from the first call of any kind.
-- Proposed: `player.calls.filterNot { it.startsWith("setSkipSilence") }.take(2)`; the expected list stays word for word. Tried here, all 29 cases of the class were green; then taken out again. Not committed, because the file is outside the plan and was not among the two decided changes.
+- The check is about something else (D-10: the length that is handed to `load`). It counted from the first call of any kind.
+- Decided by the orchestrator and done in `3a097a6`: the calls it takes are `player.calls.filterNot { it.startsWith("setSkipSilence") }.take(2)`, with a comment that says why. The expected list and the check of the length stay word for word.
 
 ## Acceptance
 
@@ -141,7 +151,7 @@ All hidden (`UIElement`), on the source of `860d9e2`.
 | E30-error: no chip while the status card is there | Met (`chipReachesPlayerAndSetting`) |
 | E30-overflow and E30-long-text at 280 dp, 1.0 and 1.3 | Met, in both letters and at all six speeds |
 | T-03-33-1: an unknown stored value reads as off | Met (`unknownValueIsOff`) |
-| No older test turned red | **NOT MET**: see "Open" |
+| No older test turned red | Met for what ran: the one red case is green (its class, 29 of 29). The last whole-suite run was before that line; the next is the orchestrator's, on the merged tree |
 
 ## Measured at 280 dp: the row has 248 dp
 
@@ -176,10 +186,11 @@ Nothing else was found against C-11, Surface 8, E30, M-03 and M-05. (The brief a
 
 ## Changed lines in older tests
 
-No assertion changed.
+No expected value changed.
 
 | Test | Change |
 |---|---|
+| `AppGraphE2ETest.wakeToPlay` | the calls that are compared leave out `setSkipSilence` (**not in the plan**; orchestrator's decision) |
 | `LibraryUiTest.detailRenameMoveAndVerified` | the finder of the folders looks inside the dialog (**not in the plan**; orchestrator's decision) |
 | `TranscriptListUiTest.targetsAre48` | the window is 1,000 dp high, before 900 (**not in the plan**; orchestrator's decision) |
 | `PlayerBarUiTest`, the speed menu | the finder looks only inside the popup: the chip has a selected state too |
@@ -193,6 +204,7 @@ No assertion changed.
 3. **[Rule 1] The label on the border at 2.0** (`b49e2ad`, `860d9e2`), found in the second reading.
 4. One case more than named: `atTheLargestTextTheGroupTakesTwoRows`.
 5. **No STATE.md, ROADMAP.md or REQUIREMENTS.md update:** they belong to the orchestrator.
+6. **`AppGraphE2ETest.kt` is changed, outside the file list** (`3a097a6`): see "Closed".
 
 ## What later plans must know
 
@@ -211,4 +223,4 @@ None.
 
 ## Self-Check: PASSED
 
-The eleven files and the six commits are on the branch. The temporary measuring test and the trial of the proposed line are out, and the tree was clean before this file.
+The twelve files and the seven source and test commits are on the branch. The temporary measuring test is out, and the tree was clean before this file.
