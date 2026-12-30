@@ -5,6 +5,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,8 +32,10 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -121,6 +125,40 @@ class AppThemeTest {
             assertEquals(s.error, inkOf("Remove key", dark, destructive = true, text = false), "$t destructive QuietButton")
             assertEquals(s.onSurface, inkOf("Cancel", dark, destructive = false, text = true), "$t QuietTextButton")
             assertEquals(s.error, inkOf("Remove", dark, destructive = true, text = true), "$t destructive QuietTextButton")
+        }
+    }
+
+    /**
+     * A button's sides are Material's own wherever its label fits beside them, and they give way before the label takes a
+     * second row, down to 8 dp. Where that saves nothing they stay as they were.
+     */
+    @Test fun quietButtonSidesGiveWayToItsLabel() = runComposeUiTest {
+        val label = "Back to current line"
+        val room = mutableStateOf(1000.dp)
+        val glyph = mutableStateOf<ImageVector?>(null)
+        setContent { AppTheme(darkTheme = false) { Box(Modifier.requiredWidth(room.value)) { QuietButton({}, label, glyph.value) } } }
+        fun box() = onNode(hasClickAction()).getUnclippedBoundsInRoot()
+        fun text() = onNodeWithText(label, useUnmergedTree = true)
+        fun sides(): List<Dp> = text().getUnclippedBoundsInRoot().let { listOf(it.left - box().left, box().right - it.right) }
+        fun rows() = text().getUnclippedBoundsInRoot().let { ((it.bottom - it.top) / 20.dp).roundToInt() } // as drawn; a test is told another font's layout
+        fun assertSides(expected: List<Dp>, what: String) =
+            expected.zip(sides()).forEach { (e, s) -> assertEquals(e.value, s.value, 1f, "$what: the sides are ${sides()}") }
+        for (icon in listOf(0.dp to null, 26.dp to Glyphs.Check)) { // an icon of 18 dp and its gap of 8
+            glyph.value = icon.second
+            room.value = 1000.dp
+            waitForIdle()
+            assertSides(listOf(24.dp + icon.first, 24.dp), "room enough")
+            val natural = box().right - box().left
+            for (less in listOf(0, 10, 20, 32)) {
+                room.value = natural - less.dp
+                waitForIdle()
+                assertEquals(1, rows(), "$less dp less")
+                assertSides(listOf(24.dp - (less / 2).dp + icon.first, 24.dp - (less / 2).dp), "$less dp less")
+            }
+            room.value = natural - 36.dp
+            waitForIdle()
+            assertEquals(2, rows(), "no side can save it")
+            assertTrue(sides()[0] >= 23.dp + icon.first && sides()[1] >= 23.dp, "so it keeps them: ${sides()}")
         }
     }
 

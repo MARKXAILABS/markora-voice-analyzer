@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
@@ -42,15 +44,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 
 /**
@@ -177,6 +184,7 @@ internal fun StateBadge(glyph: ImageVector, word: String, ink: Color, tint: Colo
  * Every L3 act (UI-SPEC Emphasis Map): outlined, `onSurface` ink (`error` when destructive), never the M3
  * default `primary` ink. The 1 dp `outline` border is its resting affordance channel (3:1 on every surface). On an
  * `errorContainer` ground `outline` falls below that in the dark theme: pass `onErrorContainer` as [borderColor] (S-4).
+ * Where the label does not fit on one row beside [contentPadding], its sides give way first, down to [LEAST_SIDE].
  */
 @Composable
 fun QuietButton(
@@ -189,19 +197,46 @@ fun QuietButton(
     borderColor: Color = MaterialTheme.colorScheme.outline,
 ) {
     val c = MaterialTheme.colorScheme
+    val direction = LocalLayoutDirection.current
+    val start = contentPadding.calculateStartPadding(direction)
+    val end = contentPadding.calculateEndPadding(direction)
     OutlinedButton(
         onClick = onClick,
         modifier = modifier,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (destructive) c.error else c.onSurface),
         border = BorderStroke(1.dp, borderColor),
-        contentPadding = contentPadding,
+        contentPadding = PaddingValues(
+            minOf(start, LEAST_SIDE), contentPadding.calculateTopPadding(), minOf(end, LEAST_SIDE), contentPadding.calculateBottomPadding(),
+        ),
     ) {
-        if (glyph != null) {
-            Icon(glyph, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Row(
+            Modifier.sidesGiveWay((start - LEAST_SIDE).coerceAtLeast(0.dp), (end - LEAST_SIDE).coerceAtLeast(0.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (glyph != null) {
+                Icon(glyph, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            }
+            Text(label)
         }
-        Text(label)
     }
+}
+
+/** What stays free at each side of a label that needs the room: at the height of its letters a round end takes 4 dp. */
+private val LEAST_SIDE = Space.sm
+
+/**
+ * Free sides of [start] and [end] around a label, for as long as it stands on one row with them. They give way to a label
+ * that is saved by it. One that takes more rows in any case keeps them, but for a word that would break.
+ */
+private fun Modifier.sidesGiveWay(start: Dp, end: Dp) = layout { label, constraints ->
+    val room = constraints.maxWidth
+    val row = label.maxIntrinsicWidth(Constraints.Infinity)
+    val needed = if (row <= room) row else label.minIntrinsicWidth(Constraints.Infinity)
+    val full = start.roundToPx() + end.roundToPx()
+    val sides = (room - needed).coerceIn(0, full)
+    val placed = label.measure(constraints.offset(horizontal = -sides))
+    layout(placed.width + sides, placed.height) { placed.placeRelative(if (full == 0) 0 else sides * start.roundToPx() / full, 0) }
 }
 
 /**

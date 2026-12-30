@@ -119,16 +119,18 @@ class TranscriptListUiTest {
     /** The whole detail at a pane's size, as the app draws it. Density 1: a dp is a pixel. */
     private fun detail(
         ui: () -> TranscriptUi, width: Int = 360, height: Int = 900, fontScale: Float = 1f, row: RecordingRowModel = recording,
-        currentLine: () -> Int? = { null }, check: ComposeUiTest.() -> Unit,
+        currentLine: () -> Int? = { null }, wide: Boolean = false, check: ComposeUiTest.() -> Unit,
     ) = runSkikoComposeUiTest(Size(width.toFloat(), height.toFloat()), Density(1f, fontScale)) {
         setContent {
             AppTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                    Box(Modifier.requiredSize(width.dp, height.dp)) {
-                        RecordingDetail(
-                            row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), DetailActions(),
-                            transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
-                        )
+                WideLetters(wide) {
+                    CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                        Box(Modifier.requiredSize(width.dp, height.dp)) {
+                            RecordingDetail(
+                                row, fixed(PlayerState(PlayerStatus.PAUSED, 0, row.durationMs, 1.0f, null)), DetailActions(),
+                                transcript = ui(), currentLine = currentLine(), transcriptActions = actions,
+                            )
+                        }
                     }
                 }
             }
@@ -183,8 +185,8 @@ class TranscriptListUiTest {
 
     /** UI-SPEC "Anatomy of a line": 16 | 48 of header, 4, the text, 8 | 16, at most 720 wide and centred, nothing between two lines. */
     @Test
-    fun anatomy() {
-        for (width in listOf(280, 360, 720, 1000)) detail({ loaded(line(1, "one", edited = true), line(2, "two"), line(3, ENGLISH)) }, width) {
+    fun anatomy() = inBothLetters { wide ->
+        for (width in listOf(280, 360, 720, 1000)) detail({ loaded(line(1, "one", edited = true), line(2, "two"), line(3, ENGLISH)) }, width, wide = wide) {
             val one = lineOf("one").box()
             val two = lineOf("two").box()
             assertEquals(minOf(width, 720).toFloat(), one.width, "$width: the column")
@@ -212,11 +214,11 @@ class TranscriptListUiTest {
 
     /** M-03: every text of every line stands where it stood and breaks where it broke, whichever line has the rail. */
     @Test
-    fun railMovesNothing() {
+    fun railMovesNothing() = inBothLetters { wide ->
         val lines = loaded(line(1, "one"), line(2, ENGLISH, speaker = "s2"), line(3, HINDI, edited = true), line(4, MIXED))
         for ((width, scale) in listOf(280 to 1f, 280 to 2f, 360 to 1.3f, 720 to 1f)) {
             var current by mutableStateOf<Int?>(null)
-            detail({ lines }, width, height = 7_000, scale, currentLine = { current }) {
+            detail({ lines }, width, height = 7_000, scale, currentLine = { current }, wide = wide) {
                 fun places(): List<Any> {
                     val lineBoxes = lines.lines.map { lineOf(it.text).box() }
                     val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
@@ -307,14 +309,16 @@ class TranscriptListUiTest {
      * Pixel by pixel the same, from the header above it to the line below; and nothing of it reaches further.
      */
     @Test
-    fun hindiMarksNotClipped() {
+    fun hindiMarksNotClipped() = inBothLetters { wide ->
         for (scale in listOf(1f, 2f)) runSkikoComposeUiTest(Size(280f, 5_000f), Density(1f, scale)) {
             var style by mutableStateOf<TextStyle?>(null)
             setContent {
                 AppTheme(darkTheme = false) {
-                    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).testTag("frame")) {
-                        Lines(loaded(line(1, "एक"), line(2, HINDI), line(3, "तीन")), null, 280, 3_000, "list")
-                        style?.let { Text(HINDI, Modifier.padding(horizontal = 16.dp, vertical = 40.dp).width(248.dp).testTag("free"), style = it) }
+                    WideLetters(wide) {
+                        Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).testTag("frame")) {
+                            Lines(loaded(line(1, "एक"), line(2, HINDI), line(3, "तीन")), null, 280, 3_000, "list")
+                            style?.let { Text(HINDI, Modifier.padding(horizontal = 16.dp, vertical = 40.dp).width(248.dp).testTag("free"), style = it) }
+                        }
                     }
                 }
             }
@@ -337,8 +341,8 @@ class TranscriptListUiTest {
 
     /** M-06, over every target of the detail: 48 dp both ways, and none lies on another unless it is inside it. */
     @Test
-    fun targetsAre48() {
-        for (width in listOf(280, 312, 360, 720)) for (scale in listOf(1f, 2f)) detail({ loaded(line(1, "a"), line(2, "b", edited = true), line(3, "c")) }, width, fontScale = scale) {
+    fun targetsAre48() = inBothLetters { wide ->
+        for (width in listOf(280, 312, 360, 720)) for (scale in listOf(1f, 2f)) detail({ loaded(line(1, "a"), line(2, "b", edited = true), line(3, "c")) }, width, fontScale = scale, wide = wide) {
             assertTrue(listOf("a", "b").all { of -> onAllNodes(hasText(of) and hasClickAction()).fetchSemanticsNodes().size == 1 }, "lines are on screen")
             val targets = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.touchBoundsInRoot to it.config.getOrNull(SemanticsProperties.Text).toString() }
             for ((box, what) in targets) assertTrue(box.width >= 48 && box.height >= 48, "$width x$scale: $what is ${box.width} x ${box.height}")
@@ -540,11 +544,13 @@ class TranscriptListUiTest {
             val transcript = TranscriptController(db, scope, TranscribeRequests(db, TestClock(), "device-1")) { _, _, _ -> }
             transcript.open("r")
             waitFor("an answer") { transcript.ui.value != TranscriptUi.Loading }
-            for (width in listOf(280, 360, 720)) detail({ transcript.ui.value }, width) {
-                val headline = text("Couldn't open this transcript").box()
-                val body = text("It is still stored on this device. Close the recording and open it again.")
-                assertTrue(body.box().top >= headline.bottom && body.box().right <= width - 16, "$width: the body stands under the headline")
-                assertEquals(0, onAllNodes(hasText("Transcribe…")).fetchSemanticsNodes().size, "$width: nothing is offered that costs money")
+            inBothLetters { wide ->
+                for (width in listOf(280, 360, 720)) detail({ transcript.ui.value }, width, wide = wide) {
+                    val headline = text("Couldn't open this transcript").box()
+                    val body = text("It is still stored on this device. Close the recording and open it again.")
+                    assertTrue(body.box().top >= headline.bottom && body.box().right <= width - 16, "$width: the body stands under the headline")
+                    assertEquals(0, onAllNodes(hasText("Transcribe…")).fetchSemanticsNodes().size, "$width: nothing is offered that costs money")
+                }
             }
         } finally {
             scope.cancel()

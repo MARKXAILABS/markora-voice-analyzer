@@ -210,3 +210,50 @@ None. `menuOpen` and `editing` are set by tests only until 03-36 and 03-21.
 ## Self-Check: PASSED
 
 The files and both commits are on the branch, and the planted faults and the temporary prints are out of the source.
+
+## Fix after CI run 52641480626
+
+**The failure.** Linux only, one test of 728: `buttonCoversOnlyTheList`, "280 x1.3 dark=false: the label is on one row expected:<1> but was:<2>".
+
+**The cause, measured at 280 dp and a text size of 1.3:**
+
+| | px (= dp) |
+|---|---|
+| Room of the label: 280, less 16 outside and 24 inside at each side | 200 |
+| "Back to current line" in this Mac's font, as drawn (a test is told 156) | 175 |
+| In Verdana Bold, the widest font measured here (11.04 em) | 201 |
+| In the wide letters of the test | 209 |
+| Room of the label after the fix | 232 |
+
+The runner's own font was not measured. 201 in Verdana fits what CI saw.
+
+**The fix** is in the shared `QuietButton` (`AppTheme.kt`), so it holds for every button. Its sides are 24 dp as before wherever the label fits beside them. Where it does not, they give way, down to 8 dp, if that saves the row, or a word that would break. Text, text size, target and border are the same. UI-SPEC E5 asks for one row here, so no check was touched. `quietButtonSidesGiveWayToItsLabel` holds it.
+
+**The wide run.** `WideLetters.kt` in the shared tests. A new screen test uses it like this, with its checks as they are:
+
+`fun x() = inBothLetters { wide -> … setContent { AppTheme(dark) { WideLetters(wide) { Screen() } } } … }`
+
+- The body runs in this system's letters, then in wide ones; a failure there begins with "in wide letters:". `themesFor(wide)` gives both themes for the first run and one for the second.
+- It sets all 15 text styles of the theme, so it reaches buttons, chips, menus and dialogs. `WideLettersTest` checks that.
+- The space after each letter is measured from the system's font. Weight 600 becomes 5.85 em in "Recording" (Verdana Bold: 5.71). Weight 400 becomes at least Verdana's width in a word and in a time.
+- Limit: a text that makes a style of weight 400 bold by itself gets the smaller space, and is about 3 % narrower than Verdana Bold.
+
+**What goes through it:** the floating button; the row at 360 dp; both badges at 280 and 312 dp; the lines at 280 to 720 dp up to 2.0; the title; the mixed heading; the banner's buttons; the transcript filter group and its active chips at 360 dp; and in `TranscriptListUiTest` the anatomy, the rail, the Hindi marks, the targets and the unreadable card. Every ordinary run and every check stayed.
+
+**What it found**
+
+- On Phase 3 surfaces: only the button.
+- One false alarm, and it was the helper's fault. With one space for both weights, the row's duration took two rows at 360 dp and 1.3 (113 px of room, 123 needed). That made weight 400 about 14 % wider than Verdana, where 136 px are free and 113 needed. So I gave weight 400 a measure of its own, and did not change the row. `wideFontAt280` keeps the old, stricter space.
+- No new Phase 2 text. The two known ones, both at 2.0, stay as they are: "Downloading." in the status card and the details of a library row. They were not tried again.
+
+**Proof that it can go red** (in a throwaway copy)
+
+- `AppTheme.kt` of 25a085a: `buttonCoversOnlyTheList` is red with CI's message.
+- `RecordingDetail.kt` from before bda1c39: `renders280To720` is red in the wide run only ("'Recording r' breaks inside a word"), and so are `wideFontAt280` and `titleKeepsItsSides`.
+- With Verdana as the system's font, the wide run is green but for `anatomy`: 85 px of height instead of 84. That is Verdana's line height, not a width. The ordinary `anatomy` passed on the Linux runner.
+
+**Time:** 11 to 16 s more in the six suites (37.7 s against 22.2 and 26.2), on a busy Mac.
+
+**Run here, hidden, all green:** the ten suites asked for, and `WideLettersTest`, `PlayerBarUiTest`, `SettingsUiTest`, `FolderNamesUiTest`; the `<automated>` blocks of 03-12 (two) and 03-31 (one) verbatim; the desktop and Android compile checks; the no-delete, schema-freeze, licence-header, app-name and privacy-files scans.
+
+**Not verified:** Linux itself. Only CI can say that.
