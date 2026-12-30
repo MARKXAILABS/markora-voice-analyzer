@@ -191,3 +191,46 @@ None.
 ## Self-Check: PASSED
 
 The files and the five commits are on the branch; the planted faults are out of the source and the tree was clean before this file.
+
+## Wide-letter pass
+
+This plan was built before the shared `WideLetters.kt` came into the phase branch. It was merged there (`25f66ab`, no conflict, both sides' lines compared file by file) and its screen tests now run in both letters (`63b01e1`).
+
+**Result: nothing went red, so no source line changed.** There is no `fix` commit.
+
+**What runs through `inBothLetters`:** all cases of `TranscribeDialogUiTest`, and `transcribeAgainIsInTheOverflow` and `nothingToSendMeansNoSecondTranscript` of `RecordingDetailUiTest`.
+
+| Text or layout | Widths | Text sizes |
+|---|---|---|
+| Both titles, three price sentences (42 min, 30 h, unknown length), both buttons, all in view on opening: the new case `titlesPricesAndButtonsAreWhole` | 280, 360, 800 dp | 0.85, 1.0, 1.3 |
+| The kept sentence, the longest language name, the list, "No language matches" (`dialogsAt360`) | 280, 360 dp | 1.0, 1.3 |
+| Buttons stay when the sentence changes (`buttonsDoNotMove`; 280 dp and 1.3 are new) | 280, 360, 800 dp | 1.0, 1.3 |
+| The low window (`aLowWindowShowsThePriceFirst`) | 840 dp, 360 and 400 dp high | 1.0, 1.3 |
+
+- **The price takes one row only at a text size of 0.85**, on this Mac. A dialog is never wider than 560 dp, and at 1.0 the sentence needs two rows there. In wide letters it was not asked for on one row, because the font decides that.
+- The test's own copy of the wide letters is gone. It used the space of weight 600 for weight 400 too, which is stricter. `dialogsAt360`, the low window and the new case keep that as a second wide run, because a chosen row makes its text bold by itself. The wide runs of `dialogsAt360` now use the light theme only.
+- No older assertion changed.
+
+**Proof that it can go red:** with the label of `QuietTextButton` held on one row, `dialogsAt360` and `titlesPricesAndButtonsAreWhole` are red in wide letters only, at 280 dp and 1.3 ("'Transcribe recording' overflows its height"). The fault is out again.
+
+**`ConfirmDialog` at 280 and 360 dp, 1.0 and 1.3, in wide letters:** both buttons whole and reachable, in both Transcribe dialogs and in the three of Phase 2 (remove a key, disconnect Plaud, disconnect Drive). At 280 dp and 1.3 "Keep this transcript" takes two rows. The Phase 2 dialogs were looked at with a temporary test that is not in a commit.
+
+**Older dialogs, red in wide letters, not changed:**
+
+| Surface | Size | Text |
+|---|---|---|
+| "File details" (an `AlertDialog` of its own) | 280 dp, 1.3 | the short hash "0123456789ab" breaks onto a second row |
+
+The key entry, New folder, Rename folder, Rename recording and Move to folder dialogs, and the overflow menu, showed no wide-letter fault at the same sizes. "Refused files" was not opened.
+
+**Run here, hidden**
+
+| Check | Exit |
+|---|---|
+| Task 1 `<automated>`, verbatim | 0 |
+| Task 2 `<automated>`, without `--tests '*ConfirmDialogFocusTest'` and its `ck` call: `TranscribeDialogUiTest` (7), `RecordingDetailUiTest` (16), `TranscriptControllerTest` (8) | 0 |
+| `RenderBackstopTest` (14), `TranscriptFollowUiTest` (9), `TranscriptListUiTest` (16), `StateChannelCensusTest` (4), `LibraryUiTest` (23), `LibraryScreenUiTest` (18), `AppThemeTest` (10), `AdaptiveShellUiTest` (17), `WideLettersTest` (3) | 0 |
+| `:desktopApp:compileKotlinJvm :shared:compileAndroidMain :shared:compileTestKotlinJvm` (so `ConfirmDialogFocusTest` compiles) | 0 |
+| no-delete, schema-freeze, licence-header and app-name scans; `tools/privacy-files.sh` | 0 |
+
+**Not verified:** Linux itself, and `ConfirmDialogFocusTest`, which only CI runs. I looked at three of the wide pictures: the dialog and the list at 280 dp and 1.3, and the low window at 1.3.
