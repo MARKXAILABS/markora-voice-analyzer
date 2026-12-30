@@ -273,6 +273,8 @@ class PlayerBarUiTest {
             for (i in boxes.indices) for (j in i + 1 until boxes.size) assertTrue(!boxes[i].overlaps(boxes[j]), "$width dp x2: $boxes")
             for (b in boxes) assertTrue(b.left >= 16f && b.right <= width - 15.5f, "$width dp x2: a control leaves the bar ($b)")
             assertEquals(listOf(1, 1), listOf(rowsOf(SKIP, 2f), rowsOf("0.75×", 2f)), "$width dp x2: rows of the labels")
+            val label = onNodeWithText(SKIP, useUnmergedTree = true).box()
+            assertTrue(label.top >= boxes[1].top + 3.5f && label.bottom <= boxes[1].bottom - 3.5f, "$width dp x2: '$SKIP' $label stands on the border of ${boxes[1]}")
         }
     }
 
