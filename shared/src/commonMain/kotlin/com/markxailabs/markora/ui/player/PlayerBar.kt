@@ -161,7 +161,7 @@ private fun ControlsRow(cluster: @Composable () -> Unit, chip: @Composable () ->
         val groupHeight = if (beside) maxOf(ch.height, sp.height) else under + sp.height
         val centred = (w - cl.width) / 2
         val together = cl.width + gap + group <= w
-        val below = if (beside) cl.height + gap else cl.height
+        val below = cl.height + if (beside) gap else Space.xs.roundToPx()
         val h = if (together) maxOf(cl.height, groupHeight) else below + groupHeight
         val top = if (together) (h - groupHeight) / 2 else below
         layout(w, h) {
