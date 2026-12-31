@@ -266,7 +266,8 @@ class BillingProbeTest {
         assertEquals(0, code)
         assertEquals(
             listOf(
-                "PROOF usage_log: read", "PROOF log_entries: 6",
+                "PROOF usage_log: read", "PROOF log_entries: 6", "PROOF log_amounts: 6",
+                "PROOF log_detail_fields: channels,config,duration,features,method,models,tags,tier,total_audio,usd",
                 "PROOF s2_cut_1: status=422 usd=0", "PROOF s2_cut_2: status=200 usd=0.052",
                 "PROOF s2_dropped_1: status=200 usd=0", "PROOF s2_dropped_2: status=absent usd=absent",
                 // 402: Deepgram turned the request away for want of credit, so its 0 says nothing about a broken upload.
@@ -453,6 +454,38 @@ class BillingProbeTest {
             assertEquals(1 to listOf("PROOF usage_log: failed", "PROOF error: IOException"), printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }, name)
             assertEquals(50, log.asked.count { "/requests?" in it }, name)
         }
+    }
+
+    /** The two lines that tell a log without amounts from a reader that does not find them. [details] is what the own page of `cut_2` holds. */
+    private fun shapeOf(details: String?): List<String> {
+        val own = if (details == null) """{"request":{"request_id":"${id(1)}","response":null}}""" else """{"request":{"request_id":"${id(1)}","response":{"code":422,"details":$details}}}"""
+        val log = Log(page(entry(id(0), """["not-ours"]""", "0.01"), entry(id(1), """["cut_2"]""", null)), single = mapOf(id(1) to own))
+        val (code, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(0, code)
+        return said.filter { "log_amounts" in it || "log_detail" in it }.map { it.removePrefix("PROOF ") }
+    }
+
+    @Test
+    fun readSaysWhetherTheLogHasAmounts() {
+        cases("cut_1", "cut_2") // the first one is not in the log
+        assertEquals(listOf("log_amounts: 1", "log_detail_fields: method,tags,usd_total"), shapeOf("""{"usd_total":0.05,"tags":["cut_2"],"method":"sync"}"""))
+        assertEquals(listOf("log_amounts: 2", "log_detail_fields: usd"), shapeOf("""{"usd":0}"""))
+        assertEquals(listOf("log_amounts: 1", "log_detail_fields: usd"), shapeOf("""{"usd":"0.05"}"""), "an amount in another form is seen by its name")
+        for (nothing in listOf(null, "{}", "[]", "7")) assertEquals(listOf("log_amounts: 1", "log_detail_fields: none"), shapeOf(nothing), "$nothing")
+    }
+
+    /** Names only, and only names with the shape of a field: a value, a tag, an id or a key can stand on either side of the colon. */
+    @Test
+    fun detailFieldsAreNamesOnly() {
+        cases("cut_1", "cut_2")
+        val keyShaped = "a1b2".repeat(10)
+        val secrets = listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_2", "sentence")
+        val said = shapeOf(secrets.joinToString(",", """{"method":"$FAKE_KEY $keyShaped","models":["cut_2","$PROJECT"],"config":{"inside":"sentence"},""", "}") { """"$it x":"${id(1)}"""" })
+        assertEquals("log_detail_fields: config,method,models,other", said.lastOrNull())
+        for (secret in secrets + "inside") assertFalse(secret in said.joinToString(), secret)
+        for (name in listOf(keyShaped, "cut_2", "Usd", "x".repeat(31), "", "a b", "usd\\nPROOF")) assertEquals("log_detail_fields: other", shapeOf("{\"$name\":1}").last(), name)
+        val many = ('a'..'z').map { "$it" } + ('a'..'z').map { "z_$it" }
+        assertEquals("log_detail_fields: " + many.sorted().take(30).joinToString(","), shapeOf(many.reversed().joinToString(",", "{", "}") { "\"$it\":1" }).last())
     }
 
     // ---- S-4 and the command line
