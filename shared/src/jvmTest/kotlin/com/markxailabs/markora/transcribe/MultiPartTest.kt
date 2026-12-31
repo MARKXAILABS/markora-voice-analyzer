@@ -1,6 +1,7 @@
 package com.markxailabs.markora.transcribe
 
 import androidx.room3.useWriterConnection
+import com.markxailabs.markora.audio.OggOpusReader
 import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.fakes.FakeDeepgram.Act
 import com.markxailabs.markora.fakes.Killed
@@ -16,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.Json
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
@@ -379,6 +382,23 @@ class MultiPartTest {
             val run = request(import(audio(2 * core + half)))
             assertEquals(listOf(1, 2, 3, 1, 2), List(5) { pass(); job(run).attempt })
             assertEquals(1L to 3L, progress(run))
+        }
+    }
+
+    /** It is Opus, so it does not go up as it is; and it cannot be cut, because it has more channels than the reader knows. */
+    @Test
+    fun opusThatCannotBeReadSendsNothing() = with(RunWorld()) {
+        val file = audio(10_000)
+        val head = file.copyOf(27 + 1 + 19)
+        head[27 + 1 + 9] = 6 // channels
+        head[27 + 1 + 18] = 1 // mapping family: surround
+        ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).putInt(22, 0).putInt(22, OggOpusReader.crc(0, head))
+        head.copyInto(file)
+        launch {
+            val run = request(import(file))
+            repeat(2) { pass() }
+            assertEquals("FAILED" to "VERIFY_FAILED", state(run))
+            assertEquals(0 to 0, deepgram.uploads.size to rows().size)
         }
     }
 
