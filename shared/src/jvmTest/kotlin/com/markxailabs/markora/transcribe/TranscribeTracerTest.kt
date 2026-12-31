@@ -14,6 +14,7 @@ import com.markxailabs.markora.fakes.FakeDecodeCheck
 import com.markxailabs.markora.fakes.InMemorySecretStore
 import com.markxailabs.markora.fakes.LocalDeepgram
 import com.markxailabs.markora.fakes.LocalDeepgram.Reply
+import com.markxailabs.markora.fakes.SyntheticOgg
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.importer.ImportOutcome
 import com.markxailabs.markora.importer.ImportSource
@@ -341,7 +342,7 @@ class TranscribeTracerTest {
             assertEquals(0, count("provider_request") + server.requests.size, "no key, no row")
         }
         world {
-            val id = ask(Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("cbr.mp3")))
+            val id = ask(SyntheticOgg.unreadable(plaudShape))
             pass()
             assertEquals("FAILED" to "VERIFY_FAILED", job(id).let { it.state to it.errorKind }, "the same file fails the same way")
             assertEquals(0, count("provider_request") + server.requests.size)

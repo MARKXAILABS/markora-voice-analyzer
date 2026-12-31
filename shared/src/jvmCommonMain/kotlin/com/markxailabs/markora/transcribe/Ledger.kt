@@ -5,9 +5,12 @@ import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.db.ProviderRequestState
 import com.markxailabs.markora.db.Submission
+import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobErrorKind
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.transcript.Span
+import com.markxailabs.markora.transcript.spansJson
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -28,6 +31,12 @@ sealed interface SendDecision {
 
     /** It was paid and asking again would give the same, or it was refused as often as it may be ([Ledger.MAX_COMPLETE_5XX]). */
     data class GiveUp(val errorKind: JobErrorKind) : SendDecision
+
+    /**
+     * It timed out, and a run with the same audio planned it again, shorter: [payloadKey] is the key that this run's chunk row
+     * holds now. The job takes over that row's spans and decides again; nothing is sent under the old key.
+     */
+    data class Replanned(val payloadKey: String) : SendDecision
 }
 
 /** The writes of one run, in their order; FAILED and LOST stand in for DONE. Named for the crash tests, as `CommitStep` is. */
@@ -45,7 +54,8 @@ class EndNotWritten(
  *
  * A lost answer, or a 504, is sent again by itself once; after that only the user's yes allows one more. That is read from
  * the rows alone, so neither a restart nor a job's attempts nor a clock can start it afresh. So is the cap on refusals that say
- * nothing about the reason, [MAX_COMPLETE_5XX].
+ * nothing about the reason, [MAX_COMPLETE_5XX]. After a 504 the one send is a shorter one ([replanAndOpen]); the link between
+ * the two rows keeps the count although the key is new.
  *
  * `open` only so that tests can kill the app or fail the disk at any [write].
  */
@@ -74,6 +84,7 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
         if (rows.any { it.state == ProviderRequestState.UPLOADING.name || it.state == ProviderRequestState.SENT.name }) return SendDecision.Wait
         val newest = rows.firstOrNull() ?: return SendDecision.Send(null)
         val status = newest.httpStatus
+        if (status == 504) lastPlan(newest)?.let { return SendDecision.Replanned(it) }
         return when {
             newest.state == ProviderRequestState.LOST.name || status == 504 ->
                 // A row that names another is a re-send already: the one that goes out by itself has been used.
@@ -83,6 +94,22 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
                 ?: SendDecision.Send(newest.resubmitOfId) // this one was free; what it stood in for may not have been
         }
     }
+
+    /**
+     * Where the part of [timedOut] is planned now, or null when nobody planned it again. Followed to the end: a plan is changed
+     * in place, so only the last key is one that a chunk row holds. Each step goes to a row inserted later, so it ends.
+     */
+    private suspend fun lastPlan(timedOut: Submission): String? {
+        var key = dao.replannedAs(deviceId, timedOut.id) ?: return null
+        while (true) {
+            val newest = dao.submissions(deviceId, key).first()
+            key = (if (newest.httpStatus == 504) dao.replannedAs(deviceId, newest.id) else null) ?: return key
+        }
+    }
+
+    /** Whether [requestId] is a timeout of the part with this very key: then the part is planned shorter, not sent again as it is. */
+    suspend fun timedOut(requestId: String, payloadKey: String): Boolean =
+        dao.submissions(deviceId, payloadKey).any { it.id == requestId && it.httpStatus == 504 }
 
     /** The complete uploads that ended in an [unnamed] status since the user's last yes, the newest first. */
     private fun capped(rows: List<Submission>): List<Submission> = rows.takeWhile { it.agreedAtMs == null }
@@ -108,6 +135,28 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
                 allowed
             }
         }
+
+    /**
+     * [open] for a part that timed out: [chunk] gets the shorter [spans] and their [payloadKey] in its place, and the row that
+     * allows the send names the timeout, [resubmitOfId], in one transaction. A new plan without that link would be a send that
+     * neither the rule nor the database counts. False, and nothing changed, when the rule no longer says exactly this send.
+     */
+    suspend fun replanAndOpen(
+        id: String, recordingId: String, chunk: TranscriptChunkEntity, spans: List<Span>, payloadKey: String, resubmitOfId: String,
+    ): Boolean = write(RunWrite.UPLOADING) {
+        db.withWriteTransaction {
+            val allowed = rule(chunk.payloadKey) == SendDecision.Send(resubmitOfId)
+            if (allowed) {
+                val uploadMs = spans.sumOf { it.srcEndMs - it.srcStartMs }
+                val changed = write(RunWrite.PART) {
+                    db.transcriptDao().replanPart(chunk.transcriptId, chunk.idx, chunk.payloadKey, spansJson(spans), uploadMs, payloadKey)
+                }
+                check(changed == 1) { "the part has another plan" }
+                dao.open(id, recordingId, deviceId, PROVIDER, payloadKey, uploadMs, resubmitOfId, clock.nowMs())
+            }
+            allowed
+        }
+    }
 
     /**
      * Returns only when SENT is committed. Any other end must throw: the last block of the upload waits for this. [costMicroUsd]
