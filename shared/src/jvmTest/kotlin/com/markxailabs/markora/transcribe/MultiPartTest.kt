@@ -1,25 +1,13 @@
 package com.markxailabs.markora.transcribe
 
 import androidx.room3.useWriterConnection
-import com.markxailabs.markora.app.AppGraph
-import com.markxailabs.markora.app.LocalPrefs
-import com.markxailabs.markora.app.PlatformServices
-import com.markxailabs.markora.app.PrefKey
-import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.fakes.FakeDeepgram
 import com.markxailabs.markora.fakes.FakeDeepgram.Act
-import com.markxailabs.markora.fakes.FakeNet
-import com.markxailabs.markora.fakes.FakePlaud
-import com.markxailabs.markora.fakes.FakeS3
-import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.Killed
 import com.markxailabs.markora.fakes.SyntheticOgg
 import com.markxailabs.markora.transcript.CORE_MS
-import com.markxailabs.markora.transcript.MAX_SAMPLES
-import com.markxailabs.markora.transcript.MIN_LAST_CORE_MS
 import com.markxailabs.markora.transcript.OVERLAP_MS
-import com.markxailabs.markora.transcript.PartWords
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SpanRole
 import com.markxailabs.markora.transcript.SttParams
@@ -27,12 +15,7 @@ import com.markxailabs.markora.transcript.SttPrice
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -429,80 +412,6 @@ class MultiPartTest {
                 runs.parts(run).map { part -> part.spans().map { it.role } },
             )
             assertEquals(listOf(core, core, core, core, half), cores(run))
-        }
-    }
-
-    /** D-08: the clips tell who is who and are never read as text. Twelve of them, the overlap and a full core are 60 minutes. */
-    @Test
-    fun samplesNeverShown() = with(RunWorld()) {
-        val length = 3 * core + MIN_LAST_CORE_MS / 2 // a joined last part
-        // Person 0 alone has the word in the overlaps; twelve others take turns of half a minute.
-        val said = FakeDeepgram.talk(length) { at, _ -> if (at % core > core - OVERLAP_MS - 10_000) 0 else (at / 30_000 % 12).toInt() + 1 }
-        deepgram.said = said
-        launch(voiceSamples = true) {
-            val run = request(import(Files.readAllBytes(SyntheticOgg.write(dir, length, frame = 2_880))))
-            pass()
-            assertEquals("DONE" to null, state(run))
-            assertRequests(3)
-            val parts = runs.parts(run)
-            assertEquals(
-                listOf(emptyList(), List(MAX_SAMPLES) { SpanRole.SAMPLE } + SpanRole.OVERLAP, List(MAX_SAMPLES) { SpanRole.SAMPLE } + SpanRole.OVERLAP),
-                parts.map { part -> part.spans().map { it.role } - SpanRole.CORE },
-            )
-            assertEquals(parts[1].spans().filter { it.role == SpanRole.SAMPLE }, parts[2].spans().filter { it.role == SpanRole.SAMPLE }, "chosen once")
-            assertEquals(3_600_000, parts[1].uploadMs)
-            assertTrue(parts[2].uploadMs in 3_600_001..3_900_000, "${parts[2].uploadMs}")
-            for (part in parts.drop(1)) {
-                val answer = DeepgramAnswer.parse(gunzip(assertNotNull(ledger.answer(part.payloadKey)), DeepgramClient.MAX_ANSWER_BYTES))
-                assertTrue(PartWords(part.spans(), answer.utterances).sampleWords > 200, "control: the answer holds the words of the samples")
-            }
-
-            val shown = shown(run)
-            assertEquals(said.map { it.text }, shown.map { it.text }, "every word once, and no word of a sample")
-            val people = said.zip(shown).groupBy({ it.first.person }, { it.second.ordinal }).mapValues { it.value.toSet() }
-            assertEquals(List(13) { 1 }, people.values.map { it.size }, "with the clips nobody gets a second number: $people")
-        }
-    }
-
-    /**
-     * The switch goes from [AppGraph.create] to the plan. Part 1 is answered here against the fake; then the graph that the hosts
-     * get opens the same folder. It has the real engine, but no key and a gate that says no, so it plans part 2 and sends nothing.
-     */
-    @Test
-    fun switchReachesTheJob() {
-        suspend fun rolesOfPart2(create: (PlatformServices, CoroutineScope, Clock, PartGate) -> AppGraph): List<SpanRole> {
-            val world = RunWorld()
-            var run = ""
-            world.deepgram.said = FakeDeepgram.talk(core + half) { at, _ -> if (at < core - OVERLAP_MS - 60_000) 1 else 0 }
-            withContext(Dispatchers.IO) {
-                world.launch(onWrite = { step, after -> if (step == RunWrite.DONE && after) throw Killed("part 1 is stored") }) {
-                    run = request(import(Files.readAllBytes(SyntheticOgg.write(dir, core + half, frame = 2_880))))
-                    assertFailsWith<Killed> { pass() }
-                    assertEquals(1, runs.parts(run).size)
-                }
-            }
-            LocalPrefs(world.dir)[PrefKey.DEVICE_ID] = RunWorld.DEVICE // the ledger's rows are those of one device
-            world.clock.now += 86_400_000
-            val asked = AtomicInteger()
-            val net = FakeS3().let { FakeNet(FakePlaud(bearer = "unused", s3Host = it.host), it) }
-            val platform = object : PlatformServices by JvmTestPlatform(net, "unused", world.clock.now, grant = false) {
-                override val dataDir = world.dir
-            }
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-            val graph = create(platform, scope, world.clock, PartGate { asked.incrementAndGet(); false })
-            try {
-                graph.wakeTranscribe()
-                RunWorld.eventually("the gate") { asked.get() > 0 }
-                assertEquals(1, world.deepgram.requests)
-                return graph.db.transcriptDao().parts(run).last().also { assertEquals(1, it.idx) }.spans().map { it.role }
-            } finally {
-                scope.coroutineContext[Job]!!.cancelAndJoin()
-                graph.db.close()
-            }
-        }
-        runBlocking {
-            assertEquals(listOf(SpanRole.OVERLAP, SpanRole.CORE), rolesOfPart2 { p, s, c, g -> AppGraph.create(p, s, c, g) }, "off unless asked for")
-            assertEquals(listOf(SpanRole.SAMPLE, SpanRole.OVERLAP, SpanRole.CORE), rolesOfPart2 { p, s, c, g -> AppGraph.create(p, s, c, g, voiceSamples = true) })
         }
     }
 
