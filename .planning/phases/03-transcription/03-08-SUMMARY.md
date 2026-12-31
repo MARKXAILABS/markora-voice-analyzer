@@ -16,14 +16,14 @@ affects: [03-11, 03-20, 03-32]
 estimate:
   tokens: 90000
 actuals:
-  tokens: 21600 # Task 1: 14,219; the repair of the reader with its evidence: 7,370
+  tokens: 25800 # Task 1: 14,219; the repair of the reader with its evidence: 11,560
   tasks: 3
   commits: 2 # Task 1 only; the continuations are counted below
 plan_head_before: f4b1462be0aeee2af6f7042262e9dc222e686fa2
 continuation_head_before: a0150b33ce8eb6ab247df7babbe38b96e4e787b3
 continuation_commits: 2 # before this file's own commit
 second_continuation_head_before: 6b633a2233d4f9a121bd73b7815f4fcd910b5a26
-second_continuation_commits: 9 # before the commit that completes this file
+second_continuation_commits: 14 # before the commit that completes this file
 tech-stack:
   added: []
   patterns:
@@ -81,7 +81,7 @@ coverage:
         ref: "evidence/raw/s2-billing.md, last block 'S-2 usage by case'; Task 2 <automated>, verbatim"
         status: pass
     human_judgment: true
-    rationale: "All six requests are in the log, but no amount was found for any, so both words are unknown. Whether the log leaves the amount out or gives it in a form that the reader does not know was not looked into"
+    rationale: "All six requests are in the log, but it shows this key no amount for any of its 459 requests, so both words are unknown and the log does not answer the question"
   - id: D4
     description: "S-4: three real one-hour runs and the core length"
     requirement: "STT-01"
@@ -94,12 +94,14 @@ coverage:
 
 # Phase 3 Plan 08: What a broken request costs, and how long an hour takes Summary
 
-**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 is answered with `unknown`: Deepgram's log holds all six broken requests, but the reader found no amount for any of them.**
+**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 ends with `unknown`: Deepgram's log holds all six broken requests, but it shows this key no amount for any request, so the log does not answer what a broken request costs.**
 
 | For later plans | Value |
 |---|---|
 | `cut_upload_billed` | **unknown** |
 | `dropped_after_body_billed` | **unknown** |
+| `log_amounts` | **0**, of 459 entries |
+| `log_detail_fields` | **none** |
 | `cut_1`, `cut_2` | status 422, US$ absent, both |
 | `dropped_1`, `dropped_2` | status 200, US$ absent, both |
 | `stalled_1`, `stalled_2` | status 408, US$ absent, both |
@@ -113,7 +115,8 @@ The ledger holds expected prices, reserved before each request. What Deepgram re
 
 - **03-11** builds with 55-minute cores (`CORE_MS = 3_300_000`).
 - **03-32** adds "Each try may cost about US$0.31." to the queued card while a part waits for an ordinary retry, because the word is `unknown`. (On `no` the card would have kept the UI-SPEC copy.) `dropped_after_body_billed` changes no copy. No text may say that something was free.
-- **What `unknown` rests on:** `absent` here means that no amount was found, not that the request is missing from the log. The reader looks for `response.details.usd` in the list and on the entry's own page, as a number. It does not say whether Deepgram leaves the amount out or gives it in another place or form. Even the two requests with status 200 have none. A later look at the shape of an entry could still turn `unknown` into `yes` or `no`; the requests stay in the log for 90 days, by Deepgram's reference.
+- **03-20, 03-22:** counting requests by tag in Deepgram's log works. **Amounts cannot be read.** One read takes about 3 to 7 minutes (2 min 52 s and 3 min 58 s measured, an earlier one longer), because the reader looks up the own page of every entry without an amount, which today is all of them (459). Run it in the background.
+- **What `unknown` rests on:** `absent` here means no amount, not a request that is missing from the log. The reader looks where Deepgram's reference puts the amount, `response.details.usd`, in the list and on the entry's own page. It found none for any entry, also not for ordinary requests. On the own page of `cut_1` (status 422) there is no `response.details` object at all. Not looked into: the pages of the other cases, and whether the answer has an amount in some other place.
 
 ## Tasks 2 and 3, 2026-12-31
 
@@ -190,7 +193,7 @@ Test first each time, and each case was red on its own assertion against the rea
 | Task 1 `<automated>`, verbatim, on the repaired reader | 0 |
 | `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (23 and 13 cases, none skipped) | 0 |
 | `tools/proof/run.sh s2 usage`, before `cc85cf7` | 1, each time |
-| `tools/proof/run.sh s2 usage`, on `cc85cf7` | 0; 457 log entries |
+| `tools/proof/run.sh s2 usage`, on `cc85cf7` three times and on `11edc92` once | 0; 457, 457, 458 and 459 log entries |
 | Task 2 `<automated>`, verbatim | 0 |
 | no-delete, schema-freeze, licence-header scans; `tools/privacy-files.sh` | 0 |
 
@@ -214,7 +217,28 @@ Test first each time, and each case was red on its own assertion against the rea
 
 The second continuation sent nothing to Deepgram but free reads: US$0. CI on its head is the orchestrator's and had not run when this was written.
 
-A read of the log now takes about 6 minutes, because the reader opens the own page of every entry that has no amount in the list. Start it in the background.
+### One unexplained red run
+
+`dropAfterBodySendsAllOnce` in `BillingProbeTest` was red once on 2026-12-31. It guards the path that sends a body once. **The cause is not known**, and no command is known that makes it red again.
+
+| Fact | |
+|---|---|
+| Message | `java.lang.AssertionError: no request` |
+| Where from | line 96, `assertNotNull(requests.poll(20, TimeUnit.SECONDS), "no request")`, reached from line 135, `val seen = server.next()`. Read in the source: the message stands only there, and the stack trace was not kept. The assertion before it, that the probe sent 300,001 bytes, had passed |
+| Command | `JAVA_TOOL_OPTIONS=-Dapple.awt.UIElement=true scripts/gw :desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest' --rerun` |
+| When | the class started at 08:44:59Z |
+| Source | `UsageLookup.kt` and `BillingProbe.kt` as in `cc85cf7`; the test file as in `a745849`, which was committed right after. The case, its server and the probe were the same as in the green runs before |
+| In the same run | three cases red on purpose (the new lines) |
+| Beside it | my own read of the log (08:41:50Z to 08:45:48Z). Whether the other executor was building at that moment was not looked at |
+| Load of the Mac | not looked at during that run |
+| The run's report | gone: the next run with `--rerun` overwrote the XML, the HTML and the log |
+
+| Repeats, all green | Command | Beside it |
+|---|---|---|
+| 12 of 12, about 08:46Z to 08:47Z | the same without `SpendLedgerTest` | a read of the log; load 6.58 at the end |
+| 12 of 12, 08:49Z to 08:51Z | exactly the command above | a read of the log during the first one; load 7.74 falling to 3.92 |
+
+The test and its server were not changed.
 
 **Everything below was written when Task 1 ended,** except "What could not be verified" and the self-check.
 
@@ -312,9 +336,10 @@ tools/evidence.sh "$R/s4-speed.md" "S-4 one hour three times" -- bash -c 'grep -
 
 ## What could not be verified
 
-- **What a broken request costs.** The log was read with the stored key and the six requests were found by their tags, but no amount was. See "What `unknown` rests on" above.
-- **Where Deepgram's real log keeps the amount.** The test page follows the documentation, not a recorded answer. A real shape that differs gives `absent`, never 0.
-- **Why `dropAfterBodySendsAllOnce` failed once.** During one run on 2026-12-31 the test's own server reported `no request` after its 20 s wait. The case and the probe had not been changed. It passed in 12 runs right after that and in all others. The cause was not found; if CI shows it, start there.
+- **What a broken request costs.** The log shows this key no amounts. See "What `unknown` rests on" above.
+- **Whether Deepgram's answer has the amount in another place.** The test page follows the documentation, not a recorded answer. A real shape that differs gives `absent`, never 0.
+- **Why `dropAfterBodySendsAllOnce` was red once.** See "One unexplained red run".
+- **Why the log grew by one entry between reads** (457, 458, 459). This plan sent no audio at that time.
 - **CI on the head of this plan.** Push and CI are the orchestrator's.
 - **The clip.** `LONG.wav` has the right length, but its checksum is not the one that Phase 1 recorded for the downloaded source. I did not find out why; a decoded copy would explain it.
 
