@@ -182,6 +182,51 @@ No older test changed. Two fakes did: `FakeDeepgram` answers from a script when 
 - Nothing ran on the phone; the Android sources were compiled. The memory limit was measured on the Mac's JVM.
 - The whole suite, the Android suite and the window, focus, Keychain and real-audio classes are CI's. The history scan `scripts/privacy-scan.sh` was not run here.
 
+## After CI run 52947840008
+
+**What failed.** Run 52947840008 on `e9a3edd`: the job `build` (Linux, Temurin 21) was red, `desktop-macos` was green. One failure: `AssemblyTest.onePartInMemory`, `expected:<0> but was:<1>`. Its child process with a 29 MB heap ended with `OutOfMemoryError: Java heap space` in `DeepgramAnswer.parse`, called by `Assembler.read`, while it put the 33 parts together.
+
+**Cause.** 29 MB was measured on the Mac only. The same work needs more heap on CI's Linux. The plan's expectation is relative (33 answers fit where three do not), the fixed number was only the set-up of the case.
+
+**What changed**, in `AssemblyTest.kt` alone, commit `test(03-13): the memory case finds its heap on each platform; what it expects is unchanged`:
+
+| Before | Now |
+|---|---|
+| `HEAP_MB = 29` | `FIRST_HEAP_MB = 24`, `LAST_HEAP_MB = 64` |
+| one child process | the same child, one size after the other in steps of 1 MB, until one ends with 0 |
+| any exit code but 0 is red | the same, except when the output holds `OutOfMemoryError`: then one step up |
+| waits for the child without a limit, reading its output through a pipe | output goes to a file; a child that has not ended after 120 s is destroyed and the case is red |
+| no such end | no size up to 64 MB is enough: red, and it says so |
+| prints the child's output | also prints the size, before the last check, so a red run names it too |
+
+The three assertions (exit code 0, `COMPLETED 33 parts`, `three do not fit`) are word for word the same. No expectation, no source file, no other case and not `ManyAnswers` changed.
+
+**The Mac's number: 25 MB.** The line in the report is `onePartInMemory: 33 parts fit in 25 MB, three do not fit`. The case took 3.9 s and 4.6 s in two runs, `AssemblyTest` as a whole 6.7 s. ("26 MB is enough" under Gates was the earlier hand measurement; 25 is what the case finds.)
+
+**Planted faults**, each taken out again with the Edit tool and never committed:
+
+| Fault | What the case said |
+|---|---|
+| `Assembler` keeps every part's bytes and parsed answer | red after 54 s: `33 parts do not fit in any heap up to 64 MB` |
+| `Assembler` keeps those of about the last three parts | red after 32 s: `33 parts fit in 41 MB, three fit: 9` |
+| The child ends with 1 without an `OutOfMemoryError` | red after 0.07 s at the first size, with the child's output; no second size was tried |
+| The child hangs | red after 120 s: `no end within 120 s in 24 MB`; no process was left |
+
+**Checks**, on the committed content:
+
+| Command | Exit |
+|---|---|
+| `JAVA_TOOL_OPTIONS=-Dapple.awt.UIElement=true scripts/gw :shared:jvmTest --tests '*AssemblyTest'` | 0 |
+| `<automated>` blocks of Tasks 1, 2 and 3, verbatim | 0, 0, 0 |
+| `scripts/no-delete-scan.sh`, `scripts/schema-freeze-check.sh`, `scripts/licence-header-scan.sh`, `scripts/app-name-scan.sh`, `tools/privacy-files.sh` | 0 each |
+| `JAVA_TOOL_OPTIONS=-Dapple.awt.UIElement=true scripts/gw :shared:compileAndroidMain` | 0 |
+
+The last run of `AssemblyTest` alone came from Gradle's build cache, because only a comment had changed since the run before; the block of Task 2 then ran the class afresh.
+
+**Not verified.** Linux's number is not known until CI has run this commit; if the first size that completes there also holds three answers, the case stays red and the assembler has to change. Push, pull request and CI are the orchestrator's.
+
+The frontmatter's `actuals` count the plan as first built, without this follow-up.
+
 ## Self-Check: PASSED
 
 The six created and five changed files exist, and the six commits are on the branch.
