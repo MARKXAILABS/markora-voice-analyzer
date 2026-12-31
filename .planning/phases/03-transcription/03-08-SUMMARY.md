@@ -16,10 +16,12 @@ affects: [03-11, 03-20, 03-32]
 estimate:
   tokens: 90000
 actuals:
-  tokens: 14219 # Task 1 only
-  tasks: 1
-  commits: 2
+  tokens: 14219 # Task 1 only; the evidence of Tasks 2 and 3 is under 1,000 more
+  tasks: 2 # Tasks 1 and 3
+  commits: 2 # Task 1 only; the continuation is counted below
 plan_head_before: f4b1462be0aeee2af6f7042262e9dc222e686fa2
+continuation_head_before: a0150b33ce8eb6ab247df7babbe38b96e4e787b3
+continuation_commits: 2 # before this file's own commit
 tech-stack:
   added: []
   patterns:
@@ -29,6 +31,8 @@ key-files:
     - desktopApp/src/jvmTest/kotlin/com/markxailabs/markora/desktop/transcribe/BillingProbe.kt
     - desktopApp/src/jvmTest/kotlin/com/markxailabs/markora/desktop/transcribe/BillingProbeTest.kt
     - desktopApp/src/jvmTest/kotlin/com/markxailabs/markora/desktop/transcribe/UsageLookup.kt
+    - .planning/phases/03-transcription/evidence/raw/s4-speed.md
+    - .planning/phases/03-transcription/evidence/raw/s2-billing.md
   modified:
     - desktopApp/src/jvmTest/kotlin/com/markxailabs/markora/desktop/transcribe/ProofRunner.kt
     - tools/proof/run.sh
@@ -71,18 +75,71 @@ coverage:
     requirement: "STT-11"
     verification: []
     human_judgment: true
-    rationale: "Task 2 waits for the operator's key"
+    rationale: "The six requests were sent, but the read of Deepgram's log fails with 400; no cost is known"
   - id: D4
     description: "S-4: three real one-hour runs and the core length"
     requirement: "STT-01"
-    verification: []
-    human_judgment: true
-    rationale: "Task 3 waits for the operator's key"
+    verification:
+      - kind: e2e
+        ref: "evidence/raw/s4-speed.md, block 'S-4 one hour three times'; Task 3 <automated>, verbatim"
+        status: pass
+    human_judgment: false
 ---
 
 # Phase 3 Plan 08: What a broken request costs, and how long an hour takes Summary
 
-**Task 1 is built; Tasks 2 and 3 wait for the operator's Deepgram key. The probe can break a request in three ways and the reader can find its cost by tag, but no real request was made and US$0 was spent.**
+**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 is open: the six broken requests were sent, but Deepgram answers 400 when the reader asks for its log, so their cost is not known.**
+
+| For later plans | Value |
+|---|---|
+| `cut_upload_billed` | **not measured yet**; this is not the word `unknown`, which needs a log that was read or a 403 |
+| `dropped_after_body_billed` | **not measured yet** |
+| Wall time of `s4a`, `s4b`, `s4c` | 135.234 s, 254.022 s, 189.740 s |
+| `slowest_s` | 254.022 |
+| `core_ms` | 3300000 |
+| Ledger, this plan | US$1.248135: `s2` 0.312000, `s4` 0.936135 |
+| Ledger, all runs | US$1.295368, with the US$0.047233 of S-5 |
+
+The ledger holds expected prices, reserved before each request. What Deepgram really charged is not known.
+
+- **03-11** builds with 55-minute cores (`CORE_MS = 3_300_000`).
+- **03-32** must wait for S-2. On `yes` or `unknown` it adds "Each try may cost about US$0.31." to the queued card while a part waits for an ordinary retry; on `no` the card keeps the UI-SPEC copy.
+
+## Tasks 2 and 3, 2026-12-31
+
+**S-4.** Each run: status 200, `lost=no`, 3,600,522 ms sent, 3,600,540 ms reported, 8 speakers; 10,492, 10,493 and 10,492 words. No connection was lost while Deepgram was silent, so there is no new evidence for research Pitfall 7. The first run overlapped with `s2`.
+
+**S-2, what was sent.** Started once, six cases, all carried out as planned:
+
+| Case, two of each | Bytes sent | Seen by the probe |
+|---|---|---|
+| cut | 1,223,201 of 2,446,403 | closed by us |
+| dropped | 2,446,403 of 2,446,403 | closed by us |
+| stalled | 2,380,867 of 2,446,403 | Deepgram answered 408 |
+
+**S-2, what stops it.** `tools/proof/run.sh s2 usage` printed `usage_log: failed`, `usage_status: 400` and exited 1, twice. The first read is in `s2-billing.md`.
+
+- The 400 comes from the request list, not from `GET /v1/projects`: `key-check` uses that address and works. A refusal on a single request's page is swallowed by the reader and cannot end it.
+- The reader asks for `requests?start=<day>&limit=1000&page=<n>`. Deepgram's reference and its public API specification allow all three values, so they do not explain the 400.
+- The reader does not print which page was refused, or Deepgram's error code. It also always asks for one page after the last entry. A refusal of that extra page is one possible cause; `page=0`, `limit=1000` and a `start` without an `end` are others. None is proven.
+- The test server answers every page with 200, so no test could see this.
+- The six cases and their tags are on disk in the run's folder. A repaired reader can use them; nothing needs to be sent again.
+
+| Check, continuation | Exit |
+|---|---|
+| `tools/proof/run.sh key key-check` | 0, `WORKS` |
+| Task 3 `<automated>`, verbatim | 0 |
+| Task 2 `<automated>`, verbatim | **1**: line 1 is `PENDING`, and there is no block with `EXIT=0` |
+| `tools/privacy-files.sh` | 0 |
+
+| Commit | What |
+|---|---|
+| `a39c875` | evidence of S-4 |
+| `0a175f9` | S-2: the failed read |
+
+CI on this continuation's head is the orchestrator's and had not run when this was written.
+
+**Everything below was written when Task 1 ended.**
 
 ## Commits
 
