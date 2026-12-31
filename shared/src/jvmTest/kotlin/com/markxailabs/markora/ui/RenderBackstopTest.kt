@@ -83,10 +83,17 @@ import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.ui.shell.FOLDER_COLUMN_WIDTH_DP
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.player.formatTime
+import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.ui.transcript.CardState
+import com.markxailabs.markora.ui.transcript.Hold
+import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
+import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
 import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.transcriptCardCopy
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.io.File
@@ -99,6 +106,7 @@ import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -569,6 +577,57 @@ class RenderBackstopTest {
                     }
                 }
                 if (width <= 360) assertTrue(shown(LONG_NAME)[2].layout().isLineEllipsized(0), "$width $what: the name is what gives way")
+            }
+        }
+    }
+
+    // ---- the transcript's card -------------------------------------------------------------------------------
+
+    /** The longest texts of the card, one of each glyph; a price of four digits and three-digit part counts. */
+    private val longCards = mapOf(
+        "lost" to (TranscriptCardModel(CardState.AnswerLost("about US$1234.56", 120, "about US$1234.56"), "x", 228, 349) to false),
+        "failed" to (TranscriptCardModel(CardState.Failed(RunFault.DEVICE, "about US$1234.56"), "x", 228, 349) to false),
+        "away" to (TranscriptCardModel(CardState.NotHere(null, onMac = true)) to false),
+        "again" to (TranscriptCardModel(CardState.Queued(noon, RunFault.PROVIDER, "about US$1234.56"), "x", 228, 349) to true),
+        "sent-again" to (TranscriptCardModel(CardState.Transcribing, "x", 228, 349, sentAgain = true) to false),
+        "credit" to (TranscriptCardModel(CardState.OnHold(Hold.NO_CREDIT), "x", 0, 1) to true),
+        "lost-again" to (TranscriptCardModel(CardState.AnswerLost("about US$1234.56", 120, "about US$1234.56"), "x", 228, 349) to true),
+    )
+
+    /** E1-overflow, E1-long-text: sentence, price and button are whole in the narrowest pane; the card grows, its button stays under its text. */
+    @Test
+    fun cardAt280() = inBothLetters { wide ->
+        val line = listOf(TranscriptLine(1L, 0L, 900L, null, "Hello there", edited = false))
+        for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) for ((name, case) in longCards) {
+            val (card, again) = case
+            val what = "$name x$scale ${if (dark) "dark" else "light"}"
+            renderAt(
+                "cardAt280-${what.replace(' ', '-')}",
+                {
+                    RecordingDetail(
+                        row("r"), fixed(PlayerState(PlayerStatus.IDLE, 0, 125_000, 1.0f, null)), DetailActions(),
+                        transcript = if (again) TranscriptUi.Loaded("r", line, emptyList()) else TranscriptUi.Empty,
+                        transcriptActions = TranscriptActions(onTranscribe = { _, _ -> }, onGoTo = { _, _ -> }, onCardAct = {}), transcriptCard = card,
+                    )
+                },
+                widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, height = 1_400, wide = wide,
+            ) { width ->
+                val texts = textsWhole("$width $what", width)
+                val copy = transcriptCardCopy(card, again, SystemDateText::time)
+                val box = onNodeWithTag(TRANSCRIPT_CARD_TAG, useUnmergedTree = true).bounds()
+                val headline = assertNotNull(texts[copy.headline], "$width $what: the headline")
+                val body = assertNotNull(texts[copy.body], "$width $what: the sentences")
+                assertTrue(headline.bottom <= body.top && body.bottom <= box.bottom && headline.top >= box.top, "$width $what: the card grows around its text")
+                copy.action?.let { label ->
+                    val button = assertNotNull(texts[label], "$width $what: the button")
+                    assertTrue(button.top >= body.bottom && button.bottom <= box.bottom, "$width $what: the button stands under the price, in the card")
+                    assertEquals(1, onNode(hasText(label), useUnmergedTree = true).layout().lineCount, "$width $what: the button is one line")
+                }
+                val glyph = onNode(hasAnyAncestor(hasTestTag(TRANSCRIPT_CARD_TAG)) and hasTestTag(glyphTag(copy.glyph)), useUnmergedTree = true).bounds()
+                assertEquals(24f to 24f, glyph.width to glyph.height, "$width $what: the glyph")
+                val title = onNodeWithTag(DETAIL_TITLE_TAG, useUnmergedTree = true).bounds()
+                assertEquals(title.left, glyph.left, 0.5f, "$width $what: the glyph stands where the title starts")
+                if (again) assertTrue(box.bottom < texts.getValue("Hello there").top, "$width $what: the notice is above the text")
             }
         }
     }
