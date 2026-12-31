@@ -221,7 +221,7 @@ class FakeDeepgram {
 
         /**
          * Talk of [durationMs] in turns of 4 to 6 s: words of 150 to 450 ms, each a text of its own, pauses under 120 ms, and up to
-         * 1 s between two turns. [who] says whose turn begins at a moment, given its number too; null = nobody's.
+         * 1 s between two turns, but in every second hour no more than between two words, so that no part finds a gap to cut in. [who] says whose turn begins at a moment, given its number too; null = nobody's.
          */
         fun talk(durationMs: Long, seed: Int = 1, who: (startMs: Long, turn: Int) -> Int?): List<Said> = buildList {
             val random = Random(seed)
@@ -236,7 +236,7 @@ class FakeDeepgram {
                     if (person != null) add(Said(at, word, person, "w$size"))
                     at = word + random.nextLong(120)
                 }
-                at += random.nextLong(1_000)
+                if (at / 3_600_000 % 2 == 0L) at += random.nextLong(1_000)
             }
         }
 
