@@ -67,3 +67,24 @@ SPEND s2: expected_usd=0.312000 ledger_usd=1.295368 stop_usd=60
 ```
 exit=0
 
+### S-2 usage by case
+- utc: 2026-12-31T08:45:48Z
+- git: a745849-dirty
+
+$ tools/proof/run.sh s2 usage
+
+```text
+PROOF usage_log: read
+PROOF log_entries: 458
+PROOF s2_cut_1: status=422 usd=absent
+PROOF s2_dropped_1: status=200 usd=absent
+PROOF s2_stalled_1: status=408 usd=absent
+PROOF s2_cut_2: status=422 usd=absent
+PROOF s2_dropped_2: status=200 usd=absent
+PROOF s2_stalled_2: status=408 usd=absent
+PROOF cut_upload_billed: unknown
+PROOF dropped_after_body_billed: unknown
+SPEND s2: expected_usd=0.312000 ledger_usd=1.295368 stop_usd=60
+```
+exit=0
+
