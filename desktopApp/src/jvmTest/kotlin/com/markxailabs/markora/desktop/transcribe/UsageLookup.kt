@@ -11,8 +11,8 @@ import java.nio.file.Path
 import java.time.Duration
 import java.time.LocalDate
 
-/** One request in Deepgram's log. Not a data class: its id and tags must not print. [usd] is null when the log names no amount; [fields] are the names beside it. */
-internal class LogEntry(val id: String, val tags: Set<String>, val code: Int?, val usd: BigDecimal?, val fields: Set<String>)
+/** One request in Deepgram's log. Not a data class: its id and tags must not print. [usd] is null when the log names no amount; [fields] are the names in the entry, in its response and in the details. */
+internal class LogEntry(val id: String, val tags: Set<String>, val code: Int?, val usd: BigDecimal?, val fields: List<Set<String>>)
 
 /** Deepgram answered [call] (`projects`, `list` or `one`) with [status] instead of its log. [page] is the page of the list, [code] see [errorCode], [param] and [reason] see [onlyOne]. */
 internal class LogRefused(val status: Int, val call: String, val page: Int?, val code: String, val param: String, val reason: String) : IOException("status $status")
@@ -59,13 +59,13 @@ private fun entry(json: Any?): LogEntry {
         tags = tags.toSet() + Regex("[?&]tag=([^&]+)").findAll(e["path"] as? String ?: "").map { it.groupValues[1] },
         code = ((response?.get("code") ?: e["code"]) as? BigDecimal)?.toInt(),
         usd = details?.get("usd") as? BigDecimal,
-        fields = details?.keys.orEmpty().filterIsInstance<String>().toSet(),
+        fields = listOf(e, response, details).map { it?.keys.orEmpty().filterIsInstance<String>().toSet() },
     )
 }
 
-/** The names of [fields] in one line. One that has not the shape of a field's name could be a tag, an id or a key. */
+/** The names of [fields] in one line. One that has not the shape of a field's name could be a tag, an id or a key, and the word `request_id` stays out of every output. */
 private fun fieldNames(fields: Set<String>): String =
-    fields.map { if (FIELD.matches(it)) it else OTHER }.distinct().sorted().take(30).joinToString(",").ifEmpty { "none" }
+    fields.map { if (FIELD.matches(it) && it != "request_id") it else OTHER }.distinct().sorted().take(30).joinToString(",").ifEmpty { "none" }
 
 private val FIELD = Regex("[a-z_]{1,30}")
 
@@ -158,7 +158,9 @@ internal fun usage(run: String, key: Secret, folder: Path, lookup: UsageLookup, 
         say("log_entries", log.size)
         // No amount anywhere is a log that shows none. The names tell it from an amount that this reader does not know to look for.
         say("log_amounts", log.count { it.usd != null })
-        say("log_detail_fields", fieldNames(found.firstNotNullOfOrNull { it }?.fields.orEmpty()))
+        // A refused request may have no details at all, so the names come from one that was answered with 200.
+        val worked = found.firstOrNull { it?.code == 200 } ?: log.firstOrNull { it.code == 200 }
+        listOf("entry", "response", "detail").forEachIndexed { i, level -> say("log_${level}_fields", fieldNames(worked?.fields?.get(i).orEmpty())) }
     }
     val amounts = cases.zip(found) { case, entry ->
         val usd = entry?.usd?.takeUnless { it.signum() == 0 && entry.code in TURNED_AWAY }
