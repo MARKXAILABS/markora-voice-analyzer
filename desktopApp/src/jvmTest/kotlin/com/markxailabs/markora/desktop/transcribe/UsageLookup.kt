@@ -74,12 +74,15 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
         val id = (project as? Map<*, *>)?.get("project_id") as? String
         if (id == null || !ID.matches(id)) throw IOException("no project")
         val found = LinkedHashMap<String, LogEntry>()
-        for (page in 0 until MAX_PAGES) {
-            val before = found.size
-            val entries = logEntries(get("/v1/projects/$id/requests?start=$from&limit=$LIMIT&page=$page", key, "list", page))
+        var page = 0
+        while (true) {
+            if (page == MAX_PAGES) throw IOException("more pages than expected") // never a list that is cut short
+            val answer = get("/v1/projects/$id/requests?start=$from&page=$page", key, "list", page++)
+            val entries = logEntries(answer)
             entries.forEach { found.putIfAbsent(it.id, it) }
-            // A page that is not full is the last one: Deepgram may refuse the page after it.
-            if (entries.size < LIMIT || found.size == before) break
+            // A page that is not full is the last one: Deepgram may refuse the page after it. The answer says how much a page holds.
+            val full = ((Json(answer).document() as? Map<*, *>)?.get("limit") as? BigDecimal)?.toInt() ?: DEFAULT_LIMIT
+            if (entries.size < full) break
         }
         found.values.map { if (it.usd == null) withAmount(id, it, key) else it }
     }
@@ -102,7 +105,7 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
 
     private companion object {
         val ID = Regex("[A-Za-z0-9-]+")
-        const val LIMIT = 1_000 // the most that Deepgram gives in one page
+        const val DEFAULT_LIMIT = 10 // Deepgram's own. Asking for its documented most, 1000, is refused as out of range.
         const val MAX_PAGES = 50
     }
 }
