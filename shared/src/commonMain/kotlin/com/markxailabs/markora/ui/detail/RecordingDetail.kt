@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.player.PlayerError
@@ -624,8 +625,17 @@ internal fun StatusCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text(copy.headline, style = MaterialTheme.typography.titleSmall)
                 Text(copy.body, style = MaterialTheme.typography.bodyLarge)
-                copy.action?.let { QuietButton(onClick = onAction, label = it) }
+                copy.action?.let { QuietButton(onClick = onAction, label = it, modifier = Modifier.underTheGlyphIfThatSavesARow(24.dp + Space.md)) }
             }
         }
     }
+}
+
+/** The button starts under the text. Where its label would take one more row there, it starts [indent] earlier, under the glyph. */
+private fun Modifier.underTheGlyphIfThatSavesARow(indent: Dp) = layout { button, constraints ->
+    val room = constraints.maxWidth
+    val more = indent.roundToPx()
+    val shift = if (button.minIntrinsicHeight(room + more) < button.minIntrinsicHeight(room)) more else 0
+    val placed = button.measure(constraints.copy(maxWidth = room + shift))
+    layout((placed.width - shift).coerceAtLeast(0), placed.height) { placed.placeRelative(-shift, 0) }
 }
