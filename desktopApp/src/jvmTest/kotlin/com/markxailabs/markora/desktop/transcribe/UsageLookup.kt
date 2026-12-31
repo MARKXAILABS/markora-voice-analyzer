@@ -14,8 +14,19 @@ import java.time.LocalDate
 /** One request in Deepgram's log. Not a data class: its id and tags must not print. [usd] is null when the log names no amount. */
 internal class LogEntry(val id: String, val tags: Set<String>, val code: Int?, val usd: BigDecimal?)
 
-/** Deepgram answered with [status] instead of its log. */
-internal class LogRefused(val status: Int) : IOException("status $status")
+/** Deepgram answered [call] (`projects`, `list` or `one`) with [status] instead of its log. [page] is the page of the list, [code] see [errorCode]. */
+internal class LogRefused(val status: Int, val call: String, val page: Int?, val code: String) : IOException("status $status")
+
+/**
+ * The code in the body of an error, or `other`. Nothing else of the body may be printed: it can quote an id, a tag or the key. A code
+ * has a fixed shape, and a run of 16 hex digits is taken for a piece of a key or an id.
+ */
+private fun errorCode(body: String): String {
+    val error = try { Json(body).document() as? Map<*, *> } catch (_: IOException) { null }
+    return ((error?.get("err_code") ?: error?.get("category")) as? String)?.takeIf(CODE::matches) ?: "other"
+}
+
+private val CODE = Regex("(?!.*[0-9a-fA-F]{16})[A-Za-z0-9_]{1,40}")
 
 /** The entries of one page of `GET /v1/projects/{id}/requests`. Anything that is not such a page is an [IOException]. */
 internal fun logEntries(page: String): List<LogEntry> = list(Json(page).document(), "requests").map(::entry)
@@ -48,14 +59,16 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(60)).build() // follows no redirect
 
     /** Every entry of the key's projects since [from]. */
-    fun since(from: LocalDate, key: Secret): List<LogEntry> = list(Json(get("/v1/projects", key)).document(), "projects").flatMap { project ->
+    fun since(from: LocalDate, key: Secret): List<LogEntry> = list(Json(get("/v1/projects", key, "projects")).document(), "projects").flatMap { project ->
         val id = (project as? Map<*, *>)?.get("project_id") as? String
         if (id == null || !ID.matches(id)) throw IOException("no project")
         val found = LinkedHashMap<String, LogEntry>()
         for (page in 0 until MAX_PAGES) {
             val before = found.size
-            logEntries(get("/v1/projects/$id/requests?start=$from&limit=1000&page=$page", key)).forEach { found.putIfAbsent(it.id, it) }
-            if (found.size == before) break
+            val entries = logEntries(get("/v1/projects/$id/requests?start=$from&limit=$LIMIT&page=$page", key, "list", page))
+            entries.forEach { found.putIfAbsent(it.id, it) }
+            // A page that is not full is the last one: Deepgram may refuse the page after it.
+            if (entries.size < LIMIT || found.size == before) break
         }
         found.values.map { if (it.usd == null) withAmount(id, it, key) else it }
     }
@@ -63,24 +76,21 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
     /** The list may leave the amount out; the request's own page has it (docs/using-logs-usage). */
     private fun withAmount(project: String, listed: LogEntry, key: Secret): LogEntry {
         if (!ID.matches(listed.id)) return listed
-        val json = try {
-            Json(get("/v1/projects/$project/requests/${listed.id}", key)).document() as? Map<*, *>
-        } catch (_: LogRefused) {
-            return listed
-        }
+        val json = Json(get("/v1/projects/$project/requests/${listed.id}", key, "one")).document() as? Map<*, *>
         val own = entry(json?.get("request") ?: json)
         return LogEntry(listed.id, listed.tags + own.tags, own.code ?: listed.code, own.usd)
     }
 
-    private fun get(path: String, key: Secret): String {
+    private fun get(path: String, key: Secret, call: String, page: Int? = null): String {
         val request = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(60)).header("Authorization", "Token ${key.reveal()}").build()
         val answer = http.send(request, HttpResponse.BodyHandlers.ofString())
-        if (answer.statusCode() != 200) throw LogRefused(answer.statusCode())
+        if (answer.statusCode() != 200) throw LogRefused(answer.statusCode(), call, page, errorCode(answer.body()))
         return answer.body()
     }
 
     private companion object {
         val ID = Regex("[A-Za-z0-9-]+")
+        const val LIMIT = 1_000 // the most that Deepgram gives in one page
         const val MAX_PAGES = 50
     }
 }
@@ -101,10 +111,16 @@ internal fun usage(run: String, key: Secret, folder: Path, lookup: UsageLookup, 
     val log = try {
         lookup.since(cases.minOf { it.day }.minusDays(1), key)
     } catch (e: IOException) {
-        val status = (e as? LogRefused)?.status
-        if (status != 403) {
+        val refused = e as? LogRefused
+        if (refused?.status != 403) {
             say("usage_log", "failed")
-            if (status != null) say("usage_status", status) else say("error", e::class.simpleName)
+            if (refused != null) say("usage_status", refused.status) else say("error", e::class.simpleName)
+            // Only a 4xx is about what was asked. A 5xx is Deepgram's own trouble, whatever the call.
+            if (refused != null && refused.status in 400..499) {
+                say("usage_call", refused.call)
+                refused.page?.let { say("usage_page", it) }
+                say("usage_error", refused.code)
+            }
             return 1
         }
         null
