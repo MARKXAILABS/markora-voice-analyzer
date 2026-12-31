@@ -147,7 +147,7 @@ def book(folder: Path, work: Path) -> list[str]:
     files = sorted(folder.glob("*.mp3"))
     if not files or not all(NAME.fullmatch(f.name) for f in files):
         raise Refused("no book: fetch it first")
-    quoted = [str(f).replace("'", "'\\''") for f in files]
+    quoted = [str(f.resolve()).replace("'", "'\\''") for f in files]  # ffmpeg reads a relative name from where the list is
     (work / "book.txt").write_text("".join(f"file '{f}'\n" for f in quoted))
     return ["-f", "concat", "-safe", "0", "-protocol_whitelist", "file", "-format_whitelist", "concat,mp3", "-i", str(work / "book.txt")]
 
