@@ -54,6 +54,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -79,6 +80,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.player.PlayerError
@@ -100,14 +102,19 @@ import com.markxailabs.markora.ui.library.glyph
 import com.markxailabs.markora.ui.library.sourceWord
 import com.markxailabs.markora.ui.player.PlayerBar
 import com.markxailabs.markora.ui.player.part
+import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.ui.transcript.BackToCurrentLine
+import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.ClicksScrollNothing
 import com.markxailabs.markora.ui.transcript.FollowState
 import com.markxailabs.markora.ui.transcript.TranscribeDialog
 import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.backRoom
+import com.markxailabs.markora.ui.transcript.cardOf
+import com.markxailabs.markora.ui.transcript.cardToShow
 import com.markxailabs.markora.ui.transcript.rememberFollowState
 import com.markxailabs.markora.ui.transcript.touchesOf
 import com.markxailabs.markora.ui.transcript.transcriptItems
@@ -135,6 +142,8 @@ class DetailActions(
     val onAddFolder: suspend (String) -> FolderResult = { FolderResult.NotEditable },
     /** The stored file behind "Show file details"; null hides the menu item. Asked only for a recording whose file is here. */
     val onFileDetails: (suspend () -> FileDetails?)? = null,
+    /** "Open Settings" on the transcript's card. */
+    val onOpenSettings: () -> Unit = {},
 )
 
 /** UI-SPEC "File details": the format by magic bytes (the vault's extension), the size and the SHA-256. Never a path or file name. */
@@ -244,6 +253,8 @@ fun RecordingDetail(
     /** The index of the line being played, if any. */
     currentLine: Int? = null,
     transcriptActions: TranscriptActions = TranscriptActions(),
+    /** What the newest run says, or that there is none; null: nothing yet. Whether it is shown is decided here. */
+    transcriptCard: TranscriptCardModel? = cardOf(transcript, row?.durationMs),
     /** Where the list stands and what moves it; an editor, a menu or a find bar holds it still through this. */
     follow: FollowState = rememberFollowState(row?.id),
 ) {
@@ -289,6 +300,8 @@ fun RecordingDetail(
         // A transcript needs the file here to be sent, not to be played (UI-SPEC: both read "Safe").
         val here = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
         val ask: (() -> Unit)? = if (here && transcriptActions.onTranscribe != null) ({ asking = true }) else null
+        val shown = cardToShow(transcriptCard, transcript, here, canAsk = ask != null)
+        SideEffect { follow.itemsBefore = if (shown == null) 1 else 2 }
         Column(Modifier.fillMaxSize()) {
             // UI-SPEC detail top bar: Back on compact only; the overflow, in the order of Surface 6, at every width.
             if (onBack != null || actions.onRename != null) {
@@ -354,6 +367,8 @@ fun RecordingDetail(
                             currentLine,
                             onTranscribe = ask,
                             onGoTo = onGoTo,
+                            card = shown,
+                            onCardAct = { if (it.act == CardAct.OPEN_SETTINGS) actions.onOpenSettings() else transcriptActions.onCardAct?.invoke(it) },
                         )
                     }
                 }
@@ -598,16 +613,29 @@ private fun GlyphLine(glyph: ImageVector, word: String) {
 }
 
 @Composable
-private fun StatusCard(copy: StatusCardCopy, onAction: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth().testTag(STATUS_CARD_TAG), color = c.surfaceContainerHighest) {
+internal fun StatusCard(
+    copy: StatusCardCopy,
+    modifier: Modifier = Modifier.fillMaxWidth().testTag(STATUS_CARD_TAG),
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onAction: () -> Unit,
+) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Row(Modifier.padding(Space.md), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            Icon(copy.glyph, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(24.dp))
+            Icon(copy.glyph, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp).testTag(glyphTag(copy.glyph)))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 Text(copy.headline, style = MaterialTheme.typography.titleSmall)
                 Text(copy.body, style = MaterialTheme.typography.bodyLarge)
-                copy.action?.let { QuietButton(onClick = onAction, label = it) }
+                copy.action?.let { QuietButton(onClick = onAction, label = it, modifier = Modifier.underTheGlyphIfThatSavesARow(24.dp + Space.md)) }
             }
         }
     }
+}
+
+/** The button starts under the text. Where its label would take one more row there, it starts [indent] earlier, under the glyph. */
+private fun Modifier.underTheGlyphIfThatSavesARow(indent: Dp) = layout { button, constraints ->
+    val room = constraints.maxWidth
+    val more = indent.roundToPx()
+    val shift = if (button.minIntrinsicHeight(room + more) < button.minIntrinsicHeight(room)) more else 0
+    val placed = button.measure(constraints.copy(maxWidth = room + shift))
+    layout((placed.width - shift).coerceAtLeast(0), placed.height) { placed.placeRelative(-shift, 0) }
 }

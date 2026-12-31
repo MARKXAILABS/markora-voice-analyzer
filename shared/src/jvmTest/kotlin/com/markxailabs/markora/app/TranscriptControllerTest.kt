@@ -16,15 +16,22 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runSkikoComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.room3.Room
 import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.NoDeleteTriggers
 import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SpeakerEntity
+import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptSegmentEntity
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.db.VaultDatabaseConstructor
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.FakePlayer
 import com.markxailabs.markora.fakes.TestClock
@@ -35,28 +42,40 @@ import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.privacy.ALL_SENTINELS
 import com.markxailabs.markora.privacy.SENTINEL_SPEAKER
 import com.markxailabs.markora.privacy.SENTINEL_TEXT
+import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
+import com.markxailabs.markora.transcript.CORE_MS
+import com.markxailabs.markora.transcript.OVERLAP_MS
 import com.markxailabs.markora.transcript.PackedWords
+import com.markxailabs.markora.transcript.Span
+import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.transcript.planNext
+import com.markxailabs.markora.transcript.spansJson
 import com.markxailabs.markora.ui.AppTheme
 import com.markxailabs.markora.ui.detail.DetailActions
 import com.markxailabs.markora.ui.detail.RecordingDetail
 import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.ui.transcript.CardAct
+import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.transcriptCardCopy
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.serialization.json.Json
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -69,9 +88,24 @@ import kotlin.test.assertTrue
 /** The open transcript (D-15): its lines once per run, the line being played as an index, and where a tap leads. Virtual time. */
 @OptIn(ExperimentalTestApi::class)
 class TranscriptControllerTest {
-    private class World {
+    /**
+     * [oneThread]: the database answers on the thread that asks, so after `runCurrent` nothing is on its way any more, and "it was
+     * not drawn" needs no waiting.
+     */
+    private class World(oneThread: Boolean = false) {
         val clock = TestClock()
-        val db = openVaultDatabase(createTempDirectory("transcript-controller").resolve("vault.db"))
+        val db = createTempDirectory("transcript-controller").resolve("vault.db").let { file ->
+            if (!oneThread) {
+                openVaultDatabase(file)
+            } else {
+                Room.databaseBuilder<VaultDatabase>(file.toString()) { VaultDatabaseConstructor.initialize() }
+                    .setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.Unconfined).addCallback(NoDeleteTriggers).build()
+            }
+        }
+
+        /** Called when an act, or the drawing of the card, asks for the time: a test can stop it there and let everything else go on. */
+        var inTheAct: () -> Unit = {}
+        var inTheDrawing: () -> Unit = {}
         val time = StandardTestDispatcher()
         val escaped = CopyOnWriteArrayList<Throwable>()
         val scope = CoroutineScope(SupervisorJob() + time + CoroutineExceptionHandler { _, e -> escaped += e })
@@ -80,7 +114,10 @@ class TranscriptControllerTest {
 
         /** "recording@ms", in order. */
         val went = CopyOnWriteArrayList<String>()
-        val transcript = TranscriptController(db, scope, TranscribeRequests(db, clock, DEVICE)) { id, _, atMs -> went += "$id@$atMs" }
+        val setup = MutableStateFlow(CardSetup())
+        val transcript = TranscriptController(
+            db, scope, TranscribeRequests(db, { inTheAct(); clock.now }, DEVICE), { inTheDrawing(); clock.now }, setup,
+        ) { id, _, atMs -> went += "$id@$atMs" }
 
         fun eventually(what: String, check: () -> Boolean) {
             repeat(500) {
@@ -92,17 +129,17 @@ class TranscriptControllerTest {
         }
 
         /** A recording whose audio is here. */
-        suspend fun recording(id: String) {
+        suspend fun recording(id: String, durationMs: Long? = 9_000, sourceKind: String = "PLAUD") {
             val sha = id.padEnd(64, '0')
             db.recordingDao().insertIgnore(
                 RecordingEntity(
-                    id = id, sourceKind = "PLAUD", sourceAccountId = null, sourceKey = id, title = "Fixture", userTitle = null,
-                    userTitleHlc = null, recordedAtMs = 1, durationMs = 9_000, audioVariant = "AUDIO", audioSha256 = null,
+                    id = id, sourceKind = sourceKind, sourceAccountId = null, sourceKey = id, title = "Fixture", userTitle = null,
+                    userTitleHlc = null, recordedAtMs = 1, durationMs = durationMs, audioVariant = "AUDIO", audioSha256 = null,
                     duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
                     sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = 1,
                 ),
             )
-            db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, id.padEnd(32, '0'), 9, "ogg", "audio/ogg", 9_000, "PLAYABLE", 1, "SHA", null, id, null))
+            db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, id.padEnd(32, '0'), 9, "ogg", "audio/ogg", durationMs, "PLAYABLE", 1, "SHA", null, id, null))
             db.recordingDao().setAudio(id, sha)
             db.transcriptDao().insertSpeakers(listOf(SpeakerEntity("$id-s1", id, 1), SpeakerEntity("$id-s2", id, 2, name = SENTINEL_SPEAKER)))
         }
@@ -131,14 +168,14 @@ class TranscriptControllerTest {
         fun lines() = (transcript.ui.value as? TranscriptUi.Loaded)?.lines?.map { it.text }
 
         fun close() {
-            scope.cancel()
-            runBlocking { scope.coroutineContext[Job]?.children?.forEach { time.scheduler.runCurrent(); it.join() } } // a live query must not meet a closed database
+            val job = assertNotNull(scope.coroutineContext[Job]).also { it.cancel() } // a live query must not meet a closed database
+            eventually("the end of the controller") { job.isCompleted } // a query on its way ends in several turns, and only this thread gives them
             db.close()
         }
     }
 
-    private fun world(block: World.() -> Unit) {
-        val w = World()
+    private fun world(oneThread: Boolean = false, block: World.() -> Unit) {
+        val w = World(oneThread)
         try {
             w.block()
             assertEquals(emptyList<Throwable>(), w.escaped)
@@ -346,6 +383,366 @@ class TranscriptControllerTest {
         } finally {
             AppLog.sink = saved
         }
+    }
+
+    // ---- the card -------------------------------------------------------------------------------------------
+
+    /** Opens a new recording with one run and gives the run's id. */
+    private suspend fun World.asked(recording: String, durationMs: Long? = CORE_MS, language: String = "multi"): String {
+        recording(recording, durationMs)
+        transcript.open(recording)
+        return assertIs<RequestResult.Queued>(TranscribeRequests(db, clock, DEVICE).request(recording, language)).transcriptId
+    }
+
+    /** One more part of the plan of a recording. */
+    private suspend fun World.plan(run: String, durationMs: Long): TranscriptChunkEntity {
+        val parts = db.transcriptDao().parts(run)
+        val from = parts.lastOrNull()?.let { Json.decodeFromString<List<Span>>(it.spans).last().srcEndMs } ?: 0
+        val spans = planNext(parts.size, from, durationMs, CORE_MS, emptyList())
+        return TranscriptChunkEntity(run, parts.size, spansJson(spans), spans.sumOf { it.srcEndMs - it.srcStartMs }, "part-$run-${parts.size}").also { db.transcriptDao().insertPart(it) }
+    }
+
+    /** A request for [part] that ends as [end] says; [status] null: nobody answered. */
+    private suspend fun World.sent(part: TranscriptChunkEntity, end: String, status: Int? = null, resubmitOf: String? = null): String {
+        val dao = db.providerRequestDao()
+        val id = Ids.newV7()
+        dao.open(id, checkNotNull(db.transcriptDao().get(part.transcriptId)).recordingId, DEVICE, "deepgram", part.payloadKey, part.uploadMs, resubmitOf, clock.now)
+        if (end != "UPLOADING" && (end != "FAILED" || status != null)) dao.markSent(id, clock.now)
+        when (end) {
+            "DONE" -> dao.markDone(id, ByteArray(1), null, 200, clock.now)
+            "FAILED" -> dao.markFailed(id, status, "NETWORK", clock.now)
+            "LOST" -> dao.markLost(id, clock.now)
+        }
+        return id
+    }
+
+    /** The end of a pass, as the runner writes it. [detail]: this device's own failure. */
+    private suspend fun World.jobEnds(run: String, state: String, error: String?, detail: String? = null, done: Long = 0, total: Long = 1) {
+        val job = checkNotNull(db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, run))
+        assertEquals(1, db.jobDao().claim(job.id, "me", clock.now, clock.now + 60_000))
+        db.jobDao().setProgress(job.id, done, total, clock.now)
+        if (state != "RUNNING") db.jobDao().finish(job.id, "me", state, 1, if (state == "QUEUED") clock.now + 30_000 else clock.now, error, detail, null, clock.now)
+    }
+
+    private fun World.said(): String? = transcript.card.value?.let { transcriptCardCopy(it, again = false, SystemDateText::time).body }
+    private fun World.says(sentence: String, why: String) = eventually("$why: '$sentence', not '${said()}'") { said() == sentence }
+
+    /** D-06, #c-10-screen: each cause, count and price of the card comes from the rows. The error word of the job alone names none. */
+    @Test
+    fun factsComeFromRows() = world {
+        val again = "Trying again at ${SystemDateText.time(clock.now + 30_000)}."
+        val price = SttPrice.aboutUsd(CORE_MS, "multi")
+
+        runBlocking {
+            // While it is tried again: three causes that the job stores with the same or a similar word.
+            for ((status, sentence) in listOf(429 to "Deepgram is busy. $again", null to "No connection. $again Each try may cost $price.", 503 to "Deepgram had a problem. $again", 422 to "Deepgram had a problem. $again", 408 to "Deepgram had a problem. $again")) {
+                val run = asked("retry-$status")
+                sent(plan(run, CORE_MS), "FAILED", status)
+                jobEnds(run, "QUEUED", "NETWORK")
+                says(sentence, "status $status")
+                assertEquals(CardAct.TRY_NOW, transcript.card.value?.act)
+            }
+            // After the last try.
+            val causes = listOf(
+                null to "Couldn't reach Deepgram after several tries.", 503 to "Deepgram had a problem several times.", 408 to "Deepgram had a problem several times.",
+                404 to "This device couldn't finish the job after several tries.",
+            )
+            for ((status, sentence) in causes) {
+                val run = asked("failed-$status")
+                sent(plan(run, CORE_MS), "FAILED", status)
+                jobEnds(run, "FAILED", "NETWORK")
+                says("$sentence Trying again may cost $price.", "failed with $status")
+                assertEquals(CardAct.RETRY, transcript.card.value?.act)
+            }
+            // This device's own trouble, whatever the last answer was: never a missing connection.
+            for (detail in listOf("IllegalStateException", "local")) for (status in listOf(null, 503)) {
+                val run = asked("local-$detail-$status")
+                sent(plan(run, CORE_MS), "FAILED", status)
+                jobEnds(run, "QUEUED", "NETWORK", detail)
+                says(again, "$detail after $status, retrying")
+                clock.now += 30_000
+                jobEnds(run, "FAILED", "NETWORK", detail)
+                says("This device couldn't finish the job after several tries. Trying again may cost $price.", "$detail after $status, failed")
+                clock.now -= 30_000
+            }
+            val refused = asked("refused")
+            sent(plan(refused, CORE_MS), "FAILED", 415)
+            jobEnds(refused, "FAILED", "REJECTED_AUDIO")
+            says("Deepgram couldn't read this audio. Trying again may cost $price.", "refused audio")
+            val unknown = asked("not-understood")
+            sent(plan(unknown, CORE_MS), "DONE")
+            jobEnds(unknown, "FAILED", "API_CHANGED", done = 1)
+            says("Needs an app update. Your paid result is kept.", "an answer that is not understood")
+            val gone = asked("file-gone")
+            jobEnds(gone, "FAILED", "VERIFY_FAILED", total = 0)
+            says("This device couldn't finish the job after several tries. Trying again may cost $price.", "a file that cannot be read, before any plan")
+        }
+    }
+
+    /** 33 whole cores, 28 of them answered, the next one lost twice, 4 without a plan. */
+    @Test
+    fun countsAndPricesComeFromThePlan() = world {
+        val whole = 33 * CORE_MS
+        val rest = whole - 29 * CORE_MS + 4 * OVERLAP_MS
+        runBlocking {
+            for ((language, state) in listOf("multi" to "BLOCKED", "hi" to "FAILED")) {
+                val run = asked("long-$language", whole, language)
+                repeat(28) { sent(plan(run, whole), "DONE") }
+                val last = plan(run, whole)
+                val lost = SttPrice.aboutUsd(CORE_MS + OVERLAP_MS, language)
+                if (state == "BLOCKED") {
+                    sent(last, "LOST", resubmitOf = sent(last, "LOST"))
+                    jobEnds(run, "BLOCKED", "MAYBE_CHARGED", done = 28, total = 33)
+                    says(
+                        "28 of 33 parts are done and kept. We can't tell whether Deepgram charged for this. Trying again may cost $lost. " +
+                            "The 4 parts not sent yet come after it, ${SttPrice.aboutUsd(rest, language)} more.",
+                        "lost twice",
+                    )
+                    assertEquals(CardAct.TRY_ANYWAY, transcript.card.value?.act)
+                } else {
+                    sent(last, "FAILED", 503)
+                    jobEnds(run, "FAILED", "HTTP_5XX", done = 28, total = 33)
+                    says(
+                        "Deepgram had a problem several times. 28 of 33 parts are done and kept. Retry does only the rest, " +
+                            "${SttPrice.aboutUsd(CORE_MS + OVERLAP_MS + rest, language)}.",
+                        "the rest in $language",
+                    )
+                }
+            }
+            // The first of them: what is asked for again is the whole recording.
+            val first = asked("long-first", whole)
+            sent(plan(first, whole), "FAILED", 503)
+            jobEnds(first, "FAILED", "HTTP_5XX", total = 33)
+            says("Deepgram had a problem several times. Trying again may cost ${SttPrice.aboutUsdOf(whole, "multi")}.", "nothing done yet")
+            assertEquals(33, transcript.card.value?.partsTotal)
+
+            val running = asked("long-running", whole)
+            repeat(13) { sent(plan(running, whole), "DONE") }
+            sent(plan(running, whole), "UPLOADING")
+            jobEnds(running, "RUNNING", null, done = 13, total = 33)
+            says("13 of 33 parts are done. The transcript appears here when all of them are.", "at work")
+        }
+    }
+
+    /** P-1 stage 1: the line stands from the loss of the answer until that part is done, and there is nothing to tap. */
+    @Test
+    fun sentAgainUntilThePartIsDone() = world {
+        val line = "Deepgram's first answer didn't arrive, so this part is being sent again."
+        val whole = 2 * CORE_MS
+        runBlocking {
+            for ((end, status) in listOf("LOST" to null, "FAILED" to 504)) {
+                val run = asked("again-$end", whole)
+                val part = plan(run, whole)
+                val first = sent(part, end, status)
+                jobEnds(run, "QUEUED", "NETWORK", total = 2)
+                eventually("the line after $end, not '${said()}'") { said()?.startsWith("$line ") == true }
+                assertNull(transcript.card.value?.act)
+                clock.now += 30_000
+                val second = sent(part, "UPLOADING", resubmitOf = first)
+                jobEnds(run, "RUNNING", null, total = 2)
+                says("$line 0 of 2 parts are done. The transcript appears here when all of them are.", "the second upload")
+                db.providerRequestDao().markDone(second, ByteArray(1), null, 200, clock.now)
+                says("0 of 2 parts are done. The transcript appears here when all of them are.", "the part is done")
+                clock.now -= 30_000
+            }
+            val one = asked("again-alone")
+            sent(plan(one, CORE_MS), "LOST")
+            jobEnds(one, "QUEUED", "NETWORK")
+            eventually("one part is the recording") { said()?.startsWith("Deepgram's first answer didn't arrive, so this recording is being sent again. ") == true }
+        }
+    }
+
+    /** A hold names what it waits for: the stored status says "refused" only while there is a key that can have been refused. */
+    @Test
+    fun aHoldNamesItsCause() = world {
+        runBlocking {
+            val noKey = "Add your Deepgram key in Settings."
+            setup.value = CardSetup(hasKey = false)
+            jobEnds(asked("no-key"), "BLOCKED", "AUTH")
+            says(noKey, "no key")
+            setup.value = CardSetup()
+            val refused = asked("key-refused")
+            sent(plan(refused, CORE_MS), "FAILED", 401)
+            jobEnds(refused, "BLOCKED", "AUTH")
+            says("Deepgram refused your key. Check it in Settings.", "401")
+            setup.value = CardSetup(hasKey = false)
+            says(noKey, "the refused key was removed")
+            assertEquals(CardAct.OPEN_SETTINGS, transcript.card.value?.act)
+            setup.value = CardSetup()
+            val broke = asked("no-credit")
+            sent(plan(broke, CORE_MS), "FAILED", 402)
+            jobEnds(broke, "BLOCKED", "NO_CREDIT")
+            says("Your Deepgram credit is used up. Add credit at Deepgram, then try again.", "402")
+            assertEquals(CardAct.TRY_NOW, transcript.card.value?.act)
+            jobEnds(asked("background"), "WAITING_REMOTE", "REMOTE_NOT_READY")
+            says("It continues when the app is open.", "held back by the part gate")
+            assertNull(transcript.card.value?.act)
+        }
+    }
+
+    /** D-04: nobody has asked for a transcript yet. */
+    @Test
+    fun withoutARunTheCardIsAboutTheRecording() = world {
+        val half = SttPrice.aboutUsdOf(1_800_000, "multi")
+        runBlocking {
+            recording("plaud", 1_800_000)
+            recording("mine", 1_800_000, sourceKind = "IMPORT")
+            recording("endless", null, sourceKind = "DRIVE")
+            run("done", "mine", "1", "Hello there")
+        }
+        fun of(recording: String, with: CardSetup, state: CardState?) {
+            setup.value = with
+            transcript.open(recording)
+            eventually("$state for $recording, not ${transcript.card.value}") { transcript.card.value?.state == state && transcript.ui.value != TranscriptUi.Loading }
+        }
+        of("plaud", CardSetup(), CardState.NotTranscribed(1_800_000, half))
+        of("plaud", CardSetup(transcribesNew = false), CardState.NotHere(half, onMac = true))
+        of("plaud", CardSetup(transcribesNew = false, isMac = false), CardState.NotHere(half, onMac = false))
+        of("plaud", CardSetup(hasKey = false), CardState.NeedsKey)
+        of("plaud", CardSetup(hasKey = false, transcribesNew = false), CardState.NeedsKey)
+        of("endless", CardSetup(), CardState.NotTranscribed(null, null))
+        of("endless", CardSetup(transcribesNew = false), CardState.NotHere(null, onMac = true))
+        // An import is on this device alone, so no other one can have done it.
+        of("mine", CardSetup(transcribesNew = false), CardState.NotTranscribed(1_800_000, half))
+        transcript.open(null)
+        assertNull(transcript.card.value)
+    }
+
+    /** The newest run counts, and only while it is not complete: then its lines say the rest. */
+    @Test
+    fun theCardGoesWithItsRun() = world {
+        val run = runBlocking { asked("r1") }
+        eventually("queued") { transcript.card.value?.state == CardState.Queued() }
+        assertEquals(run, transcript.card.value?.transcriptId)
+        runBlocking { db.transcriptDao().complete(run, clock.now, "1") }
+        eventually("the lines") { lines() == emptyList<String>() }
+        eventually("no card") { transcript.card.value == null }
+
+        val second = runBlocking { assertIs<RequestResult.Queued>(TranscribeRequests(db, clock, DEVICE).request("r1", "hi")).transcriptId }
+        eventually("the notice") { transcript.card.value?.transcriptId == second }
+    }
+
+    /** M-08: a full disk takes the act back. The button returns, because nothing was asked for. */
+    @Test
+    fun anActThatFailsIsStillThere() = world {
+        val log = CopyOnWriteArrayList<String>()
+        val saved = AppLog.sink
+        AppLog.sink = { log += it }
+        try {
+            val run = runBlocking { asked("r1").also { sent(plan(it, CORE_MS), "FAILED", 400); jobEnds(it, "FAILED", "REJECTED_AUDIO") } }
+            eventually("failed") { transcript.card.value?.act == CardAct.RETRY }
+            val shown = assertNotNull(transcript.card.value)
+            runBlocking { sql("CREATE TRIGGER full BEFORE UPDATE ON job BEGIN SELECT RAISE(ABORT, 'full'); END") }
+            val act = assertNotNull(transcript.actions.onCardAct)
+            act(shown)
+            assertEquals(CardState.Queued(), transcript.card.value?.state, "at once")
+            act(shown) // the second tap finds nothing
+            eventually("back again") { transcript.card.value == shown }
+            assertEquals(1, log.count { "transcript.act" in it }, "$log")
+            assertTrue(log.none { run in it || "r1" in it }, "the log names no recording")
+        } finally {
+            AppLog.sink = saved
+        }
+    }
+
+    private fun World.yeses() = runBlocking {
+        db.useReaderConnection { c -> c.usePrepared("SELECT COUNT(*) FROM provider_request WHERE agreedAtMs IS NOT NULL") { it.step(); it.getInt(0) } }
+    }
+    private fun World.jobState(run: String) = runBlocking { db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, run) }?.state
+
+    /** r1 is open and its answer was lost twice: the card asks. */
+    private fun World.lostTwice(): String {
+        val run = runBlocking {
+            asked("r1").also { run ->
+                val part = plan(run, CORE_MS)
+                sent(part, "LOST", resubmitOf = sent(part, "LOST"))
+                jobEnds(run, "BLOCKED", "MAYBE_CHARGED")
+            }
+        }
+        time.scheduler.runCurrent()
+        assertEquals(CardAct.TRY_ANYWAY, transcript.card.value?.act)
+        return run
+    }
+
+    /** Taps the button on the card, lets the act end, and does [block] once in between: the yes is stored, the run is not queued yet. */
+    private fun World.tapAndStopHalfway(run: String, block: () -> Unit) {
+        var stops = 0
+        inTheAct = {
+            if (stops == 0 && yeses() == 1) {
+                stops++
+                assertEquals("BLOCKED", jobState(run), "control: halfway")
+                block()
+            }
+        }
+        assertNotNull(transcript.actions.onCardAct)(assertNotNull(transcript.card.value))
+        time.scheduler.runCurrent()
+        assertEquals(1, stops, "control: the act was stopped")
+        assertEquals("QUEUED", jobState(run), "control: the act went on")
+    }
+
+    /** M-08: "Try again anyway" stores the yes first and queues the run second. Between the two the rows still say what they said before the tap. */
+    @Test
+    fun theOldRowIsNotDrawnWhileTheActRuns() = world(oneThread = true) {
+        val run = lostTwice()
+        var heard = 0
+        scope.launch { db.transcriptDao().observeRuns("r1").collect { heard++ } }
+        time.scheduler.runCurrent()
+
+        val halfway = mutableListOf<CardAct?>()
+        var news = 0
+        tapAndStopHalfway(run) {
+            val before = heard
+            time.scheduler.runCurrent()
+            news = heard - before
+            halfway += transcript.card.value?.act
+            setup.value = CardSetup(isMac = false) // the card is drawn for this too
+            time.scheduler.runCurrent()
+            halfway += transcript.card.value?.act
+        }
+        assertTrue(news > 0, "control: whoever watches the rows has heard of the yes by then")
+        assertEquals(listOf<CardAct?>(null, null), halfway, "the button is back while the act runs")
+        assertEquals(TranscriptCardModel(CardState.Queued(), run, partsTotal = 1, sentAgain = true), transcript.card.value, "afterwards the card says what the rows say")
+    }
+
+    /** The card was being read when the button was tapped: what it read is older than the act, so it is not drawn after it. */
+    @Test
+    fun whatWasReadBeforeTheActIsNotDrawnAfterIt() = world(oneThread = true) {
+        val run = lostTwice()
+        val shown = assertNotNull(transcript.card.value)
+        val before = mutableListOf<CardAct?>() // the act on the card, each time it is about to be drawn again
+        var tapped = false
+        inTheDrawing = {
+            if (tapped) {
+                before += transcript.card.value?.act
+            } else {
+                tapped = true
+                assertNotNull(transcript.actions.onCardAct)(shown)
+                time.scheduler.runCurrent()
+                assertEquals("QUEUED", jobState(run), "control: the act is over")
+            }
+        }
+        setup.value = CardSetup(isMac = false)
+        time.scheduler.runCurrent()
+        assertTrue(before.isNotEmpty(), "control: it was drawn again")
+        assertEquals(emptyList(), before.filterNotNull(), "the button came back after the act")
+        assertNull(transcript.card.value?.act)
+    }
+
+    /** An act holds the card of its own recording alone. Whoever comes back to it meanwhile finds no button there. */
+    @Test
+    fun anotherRecordingHasItsOwnCardDuringAnAct() = world(oneThread = true) {
+        runBlocking { recording("r2", 1_800_000) }
+        val run = lostTwice()
+        val seen = mutableListOf<CardAct?>()
+        tapAndStopHalfway(run) {
+            for (recording in listOf("r2", "r1")) {
+                transcript.open(recording)
+                time.scheduler.runCurrent()
+                seen += transcript.card.value?.act
+            }
+        }
+        assertEquals(listOf(CardAct.TRANSCRIBE, null), seen)
+        assertEquals(CardState.Queued(), transcript.card.value?.state)
     }
 
     @Test

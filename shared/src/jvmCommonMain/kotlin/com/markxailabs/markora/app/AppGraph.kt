@@ -21,6 +21,7 @@ import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.secrets.SecretStore
 import com.markxailabs.markora.settings.KeyTestClient
+import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.transcribe.Assembler
@@ -29,6 +30,7 @@ import com.markxailabs.markora.transcribe.Ledger
 import com.markxailabs.markora.transcribe.PartGate
 import com.markxailabs.markora.transcribe.TranscribeJob
 import com.markxailabs.markora.transcribe.TranscribeRequests
+import com.markxailabs.markora.ui.settings.KeyStatusKind
 import com.markxailabs.markora.vault.DownloadJob
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.client.engine.HttpClientEngine
@@ -43,6 +45,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -133,7 +139,18 @@ class AppGraph(
     )
 
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
-    val transcript: TranscriptController = TranscriptController(db, scope, transcripts) { id, player, atMs -> library.goTo(id, player, atMs) }
+    val transcript: TranscriptController = TranscriptController(db, scope, transcripts, clock, flow { emitAll(cardSetup()) }) { id, player, atMs ->
+        library.goTo(id, player, atMs)
+    }
+
+    /** Asked for when a recording is open: [settings] is built last. A locked store is not a missing key (D-26). */
+    private fun cardSetup() = settings.state.map { s ->
+        CardSetup(
+            hasKey = s.keys.none { it.provider == Provider.DEEPGRAM && it.status.kind == KeyStatusKind.NO_KEY },
+            transcribesNew = prefs.transcribesNew(platform.isMac),
+            isMac = platform.isMac,
+        )
+    }.distinctUntilChanged()
 
     val library: LibraryController = LibraryController(
         db, vault, importer, scope, clock, ::wake, syncEngine.lastFailure, prefs, ::nextHlc,

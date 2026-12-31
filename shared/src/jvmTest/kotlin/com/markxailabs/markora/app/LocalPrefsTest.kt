@@ -95,6 +95,21 @@ class LocalPrefsTest {
         assertEquals(false, LocalPrefs(dir).skipSilence)
     }
 
+    /** D-04: on on the Mac and off on Android until the user chooses; the choice lasts and wins on both. A damaged value is no choice. */
+    @Test
+    fun transcribeNewDefaults() {
+        fun both() = LocalPrefs(dir).let { listOf(it.transcribesNew(isMac = true), it.transcribesNew(isMac = false)) }
+        assertEquals(null, LocalPrefs(dir).transcribeNew)
+        assertEquals(listOf(true, false), both())
+        for (choice in listOf(false, true)) {
+            LocalPrefs(dir).transcribeNew = choice
+            assertEquals(choice, LocalPrefs(dir).transcribeNew)
+            assertEquals(listOf(choice, choice), both())
+        }
+        LocalPrefs(dir)[PrefKey.TRANSCRIBE_NEW] = "yes"
+        assertEquals(listOf(true, false), both())
+    }
+
     /** T-03-33-1: from an old or damaged file, anything but true reads as off. */
     @Test
     fun unknownValueIsOff() {

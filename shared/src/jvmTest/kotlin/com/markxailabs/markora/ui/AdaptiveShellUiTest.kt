@@ -8,9 +8,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,13 +33,20 @@ import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.app.LocalPrefs
 import com.markxailabs.markora.app.RecordingRoute
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.fakes.FakeDeepgram
+import com.markxailabs.markora.fakes.FakeDeepgram.Act
 import com.markxailabs.markora.fakes.FakeNet
 import com.markxailabs.markora.fakes.FakePlaud
 import com.markxailabs.markora.fakes.FakeS3
 import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.jobs.JobRunner
 import com.markxailabs.markora.library.LibraryEngine
+import com.markxailabs.markora.privacy.SENTINEL_KEY
+import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
+import io.ktor.client.engine.mock.MockEngine
 import com.markxailabs.markora.ui.library.LibraryActions
 import com.markxailabs.markora.ui.library.LibraryScreen
 import com.markxailabs.markora.ui.library.LibraryUiState
@@ -76,9 +86,10 @@ import com.markxailabs.markora.vault.VaultState
 class AdaptiveShellUiTest {
     private val window = Size(1400f, 1000f) // density 1: dp == px, and every frame fits inside the root
 
-    private class World(val graph: AppGraph, val scope: CoroutineScope, val platform: JvmTestPlatform)
+    private class World(val graph: AppGraph, val scope: CoroutineScope, val platform: JvmTestPlatform, val clock: TestClock)
 
-    private fun world(grant: Boolean = true, second: Boolean = false): World {
+    /** With [deepgram] a key is saved before the app starts, and Deepgram's address answers as that double says. */
+    private fun world(grant: Boolean = true, second: Boolean = false, deepgram: FakeDeepgram? = null): World {
         val clock = TestClock()
         val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
         val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
@@ -91,9 +102,13 @@ class AdaptiveShellUiTest {
         val net = FakeNet(plaud, s3)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val platform = JvmTestPlatform(net, TOKEN, clock.now, grant)
-        val graph = AppGraph(platform, net.engine, scope, clock)
+        val engine = if (deepgram == null) net.engine else MockEngine { req ->
+            (if (req.url.host == "api.deepgram.com") deepgram.engine else net.engine).config.requestHandlers.single()(req)
+        }
+        if (deepgram != null) runBlocking { platform.secretStore.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY) }
+        val graph = AppGraph(platform, engine, scope, clock)
         if (grant) runBlocking { graph.wake(WakeReason.APP_OPEN) }
-        return World(graph, scope, platform)
+        return World(graph, scope, platform, clock)
     }
 
     private fun shellTest(
@@ -104,10 +119,11 @@ class AdaptiveShellUiTest {
         openRecording: Flow<RecordingRoute> = emptyFlow(),
         second: Boolean = false,
         open: State<Boolean> = mutableStateOf(true),
+        deepgram: FakeDeepgram? = null,
         block: ComposeUiTest.(World) -> Unit,
     ) =
         runSkikoComposeUiTest(window, Density(1f)) {
-            val w = world(grant, second)
+            val w = world(grant, second, deepgram)
             try {
                 setContent {
                     AppTheme(darkTheme = false) {
@@ -346,7 +362,7 @@ class AdaptiveShellUiTest {
 
     /** D-14 through the real shell: the confirm queues one run for the open recording; nothing before it does. */
     @Test
-    fun transcribeInTheShellQueuesOneRun() = shellTest(1000, 800) { w ->
+    fun transcribeInTheShellQueuesOneRun() = shellTest(1000, 800, deepgram = FakeDeepgram()) { w ->
         val runs = "SELECT COUNT(*) FROM transcript WHERE language = 'multi'"
         fun count() = runBlocking { w.graph.db.useReaderConnection { c -> c.usePrepared(runs) { it.step(); it.getInt(0) } } }
         onNode(rowMatcher).performClick()
@@ -356,6 +372,77 @@ class AdaptiveShellUiTest {
         onNodeWithText("Transcribe recording").performClick()
         waitUntil(timeoutMillis = 5_000) { count() == 1 }
     }
+
+    private val cardButton = hasAnyAncestor(hasTestTag(TRANSCRIPT_CARD_TAG)) and hasClickAction()
+
+    private fun ComposeUiTest.awaitCard(text: String) =
+        waitUntil("the card says '$text'", 10_000) { onAllNodes(hasAnyAncestor(hasTestTag(TRANSCRIPT_CARD_TAG)) and hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Taps the one button on the card, which must say [label]. */
+    private fun ComposeUiTest.tapCard(label: String) {
+        awaitCard(label)
+        onNode(cardButton).assert(hasText(label)).performClick()
+    }
+
+    /**
+     * Every row of the card with a button, in the real app: Settings opens, the dialog opens, or exactly one request goes out.
+     * The way into each state is the app's own, by what Deepgram answers.
+     */
+    @Test
+    fun everyCardButtonActs() {
+        for ((width, height) in listOf(1280 to 900, 360 to 840)) {
+            shellTest(width, height) { // no key
+                onNode(rowMatcher).performClick()
+                tapCard("Open Settings")
+                waitUntil("Settings", 5_000) { onAllNodes(hasText("Provider keys")).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag(glyphTag(Glyphs.SettingsFilled), useUnmergedTree = true).assertExists()
+            }
+            shellTest(width, height, deepgram = FakeDeepgram().apply { next(Act.Answer(401)) }) { // the key is refused
+                askInTheShell()
+                awaitCard("Deepgram refused your key. Check it in Settings.")
+                tapCard("Open Settings")
+                waitUntil("Settings", 5_000) { onAllNodes(hasText("Provider keys")).fetchSemanticsNodes().isNotEmpty() }
+            }
+        }
+
+        val sends = listOf(
+            Triple("Try now", "Your Deepgram credit is used up. Add credit at Deepgram, then try again.", listOf(Act.Answer(402))),
+            Triple("Try now", null, listOf(Act.Answer(503))), // its sentence holds a clock time
+            Triple("Retry transcription", null, listOf(Act.Answer(400))),
+            Triple("Try again anyway", null, listOf(Act.Drop, Act.Drop)),
+        )
+        for ((label, sentence, answers) in sends) {
+            val deepgram = FakeDeepgram().apply { next(*answers.toTypedArray()) }
+            shellTest(1280, 900, deepgram = deepgram) { w ->
+                askInTheShell()
+                if (label == "Try again anyway") repeat(answers.size) { i -> // the app's own next pass; the one after the second loss only asks
+                    waitUntil("try ${i + 1}", 10_000) { deepgram.requests == i + 1 }
+                    awaitCard("Transcript queued")
+                    waitUntil("the backoff", 10_000) { w.jobs() == "QUEUED" }
+                    w.clock.now += JobRunner.MAX_BACKOFF_MS
+                    runBlocking { w.graph.wakeTranscribe() }
+                }
+                awaitCard(label)
+                sentence?.let { awaitCard(it) }
+                assertEquals(answers.size, deepgram.requests, "control: '$label' is there after ${answers.size} requests")
+                tapCard(label)
+                waitUntil("the transcript after '$label'", 10_000) { w.jobs() == "DONE" }
+                assertEquals(answers.size + 1, deepgram.requests, "'$label' sends once")
+                waitUntil("the card goes", 5_000) { onAllNodes(hasTestTag(TRANSCRIPT_CARD_TAG)).fetchSemanticsNodes().isEmpty() }
+            }
+        }
+    }
+
+    /** Opens the recording and says yes to its transcript. */
+    private fun ComposeUiTest.askInTheShell() {
+        onNode(rowMatcher).performClick()
+        tapCard("Transcribe…")
+        onNodeWithText("Transcribe recording").performClick()
+    }
+
+    private fun World.jobs(): String = runBlocking {
+        graph.db.useReaderConnection { c -> c.usePrepared("SELECT state FROM job WHERE kind = 'TRANSCRIBE'") { st -> buildList { while (st.step()) add(st.getText(0)) } } }
+    }.joinToString()
 
     /** SELECTED language on the destinations: filled glyph (+ weight 600) on the current one only. */
     @Test

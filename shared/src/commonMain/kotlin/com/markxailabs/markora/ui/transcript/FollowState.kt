@@ -20,9 +20,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Line `i` of the transcript is item `i + 1` of the list: the title is the first one. */
-private const val ITEMS_BEFORE = 1
-
 private const val GLIDE_MS = 200
 
 /** How long the line of before may still be reported after the user moved the position: the engine first has to get there. */
@@ -39,6 +36,9 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
 
     /** The index of the line being played; null when there is none, or nothing to play or to show. */
     var line by mutableStateOf<Int?>(null)
+
+    /** Line `i` of the transcript is item `i + itemsBefore` of the list: the title is before the lines, and the card while there is one. */
+    var itemsBefore by mutableStateOf(1)
 
     /** The menu of a line is open. */
     var menuOpen by mutableStateOf(false)
@@ -59,7 +59,7 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
 
     /** The line being played is out of sight and the list does not go there by itself. A line in part on screen is in sight. */
     val lost: Boolean
-        get() = !following && !editing && line?.let { it + ITEMS_BEFORE < list.layoutInfo.totalItemsCount && !inSight(it) } == true
+        get() = !following && !editing && line?.let { it + itemsBefore < list.layoutInfo.totalItemsCount && !inSight(it) } == true
 
     /** The user has just pointed at a place in the list, so nothing else may scroll it either. */
     val aiming: Boolean get() = touched || justTapped
@@ -98,7 +98,7 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
     }
 
     private suspend fun follow(to: Int) {
-        snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > to + ITEMS_BEFORE } // the text was just opened
+        snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > to + itemsBefore } // the text was just opened
         val old = leaving == to
         leaving = null
         if (old && aimedAt != to) {
@@ -120,7 +120,7 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
 
     private fun place() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
 
-    private fun item(line: Int): LazyListItemInfo? = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line + ITEMS_BEFORE }
+    private fun item(line: Int): LazyListItemInfo? = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line + itemsBefore }
 
     private fun inSight(line: Int) = item(line)?.let { it.offset + it.size > top && it.offset < bottom } == true
 
@@ -137,7 +137,7 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
         try {
             list.scroll {
                 val at = LazyLayoutScrollScope(list, this)
-                fun left() = at.calculateDistanceTo(line + ITEMS_BEFORE, offset).toFloat()
+                fun left() = at.calculateDistanceTo(line + itemsBefore, offset).toFloat()
                 if (abs(left()) < 2 * height) { // one step, a jump, where the system has motion turned off: animate sees to that
                     var done = 0f
                     // Of what is left, not of what was left at first: that was a guess for a line that was not on screen.
@@ -146,7 +146,7 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
                         done = now
                     }
                 }
-                at.snapToItem(line + ITEMS_BEFORE, offset)
+                at.snapToItem(line + itemsBefore, offset)
             }
             return true
         } catch (e: CancellationException) {

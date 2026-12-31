@@ -3,6 +3,7 @@ package com.markxailabs.markora.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.transcript.transcriptStateWord
@@ -19,6 +20,14 @@ val TranscriptState.glyph: ImageVector
         TranscriptState.NO_SPEECH -> Glyphs.VoiceOverOff
     }
 
+/** The colour of the [glyph], on the badge and on the card. */
+internal val TranscriptState.tint: Color
+    @Composable get() = when (this) {
+        TranscriptState.TRANSCRIBING -> MaterialTheme.colorScheme.primary
+        TranscriptState.FAILED -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
 /**
  * What the transcript is doing, under the audio's own [VaultStateBadge] and never in its place (D-19). Quiet ink means that
  * nothing is happening and nothing is needed; [pct] is only there while a run of several parts is at work.
@@ -30,10 +39,5 @@ fun TranscriptStateBadge(state: TranscriptState, pct: Int?, modifier: Modifier =
         TranscriptState.NOT_TRANSCRIBED, TranscriptState.TRANSCRIBED, TranscriptState.NO_SPEECH -> c.onSurfaceVariant
         else -> c.onSurface
     }
-    val tint = when (state) {
-        TranscriptState.TRANSCRIBING -> c.primary
-        TranscriptState.FAILED -> c.error
-        else -> c.onSurfaceVariant
-    }
-    StateBadge(state.glyph, transcriptStateWord(state, pct), ink, tint, modifier)
+    StateBadge(state.glyph, transcriptStateWord(state, pct), ink, state.tint, modifier)
 }

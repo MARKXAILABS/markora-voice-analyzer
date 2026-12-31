@@ -37,6 +37,80 @@ sealed interface TranscriptUi {
     }
 }
 
+/** What the one button of a card does, and the word on it. */
+enum class CardAct(val label: String) {
+    TRANSCRIBE("Transcribe…"),
+    OPEN_SETTINGS("Open Settings"),
+    TRY_NOW("Try now"),
+    RETRY("Retry transcription"),
+    TRY_ANYWAY("Try again anyway"),
+}
+
+/** Why a part has no answer. [DEVICE] is every cause that neither the network nor Deepgram has named. */
+enum class RunFault { NO_CONNECTION, BUSY, PROVIDER, DEVICE, REFUSED_AUDIO }
+
+/** What a held run waits for. */
+enum class Hold { NO_KEY, KEY_REFUSED, NO_CREDIT }
+
+/** What there is to say about a transcript that is not there. A price is a text of `SttPrice`, "about" included; null: the length is not known. */
+sealed interface CardState {
+    val act: CardAct? get() = null
+
+    data object NeedsKey : CardState {
+        override val act get() = CardAct.OPEN_SETTINGS
+    }
+
+    data class NotTranscribed(val durationMs: Long?, val price: String?) : CardState {
+        override val act get() = CardAct.TRANSCRIBE
+    }
+
+    /** New recordings are not transcribed here by themselves (D-04), so another device may have done this one. */
+    data class NotHere(val price: String?, val onMac: Boolean) : CardState {
+        override val act get() = CardAct.TRANSCRIBE
+    }
+
+    /** [retryAtMs] is null while it only waits its turn. [eachTry] is the price of a try whose upload broke. */
+    data class Queued(val retryAtMs: Long? = null, val fault: RunFault? = null, val eachTry: String? = null) : CardState {
+        override val act get() = CardAct.TRY_NOW.takeIf { retryAtMs != null }
+    }
+
+    /** Android's background time is too short for the next part. */
+    data object WaitsForApp : CardState
+    data object Transcribing : CardState
+
+    data class OnHold(val why: Hold) : CardState {
+        override val act get() = if (why == Hold.NO_CREDIT) CardAct.TRY_NOW else CardAct.OPEN_SETTINGS
+    }
+
+    /** [price]: of everything that has no answer yet. */
+    data class Failed(val fault: RunFault, val price: String?) : CardState {
+        override val act get() = CardAct.RETRY
+    }
+
+    data object NeedsUpdate : CardState
+
+    /** The same part was lost twice (P-1 stage 2). [price]: of that part alone. */
+    data class AnswerLost(val price: String, val unsentParts: Long, val unsentPrice: String?) : CardState {
+        override val act get() = CardAct.TRY_ANYWAY
+    }
+
+    data object NoSpeech : CardState
+    data object Unreadable : CardState
+}
+
+/** The card where the transcript would be, or the notice above the one that is there: facts of the newest run, no sentence. */
+data class TranscriptCardModel(
+    val state: CardState,
+    /** Null: there is no run. */
+    val transcriptId: String? = null,
+    val partsDone: Long = 0,
+    val partsTotal: Long = 0,
+    /** An answer did not come and the part goes out once more by itself (P-1 stage 1). There is nothing for the user to do then. */
+    val sentAgain: Boolean = false,
+) {
+    val act: CardAct? get() = if (sentAgain) null else state.act
+}
+
 /** Every act of the transcript, built by its controller, so a new one needs no change in the shell. Null: the act is absent. */
 @Stable
 class TranscriptActions(
@@ -46,4 +120,6 @@ class TranscriptActions(
     val onGoTo: ((line: TranscriptLine, offset: Int?) -> Unit)? = null,
     /** Whether [onTranscribe] would use a kept answer and send nothing (D-02). False when that is not known: then a price is shown. */
     val isPaid: suspend (recordingId: String, language: String) -> Boolean = { _, _ -> false },
+    /** Does the [CardAct] of the card that is on screen: "Try now", "Retry transcription" and "Try again anyway". The others are the screen's own. */
+    val onCardAct: ((card: TranscriptCardModel) -> Unit)? = null,
 )
