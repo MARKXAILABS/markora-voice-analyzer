@@ -63,6 +63,7 @@ class AppGraph(
     private val scope: CoroutineScope,
     val clock: Clock,
     partGate: PartGate = PartGate.OPEN,
+    voiceSamples: Boolean = false,
 ) {
     val db: VaultDatabase = openVaultDatabase(platform.dataDir.resolve("vault.db"))
     val vault = VaultStore(platform.dataDir, clock)
@@ -120,7 +121,7 @@ class AppGraph(
         db,
         mapOf(
             JobKind.TRANSCRIBE to TranscribeJob(
-                db, vault, deepgram, ledger, Assembler(db, ledger, clock, ::nextHlc), clock, laneGate,
+                db, vault, deepgram, ledger, Assembler(db, ledger, clock, ::nextHlc), clock, laneGate, voiceSamples,
             ),
         ),
         clock,
@@ -346,13 +347,14 @@ class AppGraph(
         /** Android ends a worker a minute after its deadline of 9 minutes. */
         private const val DEADLINE_OVER_MS = 60_000L
 
-        /** What the hosts call: the production HTTP engine stays inside :shared (C-02, T-02-08-2). [partGate]: #c-07-lane. */
+        /** What the hosts call: the production HTTP engine stays inside :shared (C-02, T-02-08-2). [partGate], [voiceSamples]: #c-07-lane. */
         fun create(
             platform: PlatformServices,
             scope: CoroutineScope,
             clock: Clock = SystemClock,
             partGate: PartGate = PartGate.OPEN,
-        ): AppGraph = AppGraph(platform, OkHttp.create(), scope, clock, partGate)
+            voiceSamples: Boolean = false,
+        ): AppGraph = AppGraph(platform, OkHttp.create(), scope, clock, partGate, voiceSamples)
 
         /**
          * A second past [atMs]. A job already due (its backoff ran out during the pass that had tried it) waits one

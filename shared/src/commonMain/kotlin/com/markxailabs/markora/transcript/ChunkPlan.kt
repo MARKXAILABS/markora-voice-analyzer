@@ -23,7 +23,7 @@ const val MAX_SAMPLES = 12
 const val UNKNOWN_LENGTH_MS = 5_400_000L
 
 /** 20, 40 and 60 ms packets, and every shorter kind, end together here: a cut at a multiple of this splits no packet. */
-private const val WHOLE_PACKETS_MS = 120L
+internal const val WHOLE_PACKETS_MS = 120L
 
 /** How many uploads the recording takes from [coreStartMs] on, with [coreMs] of new audio in each. */
 fun partsTotal(coreStartMs: Long, durationMs: Long, coreMs: Long): Int {

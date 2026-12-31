@@ -18,6 +18,7 @@ import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SpanRole
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.UNKNOWN_LENGTH_MS
+import com.markxailabs.markora.transcript.chooseSamples
 import com.markxailabs.markora.transcript.halved
 import com.markxailabs.markora.transcript.partsTotal
 import com.markxailabs.markora.transcript.planNext
@@ -43,6 +44,8 @@ import java.nio.file.Path
  * (504) goes out again with half of its own new audio, and the parts after it follow on from there.
  *
  * Only Ogg/Opus can be cut here. Every other recording goes up as the vault file is, in one part.
+ *
+ * [voiceSamples] is there while spike S-3 is open (D-08): each later part then begins with clips of the voices that its overlap lacks.
  */
 class TranscribeJob(
     private val db: VaultDatabase,
@@ -52,6 +55,7 @@ class TranscribeJob(
     private val assembler: Assembler,
     private val clock: Clock,
     private val partGate: PartGate,
+    private val voiceSamples: Boolean = false,
 ) : JobHandler {
     override suspend fun run(job: JobEntity): JobOutcome {
         val run = checkNotNull(db.transcriptDao().get(job.dedupeKey)) { "a job without its run" }
@@ -133,12 +137,27 @@ class TranscribeJob(
     private suspend fun Pass.partAfter(parts: List<TranscriptChunkEntity>): TranscriptChunkEntity? {
         if (partsAfter(parts) == 0) return null
         val audio = openAudio()
-        val spans = if (audio.ogg == null) listOf(Span(SpanRole.CORE, 0, audio.lengthMs))
-        else planNext(parts.size, endOf(parts), audio.lengthMs, CORE_MS, emptyList())
+        val start = endOf(parts)
+        fun plan(samples: List<Span>) = planNext(parts.size, start, audio.lengthMs, CORE_MS, samples)
+        val spans = when {
+            audio.ogg == null -> listOf(Span(SpanRole.CORE, 0, audio.lengthMs))
+            voiceSamples && parts.isNotEmpty() -> plan(samplesFor(parts, plan(emptyList()).first()))
+            else -> plan(emptyList())
+        }
         val planned = part(run, parts.size, spans)
         val core = spans.last()
         if (core.srcEndMs < audio.lengthMs) return planned
         return part(run, parts.size, spans.dropLast(1) + core.copy(srcEndMs = audio.endMs)).copy(uploadMs = planned.uploadMs)
+    }
+
+    /** None when an answer cannot be read: the [assembler] says that at the end, as it does without samples. */
+    // ponytail: reads every earlier answer again for each part, 528 reads in 30 hours; keep the words in [Pass] if S-3 keeps samples.
+    private suspend fun samplesFor(parts: List<TranscriptChunkEntity>, overlap: Span): List<Span> = try {
+        chooseSamples(parts.map { assembler.read(it) }, overlap)
+    } catch (_: IOException) {
+        emptyList()
+    } catch (_: IllegalArgumentException) {
+        emptyList()
     }
 
     private fun part(run: TranscriptEntity, idx: Int, spans: List<Span>) = TranscriptChunkEntity(
