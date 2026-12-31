@@ -53,6 +53,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -71,10 +72,15 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputSession
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -422,35 +428,69 @@ fun RecordingDetail(
     }
 }
 
-/** The ground of the detail, and the player's keys on it while there is something to play. */
+/**
+ * Whether a text field in the pane has the keyboard (T-15). Every field opens an input session while it has the focus and may
+ * be typed in, so none has to say so itself.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+private class Typing : PlatformTextInputInterceptor {
+    private var sessions = 0
+
+    /** The pane itself has the focus: then no field has it, even if its session is not closed yet. */
+    var paneFocused = false
+    val now: Boolean get() = sessions > 0 && !paneFocused
+
+    override suspend fun interceptStartInputMethod(request: PlatformTextInputMethodRequest, nextHandler: PlatformTextInputSession): Nothing {
+        sessions++
+        try {
+            nextHandler.startInputMethod(request)
+        } finally {
+            sessions--
+        }
+    }
+}
+
+/** The ground of the detail, and the player's keys on it while there is something to play. While a text field in [content] has the focus they are off. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DetailPane(plays: Boolean, onPlayPause: () -> Unit, onSkip: (Long) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val keys = if (plays) Modifier.playerKeys(onPlayPause, onSkip) else Modifier
-    Surface(modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
+    val typing = remember { Typing() }
+    val keys = if (plays) Modifier.playerKeys(typing, onPlayPause, onSkip) else Modifier
+    Surface(modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        InterceptPlatformTextInput(typing, content)
+    }
 }
+
+/** A mouse press in the pane. [onGround]: with the main button, and nothing in the pane took it. */
+private class Press(val onGround: Boolean)
 
 /**
  * UI-SPEC "Mac keys when the detail has focus": Space = play/pause, left / right = -15 s / +15 s. A mouse press anywhere
- * in the detail, or Tab, gives it focus; the focus ring shows only when the keyboard did. Where only touch is used the
- * pane is not focusable at all, so a screen reader meets the same nodes as before.
+ * in the detail, or Tab, gives it focus; the focus ring shows only when the keyboard did. While a text field has the focus,
+ * only a press on empty ground does. Where only touch is used the pane is not focusable at all, so a screen reader meets the
+ * same nodes as before.
  */
 @Composable
-private fun Modifier.playerKeys(onPlayPause: () -> Unit, onSkip: (Long) -> Unit): Modifier {
+private fun Modifier.playerKeys(typing: Typing, onPlayPause: () -> Unit, onSkip: (Long) -> Unit): Modifier {
     val focus = remember { FocusRequester() }
     val interaction = remember { MutableInteractionSource() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    var presses by remember { mutableStateOf(0) } // mouse presses in the pane (Compose calls the input mode Touch after one)
+    var press by remember { mutableStateOf<Press?>(null) } // the last one (Compose calls the input mode Touch after one)
     var clicked by remember { mutableStateOf(false) }
     var spaceDown by remember { mutableStateOf(false) }
-    LaunchedEffect(presses) { if (presses > 0) focus.requestFocus() } // after the frame that makes the pane focusable
+    LaunchedEffect(press) { // after the frame that makes the pane focusable, and after the pressed field took the focus
+        val last = press ?: return@LaunchedEffect
+        if (typing.now && !last.onGround) return@LaunchedEffect
+        clicked = true
+        focus.requestFocus()
+    }
     return this
         .pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val e = awaitPointerEvent()
                     if (e.type == PointerEventType.Press && e.changes.any { it.type == PointerType.Mouse }) {
-                        clicked = true
-                        presses++
+                        press = Press(onGround = e.buttons.isPrimaryPressed && e.changes.none { it.isConsumed })
                     }
                 }
             }
@@ -459,7 +499,7 @@ private fun Modifier.playerKeys(onPlayPause: () -> Unit, onSkip: (Long) -> Unit)
             val plain = !e.isMetaPressed && !e.isCtrlPressed && !e.isAltPressed && !e.isShiftPressed
             val down = e.type == KeyEventType.KeyDown
             when {
-                !plain -> false
+                !plain || typing.now -> false
                 e.key == Key.Spacebar -> {
                     // On release, like a button: a held key repeats its press.
                     if (!down && spaceDown) onPlayPause()
@@ -475,13 +515,14 @@ private fun Modifier.playerKeys(onPlayPause: () -> Unit, onSkip: (Long) -> Unit)
         }
         .focusRequester(focus)
         .onFocusChanged {
+            typing.paneFocused = it.isFocused
             if (!it.isFocused) {
                 clicked = false
                 spaceDown = false
             }
         }
         .then(if (clicked) Modifier else Modifier.activeLanguage(interaction))
-        .focusable(enabled = keyboard || presses > 0, interactionSource = interaction)
+        .focusable(enabled = keyboard || press != null, interactionSource = interaction)
 }
 
 /**
