@@ -411,6 +411,27 @@ class MultiPartTest {
         }
     }
 
+    /**
+     * S-3 (D-08): voice samples missed the bar, so no part is sent with one, although each overlap here lacks twelve of the thirteen
+     * voices. The role itself stays in the span format, because stored plans and payload keys name it.
+     */
+    @Test
+    fun noSamplesAreSent() = with(RunWorld()) {
+        val length = 4 * core + half
+        deepgram.said = FakeDeepgram.talk(length) { at, _ -> if (at % core > core - OVERLAP_MS - 10_000) 0 else (at / 30_000 % 12).toInt() + 1 }
+        launch {
+            val run = request(import(Files.readAllBytes(SyntheticOgg.write(dir, length, frame = 2_880))))
+            pass()
+            assertEquals("DONE" to null, state(run))
+            assertRequests(5)
+            assertEquals(
+                listOf(listOf(SpanRole.CORE)) + List(4) { listOf(SpanRole.OVERLAP, SpanRole.CORE) },
+                runs.parts(run).map { part -> part.spans().map { it.role } },
+            )
+            assertEquals(listOf(core, core, core, core, half), cores(run))
+        }
+    }
+
     /** D-08: the clips tell who is who and are never read as text. Twelve of them, the overlap and a full core are 60 minutes. */
     @Test
     fun samplesNeverShown() = with(RunWorld()) {
