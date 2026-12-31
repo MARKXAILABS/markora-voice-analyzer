@@ -118,7 +118,12 @@ class OggOpusReader(path: Path) : Closeable {
 
     private fun isOpusHead(data: ByteArray): Boolean = data.size >= 8 && String(data, 0, 8, Charsets.US_ASCII) == "OpusHead"
 
+    /** Pages read so far, for the test that counts them. The index of the constructor is not in it. */
+    internal var pagesRead = 0
+        private set
+
     private fun pageData(p: Page): ByteArray {
+        pagesRead++
         val data = ByteArray(p.lacing.sum())
         file.seek(p.dataOffset)
         file.readFully(data)
@@ -152,6 +157,24 @@ class OggOpusReader(path: Path) : Closeable {
                 }
             }
         }
+    }
+
+    /** The pages that a packet ends on; only their granules say a time (RFC 3533 §6). */
+    private val timed: IntArray = pages.indices.filter { i -> pages[i].granule >= 0 && pages[i].lacing.any { it < 255 } }.toIntArray()
+
+    /** False when the granules go backwards somewhere: then nothing can be found by search. */
+    val inOrder: Boolean = (1 until timed.size).all { pages[timed[it - 1]].granule <= pages[timed[it]].granule }
+
+    /** The last page whose packets all end by [granule], found by binary search; -1 if none does, or not [inOrder]. */
+    fun lastPageEndingBy(granule: Long): Int {
+        if (!inOrder) return -1
+        var low = 0
+        var high = timed.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (pages[timed[mid]].granule <= granule) low = mid + 1 else high = mid
+        }
+        return if (low == 0) -1 else timed[low - 1]
     }
 
     private fun computeStartGranule(): Long {
@@ -252,7 +275,7 @@ class OggOpusReader(path: Path) : Closeable {
         }
 
         /** 120 ms at 48 kHz: the most audio one Opus packet may carry. */
-        private const val MAX_PACKET_SAMPLES = 5760
+        internal const val MAX_PACKET_SAMPLES = 5760
 
         private val CRC_TABLE = IntArray(256) { i ->
             var r = i shl 24

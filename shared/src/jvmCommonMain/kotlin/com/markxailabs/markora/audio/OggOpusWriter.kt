@@ -50,20 +50,27 @@ class OggOpusWriter(private val reader: OggOpusReader) {
         return size + page(out, EOS, granule, seq, held)
     }
 
-    // ponytail: reads the file from its start for each span; 03-11 finds a span's first page by binary search.
+    /** Reads the pages of the span and one or two around them, wherever in the file they lie. */
     private fun packetsOf(span: Span): Sequence<ByteArray> = sequence {
         val zero = reader.startGranule + reader.preSkip
+        val before = reader.lastPageEndingBy(zero + span.srcStartMs * SAMPLES_PER_MS)
         var at = -reader.preSkip.toLong() // source time of the next packet, in samples
-        var page = 0
-        for (packet in reader.packets()) {
+        var page = maxOf(before, 0)
+        for (packet in reader.packets(page)) {
+            if (packet.pageIndex == before) continue // it ends before the span begins
             if (packet.pageIndex != page) {
                 // The granule of the page just finished is the truth; counting alone would drift after lost audio.
                 if (reader.pages[page].granule >= 0) at = reader.pages[page].granule - zero
+                if (reader.inOrder && at >= span.srcEndMs * SAMPLES_PER_MS + OggOpusReader.MAX_PACKET_SAMPLES) return@sequence
                 page = packet.pageIndex
             }
             val samples = OggOpusReader.opusPacketSamples(packet.data)
-            val audible = samples > 0 && at + samples > 0
-            if (audible && maxOf(at, 0L) / SAMPLES_PER_MS in span.srcStartMs until span.srcEndMs) yield(packet.data)
+            // No packet begins later than the end of its page allows. This matters only when a page says less than it holds:
+            // without it a packet could lie past `before` by counting and on it by its page, and no span would take it.
+            val granule = reader.pages[page].granule
+            val begins = if (granule < 0) at else minOf(at, granule - zero - samples)
+            val audible = samples > 0 && begins + samples > 0
+            if (audible && maxOf(begins, 0L) / SAMPLES_PER_MS in span.srcStartMs until span.srcEndMs) yield(packet.data)
             at += samples
         }
     }
