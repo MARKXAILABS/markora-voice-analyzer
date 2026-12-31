@@ -48,6 +48,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -68,9 +69,11 @@ internal class RunWorld {
     val clock = TestClock()
     val deepgram = FakeDeepgram()
     val secrets = InMemorySecretStore()
-    private val dir = createTempDirectory("transcribe-runs")
+    val dir: Path = createTempDirectory("transcribe-runs")
 
-    inner class Launch(scope: CoroutineScope, onWrite: OnWrite, wrap: (JobHandler) -> JobHandler, nextHlc: () -> String, gate: PartGate) {
+    inner class Launch(
+        scope: CoroutineScope, onWrite: OnWrite, wrap: (JobHandler) -> JobHandler, nextHlc: () -> String, gate: PartGate, voiceSamples: Boolean,
+    ) {
         val db = openVaultDatabase(dir.resolve("vault.db"))
         val runs = db.transcriptDao()
         val ledger = object : Ledger(db, clock, DEVICE) {
@@ -84,7 +87,7 @@ internal class RunWorld {
         private val importer = Importer(vault, db, FakeDecodeCheck(), clock, scope)
         private val job = TranscribeJob(
             db, vault, DeepgramClient(HttpClients(deepgram.engine), ProviderKeys(secrets)), ledger,
-            Assembler(db, ledger, clock, nextHlc), clock, gate,
+            Assembler(db, ledger, clock, nextHlc), clock, gate, voiceSamples,
         )
         val runner = JobRunner(db, mapOf(JobKind.TRANSCRIBE to wrap(job)), clock)
 
@@ -135,10 +138,11 @@ internal class RunWorld {
         wrap: (JobHandler) -> JobHandler = { it },
         nextHlc: () -> String = { Hlc.next(null, clock.now, DEVICE) },
         gate: PartGate = PartGate.OPEN,
+        voiceSamples: Boolean = false,
         check: suspend Launch.() -> Unit,
     ) = runBlocking {
         secrets.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY)
-        val app = Launch(this, onWrite, wrap, nextHlc, gate)
+        val app = Launch(this, onWrite, wrap, nextHlc, gate, voiceSamples)
         try {
             app.ledger.sweepAtStartup()
             app.check()

@@ -96,7 +96,8 @@ class Assembler(
         return AssembleResult.COMPLETED
     }
 
-    private suspend fun read(part: TranscriptChunkEntity): PartWords {
+    /** The words of one answered part. Throws an [IOException] or an [IllegalArgumentException] when the answer is not one the app understands. */
+    internal suspend fun read(part: TranscriptChunkEntity): PartWords {
         val stored = checkNotNull(ledger.answer(part.payloadKey)) { "the part has no answer" }
         val answer = DeepgramAnswer.parse(gunzip(stored, DeepgramClient.MAX_ANSWER_BYTES))
         // A file of unknown length: how much was sent is not known, so nothing can be missing.
