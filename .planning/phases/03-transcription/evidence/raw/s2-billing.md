@@ -1,4 +1,4 @@
-VERDICT: PENDING: six broken requests were sent, but Deepgram refuses the first page of its request list (400, INVALID_QUERY_PARAMETER: limit, range), so there is no cost for any case yet.
+VERDICT: GO: Deepgram's log was read and holds all six broken requests (cut 422, dropped 200, stalled 408), but the reader found no amount for any of them, so both billing words are unknown; nothing here says that a broken request is free.
 
 ### S-2 usage by case
 - utc: 2026-12-31T08:20:19Z
@@ -45,4 +45,25 @@ PROOF usage_param: limit
 PROOF usage_reason: range
 ```
 exit=1
+
+### S-2 usage by case
+- utc: 2026-12-31T08:41:25Z
+- git: cc85cf7-dirty
+
+$ tools/proof/run.sh s2 usage
+
+```text
+PROOF usage_log: read
+PROOF log_entries: 457
+PROOF s2_cut_1: status=422 usd=absent
+PROOF s2_dropped_1: status=200 usd=absent
+PROOF s2_stalled_1: status=408 usd=absent
+PROOF s2_cut_2: status=422 usd=absent
+PROOF s2_dropped_2: status=200 usd=absent
+PROOF s2_stalled_2: status=408 usd=absent
+PROOF cut_upload_billed: unknown
+PROOF dropped_after_body_billed: unknown
+SPEND s2: expected_usd=0.312000 ledger_usd=1.295368 stop_usd=60
+```
+exit=0
 
