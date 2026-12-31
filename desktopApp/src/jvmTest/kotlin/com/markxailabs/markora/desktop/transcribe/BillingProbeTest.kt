@@ -373,6 +373,39 @@ class BillingProbeTest {
         for (body in listOf("because $FAKE_KEY", "[]", "{$rest}", "{\"err_code\":7}", "{\"err_code\":")) assertEquals("PROOF usage_error: other", word(body), body)
     }
 
+    /** The two words about what is wrong come from our own lists, never from the body that they are looked for in. */
+    private fun wordsOf(error: String, call: String = "requests"): List<String> {
+        val keyShaped = "a1b2".repeat(10)
+        val log = Log(page(entry(id(1), """["cut_1"]""", null)), refuse = call to 400, error = error.replace("@", "$FAKE_KEY $keyShaped $PROJECT ${id(1)} cut_1 sentence"))
+        val said = placeOf(log)
+        for (secret in listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_1", "sentence")) assertFalse(secret in said.joinToString(), secret)
+        return said.takeLast(2).map { it.removePrefix("PROOF usage_") }
+    }
+
+    @Test
+    fun refusedReadNamesTheParameter() {
+        cases("cut_1")
+        fun param(error: String) = wordsOf("$error required @").first()
+        assertEquals("param: end", param("""{"err_code":"INVALID_QUERY_PARAMETER","err_msg":"field `end` is"}"""))
+        assertEquals("param: start", param("""{"category":"C","message":"a query","details":"START is"}"""))
+        assertEquals("param: limit", param("the 'limit' is"))
+        assertEquals("param: page", param("""{"message":"\"page\" is"}"""))
+        for (none in listOf("nothing", "started, append, page_size, unlimited", "`start` and `end`", "start=1&limit=2&page=0")) assertEquals("param: other", param(none), none)
+        assertEquals("param: end", wordsOf("`end` is required @", call = "request").first(), "on an entry's own page too")
+    }
+
+    @Test
+    fun refusedReadNamesTheReason() {
+        cases("cut_1")
+        fun reason(error: String) = wordsOf("`limit` $error @").last()
+        for (text in listOf("missing", "is Required")) assertEquals("reason: required", reason(text), text)
+        for (text in listOf("cannot parse", "error parsing", "failed to deserialize", "invalid type", "Invalid format", "invalid date")) assertEquals("reason: format", reason(text), text)
+        for (text in listOf("out of range", "the maximum", "the minimum", "exceeds", "too large", "must be less than 5", "greater", "between 1 and 5")) {
+            assertEquals("reason: range", reason(text), text)
+        }
+        for (text in listOf("is odd", "arranged", "failed to deserialize: missing")) assertEquals("reason: other", reason(text), text)
+    }
+
     /** Deepgram may refuse a page past the end, so a page that is not full is the last one that is asked for. */
     @Test
     fun shortPageIsTheLast() {
