@@ -1,8 +1,8 @@
 package com.markxailabs.markora.transcript
 
 /**
- * How a long recording is cut into uploads (C-04, D-07). Here so far: what the price needs to know. The first value of C-04;
- * S-4's measurement keeps it or makes it 1_800_000 (03-11), and every estimate follows.
+ * How a long recording is cut into uploads (C-04, D-07). S-4 measured the value: one hour took 254 s at most, far from the
+ * 600 s after which Deepgram gives up, so the core stays at 55 minutes. Every other number and every estimate follows from it.
  */
 const val CORE_MS = 3_300_000L
 
@@ -12,6 +12,39 @@ const val OVERLAP_MS = 120_000L
 /** A last part shorter than this is sent with the one before it. */
 const val MIN_LAST_CORE_MS = 300_000L
 
+/** The longest recording that goes up in one piece. */
+const val SINGLE_MAX_MS = CORE_MS + MIN_LAST_CORE_MS
+
+/** The length of one voice sample at the head of a part, and how many a part may carry. */
+const val SAMPLE_MS = 15_000L
+const val MAX_SAMPLES = 12
+
+/** 20, 40 and 60 ms packets, and every shorter kind, end together here: a cut at a multiple of this splits no packet. */
+private const val WHOLE_PACKETS_MS = 120L
+
 /** How many uploads the recording takes from [coreStartMs] on, with [coreMs] of new audio in each. */
-fun partsTotal(coreStartMs: Long, durationMs: Long, coreMs: Long): Int =
-    ((durationMs - coreStartMs - MIN_LAST_CORE_MS + coreMs - 1) / coreMs).coerceAtLeast(1).toInt()
+fun partsTotal(coreStartMs: Long, durationMs: Long, coreMs: Long): Int {
+    if (coreStartMs == 0L && durationMs <= coreMs + MIN_LAST_CORE_MS) return 1
+    return ((durationMs - coreStartMs - MIN_LAST_CORE_MS + coreMs) / coreMs).coerceAtLeast(1).toInt()
+}
+
+/**
+ * The spans of part [idx], whose new audio starts at [coreStartMs]: the voice [samples], the end of the part before, the
+ * core. It never leaves anything out: the core ends where the next part's begins, or where the recording ends (D-09).
+ */
+fun planNext(idx: Int, coreStartMs: Long, durationMs: Long, coreMs: Long, samples: List<Span>): List<Span> = buildList {
+    addAll(samples)
+    if (idx > 0) add(Span(SpanRole.OVERLAP, (coreStartMs - OVERLAP_MS).coerceAtLeast(0), coreStartMs))
+    add(Span(SpanRole.CORE, coreStartMs, if (partsTotal(coreStartMs, durationMs, coreMs) == 1) durationMs else coreStartMs + coreMs))
+}
+
+/**
+ * The same part with half of its own core, for a part that took Deepgram too long; the rest becomes the start of the next
+ * part. Not [planNext] with a shorter core: that would join a short rest again and give the same upload once more. Null
+ * when the core is too short to be halved.
+ */
+fun halved(spans: List<Span>): List<Span>? {
+    val core = spans.last()
+    val half = (core.srcEndMs - core.srcStartMs) / 2 / WHOLE_PACKETS_MS * WHOLE_PACKETS_MS
+    return if (half == 0L) null else spans.dropLast(1) + core.copy(srcEndMs = core.srcStartMs + half)
+}
