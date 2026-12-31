@@ -248,6 +248,7 @@ private fun LibraryPanes(
     val speed by library.playbackSpeed.collectAsState()
     val transcript = library.transcript
     val transcriptUi = transcript?.ui?.collectAsState()?.value ?: TranscriptUi.Empty
+    val transcriptCard = transcript?.card?.collectAsState()?.value
     val currentLine = transcript?.currentLine?.collectAsState()?.value
     // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
     val fresh = remember(selected?.id, selected?.durationMs, speed) {
@@ -280,6 +281,7 @@ private fun LibraryPanes(
             onMove = { folder -> if (id != null) library.moveRecording(id, folder) },
             onAddFolder = library::createFolder,
             onFileDetails = if (id == null) null else ({ library.fileDetails(id) }),
+            onOpenSettings = onShowSyncDetails,
         )
     }
 
@@ -379,6 +381,7 @@ private fun LibraryPanes(
                         transcript = transcriptUi,
                         currentLine = currentLine,
                         transcriptActions = transcript?.actions ?: TranscriptActions(),
+                        transcriptCard = transcriptCard,
                     )
                 }
             },

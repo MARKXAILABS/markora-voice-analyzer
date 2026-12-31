@@ -19,7 +19,7 @@ import java.nio.file.StandardOpenOption
 import java.util.Properties
 
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
-enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, SKIP_SILENCE, CALENDAR_OPEN, WATCHED_FOLDER_PATH }
+enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, SKIP_SILENCE, TRANSCRIBE_NEW, CALENDAR_OPEN, WATCHED_FOLDER_PATH }
 
 /**
  * Per-device settings outside the DB (C-02): one `prefs.properties` in `dataDir`, rewritten whole with
@@ -94,6 +94,16 @@ class LocalPrefs(dataDir: Path) {
     var skipSilence: Boolean
         get() = get(PrefKey.SKIP_SILENCE) == "true"
         set(v) = set(PrefKey.SKIP_SILENCE, v.toString())
+
+    /** "Transcribe new recordings" (D-04) as the user chose it; null: never chosen, then [transcribesNew] says what goes. */
+    var transcribeNew: Boolean?
+        get() = get(PrefKey.TRANSCRIBE_NEW)?.toBooleanStrictOrNull()
+        set(v) {
+            if (v != null) set(PrefKey.TRANSCRIBE_NEW, v.toString())
+        }
+
+    /** On on the Mac and off on Android until the user chooses, so two devices do not both pay for one recording. */
+    fun transcribesNew(isMac: Boolean): Boolean = transcribeNew ?: isMac
 
     /** The inline calendar's expanded state (UI-SPEC Library list pane item 4: "the collapsed state persists per device"). */
     var calendarOpen: Boolean

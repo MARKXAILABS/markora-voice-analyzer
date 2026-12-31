@@ -1,21 +1,38 @@
 package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.core.SystemClock
+import com.markxailabs.markora.db.ProviderRequestState
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.TranscriptRunRow
 import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.jobs.JobErrorKind
+import com.markxailabs.markora.jobs.JobState
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
+import com.markxailabs.markora.transcript.OVERLAP_MS
 import com.markxailabs.markora.transcript.PackedWords
+import com.markxailabs.markora.transcript.Span
+import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.ui.transcript.CardAct
+import com.markxailabs.markora.ui.transcript.CardState
+import com.markxailabs.markora.ui.transcript.Hold
+import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +44,12 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+
+/** What the card of a recording without a run depends on beside the recording: is a Deepgram key saved, does this device transcribe new recordings by itself (D-04). */
+data class CardSetup(val hasKey: Boolean = true, val transcribesNew: Boolean = true, val isMac: Boolean = true)
 
 /**
  * The transcript of the open recording (#c-10-screen, D-15). Its lines are read once per run; what stays observed is which
@@ -39,6 +61,9 @@ class TranscriptController(
     private val db: VaultDatabase,
     private val scope: CoroutineScope,
     private val requests: TranscribeRequests,
+    private val clock: Clock = SystemClock,
+    /** Again after each change in Settings. */
+    private val setup: Flow<CardSetup> = flowOf(CardSetup()),
     private val goTo: (recordingId: String, player: Player, atMs: Long) -> Unit,
 ) {
     private class Source(val player: Player, val loadedId: StateFlow<String?>)
@@ -50,14 +75,19 @@ class TranscriptController(
     private var reading: Job? = null
     private var going: Job? = null
 
+    private val _card = MutableStateFlow<TranscriptCardModel?>(null)
+
     val ui: StateFlow<TranscriptUi> = _ui.asStateFlow()
+
+    /** What the newest run says while it is not complete, or that there is none (D-06, D-19); null: nothing. */
+    val card: StateFlow<TranscriptCardModel?> = _card.asStateFlow()
 
     /** The index of the line being played; null before the first one, and while another recording is loaded. */
     val currentLine: StateFlow<Int?> = source
         .flatMapLatest { s -> if (s == null) flowOf(null) else combine(_ui, s.loadedId, s.player.state, ::lineAt) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val actions = TranscriptActions(onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid)
+    val actions = TranscriptActions(onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid, onCardAct = ::act)
 
     /** Shows the transcript of [recordingId]. Opening the same one again does nothing, unless it could not be read. */
     fun open(recordingId: String?) {
@@ -65,7 +95,13 @@ class TranscriptController(
         openId = recordingId
         reading?.cancel()
         _ui.value = if (recordingId == null) TranscriptUi.Empty else TranscriptUi.Loading
-        reading = recordingId?.let { id -> scope.launch { read(id) } }
+        _card.value = null
+        reading = recordingId?.let { id ->
+            scope.launch {
+                launch { watch(id) }
+                read(id)
+            }
+        }
     }
 
     /** The player whose place [currentLine] follows, and which recording it has loaded. */
@@ -77,7 +113,8 @@ class TranscriptController(
         // With a run on screen a newer one on its way changes nothing, so its lines are read once.
         runs.observeCurrentRun(recordingId).map { it.runId to (it.runId == null && it.onItsWay) }.distinctUntilChanged().collectLatest { (run, onItsWay) ->
             _ui.value = when {
-                run != null -> loaded(recordingId, run)
+                // The lines and the news that they are coming never stand together.
+                run != null -> loaded(recordingId, run).also { _card.update { it?.takeIf { card -> card.transcriptId != run } } }
                 onItsWay -> TranscriptUi.Waiting
                 else -> TranscriptUi.Empty
             }
@@ -95,16 +132,58 @@ class TranscriptController(
         speakers = runs.speakers(recordingId).map { SpeakerLabel(it.id, it.name ?: "Speaker ${it.ordinal}") },
     )
 
+    /**
+     * Keeps [card] true. Not distinct on purpose: after a tap the card already says "queued", and the next word of the database
+     * must replace that even when it is the same as the one before.
+     */
+    private suspend fun watch(recordingId: String) = try {
+        combine(runs.observeRuns(recordingId), setup) { rows, setup -> rows.firstOrNull() to setup }.collect { (run, setup) ->
+            val recording = db.recordingDao().getById(recordingId)
+            val durationMs = recording?.audioSha256?.let { db.audioBlobDao().get(it) }?.durationMs ?: recording?.durationMs
+            _card.value = recording?.let { cardFrom(run, setup, it.sourceKind, durationMs, clock.nowMs()) }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("transcript.card", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
+    }
+
     private fun transcribe(recordingId: String, language: String) {
+        val shown = _card.value?.takeIf { it.act == CardAct.TRANSCRIBE }
+        val queued = shown?.let(::leave)
+        ask("transcript.ask", queued, shown) { requests.request(recordingId, language) }
+    }
+
+    /** "Try now", "Retry transcription" and "Try again anyway". */
+    private fun act(card: TranscriptCardModel) {
+        val run = card.transcriptId ?: return
+        val queued = leave(card) ?: return // the second tap finds nothing
+        ask("transcript.act", queued, card) {
+            when (card.act) {
+                CardAct.TRY_NOW -> requests.tryNow()
+                CardAct.RETRY -> requests.retry(run)
+                CardAct.TRY_ANYWAY -> requests.tryAgainAnyway(run)
+                else -> Unit
+            }
+        }
+    }
+
+    /** M-08: leaves the state that offers the act, before anything is asked for. Null when [card] is not on screen any more. */
+    private fun leave(card: TranscriptCardModel): TranscriptCardModel? =
+        card.copy(state = CardState.Queued(), sentAgain = false).takeIf { _card.compareAndSet(card, it) }
+
+    /** When nothing came of [what], the act is there again: [shown] takes the place of [queued]. */
+    private fun ask(event: String, queued: TranscriptCardModel?, shown: TranscriptCardModel?, what: suspend () -> Any) {
         scope.launch {
-            val outcome = try {
-                requests.request(recordingId, language)::class.simpleName
+            val result = try {
+                what()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) { // a full disk: nothing was asked for, and the button is still there
-                "REFUSED ${e::class.simpleName}"
+            } catch (e: Exception) { // a full disk
+                e
             }
-            AppLog.event("transcript.ask", "outcome" to outcome)
+            if (queued != null && (result is Exception || result == RequestResult.NotSafe || result == RequestResult.Unknown)) _card.compareAndSet(queued, shown)
+            AppLog.event(event, "outcome" to if (result is Exception) "REFUSED ${result::class.simpleName}" else result::class.simpleName)
         }
     }
 
@@ -134,6 +213,88 @@ class TranscriptController(
         AppLog.event("transcript.words", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
         null
     }
+}
+
+/** The card's facts from the newest [run] of a recording and from [setup]. Null: that run is complete, so its lines say the rest. */
+internal fun cardFrom(run: TranscriptRunRow?, setup: CardSetup, sourceKind: String, durationMs: Long?, nowMs: Long): TranscriptCardModel? {
+    if (run == null) {
+        val price = SttPrice.aboutUsdOf(durationMs, "multi")
+        return TranscriptCardModel(
+            when {
+                !setup.hasKey -> CardState.NeedsKey
+                // An import is on this device alone, so no other one can have done it.
+                !setup.transcribesNew && (sourceKind == SourceKind.PLAUD.name || sourceKind == SourceKind.DRIVE.name) -> CardState.NotHere(price, setup.isMac)
+                else -> CardState.NotTranscribed(durationMs, price)
+            },
+        )
+    }
+    if (run.completedAtMs != null) return null
+    val fault = faultOf(run)
+    fun failed() = if (run.jobErrorKind == JobErrorKind.API_CHANGED.name) CardState.NeedsUpdate else CardState.Failed(fault, restMs(run, durationMs)?.let { SttPrice.aboutUsd(it, run.language) })
+    val state = when (JobState.valueOf(run.jobState)) {
+        JobState.QUEUED -> if (run.jobErrorKind == null || run.nextRunAtMs <= nowMs) {
+            CardState.Queued()
+        } else {
+            val broke = fault == RunFault.NO_CONNECTION && run.requestState == ProviderRequestState.FAILED.name
+            CardState.Queued(run.nextRunAtMs, fault, run.requestUploadMs?.takeIf { broke }?.let { SttPrice.aboutUsd(it, run.language) })
+        }
+        JobState.WAITING_REMOTE -> CardState.WaitsForApp
+        JobState.RUNNING -> CardState.Transcribing
+        JobState.BLOCKED -> when (run.jobErrorKind) {
+            JobErrorKind.AUTH.name -> CardState.OnHold(if (setup.hasKey && run.requestHttpStatus in KEY_REFUSED) Hold.KEY_REFUSED else Hold.NO_KEY)
+            JobErrorKind.NO_CREDIT.name -> CardState.OnHold(Hold.NO_CREDIT)
+            JobErrorKind.MAYBE_CHARGED.name -> CardState.AnswerLost(
+                SttPrice.aboutUsd(run.requestUploadMs ?: lastPart(run).sumOf { it.srcEndMs - it.srcStartMs }, run.language),
+                (run.partsTotal - run.partsPlanned).coerceAtLeast(0),
+                unsentMs(run, durationMs)?.let { SttPrice.aboutUsd(it, run.language) },
+            )
+            else -> failed()
+        }
+        JobState.FAILED -> failed()
+        JobState.DONE -> return null // written after the run is complete
+    }
+    val going = state is CardState.Queued || state == CardState.Transcribing || state == CardState.WaitsForApp
+    val noAnswer = run.requestState == ProviderRequestState.LOST.name || run.requestHttpStatus == TIMED_OUT || run.requestResubmitOfId != null
+    return TranscriptCardModel(
+        state, run.transcriptId, run.partsDone, run.partsTotal,
+        sentAgain = going && noAnswer && run.requestState != ProviderRequestState.DONE.name,
+    )
+}
+
+private val KEY_REFUSED = setOf(401, 403)
+
+/** Deepgram gave up on the request; as with a lost answer the part goes out once more (D-06). */
+private const val TIMED_OUT = 504
+
+/** The job stores NETWORK for much that is not the network, so the cause comes from this device's own word first, then from the last answer. */
+private fun faultOf(run: TranscriptRunRow): RunFault {
+    val status = run.requestHttpStatus
+    return when {
+        run.jobErrorKind == JobErrorKind.REJECTED_AUDIO.name -> RunFault.REFUSED_AUDIO
+        run.localFault || run.jobErrorKind == JobErrorKind.VERIFY_FAILED.name -> RunFault.DEVICE
+        status == 429 -> RunFault.BUSY
+        status == 408 || status == 422 || status in 500..599 && status != TIMED_OUT -> RunFault.PROVIDER
+        status == null && run.jobErrorKind == JobErrorKind.NETWORK.name -> RunFault.NO_CONNECTION
+        else -> RunFault.DEVICE
+    }
+}
+
+private fun lastPart(run: TranscriptRunRow): List<Span> = run.lastSpans?.let { Json.decodeFromString<List<Span>>(it) }.orEmpty()
+
+/** The audio of the parts that have no place in the plan yet, each with its overlap. Null: there is none, or the length is not known. */
+private fun unsentMs(run: TranscriptRunRow, durationMs: Long?): Long? {
+    if (durationMs == null || durationMs <= 0) return null
+    val last = lastPart(run)
+    if (last.isEmpty()) return SttPrice.uploadMsOf(durationMs)
+    val parts = run.partsTotal - run.partsPlanned
+    return if (parts > 0) (durationMs - last.last().srcEndMs).coerceAtLeast(0) + parts * OVERLAP_MS else null
+}
+
+/** What a retry still has to send. Null: nothing, or the length is not known. */
+private fun restMs(run: TranscriptRunRow, durationMs: Long?): Long? {
+    if (durationMs == null || durationMs <= 0) return null
+    val open = if (run.partsPlanned > run.partsDone) lastPart(run).sumOf { it.srcEndMs - it.srcStartMs } else 0
+    return (open + (unsentMs(run, durationMs) ?: 0)).takeIf { it > 0 }
 }
 
 /** The word at a character offset. The space after a word belongs to it; before the first word is the first one. */
