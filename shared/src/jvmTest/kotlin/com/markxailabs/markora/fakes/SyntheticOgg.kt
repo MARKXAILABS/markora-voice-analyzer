@@ -26,6 +26,15 @@ object SyntheticOgg {
 
     fun numberOf(packet: ByteArray): Int = ByteBuffer.wrap(packet).getInt(1)
 
+    /** [ogg], which begins with its `OpusHead` page, as surround sound: whole, sound and Opus, but with more channels than the reader knows. */
+    fun unreadable(ogg: ByteArray): ByteArray {
+        val head = ogg.copyOf(27 + 1 + 19)
+        head[27 + 1 + 9] = 6 // channels
+        head[27 + 1 + 18] = 1 // mapping family
+        ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN).putInt(22, 0).putInt(22, OggOpusReader.crc(0, head))
+        return head + ogg.drop(head.size)
+    }
+
     /**
      * Writes [durationMs] of audio to a new file in [dir]. [frame] is the samples per packet at 48 kHz, [bytes] the size of
      * one. A page holds [segments] lacing values: with packets of 255 bytes and more they run over from page to page. The
