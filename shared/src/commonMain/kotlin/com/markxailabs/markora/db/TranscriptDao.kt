@@ -113,6 +113,10 @@ interface TranscriptDao {
     )
     suspend fun replanPart(transcriptId: String, idx: Int, oldKey: String, spans: String, uploadMs: Long, payloadKey: String): Int
 
+    /** How the part was joined, for later questions about it. Runs in the transaction that writes the lines. */
+    @Query("UPDATE transcript_chunk SET stitch = :stitch WHERE transcriptId = :transcriptId AND idx = :idx")
+    suspend fun setStitch(transcriptId: String, idx: Int, stitch: String): Int
+
     @Query("SELECT * FROM speaker WHERE recordingId = :recordingId ORDER BY ordinal, id")
     suspend fun speakers(recordingId: String): List<SpeakerEntity>
 
@@ -121,6 +125,10 @@ interface TranscriptDao {
            FROM transcript_segment WHERE transcriptId = :transcriptId ORDER BY idx""",
     )
     suspend fun lines(transcriptId: String): List<TranscriptLineRow>
+
+    /** Who speaks when in a run, by start. No text: another run's voices are compared with it, by time alone. */
+    @Query("SELECT speakerId, startMs, endMs FROM transcript_segment WHERE transcriptId = :transcriptId AND speakerId IS NOT NULL ORDER BY idx")
+    suspend fun talk(transcriptId: String): List<TalkRow>
 
     /** The packed words of one line. */
     @Query("SELECT words FROM transcript_segment WHERE id = :lineId")
@@ -132,6 +140,8 @@ interface TranscriptDao {
 }
 
 data class CurrentRun(val runId: String?, val onItsWay: Boolean)
+
+data class TalkRow(val speakerId: String, val startMs: Long, val endMs: Long)
 
 /**
  * What the transcript card and the badge know about one run (#c-10-screen, D-14): stored values, so nothing has to be guessed

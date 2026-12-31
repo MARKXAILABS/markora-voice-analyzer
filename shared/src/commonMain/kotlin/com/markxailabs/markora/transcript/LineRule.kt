@@ -27,8 +27,10 @@ const val MAX_LINE_WORDS = 60
  * is Deepgram's, also between equal times. The text is joined with single spaces and never normalised, so a border
  * can never move.
  */
-fun linesOf(utterances: List<Utterance>): List<Line> {
-    val lines = ArrayList<Line>()
+fun linesOf(utterances: List<Utterance>): List<Line> = linesOf(utterances.asSequence()).toList()
+
+/** The same, one line at a time: the words of a long recording are never all unpacked at once. */
+fun linesOf(utterances: Sequence<Utterance>): Sequence<Line> = sequence {
     var latest = 0L
     for (utterance in utterances) {
         val words = utterance.words.filter { it.text.isNotBlank() }
@@ -39,12 +41,12 @@ fun linesOf(utterances: List<Utterance>): List<Line> {
             while (to < limit && words[to].speaker == words[from].speaker) to++
             val goesOn = to == limit && to < words.size && words[to].speaker == words[from].speaker
             if (goesOn) to = (limit downTo from + 1).firstOrNull { endsSentence(words[it - 1].text) } ?: limit
-            lines += lineOf(words.subList(from, to), latest)
-            latest = lines.last().startMs
+            val line = lineOf(words.subList(from, to), latest)
+            yield(line)
+            latest = line.startMs
             from = to
         }
     }
-    return lines
 }
 
 private fun lineOf(words: List<Word>, notBefore: Long): Line {
