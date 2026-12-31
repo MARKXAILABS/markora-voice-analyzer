@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.createTempDirectory
 import kotlin.random.Random
 import kotlin.test.Test
@@ -35,6 +36,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /** A word as it is stored, with the row and the number of its speaker. */
 internal class Shown(val text: String, val startMs: Long, val endMs: Long, val speakerId: String?, val ordinal: Int?) {
@@ -306,18 +308,29 @@ class AssemblyTest {
     /**
      * 33 answers of an hour each, 10,500 words and almost 4 MB of JSON as S-4 measured, are put together in a heap that cannot hold
      * three of them, each as its bytes, its text and what was read from it. The process then tries to hold three, to show that.
+     * The heap is the smallest, in steps of 1 MB, in which the 33 are put together. Only a lack of memory leads to the next step.
      */
     @Test
     fun onePartInMemory() {
-        val process = ProcessBuilder(
-            Paths.get(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx${HEAP_MB}m", "-XX:+UseSerialGC", "-Djava.awt.headless=true",
-            "-Dapple.awt.UIElement=true", "-cp", System.getProperty("java.class.path"), ManyAnswers::class.java.name,
-        ).redirectErrorStream(true).start()
-        val out = process.inputStream.bufferedReader().readText()
-        assertEquals(0, process.waitFor(), out)
-        println(out)
-        assertTrue("COMPLETED 33 parts" in out, out)
-        assertTrue("three do not fit" in out, out)
+        for (mb in FIRST_HEAP_MB..LAST_HEAP_MB) {
+            val log = dir.resolve("heap-$mb.txt").toFile() // not a pipe: reading one would wait for a process that hangs
+            val process = ProcessBuilder(
+                Paths.get(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx${mb}m", "-XX:+UseSerialGC", "-Djava.awt.headless=true",
+                "-Dapple.awt.UIElement=true", "-cp", System.getProperty("java.class.path"), ManyAnswers::class.java.name,
+            ).redirectErrorStream(true).redirectOutput(log).start()
+            val ended = process.waitFor(120, TimeUnit.SECONDS)
+            if (!ended) process.destroyForcibly().waitFor()
+            val out = log.readText()
+            assertTrue(ended, "no end within 120 s in $mb MB: $out")
+            if (process.exitValue() != 0 && "OutOfMemoryError" in out) continue
+            assertEquals(0, process.waitFor(), out)
+            println(out)
+            assertTrue("COMPLETED 33 parts" in out, out)
+            println("onePartInMemory: 33 parts fit in $mb MB, ${out.trim().lines().last()}") // before the last check, so a red run names its size too
+            assertTrue("three do not fit" in out, out)
+            return
+        }
+        fail("33 parts do not fit in any heap up to $LAST_HEAP_MB MB")
     }
 
     @Test
@@ -346,8 +359,9 @@ class AssemblyTest {
     }
 
     internal companion object {
-        /** Measured: 26 is enough for all 33, and three fit from 34 on. */
-        const val HEAP_MB = 29
+        /** A range, not one size: how much heap the same work needs differs by platform. 29 MB, measured on the Mac, was too small on CI's Linux. */
+        const val FIRST_HEAP_MB = 24
+        const val LAST_HEAP_MB = 64
     }
 }
 
