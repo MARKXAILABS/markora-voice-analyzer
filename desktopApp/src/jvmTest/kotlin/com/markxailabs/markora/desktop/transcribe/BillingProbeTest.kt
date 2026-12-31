@@ -276,7 +276,8 @@ class BillingProbeTest {
             ).map { it.replace("ledger_usd=0 ", "ledger_usd=0.000000 ") },
             said,
         )
-        assertTrue(log.asked.first() == "/v1/projects" && log.asked[1].startsWith("/v1/projects/$PROJECT/requests?start=2026-12-28&limit=1000&page=0"), "${log.asked}")
+        assertTrue(log.asked.first() == "/v1/projects" && log.asked[1].startsWith("/v1/projects/$PROJECT/requests?start=2026-12-28&page=0"), "${log.asked}")
+        assertTrue(log.asked.none { "limit" in it }, "Deepgram refused limit=1000 as out of range on 2026-12-31, so none is sent: ${log.asked}")
     }
 
     /** The rule of the plan, which its gate works out again: one paid entry means yes, a missing one unknown, no needs them all with 0. */
@@ -423,6 +424,35 @@ class BillingProbeTest {
         val (_, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
         assertEquals(2, log.asked.count { "/requests?" in it }, "${log.asked}")
         assertTrue("PROOF log_entries: 1001" in said && "PROOF s2_cut_1: status=200 usd=0.052" in said, "$said")
+    }
+
+    /** [count] entries of others from number [from] on, in a page whose answer says that it holds [limit], or does not say it. */
+    private fun sized(limit: Int?, from: Int, count: Int) =
+        entries(from, count).replace("\"limit\":1000,", if (limit == null) "" else "\"limit\":$limit,")
+
+    /** How much a page holds is in the answer; Deepgram's own default is 10. */
+    @Test
+    fun pageSizeComesFromTheAnswer() {
+        cases("cut_1")
+        fun asked(vararg pages: String): Pair<Int, List<String>> {
+            val log = Log(pages.first(), later = pages.drop(1))
+            val said = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }.second
+            return log.asked.count { "/requests?" in it } to said.filter { "log_entries" in it }
+        }
+        assertEquals(3 to listOf("PROOF log_entries: 5"), asked(sized(2, 0, 2), sized(2, 2, 2), sized(2, 4, 1)))
+        assertEquals(2 to listOf("PROOF log_entries: 10"), asked(sized(null, 0, 10), sized(null, 10, 0)), "a full page of the default size")
+        assertEquals(1 to listOf("PROOF log_entries: 9"), asked(sized(null, 0, 9)))
+    }
+
+    /** A list that was cut short would turn a paid request into an absent one, so a log without an end is no result. */
+    @Test
+    fun logWithoutAnEndIsNoResult() {
+        cases("cut_1")
+        for ((name, pages) in listOf("always new" to List(60) { sized(1, it, 1) }, "always the same" to List(60) { sized(1, 0, 1) })) {
+            val log = Log(pages.first(), later = pages.drop(1))
+            assertEquals(1 to listOf("PROOF usage_log: failed", "PROOF error: IOException"), printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }, name)
+            assertEquals(50, log.asked.count { "/requests?" in it }, name)
+        }
     }
 
     // ---- S-4 and the command line
