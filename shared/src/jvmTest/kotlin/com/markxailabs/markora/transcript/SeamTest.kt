@@ -230,9 +230,10 @@ class SeamTest {
     /** 03-11: a part can be shorter than the overlap after it, which then reaches back past it and past the seam before. */
     @Test
     fun overlapPastThePartBefore() {
-        for (length in listOf(1_200L, 30_000L, 75_000L, 100_000L)) for (seed in 0..14) {
+        // Without a pause, and with one of 400 ms after each 12 words: which of them is the longest is then another one for each two parts.
+        for (length in listOf(1_200L, 30_000L, 75_000L, 100_000L)) for (seed in 0..14) for (pause in listOf(0L, 400L)) {
             val random = Random(seed)
-            val said = speech(random, 0, 600_000)
+            val said = speech(random, 0, 600_000).mapIndexed { i, w -> w.copy(startMs = w.startMs + i / 12 * pause, endMs = w.endMs + i / 12 * pause) }
             var at = 0L
             val parts = listOf(300_000L, length, length, 300_000L - length).mapIndexed { i, ms ->
                 partOf(planNext(i, at, Long.MAX_VALUE / 2, ms, emptyList()), reading(said, random, random.nextLong(-60, 61)).map { w -> w.copy(startMs = maxOf(0, w.startMs)) })
