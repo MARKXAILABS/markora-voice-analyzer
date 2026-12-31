@@ -16,17 +16,22 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runSkikoComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.room3.Room
 import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.NoDeleteTriggers
 import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SpeakerEntity
 import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptSegmentEntity
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.db.VaultDatabaseConstructor
 import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.fakes.FakePlayer
 import com.markxailabs.markora.fakes.TestClock
@@ -57,11 +62,13 @@ import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.transcriptCardCopy
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -82,9 +89,24 @@ import kotlin.test.assertTrue
 /** The open transcript (D-15): its lines once per run, the line being played as an index, and where a tap leads. Virtual time. */
 @OptIn(ExperimentalTestApi::class)
 class TranscriptControllerTest {
-    private class World {
+    /**
+     * [oneThread]: the database answers on the thread that asks, so after `runCurrent` nothing is on its way any more, and "it was
+     * not drawn" needs no waiting.
+     */
+    private class World(oneThread: Boolean = false) {
         val clock = TestClock()
-        val db = openVaultDatabase(createTempDirectory("transcript-controller").resolve("vault.db"))
+        val db = createTempDirectory("transcript-controller").resolve("vault.db").let { file ->
+            if (!oneThread) {
+                openVaultDatabase(file)
+            } else {
+                Room.databaseBuilder<VaultDatabase>(file.toString()) { VaultDatabaseConstructor.initialize() }
+                    .setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.Unconfined).addCallback(NoDeleteTriggers).build()
+            }
+        }
+
+        /** Called when an act, or the drawing of the card, asks for the time: a test can stop it there and let everything else go on. */
+        var inTheAct: () -> Unit = {}
+        var inTheDrawing: () -> Unit = {}
         val time = StandardTestDispatcher()
         val escaped = CopyOnWriteArrayList<Throwable>()
         val scope = CoroutineScope(SupervisorJob() + time + CoroutineExceptionHandler { _, e -> escaped += e })
@@ -94,7 +116,9 @@ class TranscriptControllerTest {
         /** "recording@ms", in order. */
         val went = CopyOnWriteArrayList<String>()
         val setup = MutableStateFlow(CardSetup())
-        val transcript = TranscriptController(db, scope, TranscribeRequests(db, clock, DEVICE), clock, setup) { id, _, atMs -> went += "$id@$atMs" }
+        val transcript = TranscriptController(
+            db, scope, TranscribeRequests(db, { inTheAct(); clock.now }, DEVICE), { inTheDrawing(); clock.now }, setup,
+        ) { id, _, atMs -> went += "$id@$atMs" }
 
         fun eventually(what: String, check: () -> Boolean) {
             repeat(500) {
@@ -151,8 +175,8 @@ class TranscriptControllerTest {
         }
     }
 
-    private fun world(block: World.() -> Unit) {
-        val w = World()
+    private fun world(oneThread: Boolean = false, block: World.() -> Unit) {
+        val w = World(oneThread)
         try {
             w.block()
             assertEquals(emptyList<Throwable>(), w.escaped)
@@ -620,6 +644,106 @@ class TranscriptControllerTest {
         } finally {
             AppLog.sink = saved
         }
+    }
+
+    private fun World.yeses() = runBlocking {
+        db.useReaderConnection { c -> c.usePrepared("SELECT COUNT(*) FROM provider_request WHERE agreedAtMs IS NOT NULL") { it.step(); it.getInt(0) } }
+    }
+    private fun World.jobState(run: String) = runBlocking { db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, run) }?.state
+
+    /** r1 is open and its answer was lost twice: the card asks. */
+    private fun World.lostTwice(): String {
+        val run = runBlocking {
+            asked("r1").also { run ->
+                val part = plan(run, CORE_MS)
+                sent(part, "LOST", resubmitOf = sent(part, "LOST"))
+                jobEnds(run, "BLOCKED", "MAYBE_CHARGED")
+            }
+        }
+        time.scheduler.runCurrent()
+        assertEquals(CardAct.TRY_ANYWAY, transcript.card.value?.act)
+        return run
+    }
+
+    /** Taps the button on the card, lets the act end, and does [block] once in between: the yes is stored, the run is not queued yet. */
+    private fun World.tapAndStopHalfway(run: String, block: () -> Unit) {
+        var stops = 0
+        inTheAct = {
+            if (stops == 0 && yeses() == 1) {
+                stops++
+                assertEquals("BLOCKED", jobState(run), "control: halfway")
+                block()
+            }
+        }
+        assertNotNull(transcript.actions.onCardAct)(assertNotNull(transcript.card.value))
+        time.scheduler.runCurrent()
+        assertEquals(1, stops, "control: the act was stopped")
+        assertEquals("QUEUED", jobState(run), "control: the act went on")
+    }
+
+    /** M-08: "Try again anyway" stores the yes first and queues the run second. Between the two the rows still say what they said before the tap. */
+    @Test
+    fun theOldRowIsNotDrawnWhileTheActRuns() = world(oneThread = true) {
+        val run = lostTwice()
+        var heard = 0
+        scope.launch { db.transcriptDao().observeRuns("r1").collect { heard++ } }
+        time.scheduler.runCurrent()
+
+        val halfway = mutableListOf<CardAct?>()
+        var news = 0
+        tapAndStopHalfway(run) {
+            val before = heard
+            time.scheduler.runCurrent()
+            news = heard - before
+            halfway += transcript.card.value?.act
+            setup.value = CardSetup(isMac = false) // the card is drawn for this too
+            time.scheduler.runCurrent()
+            halfway += transcript.card.value?.act
+        }
+        assertTrue(news > 0, "control: whoever watches the rows has heard of the yes by then")
+        assertEquals(listOf<CardAct?>(null, null), halfway, "the button is back while the act runs")
+        assertEquals(TranscriptCardModel(CardState.Queued(), run, sentAgain = true), transcript.card.value, "afterwards the rows say what the card says")
+    }
+
+    /** The card was being read when the button was tapped: what it read is older than the act, so it is not drawn after it. */
+    @Test
+    fun whatWasReadBeforeTheActIsNotDrawnAfterIt() = world(oneThread = true) {
+        val run = lostTwice()
+        val shown = assertNotNull(transcript.card.value)
+        val before = mutableListOf<CardAct?>() // the act on the card, each time it is about to be drawn again
+        var tapped = false
+        inTheDrawing = {
+            if (tapped) {
+                before += transcript.card.value?.act
+            } else {
+                tapped = true
+                assertNotNull(transcript.actions.onCardAct)(shown)
+                time.scheduler.runCurrent()
+                assertEquals("QUEUED", jobState(run), "control: the act is over")
+            }
+        }
+        setup.value = CardSetup(isMac = false)
+        time.scheduler.runCurrent()
+        assertTrue(before.isNotEmpty(), "control: it was drawn again")
+        assertEquals(emptyList(), before.filterNotNull(), "the button came back after the act")
+        assertNull(transcript.card.value?.act)
+    }
+
+    /** An act holds the card of its own recording alone. Whoever comes back to it meanwhile finds no button there. */
+    @Test
+    fun anotherRecordingHasItsOwnCardDuringAnAct() = world(oneThread = true) {
+        runBlocking { recording("r2", 1_800_000) }
+        val run = lostTwice()
+        val seen = mutableListOf<CardAct?>()
+        tapAndStopHalfway(run) {
+            for (recording in listOf("r2", "r1")) {
+                transcript.open(recording)
+                time.scheduler.runCurrent()
+                seen += transcript.card.value?.act
+            }
+        }
+        assertEquals(listOf(CardAct.TRANSCRIBE, null), seen)
+        assertEquals(CardState.Queued(), transcript.card.value?.state)
     }
 
     @Test
