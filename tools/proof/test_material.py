@@ -75,7 +75,9 @@ def book(tmp):
 
 def three(tmp):
     out = tmp / "three.ogg"
-    code, text = said(material.build3h, book(tmp), out, hour_ms=HOUR)
+    book(tmp)
+    with contextlib.chdir(tmp):  # relative names too
+        code, text = said(material.build3h, Path("book"), Path("three.ogg"), hour_ms=HOUR)
     assert code == 0, text
     assert str(tmp) not in text, "a path is printed"
     return out, text
