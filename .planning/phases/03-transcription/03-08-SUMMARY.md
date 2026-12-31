@@ -16,14 +16,14 @@ affects: [03-11, 03-20, 03-32]
 estimate:
   tokens: 90000
 actuals:
-  tokens: 25800 # Task 1: 14,219; the repair of the reader with its evidence: 11,560
+  tokens: 27490 # Task 1: 14,219; the repair of the reader with its evidence: 13,271
   tasks: 3
   commits: 2 # Task 1 only; the continuations are counted below
 plan_head_before: f4b1462be0aeee2af6f7042262e9dc222e686fa2
 continuation_head_before: a0150b33ce8eb6ab247df7babbe38b96e4e787b3
 continuation_commits: 2 # before this file's own commit
 second_continuation_head_before: 6b633a2233d4f9a121bd73b7815f4fcd910b5a26
-second_continuation_commits: 14 # before the commit that completes this file
+second_continuation_commits: 17 # before the commit that completes this file
 tech-stack:
   added: []
   patterns:
@@ -81,7 +81,7 @@ coverage:
         ref: "evidence/raw/s2-billing.md, last block 'S-2 usage by case'; Task 2 <automated>, verbatim"
         status: pass
     human_judgment: true
-    rationale: "All six requests are in the log, but it shows this key no amount for any of its 459 requests, so both words are unknown and the log does not answer the question"
+    rationale: "All six requests are in the log, but its entries carry no amount field for this key, so both words are unknown and the log cannot say what a broken request costs"
   - id: D4
     description: "S-4: three real one-hour runs and the core length"
     requirement: "STT-01"
@@ -94,14 +94,16 @@ coverage:
 
 # Phase 3 Plan 08: What a broken request costs, and how long an hour takes Summary
 
-**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 ends with `unknown`: Deepgram's log holds all six broken requests, but it shows this key no amount for any request, so the log does not answer what a broken request costs.**
+**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 is closed as `unknown`: the six requests are in Deepgram's log, but the log's entries carry no amount field for this key (names read from a request answered 200), so the log cannot say what a broken request costs.**
 
 | For later plans | Value |
 |---|---|
 | `cut_upload_billed` | **unknown** |
 | `dropped_after_body_billed` | **unknown** |
-| `log_amounts` | **0**, of 459 entries |
-| `log_detail_fields` | **none** |
+| `log_amounts` | **0**, of 461 entries |
+| `log_entry_fields` | api_key_id, callback, created, other, path, project_uuid, response |
+| `log_response_fields` | code, completed, deployment, details, token_details |
+| `log_detail_fields` | channels, config, duration, features, metadata, method, models, streams, tags, tier, total_audio |
 | `cut_1`, `cut_2` | status 422, US$ absent, both |
 | `dropped_1`, `dropped_2` | status 200, US$ absent, both |
 | `stalled_1`, `stalled_2` | status 408, US$ absent, both |
@@ -115,8 +117,9 @@ The ledger holds expected prices, reserved before each request. What Deepgram re
 
 - **03-11** builds with 55-minute cores (`CORE_MS = 3_300_000`).
 - **03-32** adds "Each try may cost about US$0.31." to the queued card while a part waits for an ordinary retry, because the word is `unknown`. (On `no` the card would have kept the UI-SPEC copy.) `dropped_after_body_billed` changes no copy. No text may say that something was free.
-- **03-20, 03-22:** counting requests by tag in Deepgram's log works. **Amounts cannot be read.** One read takes about 3 to 7 minutes (2 min 52 s and 3 min 58 s measured, an earlier one longer), because the reader looks up the own page of every entry without an amount, which today is all of them (459). Run it in the background.
-- **What `unknown` rests on:** `absent` here means no amount, not a request that is missing from the log. The reader looks where Deepgram's reference puts the amount, `response.details.usd`, in the list and on the entry's own page. It found none for any entry, also not for ordinary requests. On the own page of `cut_1` (status 422) there is no `response.details` object at all. Not looked into: the pages of the other cases, and whether the answer has an amount in some other place.
+- **03-20, 03-22:** counting requests by tag in Deepgram's log works. **Amounts cannot be read.** One read takes about 3 to 7 minutes (2 min 52 s and 3 min 58 s measured, an earlier one longer), because the reader looks up the own page of every entry without an amount, which today is all of them (461). Run it in the background.
+- **What `unknown` rests on:** `absent` means no amount, not a request that is missing from the log. The reader looks where Deepgram's reference puts the amount, `response.details.usd`, in the list and on the entry's own page, and found none for any entry. The three lists above come from the own page of `dropped_1`, answered 200, and no name in them contains `usd`, `cost`, `amount`, `price`, `charge`, `bill` or `credit`.
+- **Limits of the three lists:** they are the names of one request, on these three levels. The names inside `config`, `metadata`, `token_details` and the other objects were not listed. `other` stands for `request_id`, and would also hide a name that is not written in small letters and `_`.
 
 ## Tasks 2 and 3, 2026-12-31
 
@@ -156,7 +159,14 @@ The reader asked for `limit=1000`. Now it sends no `limit` and takes the page si
 
 No other older assertion changed.
 
-**Additions to an older expectation:** the exact list of lines in `usdByTag` got two lines, `PROOF log_amounts: 6` and `PROOF log_detail_fields: channels,config,duration,features,method,models,tags,tier,total_audio,usd`. Nothing was removed from it or changed in it.
+**Additions to an older expectation:** the exact list of lines in `usdByTag` got four lines. Nothing was removed from it or changed in it.
+
+- `PROOF log_amounts: 6` (`a745849`)
+- `PROOF log_entry_fields: api_key_id,callback,created,other,path,project_uuid,response` (`a032c5d`)
+- `PROOF log_response_fields: code,completed,deployment,details,token_details` (`a032c5d`)
+- `PROOF log_detail_fields: channels,config,duration,features,method,models,tags,tier,total_audio,usd` (`a745849`)
+
+**An ordered new expectation for two cases written the same day:** `readSaysWhetherTheLogHasAmounts` and `detailFieldsAreNamesOnly` took the names from an entry with status 422. The orchestrator ordered a request answered 200 as the source, so the status in their shared helper `shapeOf` is now 200. Their expected lines are the same as before.
 
 ### The repairs of the reader
 
@@ -177,8 +187,13 @@ Test first each time, and each case was red on its own assertion against the rea
 | `readSaysWhetherTheLogHasAmounts` (`a745849`, fixed in `11edc92`) | `expected:<[log_amounts: 1, log_detail_fields: method,tags,usd_total]> but was:<[]>` |
 | `detailFieldsAreNamesOnly` (the same) | `expected:<log_detail_fields: config,method,models,other> but was:<null>` |
 | `usdByTag` with its two added lines (the same) | the two lines were missing |
+| `fieldNamesComeFromARequestThatWorked` (`a032c5d`, fixed in `096f88a`) | `expected:<[entry_fields: cost_total,other,response, response_fields: code,details,price, detail_fields: method]> but was:<[detail_fields: none]>` |
+| `namesOnEveryLevelAreNamesOnly` (the same) | only the line `log_detail_fields` was there |
+| `usdByTag` with two more added lines (the same) | the two lines were missing |
 
-- `log_detail_fields` holds names only. They come from the entry's own page when the list has no amount, otherwise from the list, because the own page is opened only then.
+- The three `log_*_fields` lines hold names only. Their source is the first of the run's cases with status 200, or else the first entry of the log with status 200.
+- **`request_id` is printed as `other` in them.** `keyNeverPrinted`, an older case, allows that word in no output, and that assertion stays. A real entry therefore shows `other` where its `request_id` is.
+- The names come from the entry's own page when the list has no amount, otherwise from the list, because the own page is opened only then.
 - `usage_param` and `usage_reason` are words from two fixed lists, chosen by a search in the error's body and never copied from it. **Both lines are left out when both words would be `other`:** three older cases pin the lines of such a refusal exactly.
 - The test server `Log` got two parameters, for later pages and for the body of an error.
 - **The place is printed for 4xx only, not for 5xx.** `keyNeverPrinted` pins the exact two lines of a 500 (`usage_log`, `usage_status`), and that assertion stays.
@@ -191,9 +206,9 @@ Test first each time, and each case was red on its own assertion against the rea
 | `tools/proof/run.sh key key-check` | 0, `WORKS` |
 | Task 3 `<automated>`, verbatim, again after the repair | 0 |
 | Task 1 `<automated>`, verbatim, on the repaired reader | 0 |
-| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (23 and 13 cases, none skipped) | 0 |
+| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (25 and 13 cases, none skipped) | 0 |
 | `tools/proof/run.sh s2 usage`, before `cc85cf7` | 1, each time |
-| `tools/proof/run.sh s2 usage`, on `cc85cf7` three times and on `11edc92` once | 0; 457, 457, 458 and 459 log entries |
+| `tools/proof/run.sh s2 usage`, on `cc85cf7` three times, on `11edc92` once and on `096f88a` once | 0; 457, 457, 458, 459 and 461 log entries |
 | Task 2 `<automated>`, verbatim | 0 |
 | no-delete, schema-freeze, licence-header scans; `tools/privacy-files.sh` | 0 |
 
@@ -214,6 +229,12 @@ Test first each time, and each case was red on its own assertion against the rea
 | `a745849` | test: whether the log has amounts at all |
 | `11edc92` | fix: the two lines for it |
 | `6070256` | S-2: the second capture |
+| `c23d83b` | this file: the two new lines |
+| `5f24651` | S-2 closed as `unknown`, from the names of a refused request |
+| `a032c5d` | test: the names come from a request answered 200 |
+| `096f88a` | fix: three lists of names |
+
+The last capture says `096f88a-dirty`: only this file had an uncommitted change then.
 
 The second continuation sent nothing to Deepgram but free reads: US$0. CI on its head is the orchestrator's and had not run when this was written.
 
@@ -336,10 +357,10 @@ tools/evidence.sh "$R/s4-speed.md" "S-4 one hour three times" -- bash -c 'grep -
 
 ## What could not be verified
 
-- **What a broken request costs.** The log shows this key no amounts. See "What `unknown` rests on" above.
-- **Whether Deepgram's answer has the amount in another place.** The test page follows the documentation, not a recorded answer. A real shape that differs gives `absent`, never 0.
+- **What a broken request costs.** The log's entries carry no amount field for this key. See "What `unknown` rests on" above.
+- **Whether an amount stands deeper in an entry,** inside one of the objects whose names were not listed. If it did, the reader would still print `absent`, never 0.
 - **Why `dropAfterBodySendsAllOnce` was red once.** See "One unexplained red run".
-- **Why the log grew by one entry between reads** (457, 458, 459). This plan sent no audio at that time.
+- **Why the log grew between reads** (457, 458, 459, 461). This plan sent no audio at that time.
 - **CI on the head of this plan.** Push and CI are the orchestrator's.
 - **The clip.** `LONG.wav` has the right length, but its checksum is not the one that Phase 1 recorded for the downloaded source. I did not find out why; a decoded copy would explain it.
 
