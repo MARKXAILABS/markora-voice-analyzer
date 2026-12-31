@@ -288,13 +288,12 @@ fun RecordingDetail(
     })
     val follows = goTo != null && lines.isNotEmpty()
     SideEffect { follow.line = currentLine.takeIf { follows } }
-    val keys = if (row != null && card == null) Modifier.playerKeys(actions.onPlayPause, onSkip) else Modifier
-    Surface(modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    DetailPane(plays = row != null && card == null, actions.onPlayPause, onSkip, modifier) {
         if (row == null) {
             Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
                 Text("Select a recording to play it.", style = MaterialTheme.typography.bodyLarge)
             }
-            return@Surface
+            return@DetailPane
         }
         val state = detailState(row, engine)
         // A transcript needs the file here to be sent, not to be played (UI-SPEC: both read "Safe").
@@ -421,6 +420,13 @@ fun RecordingDetail(
     if (moving && row != null) {
         MoveDialog(row.folderId, folders, actions.onAddFolder, onDismiss = { moving = false }) { actions.onMove(it) }
     }
+}
+
+/** The ground of the detail, and the player's keys on it while there is something to play. */
+@Composable
+internal fun DetailPane(plays: Boolean, onPlayPause: () -> Unit, onSkip: (Long) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val keys = if (plays) Modifier.playerKeys(onPlayPause, onSkip) else Modifier
+    Surface(modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surfaceContainerLow, content = content)
 }
 
 /**
