@@ -71,7 +71,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -169,8 +168,8 @@ class TranscriptControllerTest {
         fun lines() = (transcript.ui.value as? TranscriptUi.Loaded)?.lines?.map { it.text }
 
         fun close() {
-            scope.cancel()
-            runBlocking { scope.coroutineContext[Job]?.children?.forEach { time.scheduler.runCurrent(); it.join() } } // a live query must not meet a closed database
+            val job = assertNotNull(scope.coroutineContext[Job]).also { it.cancel() } // a live query must not meet a closed database
+            eventually("the end of the controller") { job.isCompleted } // a query on its way ends in several turns, and only this thread gives them
             db.close()
         }
     }
@@ -702,7 +701,7 @@ class TranscriptControllerTest {
         }
         assertTrue(news > 0, "control: whoever watches the rows has heard of the yes by then")
         assertEquals(listOf<CardAct?>(null, null), halfway, "the button is back while the act runs")
-        assertEquals(TranscriptCardModel(CardState.Queued(), run, sentAgain = true), transcript.card.value, "afterwards the rows say what the card says")
+        assertEquals(TranscriptCardModel(CardState.Queued(), run, partsTotal = 1, sentAgain = true), transcript.card.value, "afterwards the card says what the rows say")
     }
 
     /** The card was being read when the button was tapped: what it read is older than the act, so it is not drawn after it. */
