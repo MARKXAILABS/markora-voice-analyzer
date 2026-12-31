@@ -326,11 +326,11 @@ class SpendLedgerTest {
         val db = vault.resolve("vault.db")
         assertNull(shortestSafePlaudOgg(db), "no vault")
         fun sha(c: Char) = c.toString().repeat(64)
-        fun row(c: Char, kind: String, ext: String, ms: Long, lost: String = "NULL") =
-            "INSERT INTO recording VALUES('$kind', $ms, '${sha(c)}'); INSERT INTO audio_blob VALUES('${sha(c)}', '$ext', $lost);"
+        fun row(c: Char, kind: String, ext: String, ms: Long?, lost: String = "NULL", blobMs: Long? = null) =
+            "INSERT INTO recording VALUES('$kind', $ms, '${sha(c)}'); INSERT INTO audio_blob VALUES('${sha(c)}', '$ext', $blobMs, $lost);"
         sqlite(
             db,
-            "PRAGMA journal_mode=WAL; CREATE TABLE recording(sourceKind, durationMs, audioSha256); CREATE TABLE audio_blob(sha256, ext, localLostAtMs);" +
+            "PRAGMA journal_mode=WAL; CREATE TABLE recording(sourceKind, durationMs, audioSha256); CREATE TABLE audio_blob(sha256, ext, durationMs, localLostAtMs);" +
                 row('a', "PLAUD", "ogg", 119_999) + row('b', "PLAUD", "mp3", 130_000) + row('c', "PLAUD", "ogg", 140_000, "1") +
                 row('d', "FILE", "ogg", 150_000) + row('e', "PLAUD", "ogg", 600_001),
         )
@@ -347,6 +347,19 @@ class SpendLedgerTest {
         for (side in listOf("vault.db-wal", "vault.db-shm")) Files.deleteIfExists(quit.resolveSibling(side))
         assertEquals(200_000, shortestSafePlaudOgg(quit)?.durationMs)
         assertEquals(listOf("vault.db"), Files.list(quit.parent).use { l -> l.map { it.fileName.toString() }.toList() })
+
+        // A recording from Plaud has its length in audio_blob only (WINDOWS #41); the app reads that one first.
+        fun found() = shortestSafePlaudOgg(db)?.let { it.file.fileName.toString().first() to it.durationMs }
+        sqlite(db, row('3', "PLAUD", "ogg", null, blobMs = 180_000))
+        assertEquals('3' to 180_000L, found(), "the length of the blob alone")
+        sqlite(db, row('4', "PLAUD", "ogg", null, blobMs = 119_999) + row('5', "PLAUD", "ogg", null, blobMs = 600_001) + row('6', "PLAUD", "ogg", null))
+        assertEquals('3' to 180_000L, found(), "a blob out of range, and no length at all")
+        sqlite(db, row('7', "PLAUD", "ogg", 130_000, blobMs = 700_000) + row('8', "PLAUD", "ogg", 125_000, blobMs = 300_000))
+        assertEquals('3' to 180_000L, found(), "the length of the blob wins in the filter and in the order")
+        sqlite(db, row('9', "PLAUD", "ogg", 700_000, blobMs = 170_000))
+        assertEquals('9' to 170_000L, found(), "the length of the blob wins in the answer")
+        sqlite(db, row('f', "PLAUD", "ogg", 160_000))
+        assertEquals('f' to 160_000L, found(), "the length of the recording alone")
     }
 
     private fun sqlite(db: Path, sql: String) {

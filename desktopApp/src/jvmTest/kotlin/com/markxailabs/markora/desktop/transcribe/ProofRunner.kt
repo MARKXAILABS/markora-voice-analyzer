@@ -359,13 +359,17 @@ internal data class VaultAudio(val file: Path, val durationMs: Long) {
     override fun toString() = "VaultAudio(durationMs=$durationMs)" // the file's name is the recording's hash
 }
 
-/** The shortest recording from Plaud of 2 to 10 minutes whose stored file is Ogg and is in the vault, or null. */
+/**
+ * The shortest recording from Plaud of 2 to 10 minutes whose stored file is Ogg and is in the vault, or null. The length is read as
+ * the app reads it: the measured one of `audio_blob` first, because Plaud's own is never stored in `recording` (WINDOWS #41).
+ */
 internal fun shortestSafePlaudOgg(vaultDb: Path): VaultAudio? {
     val row = readOnly(
         vaultDb,
-        """SELECT b.sha256, r.durationMs FROM recording r JOIN audio_blob b ON b.sha256 = r.audioSha256
-           WHERE r.sourceKind = 'PLAUD' AND b.ext = 'ogg' AND b.localLostAtMs IS NULL AND r.durationMs BETWEEN 120000 AND 600000
-           ORDER BY r.durationMs LIMIT 1""",
+        """SELECT b.sha256, COALESCE(b.durationMs, r.durationMs) AS ms FROM recording r JOIN audio_blob b ON b.sha256 = r.audioSha256
+           WHERE r.sourceKind = 'PLAUD' AND b.ext = 'ogg' AND b.localLostAtMs IS NULL
+             AND COALESCE(b.durationMs, r.durationMs) BETWEEN 120000 AND 600000
+           ORDER BY ms LIMIT 1""",
     ).firstOrNull() ?: return null
     val (sha, ms) = (Regex("([0-9a-f]{64})\\|(\\d+)").matchEntire(row) ?: throw IOException("unexpected row")).destructured
     return VaultAudio(vaultDb.resolveSibling("vault").resolve("audio").resolve("$sha.ogg"), ms.toLong())
