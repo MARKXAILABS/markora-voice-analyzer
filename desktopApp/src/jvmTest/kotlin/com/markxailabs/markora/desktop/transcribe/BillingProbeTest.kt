@@ -267,6 +267,8 @@ class BillingProbeTest {
         assertEquals(
             listOf(
                 "PROOF usage_log: read", "PROOF log_entries: 6", "PROOF log_amounts: 6",
+                "PROOF log_entry_fields: api_key_id,callback,created,other,path,project_uuid,response",
+                "PROOF log_response_fields: code,completed,deployment,details,token_details",
                 "PROOF log_detail_fields: channels,config,duration,features,method,models,tags,tier,total_audio,usd",
                 "PROOF s2_cut_1: status=422 usd=0", "PROOF s2_cut_2: status=200 usd=0.052",
                 "PROOF s2_dropped_1: status=200 usd=0", "PROOF s2_dropped_2: status=absent usd=absent",
@@ -458,7 +460,7 @@ class BillingProbeTest {
 
     /** The two lines that tell a log without amounts from a reader that does not find them. [details] is what the own page of `cut_2` holds. */
     private fun shapeOf(details: String?): List<String> {
-        val own = if (details == null) """{"request":{"request_id":"${id(1)}","response":null}}""" else """{"request":{"request_id":"${id(1)}","response":{"code":422,"details":$details}}}"""
+        val own = if (details == null) """{"request":{"request_id":"${id(1)}","response":null}}""" else """{"request":{"request_id":"${id(1)}","response":{"code":200,"details":$details}}}"""
         val log = Log(page(entry(id(0), """["not-ours"]""", "0.01"), entry(id(1), """["cut_2"]""", null)), single = mapOf(id(1) to own))
         val (code, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
         assertEquals(0, code)
@@ -486,6 +488,49 @@ class BillingProbeTest {
         for (name in listOf(keyShaped, "cut_2", "Usd", "x".repeat(31), "", "a b", "usd\\nPROOF")) assertEquals("log_detail_fields: other", shapeOf("{\"$name\":1}").last(), name)
         val many = ('a'..'z').map { "$it" } + ('a'..'z').map { "z_$it" }
         assertEquals("log_detail_fields: " + many.sorted().take(30).joinToString(","), shapeOf(many.reversed().joinToString(",", "{", "}") { "\"$it\":1" }).last())
+    }
+
+    private fun fieldLines(log: Log): List<String> =
+        printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }.second.filter { "_fields: " in it }.map { it.removePrefix("PROOF log_") }
+
+    /** A refused request may have no details, so the names come from one that Deepgram answered with 200: a case, or else any entry. */
+    @Test
+    fun fieldNamesComeFromARequestThatWorked() {
+        cases("cut_1", "dropped_1")
+        val refused = entry(id(1), """["cut_1"]""", null, code = "422")
+        val foreign = entry(id(2), """["not-ours"]""", null)
+        val worked = entry(id(3), """["dropped_1"]""", null)
+        val workedPage = """{"request_id":"${id(3)}","cost_total":1,"response":{"code":200,"price":{"inside":1},"details":{"method":"sync"}}}"""
+        fun own(three: String) = mapOf(
+            id(1) to """{"request":{"request_id":"${id(1)}","refused":1,"response":null}}""",
+            id(2) to """{"request":{"request_id":"${id(2)}","foreign":1,"response":{"code":200}}}""",
+            id(3) to three,
+        )
+        val expected = listOf("entry_fields: cost_total,other,response", "response_fields: code,details,price", "detail_fields: method")
+        assertEquals(expected, fieldLines(Log(page(refused, foreign, worked), own("""{"request":$workedPage}"""))))
+        assertEquals(expected, fieldLines(Log(page(refused, foreign, worked), own(workedPage))), "a page that does not wrap its entry")
+        assertEquals(
+            listOf("entry_fields: foreign,other,response", "response_fields: code", "detail_fields: none"), fieldLines(Log(page(refused, foreign), own(workedPage))), "no case has 200",
+        )
+        assertEquals(listOf("entry_fields: none", "response_fields: none", "detail_fields: none"), fieldLines(Log(page(refused), own(workedPage))), "nothing has 200")
+    }
+
+    /** The same rule for the names on all three levels, and `request_id` is a word that no output holds ([keyNeverPrinted]). */
+    @Test
+    fun namesOnEveryLevelAreNamesOnly() {
+        cases("cut_1")
+        val keyShaped = "a1b2".repeat(10)
+        val secrets = listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_1", "/v1/listen", "sentence")
+        val bad = secrets.joinToString(",") { """"$it":"$it"""" }
+        val own = """{"request":{"request_id":"${id(1)}","path":"/v1/listen?tag=cut_1",$bad,"response":{"code":200,"message":"sentence $keyShaped",$bad,"details":{"usd":null,$bad}}}}"""
+        val said = printed { usage("s2", key, dir, UsageLookup(Log(page(entry(id(1), """["cut_1"]""", null)), mapOf(id(1) to own)).base), ledger) }.second
+        // "sentence" has the shape of a field's name, so it is printed as one; everything else is not.
+        assertEquals(
+            listOf("PROOF log_entry_fields: other,path,response,sentence", "PROOF log_response_fields: code,details,message,other,sentence", "PROOF log_detail_fields: other,sentence,usd"),
+            said.filter { "_fields: " in it },
+        )
+        val text = said.joinToString("\n").replace("s2_cut_1", "")
+        for (secret in secrets - "sentence" + "request_id") assertFalse(secret in text, secret)
     }
 
     // ---- S-4 and the command line
