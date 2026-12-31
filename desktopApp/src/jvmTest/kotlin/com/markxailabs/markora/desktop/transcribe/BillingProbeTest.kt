@@ -326,6 +326,72 @@ class BillingProbeTest {
         assertFalse(FAKE_KEY in Files.readString(dir.resolve(CASES)) + Files.readString(ledgerFile), "nor is it written down")
     }
 
+    /** The last lines of mode `usage` after a read that Deepgram refuses at [log], without the two that say that it failed. */
+    private fun placeOf(log: Log, status: Int = 400): List<String> {
+        val (code, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(1, code)
+        assertEquals(listOf("PROOF usage_log: failed", "PROOF usage_status: $status"), said.take(2))
+        return said.drop(2)
+    }
+
+    private fun entries(from: Int, count: Int) = page(*Array(count) { entry(id(from + it), """["not-ours"]""", "0.01") })
+
+    /** A refused read says which of the three calls it was, so that nobody has to guess the cause. */
+    @Test
+    fun refusedReadNamesItsPlace() {
+        cases("cut_1")
+        assertEquals(listOf("PROOF usage_call: projects", "PROOF usage_error: other"), placeOf(Log(page(), refuse = "projects" to 400)))
+        assertEquals(listOf("PROOF usage_call: list", "PROOF usage_page: 0", "PROOF usage_error: other"), placeOf(Log(page(), refuse = "requests" to 400)))
+        assertEquals(listOf("PROOF usage_call: list", "PROOF usage_page: 1", "PROOF usage_error: other"), placeOf(Log(entries(0, 1_000), later = emptyList())))
+    }
+
+    /** An amount that could not be read is not one that is missing: it ends the mode, and no word follows from it. */
+    @Test
+    fun refusedEntryIsNoResult() {
+        cases("cut_1")
+        val listed = page(entry(id(1), """["cut_1"]""", null))
+        assertEquals(listOf("PROOF usage_call: one", "PROOF usage_error: other"), placeOf(Log(listed, refuse = "request" to 400)))
+    }
+
+    /** Of an error's body only a word of a fixed shape is printed: never its message, an id, a tag or a key. */
+    @Test
+    fun errorCodeHasAFixedShape() {
+        cases("cut_1")
+        val keyShaped = "a1b2".repeat(10)
+        fun word(body: String): String? {
+            val said = placeOf(Log(page(), refuse = "requests" to 400, error = body))
+            for (secret in listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_1", "because")) assertFalse(secret in said.joinToString(), secret)
+            return said.lastOrNull()
+        }
+        val rest = """"request_id":"${id(1)}","details":"$keyShaped cut_1""""
+        assertEquals("PROOF usage_error: INVALID_QUERY_PARAMETER", word("""{"err_code":"INVALID_QUERY_PARAMETER","err_msg":"because $FAKE_KEY",$rest}"""))
+        assertEquals("PROOF usage_error: Bad_Request1", word("""{"category":"Bad_Request1","message":"because $PROJECT",$rest}"""))
+        for (bad in listOf("because", FAKE_KEY, PROJECT, keyShaped, "X".repeat(41), "", "INVALID\\nPROOF")) {
+            assertEquals("PROOF usage_error: other", word("""{"err_code":"$bad $FAKE_KEY",$rest}"""), bad)
+            if (bad != "because") assertEquals("PROOF usage_error: other", word("""{"category":"$bad",$rest}"""), bad)
+        }
+        for (body in listOf("because $FAKE_KEY", "[]", "{$rest}", "{\"err_code\":7}", "{\"err_code\":")) assertEquals("PROOF usage_error: other", word(body), body)
+    }
+
+    /** Deepgram may refuse a page past the end, so a page that is not full is the last one that is asked for. */
+    @Test
+    fun shortPageIsTheLast() {
+        cases("cut_1")
+        val log = Log(page(entry(id(1), """["cut_1"]""", "0.052")), later = emptyList())
+        val (_, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(1, log.asked.count { "/requests?" in it }, "${log.asked}")
+        assertTrue("PROOF s2_cut_1: status=200 usd=0.052" in said, "$said")
+    }
+
+    @Test
+    fun fullPageAsksForOneMore() {
+        cases("cut_1")
+        val log = Log(entries(0, 1_000), later = listOf(page(entry(id(1_000), """["cut_1"]""", "0.052"))))
+        val (_, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(2, log.asked.count { "/requests?" in it }, "${log.asked}")
+        assertTrue("PROOF log_entries: 1001" in said && "PROOF s2_cut_1: status=200 usd=0.052" in said, "$said")
+    }
+
     // ---- S-4 and the command line
 
     /** D-07: a run over 420 s, a 504 or a lost answer means 30-minute cores. */
@@ -418,26 +484,37 @@ class BillingProbeTest {
         names.joinToString("") { n -> n.split('_').let { (kind, number) -> "$kind $number $n 52000 2026-12-29\n" } },
     )
 
-    /** Deepgram's management API with one project and one page of its log. */
-    private inner class Log(page: String, single: Map<String, String> = emptyMap(), refuse: Pair<String, Int>? = null) {
+    /**
+     * Deepgram's management API with one project and one page of its log. With [later] there are more pages, and a page after the last one
+     * is answered with 400; without it such a page is empty. [error] is the body of every refusal: it quotes the key and the project,
+     * as a provider's error may.
+     */
+    private inner class Log(
+        page: String,
+        single: Map<String, String> = emptyMap(),
+        refuse: Pair<String, Int>? = null,
+        later: List<String>? = null,
+        error: String = "$FAKE_KEY $PROJECT",
+    ) {
         val asked = CopyOnWriteArrayList<String>()
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { x ->
                 asked += x.requestURI.toString()
                 val path = x.requestURI.path
+                val number = Regex("[?&]page=(\\d+)").find(x.requestURI.toString())?.groupValues?.get(1)?.toInt() ?: 0
                 val (kind, text) = when {
                     path == "/v1/projects" -> "projects" to """{"projects":[{"project_id":"$PROJECT","name":"p"}]}"""
-                    path == "/v1/projects/$PROJECT/requests" -> "requests" to if ("page=0" in x.requestURI.query) page else page()
+                    path == "/v1/projects/$PROJECT/requests" -> "requests" to if (number == 0) page else if (later == null) page() else later.getOrNull(number - 1)
                     else -> "request" to single[path.substringAfterLast('/')].orEmpty()
                 }
                 val status = when {
                     x.requestMethod != "GET" || x.requestHeaders.getFirst("Authorization") != "Token $FAKE_KEY" -> 400
                     refuse?.first == kind -> refuse.second
+                    text == null -> 400
                     text.isEmpty() -> 404
                     else -> 200
                 }
-                // An error quotes the key and the project, as a provider's error may.
-                val bytes = (if (status == 200) text else "$FAKE_KEY $PROJECT").encodeToByteArray()
+                val bytes = (if (status == 200) text!! else error).encodeToByteArray()
                 x.sendResponseHeaders(status, bytes.size.toLong())
                 x.responseBody.write(bytes)
                 x.close()
