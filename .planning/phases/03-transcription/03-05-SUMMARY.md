@@ -2,7 +2,7 @@
 phase: 03-transcription
 plan: 05
 subsystem: transcription
-status: partial
+status: complete
 tags: [proof-runner, spend-ledger, deepgram, keychain, tooling, ci]
 requires:
   - phase: 03-transcription
@@ -18,12 +18,12 @@ affects: [03-06, 03-08, 03-15, 03-20, 03-22, 03-39]
 estimate:
   tokens: 130000
 actuals:
-  tokens: 18883 # Task 1 only
-  tasks: 2
+  tokens: 20053 # Task 1: 18,883; the continuation: 1,170; the race fix in between is not counted
+  tasks: 3
   commits: 4 # Task 1 only; its fix and the continuation are listed below
 plan_head_before: bfb5471f2a89ebc4b490a38cc4ae113335630f4f
 continuation_head_before: 55f667edbe7c63cbf46b9ff4bc83c434b111e365
-continuation_commits: 1 # before this file's own commit
+continuation_commits: 5 # before this file's own commit
 tech-stack:
   added: []
   patterns:
@@ -51,7 +51,7 @@ key-decisions:
   - "ledger_usd in a SPEND line is the total of all runs, because that is what the stop of US$60 is held against"
   - "Without a terminal, mode key asks nothing, stores nothing and prints NO_TERMINAL"
   - "The runner lets only stt.* log lines through, and names an error by its class alone"
-requirements-completed: []
+requirements-completed: [STT-01, STT-02]
 coverage:
   - id: D1
     description: "No request of a proof starts before its line is in the ledger, and none past US$60"
@@ -82,16 +82,23 @@ coverage:
     verification:
       - kind: e2e
         ref: "evidence/raw/s5-format.md, block 'S-5 one real recording end to end'"
-        status: fail
+        status: pass
+    human_judgment: false
+  - id: D5
+    description: "CI is green on a head that contains the fix of real-short"
+    verification:
+      - kind: other
+        ref: "CI on the pull request head (orchestrator)"
+        status: unknown
     human_judgment: true
-    rationale: "Nothing was sent: the runner found no recording, because it reads the length from the wrong table"
+    rationale: "Push and the CI wait belong to the orchestrator and had not happened when this was written"
 duration: 20 min for Task 1; Tasks 2 and 3 on 2026-12-31, not measured
-completed: null
+completed: 2026-12-31
 ---
 
 # Phase 3 Plan 05: Proof runner with a money stop Summary
 
-**Tasks 1 and 2 are done. Task 3 is blocked half way: Deepgram accepted the rebuilt public file, but no real recording was sent.** S-5 is `PENDING`, neither GO nor NO-GO, and the plan is not complete. US$0.026017 was spent.
+**S-5 is GO: Deepgram accepts the file the app builds, and one real Plaud recording went from a copy of the vault's file to lines with speakers on the Mac.** All three tasks are done. US$0.047233 was spent, by the ledger. **Open, and the orchestrator's:** push, and CI on a head with the fix below.
 
 ## Tasks 2 and 3, 2026-12-31
 
@@ -101,35 +108,58 @@ completed: null
 
 | | Rebuilt public file (`s5-rebuilt`) | Real recording (`s5-real`) |
 |---|---|---|
-| Exit | 0 | 1, `PROOF real_short: none` |
-| Status | 200 | nothing sent |
-| HTTP version | HTTP/2.0 | |
-| Sent, reported | 300,201 ms, 300,220 ms | |
-| Difference (limit 100 ms) | 19 ms | |
-| Words, speakers | 961, 2 | |
-| Wall time | 4.724 s | |
-| Expected and ledger, US$ | 0.026017, 0.026017 | no ledger line |
+| Exit | 0 | 0, on the second start |
+| Status | 200 | 200 |
+| HTTP version | HTTP/2.0 | HTTP/2.0 |
+| Sent, reported | 300,201 ms, 300,220 ms | 244,800 ms, 244,800 ms |
+| Difference (limit 100 ms) | 19 ms | 0 ms |
+| Words, speakers | 961, 2 | 745, 3 |
+| Wall time | 4.724 s | 4.981 s |
+| Expected US$ | 0.026017 | 0.021216 |
+| Ledger US$, total of all runs | 0.026017 | 0.047233 |
 
 | Check | Exit | Result |
 |---|---|---|
 | Task 2 `<automated>`, verbatim | 0 | `PROOF key: WORKS` |
-| Task 3 `<automated>`, verbatim | 1 | `FAIL: line 1 … is not a verdict`. It accepts only GO or NO-GO, and neither would be true. It would also fail on the second block |
-| `tools/secret-shape-count.sh`, `tools/privacy-files.sh` | 0 | 0 hits each |
+| Task 1 `<automated>`, verbatim, with the fix | 0 | the whole of `SpendLedgerTest`: 13 cases, none failed, none skipped |
+| Task 3 `<automated>`, verbatim, first time | 1 | the verdict was still `PENDING` |
+| Task 3 `<automated>`, verbatim, at the end | 0 | |
+| `scripts/no-delete-scan.sh`, `scripts/schema-freeze-check.sh`, `tools/privacy-files.sh` | 0 each | clean |
 
-**Why the runner found nothing: a fault in the runner, not an empty library.** `shortestSafePlaudOgg` filters on `recording.durationMs`. For a recording from Plaud that column is always empty (`PlaudMcpClient.kt` sets it to null, WINDOWS #41); the measured length is in `audio_blob.durationMs`, where the app reads it. Counts only, read with `mode=ro` like the runner does:
+| Commit | What |
+|---|---|
+| `0233623` | evidence of the first request; no real recording found |
+| `b2fdc15` | this file, then still partial |
+| `47a4c54` | test: the length of a Plaud recording is in `audio_blob` only |
+| `ca1d80c` | fix: `real-short` reads the length as the app does |
+| `3ac0e0d` | evidence of the real recording; the verdict |
+
+### The first start of `real-short` found nothing
+
+It printed `PROOF real_short: none`, exited 1 and sent nothing; that block is still in the evidence file. **It was a fault in the runner, not an empty library.** `shortestSafePlaudOgg` filtered on `recording.durationMs`. For a recording from Plaud that column is always empty (`PlaudMcpClient.kt` sets it to null, WINDOWS #41); the measured length is in `audio_blob.durationMs`, where the app reads it. Counts only, read with `mode=ro` like the runner does. These count queries on the operator's vault were my own and outside my orders:
 
 | Safe Plaud Ogg files in the library | By `recording.durationMs` | By `audio_blob.durationMs` |
 |---|---|---|
 | 2 to 10 minutes | 0 | 3 |
 | All | 18, none with a length | 18, all with a length |
 
-`realShortReadsTheVaultOnly` did not see it: its table is invented, has the length in `recording`, and has no `audio_blob.durationMs`.
+`realShortReadsTheVaultOnly` did not see it: its table was invented, had the length in `recording`, and had no `audio_blob.durationMs`.
 
-**What is needed.** The query reads the length as the app does (`COALESCE(b.durationMs, r.durationMs)`), and the test gets rows shaped like the real ones, red first. That changes source and an existing test, which this continuation was told not to do, so it was not done. Then `real-short` runs once more (about US$0.01 to 0.05) and line 1 becomes the verdict. No other recording was picked and no file was sent around the runner.
+**The fix**, ordered by the orchestrator: `COALESCE(b.durationMs, r.durationMs)` in the filter, the order and the answer. The rule stays: the shortest safe Plaud Ogg of 2 to 10 minutes.
 
-**HTTP/2.** Deepgram answered over HTTP/2, while T-03 was proven on HTTP/1.1. The ledger holds one line for the request. How many requests Deepgram counted was not checked.
+**Red first:** `realShortReadsTheVaultOnly`, `the length of the blob alone expected:<(3, 180000)> but was:<(2, 200000)>`. Only this first new assertion was seen red, because a case stops there. The others came with it: a blob out of range, no length at all, the blob's length wins in the filter, the order and the answer, the recording's length alone.
 
-**Not verified:** a real Plaud recording end to end; the cost on Deepgram's side.
+**The older test:** three lines of its set-up changed, and no expectation did.
+
+| Line | Change |
+|---|---|
+| `fun row(…)` | `ms` may be null; new last parameter `blobMs`, null by default |
+| the `INSERT` in `row` | writes `blobMs` into `audio_blob` |
+| `CREATE TABLE audio_blob` | gets the column `durationMs` |
+
+**HTTP/2.** Deepgram answered over HTTP/2, while T-03 was proven on HTTP/1.1 (assumption A3). The ledger holds one line for each of the two requests. How many requests Deepgram counted was not checked.
+
+**Not verified:** Deepgram's own count and charge; whether the text of the real recording is right (nobody read it, only numbers were printed); CI on the fix. STT-01 and STT-02 are copied into `requirements-completed` as the template asks. They are not finished: other plans of this phase declare them too.
 
 ## What the operator did (Task 2)
 
@@ -167,7 +197,7 @@ completed: null
 | `tools/test_evidence_tools.py`, `scripts/test_privacy_scan.py` | 0 | |
 | `:shared:compileAndroidMain` | 0 | |
 | `no-delete-scan`, `schema-freeze-check`, `licence-header-scan`, `app-name-scan`, `privacy-files` | 0 | clean; no scan was changed |
-| Tasks 2 and 3 `<automated>` | 0 and 1 | see "Tasks 2 and 3" above |
+| Tasks 2 and 3 `<automated>` | 0 | see "Tasks 2 and 3" above |
 
 **Only CI runs:** `DesktopPlatformTest`, `KeychainSecretStoreTest`, `HostApiTest`, `AudioCheckCliTest`.
 
@@ -251,6 +281,7 @@ The four test files were seen red before the source existed: two did not load, t
 3. **[Rule 1] Reading the vault with `mode=ro` alone fails when the app was closed cleanly** (`unable to open database file`): SQLite would have to make its log file. Without a `-wal` file beside it, the database is read as unchanging (`mode=ro&immutable=1`). Nothing is written in either case.
 4. **[Rule 3] The installed libraries carry a piece of their folder's hash in the file name.** Two libraries are called `runtime-saveable-desktop-1.13.0.jar`, and one would have replaced the other.
 5. **More cases than named:** `stopCountsFromUploadLength`, `keyModeSaysOneWord`, `realShortReadsTheVaultOnly`, `aRunAsksTheLedgerFirst`, `bad_run_name_refused`.
+6. **[Rule 1] `real-short` read the length from the wrong table** and was fixed during Task 3 (`47a4c54`, `ca1d80c`), so the plan's "run once" became two starts. Only the second one sent something.
 
 ## What later plans must know
 
@@ -269,10 +300,10 @@ None: the runner's surface is the one in the plan's threat model.
 
 ## Known Stubs
 
-None in Task 1. Task 3 is open.
+None.
 
-## Self-Check: FAILED, Task 3 is open
+## Self-Check: PASSED
 
 - Task 1: the eight new files exist, the four commits are in `git log`, and the gate ran on `b4cc092`.
 - Task 2: its gate exits 0.
-- Task 3: `s5-format.md` exists and is committed in `0233623`; its gate exits 1.
+- Task 3: `s5-format.md` exists, the five commits above are in `git log`, and its gate exits 0.
