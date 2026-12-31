@@ -266,7 +266,10 @@ class BillingProbeTest {
         assertEquals(0, code)
         assertEquals(
             listOf(
-                "PROOF usage_log: read", "PROOF log_entries: 6",
+                "PROOF usage_log: read", "PROOF log_entries: 6", "PROOF log_amounts: 6",
+                "PROOF log_entry_fields: api_key_id,callback,created,other,path,project_uuid,response",
+                "PROOF log_response_fields: code,completed,deployment,details,token_details",
+                "PROOF log_detail_fields: channels,config,duration,features,method,models,tags,tier,total_audio,usd",
                 "PROOF s2_cut_1: status=422 usd=0", "PROOF s2_cut_2: status=200 usd=0.052",
                 "PROOF s2_dropped_1: status=200 usd=0", "PROOF s2_dropped_2: status=absent usd=absent",
                 // 402: Deepgram turned the request away for want of credit, so its 0 says nothing about a broken upload.
@@ -276,7 +279,8 @@ class BillingProbeTest {
             ).map { it.replace("ledger_usd=0 ", "ledger_usd=0.000000 ") },
             said,
         )
-        assertTrue(log.asked.first() == "/v1/projects" && log.asked[1].startsWith("/v1/projects/$PROJECT/requests?start=2026-12-28&limit=1000&page=0"), "${log.asked}")
+        assertTrue(log.asked.first() == "/v1/projects" && log.asked[1].startsWith("/v1/projects/$PROJECT/requests?start=2026-12-28&page=0"), "${log.asked}")
+        assertTrue(log.asked.none { "limit" in it }, "Deepgram refused limit=1000 as out of range on 2026-12-31, so none is sent: ${log.asked}")
     }
 
     /** The rule of the plan, which its gate works out again: one paid entry means yes, a missing one unknown, no needs them all with 0. */
@@ -324,6 +328,209 @@ class BillingProbeTest {
         assertTrue(everything.size > 30)
         for (secret in listOf(FAKE_KEY, "Token", PROJECT, "request_id") + cases.map { it.tag } + (0..9).map(::id)) assertFalse(secret in text, secret)
         assertFalse(FAKE_KEY in Files.readString(dir.resolve(CASES)) + Files.readString(ledgerFile), "nor is it written down")
+    }
+
+    /** The last lines of mode `usage` after a read that Deepgram refuses at [log], without the two that say that it failed. */
+    private fun placeOf(log: Log, status: Int = 400): List<String> {
+        val (code, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(1, code)
+        assertEquals(listOf("PROOF usage_log: failed", "PROOF usage_status: $status"), said.take(2))
+        return said.drop(2)
+    }
+
+    private fun entries(from: Int, count: Int) = page(*Array(count) { entry(id(from + it), """["not-ours"]""", "0.01") })
+
+    /** A refused read says which of the three calls it was, so that nobody has to guess the cause. */
+    @Test
+    fun refusedReadNamesItsPlace() {
+        cases("cut_1")
+        assertEquals(listOf("PROOF usage_call: projects", "PROOF usage_error: other"), placeOf(Log(page(), refuse = "projects" to 400)))
+        assertEquals(listOf("PROOF usage_call: list", "PROOF usage_page: 0", "PROOF usage_error: other"), placeOf(Log(page(), refuse = "requests" to 400)))
+        assertEquals(listOf("PROOF usage_call: list", "PROOF usage_page: 1", "PROOF usage_error: other"), placeOf(Log(entries(0, 1_000), later = emptyList())))
+    }
+
+    /** An amount that could not be read is not one that is missing: it ends the mode, and no word follows from it. */
+    @Test
+    fun refusedEntryIsNoResult() {
+        cases("cut_1")
+        val listed = page(entry(id(1), """["cut_1"]""", null))
+        assertEquals(listOf("PROOF usage_call: one", "PROOF usage_error: other"), placeOf(Log(listed, refuse = "request" to 400)))
+    }
+
+    /** Of an error's body only a word of a fixed shape is printed: never its message, an id, a tag or a key. */
+    @Test
+    fun errorCodeHasAFixedShape() {
+        cases("cut_1")
+        val keyShaped = "a1b2".repeat(10)
+        fun word(body: String): String? {
+            val said = placeOf(Log(page(), refuse = "requests" to 400, error = body))
+            for (secret in listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_1", "because")) assertFalse(secret in said.joinToString(), secret)
+            return said.lastOrNull()
+        }
+        val rest = """"request_id":"${id(1)}","details":"$keyShaped cut_1""""
+        assertEquals("PROOF usage_error: INVALID_QUERY_PARAMETER", word("""{"err_code":"INVALID_QUERY_PARAMETER","err_msg":"because $FAKE_KEY",$rest}"""))
+        assertEquals("PROOF usage_error: Bad_Request1", word("""{"category":"Bad_Request1","message":"because $PROJECT",$rest}"""))
+        for (bad in listOf("because", FAKE_KEY, PROJECT, keyShaped, "X".repeat(41), "", "INVALID\\nPROOF")) {
+            assertEquals("PROOF usage_error: other", word("""{"err_code":"$bad $FAKE_KEY",$rest}"""), bad)
+            if (bad != "because") assertEquals("PROOF usage_error: other", word("""{"category":"$bad",$rest}"""), bad)
+        }
+        for (body in listOf("because $FAKE_KEY", "[]", "{$rest}", "{\"err_code\":7}", "{\"err_code\":")) assertEquals("PROOF usage_error: other", word(body), body)
+    }
+
+    /** The two words about what is wrong come from our own lists, never from the body that they are looked for in. */
+    private fun wordsOf(error: String, call: String = "requests"): List<String> {
+        val keyShaped = "a1b2".repeat(10)
+        val log = Log(page(entry(id(1), """["cut_1"]""", null)), refuse = call to 400, error = error.replace("@", "$FAKE_KEY $keyShaped $PROJECT ${id(1)} cut_1 sentence"))
+        val said = placeOf(log)
+        for (secret in listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_1", "sentence")) assertFalse(secret in said.joinToString(), secret)
+        return said.takeLast(2).map { it.removePrefix("PROOF usage_") }
+    }
+
+    @Test
+    fun refusedReadNamesTheParameter() {
+        cases("cut_1")
+        fun param(error: String) = wordsOf("$error required @").first()
+        assertEquals("param: end", param("""{"err_code":"INVALID_QUERY_PARAMETER","err_msg":"field `end` is"}"""))
+        assertEquals("param: start", param("""{"category":"C","message":"a query","details":"START is"}"""))
+        assertEquals("param: limit", param("the 'limit' is"))
+        assertEquals("param: page", param("""{"message":"\"page\" is"}"""))
+        for (none in listOf("nothing", "started, append, page_size, unlimited", "`start` and `end`", "start=1&limit=2&page=0")) assertEquals("param: other", param(none), none)
+        assertEquals("param: end", wordsOf("`end` is required @", call = "request").first(), "on an entry's own page too")
+    }
+
+    @Test
+    fun refusedReadNamesTheReason() {
+        cases("cut_1")
+        fun reason(error: String) = wordsOf("`limit` $error @").last()
+        for (text in listOf("missing", "is Required")) assertEquals("reason: required", reason(text), text)
+        for (text in listOf("cannot parse", "error parsing", "failed to deserialize", "invalid type", "Invalid format", "invalid date")) assertEquals("reason: format", reason(text), text)
+        for (text in listOf("out of range", "the maximum", "the minimum", "exceeds", "too large", "must be less than 5", "greater", "between 1 and 5")) {
+            assertEquals("reason: range", reason(text), text)
+        }
+        for (text in listOf("is odd", "arranged", "failed to deserialize: missing")) assertEquals("reason: other", reason(text), text)
+    }
+
+    /** Deepgram may refuse a page past the end, so a page that is not full is the last one that is asked for. */
+    @Test
+    fun shortPageIsTheLast() {
+        cases("cut_1")
+        val log = Log(page(entry(id(1), """["cut_1"]""", "0.052")), later = emptyList())
+        val (_, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(1, log.asked.count { "/requests?" in it }, "${log.asked}")
+        assertTrue("PROOF s2_cut_1: status=200 usd=0.052" in said, "$said")
+    }
+
+    @Test
+    fun fullPageAsksForOneMore() {
+        cases("cut_1")
+        val log = Log(entries(0, 1_000), later = listOf(page(entry(id(1_000), """["cut_1"]""", "0.052"))))
+        val (_, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(2, log.asked.count { "/requests?" in it }, "${log.asked}")
+        assertTrue("PROOF log_entries: 1001" in said && "PROOF s2_cut_1: status=200 usd=0.052" in said, "$said")
+    }
+
+    /** [count] entries of others from number [from] on, in a page whose answer says that it holds [limit], or does not say it. */
+    private fun sized(limit: Int?, from: Int, count: Int) =
+        entries(from, count).replace("\"limit\":1000,", if (limit == null) "" else "\"limit\":$limit,")
+
+    /** How much a page holds is in the answer; Deepgram's own default is 10. */
+    @Test
+    fun pageSizeComesFromTheAnswer() {
+        cases("cut_1")
+        fun asked(vararg pages: String): Pair<Int, List<String>> {
+            val log = Log(pages.first(), later = pages.drop(1))
+            val said = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }.second
+            return log.asked.count { "/requests?" in it } to said.filter { "log_entries" in it }
+        }
+        assertEquals(3 to listOf("PROOF log_entries: 5"), asked(sized(2, 0, 2), sized(2, 2, 2), sized(2, 4, 1)))
+        assertEquals(2 to listOf("PROOF log_entries: 10"), asked(sized(null, 0, 10), sized(null, 10, 0)), "a full page of the default size")
+        assertEquals(1 to listOf("PROOF log_entries: 9"), asked(sized(null, 0, 9)))
+    }
+
+    /** A list that was cut short would turn a paid request into an absent one, so a log without an end is no result. */
+    @Test
+    fun logWithoutAnEndIsNoResult() {
+        cases("cut_1")
+        for ((name, pages) in listOf("always new" to List(60) { sized(1, it, 1) }, "always the same" to List(60) { sized(1, 0, 1) })) {
+            val log = Log(pages.first(), later = pages.drop(1))
+            assertEquals(1 to listOf("PROOF usage_log: failed", "PROOF error: IOException"), printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }, name)
+            assertEquals(50, log.asked.count { "/requests?" in it }, name)
+        }
+    }
+
+    /** The two lines that tell a log without amounts from a reader that does not find them. [details] is what the own page of `cut_2` holds. */
+    private fun shapeOf(details: String?): List<String> {
+        val own = if (details == null) """{"request":{"request_id":"${id(1)}","response":null}}""" else """{"request":{"request_id":"${id(1)}","response":{"code":200,"details":$details}}}"""
+        val log = Log(page(entry(id(0), """["not-ours"]""", "0.01"), entry(id(1), """["cut_2"]""", null)), single = mapOf(id(1) to own))
+        val (code, said) = printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }
+        assertEquals(0, code)
+        return said.filter { "log_amounts" in it || "log_detail" in it }.map { it.removePrefix("PROOF ") }
+    }
+
+    @Test
+    fun readSaysWhetherTheLogHasAmounts() {
+        cases("cut_1", "cut_2") // the first one is not in the log
+        assertEquals(listOf("log_amounts: 1", "log_detail_fields: method,tags,usd_total"), shapeOf("""{"usd_total":0.05,"tags":["cut_2"],"method":"sync"}"""))
+        assertEquals(listOf("log_amounts: 2", "log_detail_fields: usd"), shapeOf("""{"usd":0}"""))
+        assertEquals(listOf("log_amounts: 1", "log_detail_fields: usd"), shapeOf("""{"usd":"0.05"}"""), "an amount in another form is seen by its name")
+        for (nothing in listOf(null, "{}", "[]", "7")) assertEquals(listOf("log_amounts: 1", "log_detail_fields: none"), shapeOf(nothing), "$nothing")
+    }
+
+    /** Names only, and only names with the shape of a field: a value, a tag, an id or a key can stand on either side of the colon. */
+    @Test
+    fun detailFieldsAreNamesOnly() {
+        cases("cut_1", "cut_2")
+        val keyShaped = "a1b2".repeat(10)
+        val secrets = listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_2", "sentence")
+        val said = shapeOf(secrets.joinToString(",", """{"method":"$FAKE_KEY $keyShaped","models":["cut_2","$PROJECT"],"config":{"inside":"sentence"},""", "}") { """"$it x":"${id(1)}"""" })
+        assertEquals("log_detail_fields: config,method,models,other", said.lastOrNull())
+        for (secret in secrets + "inside") assertFalse(secret in said.joinToString(), secret)
+        for (name in listOf(keyShaped, "cut_2", "Usd", "x".repeat(31), "", "a b", "usd\\nPROOF")) assertEquals("log_detail_fields: other", shapeOf("{\"$name\":1}").last(), name)
+        val many = ('a'..'z').map { "$it" } + ('a'..'z').map { "z_$it" }
+        assertEquals("log_detail_fields: " + many.sorted().take(30).joinToString(","), shapeOf(many.reversed().joinToString(",", "{", "}") { "\"$it\":1" }).last())
+    }
+
+    private fun fieldLines(log: Log): List<String> =
+        printed { usage("s2", key, dir, UsageLookup(log.base), ledger) }.second.filter { "_fields: " in it }.map { it.removePrefix("PROOF log_") }
+
+    /** A refused request may have no details, so the names come from one that Deepgram answered with 200: a case, or else any entry. */
+    @Test
+    fun fieldNamesComeFromARequestThatWorked() {
+        cases("cut_1", "dropped_1")
+        val refused = entry(id(1), """["cut_1"]""", null, code = "422")
+        val foreign = entry(id(2), """["not-ours"]""", null)
+        val worked = entry(id(3), """["dropped_1"]""", null)
+        val workedPage = """{"request_id":"${id(3)}","cost_total":1,"response":{"code":200,"price":{"inside":1},"details":{"method":"sync"}}}"""
+        fun own(three: String) = mapOf(
+            id(1) to """{"request":{"request_id":"${id(1)}","refused":1,"response":null}}""",
+            id(2) to """{"request":{"request_id":"${id(2)}","foreign":1,"response":{"code":200}}}""",
+            id(3) to three,
+        )
+        val expected = listOf("entry_fields: cost_total,other,response", "response_fields: code,details,price", "detail_fields: method")
+        assertEquals(expected, fieldLines(Log(page(refused, foreign, worked), own("""{"request":$workedPage}"""))))
+        assertEquals(expected, fieldLines(Log(page(refused, foreign, worked), own(workedPage))), "a page that does not wrap its entry")
+        assertEquals(
+            listOf("entry_fields: foreign,other,response", "response_fields: code", "detail_fields: none"), fieldLines(Log(page(refused, foreign), own(workedPage))), "no case has 200",
+        )
+        assertEquals(listOf("entry_fields: none", "response_fields: none", "detail_fields: none"), fieldLines(Log(page(refused), own(workedPage))), "nothing has 200")
+    }
+
+    /** The same rule for the names on all three levels, and `request_id` is a word that no output holds ([keyNeverPrinted]). */
+    @Test
+    fun namesOnEveryLevelAreNamesOnly() {
+        cases("cut_1")
+        val keyShaped = "a1b2".repeat(10)
+        val secrets = listOf(FAKE_KEY, keyShaped, PROJECT, id(1), "cut_1", "/v1/listen", "sentence")
+        val bad = secrets.joinToString(",") { """"$it":"$it"""" }
+        val own = """{"request":{"request_id":"${id(1)}","path":"/v1/listen?tag=cut_1",$bad,"response":{"code":200,"message":"sentence $keyShaped",$bad,"details":{"usd":null,$bad}}}}"""
+        val said = printed { usage("s2", key, dir, UsageLookup(Log(page(entry(id(1), """["cut_1"]""", null)), mapOf(id(1) to own)).base), ledger) }.second
+        // "sentence" has the shape of a field's name, so it is printed as one; everything else is not.
+        assertEquals(
+            listOf("PROOF log_entry_fields: other,path,response,sentence", "PROOF log_response_fields: code,details,message,other,sentence", "PROOF log_detail_fields: other,sentence,usd"),
+            said.filter { "_fields: " in it },
+        )
+        val text = said.joinToString("\n").replace("s2_cut_1", "")
+        for (secret in secrets - "sentence" + "request_id") assertFalse(secret in text, secret)
     }
 
     // ---- S-4 and the command line
@@ -418,26 +625,37 @@ class BillingProbeTest {
         names.joinToString("") { n -> n.split('_').let { (kind, number) -> "$kind $number $n 52000 2026-12-29\n" } },
     )
 
-    /** Deepgram's management API with one project and one page of its log. */
-    private inner class Log(page: String, single: Map<String, String> = emptyMap(), refuse: Pair<String, Int>? = null) {
+    /**
+     * Deepgram's management API with one project and one page of its log. With [later] there are more pages, and a page after the last one
+     * is answered with 400; without it such a page is empty. [error] is the body of every refusal: it quotes the key and the project,
+     * as a provider's error may.
+     */
+    private inner class Log(
+        page: String,
+        single: Map<String, String> = emptyMap(),
+        refuse: Pair<String, Int>? = null,
+        later: List<String>? = null,
+        error: String = "$FAKE_KEY $PROJECT",
+    ) {
         val asked = CopyOnWriteArrayList<String>()
         private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { x ->
                 asked += x.requestURI.toString()
                 val path = x.requestURI.path
+                val number = Regex("[?&]page=(\\d+)").find(x.requestURI.toString())?.groupValues?.get(1)?.toInt() ?: 0
                 val (kind, text) = when {
                     path == "/v1/projects" -> "projects" to """{"projects":[{"project_id":"$PROJECT","name":"p"}]}"""
-                    path == "/v1/projects/$PROJECT/requests" -> "requests" to if ("page=0" in x.requestURI.query) page else page()
+                    path == "/v1/projects/$PROJECT/requests" -> "requests" to if (number == 0) page else if (later == null) page() else later.getOrNull(number - 1)
                     else -> "request" to single[path.substringAfterLast('/')].orEmpty()
                 }
                 val status = when {
                     x.requestMethod != "GET" || x.requestHeaders.getFirst("Authorization") != "Token $FAKE_KEY" -> 400
                     refuse?.first == kind -> refuse.second
+                    text == null -> 400
                     text.isEmpty() -> 404
                     else -> 200
                 }
-                // An error quotes the key and the project, as a provider's error may.
-                val bytes = (if (status == 200) text else "$FAKE_KEY $PROJECT").encodeToByteArray()
+                val bytes = (if (status == 200) text!! else error).encodeToByteArray()
                 x.sendResponseHeaders(status, bytes.size.toLong())
                 x.responseBody.write(bytes)
                 x.close()
