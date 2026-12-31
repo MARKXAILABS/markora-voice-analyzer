@@ -42,8 +42,7 @@ import kotlin.system.exitProcess
  * [SpendLedger] before it is sent, and prints numbers and fixed words only: no path, title, hash, id or text.
  *
  * Modes: `key` (the operator types the key; no agent runs this), `key-check`, `transcribe <file> [language]`, `real-short`, `status`,
- * `billing <file> [cut|dropped|stalled]` and `usage` (S-2: [billing], [usage]), `speed <file>` (S-4: [speed]),
- * `speakers <file> <layout>` (S-3: [speakers]).
+ * `billing <file> [cut|dropped|stalled]` and `usage` (S-2: [billing], [usage]), `speed <file>` (S-4: [speed]).
  */
 fun main(args: Array<String>) {
     // Other log lines can hold a part of a recording's hash; these hold numbers and words (#c-15-privacy).
@@ -70,7 +69,6 @@ internal fun fits(mode: String?, rest: List<String>): Boolean = when (mode) {
     "transcribe" -> rest.size in 1..2 && LANGUAGE.matches(rest.getOrElse(1) { MULTI })
     "billing" -> rest.size == 1 || rest.size == 2 && Break.entries.any { it.word == rest[1] }
     "speed" -> rest.size == 1
-    "speakers" -> rest.size == 2
     else -> false
 }
 
@@ -81,8 +79,7 @@ private suspend fun proof(args: List<String>): Int {
     if (!isRunName(run) || !fits(mode, rest)) {
         System.err.println(
             "usage: tools/proof/run.sh <run> key|key-check|real-short|status|usage, or <run> transcribe <file> [language], " +
-                "or <run> billing <file> [cut|dropped|stalled], or <run> speed <file>, " +
-                "or <run> speakers <file> <layout>",
+                "or <run> billing <file> [cut|dropped|stalled], or <run> speed <file>",
         )
         return 2
     }
@@ -102,14 +99,6 @@ private suspend fun proof(args: List<String>): Int {
         }
         "usage" -> withKey(run) { usage(run!!, it, platformFor(run).dataDir, UsageLookup(), ledger()) }
         "speed" -> speed(run!!) { measure(it, Paths.get(rest[0]), platformFor(it), ledger()) }
-        "speakers" -> {
-            val repeat = repeatIn(Files.readAllLines(Paths.get(rest[1])))
-            if (repeat == null) { // before anything is paid for
-                say("layout", "no_repeat")
-                return 1
-            }
-            speakers(run!!) { name, voiceSamples -> hear(name, Paths.get(rest[0]), repeat, voiceSamples, platformFor(name), ledger()) }
-        }
         else -> status(platformFor(run).dataDir)
     }
 }
@@ -203,9 +192,7 @@ internal suspend fun transcribe(
 }
 
 /** One run of the app, up to its end: its numbers, and whether the ledger said no. Null, and a line that says why, when it could not begin. */
-private suspend fun drive(
-    run: String, file: Path, language: String, platform: DesktopPlatform, ledger: SpendLedger, voiceSamples: Boolean = false,
-): Pair<RunFacts, Boolean>? {
+private suspend fun drive(run: String, file: Path, language: String, platform: DesktopPlatform, ledger: SpendLedger): Pair<RunFacts, Boolean>? {
     if (!Files.isRegularFile(file)) {
         say("file", "none")
         return null
@@ -215,8 +202,7 @@ private suspend fun drive(
     val refused = AtomicBoolean() // set on the lane's thread, read on this one
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     try {
-        val counted = PartGate { ms -> gate.mayStart(ms).also { if (!it) refused.set(true) } }
-        val graph = AppGraph.create(platform, scope, partGate = counted, voiceSamples = voiceSamples)
+        val graph = AppGraph.create(platform, scope, partGate = PartGate { ms -> gate.mayStart(ms).also { if (!it) refused.set(true) } })
         val recording = when (val o = graph.importer.import(listOf(ImportSource({ Files.newInputStream(file) }, "proof"))).outcomes.single()) {
             is ImportOutcome.Imported -> o.recordingId
             is ImportOutcome.AlreadyInLibrary -> o.recordingId
@@ -352,90 +338,6 @@ internal fun lostOrTimedOut(folder: Path): Pair<Boolean, Boolean> {
     ).single().split('|')
     return (lost != "0") to (timedOut != "0")
 }
-
-// ---- S-3: does a voice keep its number after two hours, with voice samples and without (D-08)
-
-/** What one run made of the repeated hour. [sampleSpans] is counted in its stored plans, so it says which way the run went. */
-internal data class VoiceRun(
-    val partsDone: String, val slowestPartMs: Long, val speakers: Int, val longestGapMs: Long, val timesGoBack: Boolean, val sampleSpans: Int,
-    val comparedMs: Long, val sameVoicePct: BigDecimal?,
-)
-
-/** The kill rule of D-08: kept only from this share on, and only when it beats the overlap alone. */
-private val ENOUGH_PCT = BigDecimal("95.0")
-
-/**
- * Mode `speakers`: the recording twice, one after the other, as [run]`-overlap` and as [run]`-samples`, each in a folder of its own.
- * Started again, a run that is done is read and not sent. [one] gives null for a run without a transcript; then the rest is not sent.
- * The verdict comes from the numbers as they are printed, and there is none when both runs were sent the same way.
- */
-internal suspend fun speakers(run: String, one: suspend (name: String, voiceSamples: Boolean) -> VoiceRun?): Int {
-    val (overlap, samples) = listOf("$run-overlap" to false, "$run-samples" to true).map { (name, voiceSamples) ->
-        val r = one(name, voiceSamples)
-        if (r == null) {
-            say("$name compared", "no")
-            return 1
-        }
-        val key = name.replace('-', '_')
-        say("${key}_parts_done", r.partsDone)
-        say("${key}_slowest_part_s", seconds(r.slowestPartMs))
-        say("${key}_speakers", r.speakers)
-        say("${key}_longest_gap_s", seconds(r.longestGapMs))
-        say("${key}_times_go_back", if (r.timesGoBack) "yes" else "no")
-        say("${key}_sample_spans", r.sampleSpans)
-        say("${key}_compared_s", seconds(r.comparedMs))
-        say("${key}_same_voice_pct", r.sameVoicePct ?: "none")
-        r
-    }
-    val (o, s) = overlap.sameVoicePct to samples.sameVoicePct
-    if (o == null || s == null || overlap.sampleSpans != 0 || samples.sampleSpans == 0) {
-        say("samples", "not_compared")
-        return 1
-    }
-    say("samples", if (s >= ENOUGH_PCT && s > o) "keep" else "drop")
-    return 0
-}
-
-/** One of the two runs, through the app. Null, and lines that say why, when it has no transcript. */
-internal suspend fun hear(name: String, file: Path, repeat: Repeat, voiceSamples: Boolean, platform: DesktopPlatform, ledger: SpendLedger): VoiceRun? {
-    val (facts, _) = drive(name, file, MULTI, platform, ledger, voiceSamples) ?: return null
-    saySpend(name, facts.expectedMicroUsd, ledger)
-    if (facts.state != "DONE") {
-        say("$name state", facts.state)
-        say("$name error", facts.error ?: "none")
-        return null
-    }
-    return readVoices(platform.dataDir, repeat, "${facts.partsDone}/${facts.partsTotal}")
-}
-
-/** The numbers of a run that is done, from the rows in its own [folder]. No text is read. */
-internal fun readVoices(folder: Path, repeat: Repeat, partsDone: String): VoiceRun {
-    val db = folder.resolve("vault.db")
-    val run = "(SELECT id FROM transcript WHERE completedAtMs IS NOT NULL ORDER BY createdAtMs DESC LIMIT 1)"
-    val lines = readOnly(db, "SELECT startMs, endMs, COALESCE(speakerId, '') FROM transcript_segment WHERE transcriptId = $run ORDER BY idx").map {
-        val (start, end, who) = it.split('|')
-        SpokenLine(start.toLong(), end.toLong(), who.ifEmpty { null })
-    }
-    var heardUntil = 0L
-    var gap = 0L
-    for (line in lines) {
-        gap = maxOf(gap, line.startMs - heardUntil)
-        heardUntil = maxOf(heardUntil, line.endMs)
-    }
-    val same = agreement(lines, repeat)
-    return VoiceRun(
-        partsDone,
-        slowestPartMs = readOnly(db, "SELECT COALESCE(MAX(endedAtMs - startedAtMs), 0) FROM provider_request WHERE state = 'DONE'").single().toLong(),
-        speakers = lines.mapNotNull { it.speaker }.distinct().size,
-        longestGapMs = gap,
-        timesGoBack = lines.zipWithNext().any { (a, b) -> b.startMs < a.startMs },
-        sampleSpans = readOnly(db, "SELECT spans FROM transcript_chunk WHERE transcriptId = $run").sumOf { SAMPLE_SPAN.findAll(it).count() },
-        comparedMs = same.comparedMs,
-        sameVoicePct = same.percent,
-    )
-}
-
-private val SAMPLE_SPAN = Regex("\"role\":\"SAMPLE\"")
 
 // ---- One short recording from the operator's vault, copied out
 
