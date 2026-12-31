@@ -16,6 +16,9 @@ import java.nio.file.Path
 class OggOpusReader(path: Path) : Closeable {
     class Page(val offset: Long, val granule: Long, val headerType: Int, val lacing: IntArray, val dataOffset: Long)
 
+    /** A sound Ogg file that holds something else, Vorbis for example. Every other [IOException] is about a damaged or odd Opus file. */
+    class NotOpus : IOException("no stream starts with OpusHead")
+
     /** One Opus packet and the index (into [pages]) of the page it completes on. */
     class Packet(val data: ByteArray, val pageIndex: Int)
 
@@ -57,7 +60,7 @@ class OggOpusReader(path: Path) : Closeable {
                 // Grouped streams all begin before any other page (RFC 3533 §4): take the first that is Opus.
                 if (serial == null) {
                     if (isOpusHead(pageData(p))) serial = pageSerial
-                    else if (p.headerType and 0x02 == 0) throw IOException("no stream starts with OpusHead")
+                    else if (p.headerType and 0x02 == 0) throw NotOpus()
                 }
                 if (pageSerial == serial) {
                     all += p

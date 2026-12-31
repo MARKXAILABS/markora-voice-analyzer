@@ -13,9 +13,14 @@ import com.markxailabs.markora.jobs.JobErrorKind
 import com.markxailabs.markora.jobs.JobHandler
 import com.markxailabs.markora.jobs.JobOutcome
 import com.markxailabs.markora.jobs.JobRunner
+import com.markxailabs.markora.transcript.CORE_MS
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SpanRole
 import com.markxailabs.markora.transcript.SttPrice
+import com.markxailabs.markora.transcript.UNKNOWN_LENGTH_MS
+import com.markxailabs.markora.transcript.halved
+import com.markxailabs.markora.transcript.partsTotal
+import com.markxailabs.markora.transcript.planNext
 import com.markxailabs.markora.transcript.spansJson
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.http.ContentType
@@ -23,16 +28,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.Closeable
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
- * Carries out one run (D-01, D-03): the vault file is rebuilt, sent once, its raw answer stored, and only then read into
- * lines. Every step is a row, so a later pass goes on where this one ended and pays for nothing twice.
+ * Carries out one run (D-01, D-03, D-07), part by part: a stretch of the vault file is planned, rebuilt and sent once, its raw
+ * answer stored, and only then comes the next. When all are answered they are read into lines. Every step is a row, so a
+ * later pass goes on where this one ended and pays for nothing twice.
  *
  * What follows an answer is the outcome table of #c-06-http ([settle]), which has a row for every status. Whether a part may go
- * out again is asked of the [Ledger] in every pass, never of the job's attempts (D-06).
+ * out again is asked of the [Ledger] in every pass, never of the job's attempts (D-06). A part that took Deepgram too long
+ * (504) goes out again with half of its own new audio, and the parts after it follow on from there.
  *
- * One part of any length so far, and a 504 is treated as a lost answer: planning it again, shorter, comes with 03-11.
+ * Only Ogg/Opus can be cut here. Every other recording goes up as the vault file is, in one part.
  */
 class TranscribeJob(
     private val db: VaultDatabase,
@@ -43,78 +53,164 @@ class TranscribeJob(
     private val clock: Clock,
     private val partGate: PartGate,
 ) : JobHandler {
-    override suspend fun run(job: JobEntity): JobOutcome = try {
-        advance(job)
-    } catch (e: EndNotWritten) {
-        // The first time it costs no attempt; a disk that never takes it must end the job (#c-05-ledger).
-        JobOutcome.Retry(JobErrorKind.NETWORK, countsAsAttempt = e.stillNot, local = true)
+    override suspend fun run(job: JobEntity): JobOutcome {
+        val run = checkNotNull(db.transcriptDao().get(job.dedupeKey)) { "a job without its run" }
+        if (run.completedAtMs != null) return JobOutcome.Done(run.id)
+        val pass = Pass(job, run)
+        val outcome = try {
+            pass.advance()
+        } catch (e: EndNotWritten) {
+            // The first time it costs no attempt; a disk that never takes it must end the job (#c-05-ledger).
+            JobOutcome.Retry(JobErrorKind.NETWORK, countsAsAttempt = e.stillNot, local = true)
+        } catch (e: UnusableAudio) { // the same file fails the same way every time, so this is final
+            AppLog.event("stt.part", "state" to "UNUSABLE_AUDIO", "error" to e.cause::class.simpleName)
+            JobOutcome.Failed(JobErrorKind.VERIFY_FAILED)
+        } finally {
+            pass.audio?.close()
+        }
+        return if (pass.finishedAPart && outcome is JobOutcome.Retry) outcome.copy(madeProgress = true) else outcome
     }
 
-    private suspend fun advance(job: JobEntity): JobOutcome {
+    private class UnusableAudio(override val cause: IOException) : Exception()
+
+    /** One pass of the job over one run. */
+    private class Pass(val job: JobEntity, val run: TranscriptEntity) {
+        /** Open from the first moment it is needed: a pass that only waits does not read hours of audio. */
+        var audio: Audio? = null
+        var finishedAPart = false
+    }
+
+    private suspend fun Pass.advance(): JobOutcome {
         val runs = db.transcriptDao()
-        val run = checkNotNull(runs.get(job.dedupeKey)) { "a job without its run" }
-        if (run.completedAtMs != null) return JobOutcome.Done(run.id)
-        db.jobDao().setProgress(job.id, 0, 1, clock.nowMs())
-        val part = try {
-            runs.parts(run.id).firstOrNull()
-                ?: wholeRecording(run).also { ledger.write(RunWrite.PART) { runs.insertPart(it) } }
-        } catch (e: IOException) {
-            return unusable(e)
+        while (true) {
+            val parts = runs.parts(run.id)
+            val unpaid = parts.firstOrNull { ledger.decide(it.payloadKey) !is SendDecision.UseAnswer }
+            val part = unpaid ?: partAfter(parts)?.also {
+                ledger.write(RunWrite.PART) { runs.insertPart(it) }
+                showProgress()
+            } ?: break
+            when (val next = ledger.decide(part.payloadKey)) {
+                is SendDecision.UseAnswer -> {} // a run with the same audio has paid for it (D-02)
+                is SendDecision.Send -> {
+                    send(part, next.resubmitOfId)?.let { return it }
+                    finishedAPart = true
+                }
+                is SendDecision.Replanned -> takeOver(part, next.payloadKey)
+                SendDecision.Wait -> return later()
+                is SendDecision.AskUser -> return JobOutcome.Blocked(JobErrorKind.MAYBE_CHARGED)
+                is SendDecision.GiveUp -> return JobOutcome.Failed(next.errorKind)
+            }
         }
-        when (val next = ledger.decide(part.payloadKey)) {
-            is SendDecision.UseAnswer -> {}
-            is SendDecision.Send -> send(run, part, next.resubmitOfId)?.let { return it }
-            SendDecision.Wait -> return later()
-            is SendDecision.AskUser -> return JobOutcome.Blocked(JobErrorKind.MAYBE_CHARGED)
-            is SendDecision.GiveUp -> return JobOutcome.Failed(next.errorKind)
-        }
+        showProgress()
         if (assembler.assemble(run.id) == AssembleResult.UNREADABLE) return JobOutcome.Failed(JobErrorKind.API_CHANGED)
-        db.jobDao().setProgress(job.id, 1, 1, clock.nowMs())
         return JobOutcome.Done(run.id)
     }
 
+    /** The parts that are answered, of all there will be, those without a plan included. */
+    private suspend fun Pass.showProgress() {
+        val parts = db.transcriptDao().parts(run.id)
+        val answered = parts.count { ledger.decide(it.payloadKey) is SendDecision.UseAnswer }
+        db.jobDao().setProgress(job.id, answered.toLong(), parts.size + partsAfter(parts).toLong(), clock.nowMs())
+    }
+
+    private suspend fun Pass.partsAfter(parts: List<TranscriptChunkEntity>): Int {
+        val audio = openAudio()
+        return when {
+            audio.ogg == null -> if (parts.isEmpty()) 1 else 0
+            parts.isNotEmpty() && endOf(parts) >= audio.lengthMs -> 0
+            else -> partsTotal(endOf(parts), audio.lengthMs, CORE_MS)
+        }
+    }
+
+    /** Where the plan ends so far. */
+    private fun endOf(parts: List<TranscriptChunkEntity>): Long = parts.lastOrNull()?.let { spansOf(it).last().srcEndMs } ?: 0
+
     /**
-     * The plan of the only part. [TranscriptChunkEntity.uploadMs] is the length in whole ms, rounded down like the vault's;
-     * the span is rounded up, or a last packet that starts within the cut-off part of a millisecond would not be sent.
+     * The plan of the next part, or null when [parts] reach the end. [TranscriptChunkEntity.uploadMs] counts the recording's
+     * length in whole ms, rounded down like the vault's; the last span is rounded up, or a last packet that starts within the
+     * cut-off part of a millisecond would not be sent.
      */
-    private suspend fun wholeRecording(run: TranscriptEntity): TranscriptChunkEntity {
-        val samples = withOgg(run) { it.lastGranule - it.startGranule - it.preSkip }.coerceAtLeast(0)
-        val spans = listOf(Span(SpanRole.CORE, 0, (samples + SAMPLES_PER_MS - 1) / SAMPLES_PER_MS))
-        return TranscriptChunkEntity(run.id, 0, spansJson(spans), samples / SAMPLES_PER_MS, payloadKey(run.audioSha256, spans, run.params))
+    private suspend fun Pass.partAfter(parts: List<TranscriptChunkEntity>): TranscriptChunkEntity? {
+        if (partsAfter(parts) == 0) return null
+        val audio = openAudio()
+        val spans = if (audio.ogg == null) listOf(Span(SpanRole.CORE, 0, audio.lengthMs))
+        else planNext(parts.size, endOf(parts), audio.lengthMs, CORE_MS, emptyList())
+        val planned = part(run, parts.size, spans)
+        val core = spans.last()
+        if (core.srcEndMs < audio.lengthMs) return planned
+        return part(run, parts.size, spans.dropLast(1) + core.copy(srcEndMs = audio.endMs)).copy(uploadMs = planned.uploadMs)
     }
 
-    private suspend fun <T> withOgg(run: TranscriptEntity, read: (OggOpusReader) -> T): T = withContext(Dispatchers.IO) {
-        val ext = db.audioBlobDao().get(run.audioSha256)?.ext ?: throw IOException("no such audio")
-        OggOpusReader(vault.pathFor(run.audioSha256, ext)).use(read)
+    private fun part(run: TranscriptEntity, idx: Int, spans: List<Span>) = TranscriptChunkEntity(
+        run.id, idx, spansJson(spans), spans.sumOf { it.srcEndMs - it.srcStartMs }, payloadKey(run.audioSha256, spans, run.params),
+    )
+
+    private fun spansOf(part: TranscriptChunkEntity): List<Span> = Json.decodeFromString(part.spans)
+
+    /** Another run with this audio planned the part again, shorter: this one goes on with the same plan, so with the same answers. */
+    private suspend fun Pass.takeOver(part: TranscriptChunkEntity, payloadKey: String) {
+        val runs = db.transcriptDao()
+        val plan = checkNotNull(runs.partWithKey(payloadKey)) { "a request for a part that no run has" }
+        ledger.write(RunWrite.PART) {
+            check(runs.replanPart(run.id, part.idx, part.payloadKey, plan.spans, plan.uploadMs, plan.payloadKey) == 1) { "the part has another plan" }
+        }
+        showProgress()
     }
 
-    /** The same file fails the same way every time, so this is final. */
-    private fun unusable(e: IOException): JobOutcome {
-        AppLog.event("stt.part", "state" to "UNUSABLE_AUDIO", "error" to e::class.simpleName)
-        return JobOutcome.Failed(JobErrorKind.VERIFY_FAILED)
+    /** The vault file of a run. [ogg] is null when it is not Ogg/Opus. */
+    private class Audio(val path: Path, val type: ContentType, val ogg: OggOpusReader?, knownMs: Long?) : Closeable {
+        private val samples = ogg?.let { (it.lastGranule - it.startGranule - it.preSkip).coerceAtLeast(0) }
+        val lengthMs: Long = samples?.div(SAMPLES_PER_MS) ?: knownMs?.takeIf { it > 0 } ?: UNKNOWN_LENGTH_MS
+
+        /** [lengthMs] rounded up. */
+        val endMs: Long = samples?.let { (it + SAMPLES_PER_MS - 1) / SAMPLES_PER_MS } ?: lengthMs
+
+        fun body(spans: List<Span>): UploadBody =
+            if (ogg == null) UploadBody(Files.size(path), type) { Files.newInputStream(path) }
+            else OggOpusWriter(ogg).rebuild(spans).let { bytes -> UploadBody(bytes.size.toLong(), OGG) { bytes.inputStream() } }
+
+        override fun close() = ogg?.close() ?: Unit
+    }
+
+    private suspend fun Pass.openAudio(): Audio = audio ?: readAudio {
+        val blob = db.audioBlobDao().get(run.audioSha256) ?: throw IOException("no such audio")
+        val path = vault.pathFor(run.audioSha256, blob.ext)
+        val ogg = try {
+            if (blob.ext == "ogg") OggOpusReader(path) else null
+        } catch (_: OggOpusReader.NotOpus) {
+            null
+        }
+        Audio(path, ContentType.parse(blob.mime), ogg, blob.durationMs)
+    }.also { audio = it }
+
+    private suspend fun <T> readAudio(read: suspend () -> T): T = try {
+        withContext(Dispatchers.IO) { read() }
+    } catch (e: IOException) {
+        throw UnusableAudio(e)
     }
 
     /** Null when the answer is stored; otherwise how the job's pass ends (#c-06-http). */
-    private suspend fun send(run: TranscriptEntity, part: TranscriptChunkEntity, resubmitOfId: String?): JobOutcome? {
+    private suspend fun Pass.send(planned: TranscriptChunkEntity, resubmitOfId: String?): JobOutcome? {
         val keyProblem = client.keyProblem()
         // Before the gate: a locked keychain is looked at again every 30 s, and the proof runner's gate writes down money each time.
         if (keyProblem == ListenResult.KeyUnreadable) return LOCKED
+        // After a timeout the same upload would most likely time out again. What cannot be cut goes out as it is.
+        val timeout = resubmitOfId?.takeIf { ledger.timedOut(it, planned.payloadKey) && openAudio().ogg != null }
+        val shorter = timeout?.let { halved(spansOf(planned)) }
+        val part = shorter?.let { part(run, planned.idx, it) } ?: planned
         if (!partGate.mayStart(part.uploadMs)) return later()
         if (keyProblem != null) return JobOutcome.Blocked(JobErrorKind.AUTH)
-        val ogg = try {
-            val spans = Json.decodeFromString<List<Span>>(part.spans)
-            withOgg(run) { OggOpusWriter(it).rebuild(spans) }
-        } catch (e: IOException) {
-            return unusable(e)
-        }
+        val audio = openAudio()
+        val body = readAudio { audio.body(spansOf(part)) }
         val id = Ids.newV7()
+        val opened = if (shorter == null) ledger.open(id, run.recordingId, part.payloadKey, part.uploadMs, resubmitOfId)
+        else ledger.replanAndOpen(id, run.recordingId, planned, shorter, part.payloadKey, checkNotNull(timeout))
         // No: another job with this audio was faster. The next pass asks the ledger again.
-        if (!ledger.open(id, run.recordingId, part.payloadKey, part.uploadMs, resubmitOfId)) return later()
+        if (!opened) return later()
         val startedAt = clock.nowMs()
         val result = try {
-            client.listen(run.params, id, UploadBody(ogg.size.toLong(), OGG) { ogg.inputStream() }) {
-                ledger.markSent(id, SttPrice.microUsd(part.uploadMs, run.language))
-            }
+            showProgress() // a new plan has more parts, and a killed app may not have come to say so
+            client.listen(run.params, id, body) { ledger.markSent(id, SttPrice.microUsd(part.uploadMs, run.language)) }
         } catch (e: Exception) { // stopped, or refused by the guard: the request is over, so its row must not look alive
             withContext(NonCancellable) {
                 try {
@@ -129,7 +225,7 @@ class TranscribeJob(
         val outcome = withContext(NonCancellable) { settle(id, result) }
         AppLog.event(
             "stt.part", "part" to part.idx + 1, "result" to result::class.simpleName, "seconds" to part.uploadMs / 1000,
-            "bytes" to ogg.size, "wallMs" to clock.nowMs() - startedAt,
+            "bytes" to body.length, "wallMs" to clock.nowMs() - startedAt,
         )
         return outcome
     }

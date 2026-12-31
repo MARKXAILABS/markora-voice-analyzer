@@ -8,6 +8,7 @@ import com.markxailabs.markora.db.SpeakerEntity
 import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.transcript.PackedWords
+import com.markxailabs.markora.transcript.UNKNOWN_LENGTH_MS
 import com.markxailabs.markora.transcript.linesOf
 import java.io.IOException
 
@@ -34,11 +35,13 @@ class Assembler(
     suspend fun assemble(transcriptId: String): AssembleResult {
         val runs = db.transcriptDao()
         val run = checkNotNull(runs.get(transcriptId)) { "no such run" }
-        val part = runs.parts(transcriptId).single()
+        // Several parts cannot be joined before 03-13. Their answers stay stored, so the run is put together then, for free.
+        val part = runs.parts(transcriptId).singleOrNull() ?: return AssembleResult.UNREADABLE
         val stored = checkNotNull(ledger.answer(part.payloadKey)) { "the part has no answer" }
         val lines = try {
             val answer = DeepgramAnswer.parse(gunzip(stored, DeepgramClient.MAX_ANSWER_BYTES))
-            require(answer.durationMs >= part.uploadMs - MAX_MISSING_MS) { "the answer covers less than was sent" }
+            // A file of unknown length: how much was sent is not known, so nothing can be missing.
+            require(part.uploadMs == UNKNOWN_LENGTH_MS || answer.durationMs >= part.uploadMs - MAX_MISSING_MS) { "the answer covers less than was sent" }
             linesOf(answer.utterances).map { it to PackedWords.encode(it.words) } // a time that fits no recording is refused here
         } catch (e: IOException) {
             return unreadable(e)

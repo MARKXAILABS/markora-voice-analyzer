@@ -102,6 +102,17 @@ interface TranscriptDao {
     @Query("SELECT * FROM transcript_chunk WHERE transcriptId = :transcriptId ORDER BY idx")
     suspend fun parts(transcriptId: String): List<TranscriptChunkEntity>
 
+    /** Any run's part with this key: the key is made of the audio, the spans and the settings, so all of them are the same upload. */
+    @Query("SELECT * FROM transcript_chunk WHERE payloadKey = :payloadKey LIMIT 1")
+    suspend fun partWithKey(payloadKey: String): TranscriptChunkEntity?
+
+    /** Gives a part another plan in its place, after a timeout: 1, or 0 when it no longer has the key [oldKey]. */
+    @Query(
+        """UPDATE transcript_chunk SET spans = :spans, uploadMs = :uploadMs, payloadKey = :payloadKey
+           WHERE transcriptId = :transcriptId AND idx = :idx AND payloadKey = :oldKey""",
+    )
+    suspend fun replanPart(transcriptId: String, idx: Int, oldKey: String, spans: String, uploadMs: Long, payloadKey: String): Int
+
     @Query("SELECT * FROM speaker WHERE recordingId = :recordingId ORDER BY ordinal, id")
     suspend fun speakers(recordingId: String): List<SpeakerEntity>
 

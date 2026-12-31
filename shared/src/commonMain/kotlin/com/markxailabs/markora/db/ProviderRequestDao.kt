@@ -91,6 +91,13 @@ interface ProviderRequestDao {
     )
     suspend fun submissions(deviceId: String, payloadKey: String): List<Submission>
 
+    /** The other key under which a part went out again after request [id] timed out, or null when it was not planned again (03-11). */
+    @Query(
+        """SELECT payloadKey FROM provider_request WHERE deviceId = :deviceId AND resubmitOfId = :id
+           AND payloadKey <> (SELECT payloadKey FROM provider_request WHERE id = :id) ORDER BY rowid DESC LIMIT 1""",
+    )
+    suspend fun replannedAs(deviceId: String, id: String): String?
+
     /** The stored answer of a part this device has paid for, or null. */
     @Query(
         """SELECT responseGz FROM provider_request

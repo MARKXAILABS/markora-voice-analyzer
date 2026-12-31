@@ -19,6 +19,9 @@ const val SINGLE_MAX_MS = CORE_MS + MIN_LAST_CORE_MS
 const val SAMPLE_MS = 15_000L
 const val MAX_SAMPLES = 12
 
+/** Where the span of a file ends that is not Ogg/Opus and whose length nobody knows: 90 minutes, the longest such file there is (D-03). */
+const val UNKNOWN_LENGTH_MS = 5_400_000L
+
 /** 20, 40 and 60 ms packets, and every shorter kind, end together here: a cut at a multiple of this splits no packet. */
 private const val WHOLE_PACKETS_MS = 120L
 
