@@ -1,11 +1,16 @@
 package com.markxailabs.markora.desktop.transcribe
 
+import com.markxailabs.markora.desktop.DesktopPlatform
+import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.secrets.SecretRead
+import com.markxailabs.markora.secrets.SecretStore
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.math.BigDecimal
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -35,6 +40,8 @@ class SpeakerAgreementTest {
         assertEquals("70.00", compare(again(first) { if (it == "b") "new" else it }).percent.toString(), "b's share")
         assertEquals("30.00", compare(again(first) { when (it) { "a" -> "c"; "c" -> "a"; else -> it } }).percent.toString(), "two swapped")
         assertEquals("60.00", compare(again(first) { if (it == "a") it else null }).percent.toString(), "without a label it is nobody's")
+        val unknown = listOf(line(0, 60_000, null))
+        assertEquals("0.00", compare(again(unknown), unknown).percent.toString(), "nor is it the same nobody")
 
         // Where only one of the two hours has a line there is nothing to compare.
         assertEquals("100.00" to 40_000L, compare(again(first).drop(1)).let { it.percent.toString() to it.comparedMs })
@@ -44,9 +51,10 @@ class SpeakerAgreementTest {
         // Two people at once, and lines of one person that lie over each other.
         val both = listOf(line(0, 60_000, "a"), line(30_000, 90_000, "b"), line(40_000, 50_000, "b"))
         assertEquals("100.00", compare(again(both), both).percent.toString())
+        assertEquals("100.00" to 130_000L, compare(again(both), both.reversed()).let { it.percent.toString() to it.comparedMs }, "in any order")
         // A line over the border of the hour counts only inside it.
         val over = listOf(line(hour - 10_000, hour + 50_000, "a"))
-        assertEquals("100.00" to 10_000L, compare(listOf(line(3 * hour - 10_000, 3 * hour, "a")), over).let { it.percent.toString() to it.comparedMs })
+        assertEquals("100.00" to 10_000L, compare(again(over), over).let { it.percent.toString() to it.comparedMs })
         // Never rounded up over the bar: 94.999% is not 95.
         val long = listOf(line(0, 94_999, "a"), line(94_999, 100_000, "b"))
         assertEquals("94.99", compare(again(long) { if (it == "b") "new" else it }, long).percent.toString())
@@ -122,6 +130,31 @@ class SpeakerAgreementTest {
         assertEquals(VoiceRun("2/2", 254_000, 3, 7_200_000 - 91_000, false, 2, 90_000, BigDecimal("66.66")), read)
         sqlite(folder.resolve("vault.db"), "INSERT INTO transcript_segment VALUES('t', 4, 7000000, 7100000, 'a');")
         assertTrue(readVoices(folder, repeat, "2/2").timesGoBack)
+    }
+
+    /** The whole way of the mode without a key: the ledger is asked for the first run, nothing is sent, and the second is not started. */
+    @Test
+    fun withoutAKeyTheSecondRunIsNotStarted() {
+        val dir = Files.createTempDirectory("voice-runs")
+        val audio = Paths.get(System.getProperty("markora.fixtures"), "plaud-shape.ogg")
+        val ledger = SpendLedger(dir.resolve("spend.jsonl"))
+        val noKey = object : SecretStore {
+            override suspend fun get(key: SecretKey) = SecretRead.Missing
+            override suspend fun put(key: SecretKey, value: String) = error("nothing is stored here")
+            override suspend fun remove(key: SecretKey) = Unit
+        }
+        val (code, said) = printed {
+            runBlocking {
+                speakers("s3") { name, voiceSamples ->
+                    hear(name, audio, repeat, voiceSamples, DesktopPlatform(dataDir = dir.resolve(name), secretStore = noKey, driveClientId = ""), ledger)
+                }
+            }
+        }
+        assertEquals(1, code)
+        assertEquals(listOf("PROOF s3-overlap state: BLOCKED", "PROOF s3-overlap error: AUTH", "PROOF s3-overlap compared: no"), said.takeLast(3))
+        assertTrue(said.first().startsWith("SPEND s3-overlap: expected_usd=0.000174 "), "$said")
+        assertTrue(Files.exists(dir.resolve("s3-overlap").resolve("vault.db")) && Files.notExists(dir.resolve("s3-samples")))
+        assertEquals(1, Files.readAllLines(dir.resolve("spend.jsonl")).size)
     }
 
     private fun sqlite(db: Path, sql: String) {

@@ -119,12 +119,13 @@ class SampleChooserTest {
     /** What a later part chooses is what the first one that needed it did, whatever was said since; no state but the answers. */
     @Test
     fun sameChoiceEveryTime() {
-        val a = talk(480_000, 600_000, 0) + talk(1_080_000, 1_200_000, 0)
-        // Person 1 has only 8 s before the overlap, person 2 is cut off by it, person 3 does not need one yet. All three talk for longer later.
-        val early = talk(100_000, 108_000, 1) + talk(108_100, 200_000, 0) + talk(200_000, 208_000, 3) + talk(208_100, 300_000, 0) + talk(470_000, 480_000, 2)
+        val a = talk(486_000, 600_000, 0) + talk(1_080_000, 1_200_000, 0)
+        // Person 1 has only 8 s before the overlap; person 2 talks on for 6 s into it, so later there would be 15 s in that place;
+        // person 3 does not need a clip yet. All three talk for longer in the next part.
+        val early = talk(100_000, 108_000, 1) + talk(108_100, 200_000, 0) + talk(200_000, 208_000, 3) + talk(208_100, 300_000, 0) + talk(470_000, 486_000, 2)
         val late = talk(700_000, 720_000, 1) + talk(730_000, 750_000, 2) + talk(760_000, 780_000, 3)
-        val inOverlap = talk(481_000, 500_000, 3)
-        val said = early + a.filter { it.startMs !in 480_500L until 500_500L } + inOverlap + late
+        // Person 3 answers person 0 in the first overlap, 3 s at a time: enough to be known, never enough for a clip.
+        val said = early + late + a.map { if (it.startMs in 490_000L until 520_000L && it.startMs / 3_000 % 2 == 1L) it.copy(speaker = 3) else it }
 
         fun first() = chooseSamples(listOf(part(said)), overlap)
         val chosen = first()
