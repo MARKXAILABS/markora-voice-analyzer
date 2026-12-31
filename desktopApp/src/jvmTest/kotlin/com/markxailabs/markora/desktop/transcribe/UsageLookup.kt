@@ -14,8 +14,19 @@ import java.time.LocalDate
 /** One request in Deepgram's log. Not a data class: its id and tags must not print. [usd] is null when the log names no amount. */
 internal class LogEntry(val id: String, val tags: Set<String>, val code: Int?, val usd: BigDecimal?)
 
-/** Deepgram answered [call] (`projects`, `list` or `one`) with [status] instead of its log. [page] is the page of the list, [code] see [errorCode]. */
-internal class LogRefused(val status: Int, val call: String, val page: Int?, val code: String) : IOException("status $status")
+/** Deepgram answered [call] (`projects`, `list` or `one`) with [status] instead of its log. [page] is the page of the list, [code] see [errorCode], [param] and [reason] see [onlyOne]. */
+internal class LogRefused(val status: Int, val call: String, val page: Int?, val code: String, val param: String, val reason: String) : IOException("status $status")
+
+private const val OTHER = "other"
+private val PARAMS = listOf("start", "end", "limit", "page").associateWith { Regex("\\b$it\\b", RegexOption.IGNORE_CASE) }
+private val REASONS = mapOf(
+    "required" to "missing|required",
+    "format" to "parse|parsing|deserialize|invalid type|invalid format|invalid date",
+    "range" to "range|maximum|minimum|exceed|too large|must be less|greater|between",
+).mapValues { Regex("\\b(${it.value})", RegexOption.IGNORE_CASE) }
+
+/** Our own word for the one pattern that [body] matches, or `other` when none or several do. The body itself never gets out. */
+private fun onlyOne(words: Map<String, Regex>, body: String): String = words.filterValues { it.containsMatchIn(body) }.keys.singleOrNull() ?: OTHER
 
 /**
  * The code in the body of an error, or `other`. Nothing else of the body may be printed: it can quote an id, a tag or the key. A code
@@ -23,7 +34,7 @@ internal class LogRefused(val status: Int, val call: String, val page: Int?, val
  */
 private fun errorCode(body: String): String {
     val error = try { Json(body).document() as? Map<*, *> } catch (_: IOException) { null }
-    return ((error?.get("err_code") ?: error?.get("category")) as? String)?.takeIf(CODE::matches) ?: "other"
+    return ((error?.get("err_code") ?: error?.get("category")) as? String)?.takeIf(CODE::matches) ?: OTHER
 }
 
 private val CODE = Regex("(?!.*[0-9a-fA-F]{16})[A-Za-z0-9_]{1,40}")
@@ -84,8 +95,9 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
     private fun get(path: String, key: Secret, call: String, page: Int? = null): String {
         val request = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(60)).header("Authorization", "Token ${key.reveal()}").build()
         val answer = http.send(request, HttpResponse.BodyHandlers.ofString())
-        if (answer.statusCode() != 200) throw LogRefused(answer.statusCode(), call, page, errorCode(answer.body()))
-        return answer.body()
+        val body = answer.body()
+        if (answer.statusCode() != 200) throw LogRefused(answer.statusCode(), call, page, errorCode(body), onlyOne(PARAMS, body), onlyOne(REASONS, body))
+        return body
     }
 
     private companion object {
@@ -120,6 +132,11 @@ internal fun usage(run: String, key: Secret, folder: Path, lookup: UsageLookup, 
                 say("usage_call", refused.call)
                 refused.page?.let { say("usage_page", it) }
                 say("usage_error", refused.code)
+                // Without these two lines the body named nothing that is known here. The first call has no parameter.
+                if (refused.call != "projects" && (refused.param != OTHER || refused.reason != OTHER)) {
+                    say("usage_param", refused.param)
+                    say("usage_reason", refused.reason)
+                }
             }
             return 1
         }
