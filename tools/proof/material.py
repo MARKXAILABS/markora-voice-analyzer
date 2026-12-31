@@ -29,6 +29,7 @@ import wave
 from pathlib import Path
 from urllib.parse import urlsplit
 
+sys.dont_write_bytecode = True  # the neighbours are loaded by file, and compiled files would name this Mac's folders
 HERE = Path(__file__).resolve().parent
 ITEM = "crimeandpunishment_1911_librivox"
 FORMAT = "64Kbps MP3"
