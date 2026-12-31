@@ -26,6 +26,9 @@ object SyntheticOgg {
 
     fun numberOf(packet: ByteArray): Int = ByteBuffer.wrap(packet).getInt(1)
 
+    /** The samples of a [packet], by its first byte. */
+    fun frameOf(packet: ByteArray): Int = TOC.entries.single { it.value == packet[0].toInt() and 0xFF }.key
+
     /** [ogg], which begins with its `OpusHead` page, as surround sound: whole, sound and Opus, but with more channels than the reader knows. */
     fun unreadable(ogg: ByteArray): ByteArray {
         val head = ogg.copyOf(27 + 1 + 19)
