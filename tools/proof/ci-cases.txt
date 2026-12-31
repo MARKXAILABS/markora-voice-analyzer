@@ -1,0 +1,6 @@
+# Cases that only CI runs and that must be seen to have run (03-CONTRACTS.md #c-12-gates): <package.Class> <case>, read by junit_cases.py.
+com.markxailabs.markora.ui.TranscriptKeysUiTest spaceTypesInAField
+com.markxailabs.markora.ui.TranscriptKeysUiTest arrowsMoveTheCaret
+com.markxailabs.markora.ui.TranscriptKeysUiTest mousePressKeepsFieldFocus
+com.markxailabs.markora.ui.TranscriptKeysUiTest keysWorkAgainAfterTheField
+com.markxailabs.markora.ui.TranscriptKeysUiTest buttonsKeepSpace
