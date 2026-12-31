@@ -153,6 +153,8 @@ The reader asked for `limit=1000`. Now it sends no `limit` and takes the page si
 
 No other older assertion changed.
 
+**Additions to an older expectation:** the exact list of lines in `usdByTag` got two lines, `PROOF log_amounts: 6` and `PROOF log_detail_fields: channels,config,duration,features,method,models,tags,tier,total_audio,usd`. Nothing was removed from it or changed in it.
+
 ### The repairs of the reader
 
 Test first each time, and each case was red on its own assertion against the reader of that moment. Where the table names no commit: test `8a25075`, source `dfc80d6`.
@@ -169,7 +171,11 @@ Test first each time, and each case was red on its own assertion against the rea
 | `usdByTag` (`0b56353`, fixed in `cc85cf7`) | the asked address held `&limit=1000&page=0` |
 | `pageSizeComesFromTheAnswer` (the same) | `expected:<(3, [PROOF log_entries: 5])> but was:<(1, [PROOF log_entries: 2])>` |
 | `logWithoutAnEndIsNoResult` (the same) | expected exit 1 and `error: IOException`, but was exit 0 with `log_entries: 1` and both words `unknown` |
+| `readSaysWhetherTheLogHasAmounts` (`a745849`, fixed in `11edc92`) | `expected:<[log_amounts: 1, log_detail_fields: method,tags,usd_total]> but was:<[]>` |
+| `detailFieldsAreNamesOnly` (the same) | `expected:<log_detail_fields: config,method,models,other> but was:<null>` |
+| `usdByTag` with its two added lines (the same) | the two lines were missing |
 
+- `log_detail_fields` holds names only. They come from the entry's own page when the list has no amount, otherwise from the list, because the own page is opened only then.
 - `usage_param` and `usage_reason` are words from two fixed lists, chosen by a search in the error's body and never copied from it. **Both lines are left out when both words would be `other`:** three older cases pin the lines of such a refusal exactly.
 - The test server `Log` got two parameters, for later pages and for the body of an error.
 - **The place is printed for 4xx only, not for 5xx.** `keyNeverPrinted` pins the exact two lines of a 500 (`usage_log`, `usage_status`), and that assertion stays.
@@ -182,7 +188,7 @@ Test first each time, and each case was red on its own assertion against the rea
 | `tools/proof/run.sh key key-check` | 0, `WORKS` |
 | Task 3 `<automated>`, verbatim, again after the repair | 0 |
 | Task 1 `<automated>`, verbatim, on the repaired reader | 0 |
-| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (21 and 13 cases, none skipped) | 0 |
+| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (23 and 13 cases, none skipped) | 0 |
 | `tools/proof/run.sh s2 usage`, before `cc85cf7` | 1, each time |
 | `tools/proof/run.sh s2 usage`, on `cc85cf7` | 0; 457 log entries |
 | Task 2 `<automated>`, verbatim | 0 |
@@ -201,6 +207,10 @@ Test first each time, and each case was red on its own assertion against the rea
 | `0b56353` | test: the log is asked for without a limit |
 | `cc85cf7` | fix: no limit, the page size from the answer |
 | `b747da0` | S-2: the log was read |
+| `2fd9a11` | this file |
+| `a745849` | test: whether the log has amounts at all |
+| `11edc92` | fix: the two lines for it |
+| `6070256` | S-2: the second capture |
 
 The second continuation sent nothing to Deepgram but free reads: US$0. CI on its head is the orchestrator's and had not run when this was written.
 
@@ -304,6 +314,7 @@ tools/evidence.sh "$R/s4-speed.md" "S-4 one hour three times" -- bash -c 'grep -
 
 - **What a broken request costs.** The log was read with the stored key and the six requests were found by their tags, but no amount was. See "What `unknown` rests on" above.
 - **Where Deepgram's real log keeps the amount.** The test page follows the documentation, not a recorded answer. A real shape that differs gives `absent`, never 0.
+- **Why `dropAfterBodySendsAllOnce` failed once.** During one run on 2026-12-31 the test's own server reported `no request` after its 20 s wait. The case and the probe had not been changed. It passed in 12 runs right after that and in all others. The cause was not found; if CI shows it, start there.
 - **CI on the head of this plan.** Push and CI are the orchestrator's.
 - **The clip.** `LONG.wav` has the right length, but its checksum is not the one that Phase 1 recorded for the downloaded source. I did not find out why; a decoded copy would explain it.
 
