@@ -22,6 +22,8 @@ actuals:
 plan_head_before: f4b1462be0aeee2af6f7042262e9dc222e686fa2
 continuation_head_before: a0150b33ce8eb6ab247df7babbe38b96e4e787b3
 continuation_commits: 2 # before this file's own commit
+second_continuation_head_before: 6b633a2233d4f9a121bd73b7815f4fcd910b5a26
+second_continuation_commits: 2 # the same
 tech-stack:
   added: []
   patterns:
@@ -75,7 +77,7 @@ coverage:
     requirement: "STT-11"
     verification: []
     human_judgment: true
-    rationale: "The six requests were sent, but the read of Deepgram's log fails with 400; no cost is known"
+    rationale: "The six requests were sent, but Deepgram refuses page 0 of its request list with 400 INVALID_QUERY_PARAMETER; no cost is known"
   - id: D4
     description: "S-4: three real one-hour runs and the core length"
     requirement: "STT-01"
@@ -88,7 +90,7 @@ coverage:
 
 # Phase 3 Plan 08: What a broken request costs, and how long an hour takes Summary
 
-**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 is open: the six broken requests were sent, but Deepgram answers 400 when the reader asks for its log, so their cost is not known.**
+**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 is open: the six broken requests were sent, but Deepgram refuses a query parameter when the reader asks for its log (400), so their cost is not known.**
 
 | For later plans | Value |
 |---|---|
@@ -117,27 +119,54 @@ The ledger holds expected prices, reserved before each request. What Deepgram re
 | dropped | 2,446,403 of 2,446,403 | closed by us |
 | stalled | 2,380,867 of 2,446,403 | Deepgram answered 408 |
 
-**S-2, what stops it.** `tools/proof/run.sh s2 usage` printed `usage_log: failed`, `usage_status: 400` and exited 1, twice. The first read is in `s2-billing.md`.
+**S-2, what stops it.** `tools/proof/run.sh s2 usage` ends with exit 1. Before the repair it said only `usage_log: failed`, `usage_status: 400`. Now it says where:
 
-- The 400 comes from the request list, not from `GET /v1/projects`: `key-check` uses that address and works. A refusal on a single request's page is swallowed by the reader and cannot end it.
-- The reader asks for `requests?start=<day>&limit=1000&page=<n>`. Deepgram's reference and its public API specification allow all three values, so they do not explain the 400.
-- The reader does not print which page was refused, or Deepgram's error code. It also always asks for one page after the last entry. A refusal of that extra page is one possible cause; `page=0`, `limit=1000` and a `start` without an `end` are others. None is proven.
-- The test server answers every page with 200, so no test could see this.
-- The six cases and their tags are on disk in the run's folder. A repaired reader can use them; nothing needs to be sent again.
+```text
+PROOF usage_log: failed
+PROOF usage_status: 400
+PROOF usage_call: list
+PROOF usage_page: 0
+PROOF usage_error: INVALID_QUERY_PARAMETER
+```
+
+- Proven: the first page of the request list is refused, because of a query parameter. `GET /v1/projects` works, and the page past the end was not the cause.
+- **Not proven: which parameter.** The query is `start=<day>&limit=1000&page=0`, and the code names none of the three. A `start` without an `end` is possible too. The query was therefore not changed.
+- The six cases and their tags are on disk in the run's folder. Nothing needs to be sent again.
+
+**The repair of the reader.** Test first (`8a25075`), then the source (`dfc80d6`). Each new case was red on its own assertion against the old reader:
+
+| New case in `BillingProbeTest` | What the old reader gave |
+|---|---|
+| `refusedReadNamesItsPlace` | `expected:<[PROOF usage_call: projects, PROOF usage_error: other]> but was:<[]>` |
+| `errorCodeHasAFixedShape` | `expected:<PROOF usage_error: INVALID_QUERY_PARAMETER> but was:<null>` |
+| `shortPageIsTheLast` | `expected:<1> but was:<2>` pages asked for |
+| `fullPageAsksForOneMore` | `expected:<2> but was:<3>` pages asked for |
+| `refusedEntryIsNoResult` | `expected:<1> but was:<0>`: a 400 on an entry's own page ended with exit 0 and `unknown` |
+
+- No older assertion changed. The test server `Log` got two parameters, for later pages and for the body of an error.
+- **The place is printed for 4xx only, not for 5xx.** `keyNeverPrinted` pins the exact two lines of a 500 (`usage_log`, `usage_status`), and that assertion stays.
+- **A refusal on one entry's own page now ends the mode.** The old reader swallowed it, so a 400 there became `absent` and then `unknown`. A 403 there makes the whole log unreadable.
+- A code with 16 hex digits in a row is printed as `other`: a key or an id without hyphens would otherwise fit the allowed shape.
+- `ProofRunner.kt` did not change: the lines are printed in `UsageLookup.kt`.
 
 | Check, continuation | Exit |
 |---|---|
 | `tools/proof/run.sh key key-check` | 0, `WORKS` |
-| Task 3 `<automated>`, verbatim | 0 |
+| Task 3 `<automated>`, verbatim, again after the repair | 0 |
+| Task 1 `<automated>`, verbatim, on the repaired reader | 0 |
+| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (17 and 13 cases, none skipped) | 0 |
+| `tools/proof/run.sh s2 usage`, on the repaired reader, twice | **1**, the lines above |
 | Task 2 `<automated>`, verbatim | **1**: line 1 is `PENDING`, and there is no block with `EXIT=0` |
-| `tools/privacy-files.sh` | 0 |
+| no-delete, schema-freeze, licence-header scans; `tools/privacy-files.sh` | 0 |
 
 | Commit | What |
 |---|---|
 | `a39c875` | evidence of S-4 |
 | `0a175f9` | S-2: the failed read |
+| `8a25075` | test: a refused read names its place, a short page is the last |
+| `dfc80d6` | fix: the reader |
 
-CI on this continuation's head is the orchestrator's and had not run when this was written.
+The second continuation sent nothing to Deepgram but free reads: US$0. CI on its head is the orchestrator's and had not run when this was written.
 
 **Everything below was written when Task 1 ended.**
 
