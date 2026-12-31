@@ -61,7 +61,7 @@ class OggOpusWriter(private val reader: OggOpusReader) {
             if (packet.pageIndex != page) {
                 // The granule of the page just finished is the truth; counting alone would drift after lost audio.
                 if (reader.pages[page].granule >= 0) at = reader.pages[page].granule - zero
-                if (reader.inOrder && at >= span.srcEndMs * SAMPLES_PER_MS + OggOpusReader.MAX_PACKET_SAMPLES) return@sequence
+                if (reader.inOrder && (at - OggOpusReader.MAX_PACKET_SAMPLES) / SAMPLES_PER_MS >= span.srcEndMs) return@sequence
                 page = packet.pageIndex
             }
             val samples = OggOpusReader.opusPacketSamples(packet.data)
