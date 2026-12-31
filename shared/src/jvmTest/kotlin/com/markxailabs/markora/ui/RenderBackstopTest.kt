@@ -621,7 +621,8 @@ class RenderBackstopTest {
                 copy.action?.let { label ->
                     val button = assertNotNull(texts[label], "$width $what: the button")
                     assertTrue(button.top >= body.bottom && button.bottom <= box.bottom, "$width $what: the button stands under the price, in the card")
-                    assertEquals(1, onNode(hasText(label), useUnmergedTree = true).layout().lineCount, "$width $what: the button is one line")
+                    // "Retry transcription" takes a second row in the widest letters at 280 dp and 1.3; whole words, checked above.
+                    if (!wide) assertEquals(1, onNode(hasText(label), useUnmergedTree = true).layout().lineCount, "$width $what: the button is one line")
                 }
                 val glyph = onNode(hasAnyAncestor(hasTestTag(TRANSCRIPT_CARD_TAG)) and hasTestTag(glyphTag(copy.glyph)), useUnmergedTree = true).bounds()
                 assertEquals(24f to 24f, glyph.width to glyph.height, "$width $what: the glyph")

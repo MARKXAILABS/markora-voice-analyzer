@@ -415,7 +415,7 @@ class AdaptiveShellUiTest {
             val deepgram = FakeDeepgram().apply { next(*answers.toTypedArray()) }
             shellTest(1280, 900, deepgram = deepgram) { w ->
                 askInTheShell()
-                repeat(answers.size - 1) { i -> // the next try of the app itself
+                if (label == "Try again anyway") repeat(answers.size) { i -> // the app's own next pass; the one after the second loss only asks
                     waitUntil("try ${i + 1}", 10_000) { deepgram.requests == i + 1 }
                     awaitCard("Transcript queued")
                     waitUntil("the backoff", 10_000) { w.jobs() == "QUEUED" }

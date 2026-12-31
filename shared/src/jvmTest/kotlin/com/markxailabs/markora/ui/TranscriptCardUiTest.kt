@@ -128,10 +128,10 @@ class TranscriptCardUiTest {
         detail(TranscriptUi.Empty, NOT_TRANSCRIBED, wide) { s ->
             assertEquals(1, cards())
             val title = onNodeWithText("Standup").getUnclippedBoundsInRoot()
-            val source = onNodeWithText("Unfiled").getUnclippedBoundsInRoot()
+            val last = onNodeWithText("Safe").getUnclippedBoundsInRoot() // the last line of the metadata
             val card = onNodeWithTag(TRANSCRIPT_CARD_TAG).getUnclippedBoundsInRoot()
-            assertTrue(title.bottom <= source.top && source.bottom <= card.top, "title, metadata, card")
-            assertTrue(card.top - source.bottom < 40.dp, "nothing between them")
+            assertTrue(title.bottom <= last.top && last.bottom <= card.top, "title, metadata, card")
+            assertTrue(card.top - last.bottom < 40.dp, "nothing between them")
             onNode(inCard and button).performClick()
             waitForIdle()
             onNodeWithText("Transcribe this recording").assertExists()
@@ -415,10 +415,10 @@ class TranscriptCardUiTest {
         }
     }
 
-    /** The acts that can spend, each with the way into its state. The number of passes is what that takes. */
+    /** The acts that can spend, each with what Deepgram does before, and the passes until the card offers it: the last one after two losses only asks. */
     private val spending = listOf(
         Triple(CardAct.RETRY, listOf(Act.Answer(400)), 1),
-        Triple(CardAct.TRY_ANYWAY, listOf(Act.Drop, Act.Drop), 2),
+        Triple(CardAct.TRY_ANYWAY, listOf(Act.Drop, Act.Drop), 3),
         Triple(CardAct.TRY_NOW, listOf(Act.Answer(402)), 1),
         Triple(CardAct.TRY_NOW, listOf(Act.Answer(503)), 1),
     )
@@ -428,7 +428,7 @@ class TranscriptCardUiTest {
         val recording = import(FakeDeepgram.plaudLike(1))
         request(recording)
         repeat(passes) { pass() }
-        assertRequests(passes, "control: the way into the state")
+        assertRequests(acts.size, "control: the way into the state")
         check(recording)
     }
 
@@ -466,7 +466,7 @@ class TranscriptCardUiTest {
                     live.settle("the job is due") { runBlocking { runs.observeRuns(recording).first() }.single().let { it.jobState == "QUEUED" && it.nextRunAtMs <= clock.now } }
                 }
                 repeat(2) { pass() }
-                assertRequests(passes + 1, "$act")
+                assertRequests(way.size + 1, "$act")
                 assertEquals(1, runs.observeRuns(recording).first().size, "$act: one run")
             }
         }
