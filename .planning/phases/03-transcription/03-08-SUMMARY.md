@@ -23,7 +23,7 @@ plan_head_before: f4b1462be0aeee2af6f7042262e9dc222e686fa2
 continuation_head_before: a0150b33ce8eb6ab247df7babbe38b96e4e787b3
 continuation_commits: 2 # before this file's own commit
 second_continuation_head_before: 6b633a2233d4f9a121bd73b7815f4fcd910b5a26
-second_continuation_commits: 2 # the same
+second_continuation_commits: 5 # before this file's last commit
 tech-stack:
   added: []
   patterns:
@@ -77,7 +77,7 @@ coverage:
     requirement: "STT-11"
     verification: []
     human_judgment: true
-    rationale: "The six requests were sent, but Deepgram refuses page 0 of its request list with 400 INVALID_QUERY_PARAMETER; no cost is known"
+    rationale: "The six requests were sent, but Deepgram refuses page 0 of its request list with 400 INVALID_QUERY_PARAMETER (limit, range); no cost is known"
   - id: D4
     description: "S-4: three real one-hour runs and the core length"
     requirement: "STT-01"
@@ -127,10 +127,12 @@ PROOF usage_status: 400
 PROOF usage_call: list
 PROOF usage_page: 0
 PROOF usage_error: INVALID_QUERY_PARAMETER
+PROOF usage_param: limit
+PROOF usage_reason: range
 ```
 
-- Proven: the first page of the request list is refused, because of a query parameter. `GET /v1/projects` works, and the page past the end was not the cause.
-- **Not proven: which parameter.** The query is `start=<day>&limit=1000&page=0`, and the code names none of the three. A `start` without an `end` is possible too. The query was therefore not changed.
+- The first page of the request list is refused, and the error names `limit` and a range. The reader asks for `limit=1000`, which Deepgram's reference allows. `GET /v1/projects` works, and the page past the end was not the cause.
+- **The fix is known and not made:** send no `limit`, and read the page size from the answer. It breaks one older assertion, the last one of `usdByTag` in `BillingProbeTest`, which pins `&limit=1000` in the address. That line was not edited; the orchestrator decides. The fix was tried without a commit: 18 of 19 cases of `BillingProbeTest` and all 13 of `SpendLedgerTest` passed, and only that assertion failed. It was then taken out again. Whether Deepgram accepts the address without `limit` is not known.
 - The six cases and their tags are on disk in the run's folder. Nothing needs to be sent again.
 
 **The repair of the reader.** Test first (`8a25075`), then the source (`dfc80d6`). Each new case was red on its own assertion against the old reader:
@@ -142,6 +144,10 @@ PROOF usage_error: INVALID_QUERY_PARAMETER
 | `shortPageIsTheLast` | `expected:<1> but was:<2>` pages asked for |
 | `fullPageAsksForOneMore` | `expected:<2> but was:<3>` pages asked for |
 | `refusedEntryIsNoResult` | `expected:<1> but was:<0>`: a 400 on an entry's own page ended with exit 0 and `unknown` |
+| `refusedReadNamesTheParameter` (`e1ab46b`, fixed in `3a8cf7c`) | expected `param: end`, but was `page: 0` |
+| `refusedReadNamesTheReason` (the same) | expected `reason: required`, but was `error: other` |
+
+- `usage_param` and `usage_reason` are words from two fixed lists, chosen by a search in the error's body and never copied from it. **Both lines are left out when both words would be `other`:** three older cases pin the lines of such a refusal exactly.
 
 - No older assertion changed. The test server `Log` got two parameters, for later pages and for the body of an error.
 - **The place is printed for 4xx only, not for 5xx.** `keyNeverPrinted` pins the exact two lines of a 500 (`usage_log`, `usage_status`), and that assertion stays.
@@ -154,8 +160,8 @@ PROOF usage_error: INVALID_QUERY_PARAMETER
 | `tools/proof/run.sh key key-check` | 0, `WORKS` |
 | Task 3 `<automated>`, verbatim, again after the repair | 0 |
 | Task 1 `<automated>`, verbatim, on the repaired reader | 0 |
-| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (17 and 13 cases, none skipped) | 0 |
-| `tools/proof/run.sh s2 usage`, on the repaired reader, twice | **1**, the lines above |
+| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (19 and 13 cases, none skipped) | 0 |
+| `tools/proof/run.sh s2 usage`, on the repaired reader, four times | **1**; the last two printed the lines above |
 | Task 2 `<automated>`, verbatim | **1**: line 1 is `PENDING`, and there is no block with `EXIT=0` |
 | no-delete, schema-freeze, licence-header scans; `tools/privacy-files.sh` | 0 |
 
@@ -165,6 +171,9 @@ PROOF usage_error: INVALID_QUERY_PARAMETER
 | `0a175f9` | S-2: the failed read |
 | `8a25075` | test: a refused read names its place, a short page is the last |
 | `dfc80d6` | fix: the reader |
+| `762c7e4` | S-2: the refused page |
+| `e1ab46b` | test: which parameter is wrong, and why |
+| `3a8cf7c` | fix: the two words |
 
 The second continuation sent nothing to Deepgram but free reads: US$0. CI on its head is the orchestrator's and had not run when this was written.
 
