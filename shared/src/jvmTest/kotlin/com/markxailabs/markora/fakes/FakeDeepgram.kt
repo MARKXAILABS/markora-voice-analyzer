@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -36,10 +37,14 @@ class Killed(at: String) : Error("killed: $at")
  * run is one part, also once 03-11 cuts longer ones and runs these cases again.
  */
 class FakeDeepgram {
-    class Upload(val query: String, val length: Long) {
+    class Upload(val query: String, val length: Long, val contentType: String) {
         @Volatile var bytes = 0L
             internal set
         val complete: Boolean get() = bytes == length
+
+        /** Of all bytes that arrived; written before the answer goes out. */
+        @Volatile var sha256 = ""
+            internal set
     }
 
     sealed interface Act {
@@ -68,7 +73,7 @@ class FakeDeepgram {
     val engine = MockEngine { req ->
         val body = req.body
         if (req.url.encodedPath != "/v1/listen" || body !is OutgoingContent.WriteChannelContent) return@MockEngine respond("", HttpStatusCode.NotFound)
-        val upload = Upload(req.url.encodedQuery, body.contentLength ?: -1)
+        val upload = Upload(req.url.encodedQuery, body.contentLength ?: -1, "${body.contentType}")
         uploads += upload
         val number = uploads.size
         val act = script.poll() ?: Act.Answer()
@@ -104,6 +109,7 @@ class FakeDeepgram {
             }
         }
         var end = ByteArray(0)
+        val sha = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(65_536)
         while (limit == null || upload.bytes < limit) {
             val n = try {
@@ -112,9 +118,11 @@ class FakeDeepgram {
                 break // the writer says why
             }
             if (n < 0) break
+            sha.update(buffer, 0, n)
             upload.bytes += n
             end = (end + buffer.copyOf(n)).let { it.copyOfRange(maxOf(0, it.size - LONGEST_PAGE), it.size) }
         }
+        upload.sha256 = sha.digest().toHexString()
         if (limit != null) {
             writer.cancel()
             wire.cancel(IOException("connection reset"))

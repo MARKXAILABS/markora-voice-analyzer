@@ -7,7 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Ogg/Opus files of any length in the shape of Plaud's: a "PLAUD.AI" stream grouped with one mono Opus stream. Every
+ * Ogg/Opus files of any length in the shape of Plaud's: one mono Opus stream grouped with a "PLAUD.AI" stream. Every
  * packet carries its number, so a lost, doubled or misplaced one is seen. The file is written page by page and goes
  * when the test JVM ends; nothing of it is ever committed.
  */
@@ -55,10 +55,10 @@ object SyntheticOgg {
                 body.put(packet)
                 page(type, serial, 0, seq)
             }
-            header(2, NOTE_SERIAL, 0, "PLAUD.AI".encodeToByteArray() + ByteArray(292))
             val head = ByteBuffer.allocate(19).order(ByteOrder.LITTLE_ENDIAN)
                 .put("OpusHead".encodeToByteArray()).put(1).put(1).putShort(preSkip.toShort()).putInt(16_000).putShort(0).put(0)
             header(2, OPUS_SERIAL, seq++, head.array())
+            header(2, NOTE_SERIAL, 0, "PLAUD.AI".encodeToByteArray() + ByteArray(292))
             header(0, OPUS_SERIAL, seq++, "OpusTags".encodeToByteArray() + ByteArray(8))
             for (n in 0 until packets) {
                 val packet = packet(n, seed, bytes, frame)

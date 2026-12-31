@@ -70,7 +70,7 @@ internal class RunWorld {
     val secrets = InMemorySecretStore()
     private val dir = createTempDirectory("transcribe-runs")
 
-    inner class Launch(scope: CoroutineScope, onWrite: OnWrite, wrap: (JobHandler) -> JobHandler, nextHlc: () -> String) {
+    inner class Launch(scope: CoroutineScope, onWrite: OnWrite, wrap: (JobHandler) -> JobHandler, nextHlc: () -> String, gate: PartGate) {
         val db = openVaultDatabase(dir.resolve("vault.db"))
         val runs = db.transcriptDao()
         val ledger = object : Ledger(db, clock, DEVICE) {
@@ -84,7 +84,7 @@ internal class RunWorld {
         private val importer = Importer(vault, db, FakeDecodeCheck(), clock, scope)
         private val job = TranscribeJob(
             db, vault, DeepgramClient(HttpClients(deepgram.engine), ProviderKeys(secrets)), ledger,
-            Assembler(db, ledger, clock, nextHlc), clock, PartGate.OPEN,
+            Assembler(db, ledger, clock, nextHlc), clock, gate,
         )
         val runner = JobRunner(db, mapOf(JobKind.TRANSCRIBE to wrap(job)), clock)
 
@@ -134,10 +134,11 @@ internal class RunWorld {
         onWrite: OnWrite = { _, _ -> },
         wrap: (JobHandler) -> JobHandler = { it },
         nextHlc: () -> String = { Hlc.next(null, clock.now, DEVICE) },
+        gate: PartGate = PartGate.OPEN,
         check: suspend Launch.() -> Unit,
     ) = runBlocking {
         secrets.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY)
-        val app = Launch(this, onWrite, wrap, nextHlc)
+        val app = Launch(this, onWrite, wrap, nextHlc, gate)
         try {
             app.ledger.sweepAtStartup()
             app.check()
