@@ -77,6 +77,11 @@ class TranscriptController(
 
     private val _card = MutableStateFlow<TranscriptCardModel?>(null)
 
+    /** The recordings whose card an act is at work for, one entry per act, and how many acts have ended: so no two moments are equal. */
+    private data class Acts(val running: List<String> = emptyList(), val ended: Int = 0)
+
+    private val acts = MutableStateFlow(Acts())
+
     val ui: StateFlow<TranscriptUi> = _ui.asStateFlow()
 
     /** What the newest run says while it is not complete, or that there is none (D-06, D-19); null: nothing. */
@@ -133,14 +138,19 @@ class TranscriptController(
     )
 
     /**
-     * Keeps [card] true. Not distinct on purpose: after a tap the card already says "queued", and the next word of the database
-     * must replace that even when it is the same as the one before.
+     * Keeps [card] true. While an act of this card runs, the card stays as the tap left it: an act has several writes, and between
+     * them the rows still say what they said before. When it has ended they are observed afresh, and nothing that was read before
+     * is drawn any more.
      */
     private suspend fun watch(recordingId: String) = try {
-        combine(runs.observeRuns(recordingId), setup) { rows, setup -> rows.firstOrNull() to setup }.collect { (run, setup) ->
-            val recording = db.recordingDao().getById(recordingId)
-            val durationMs = recording?.audioSha256?.let { db.audioBlobDao().get(it) }?.durationMs ?: recording?.durationMs
-            _card.value = recording?.let { cardFrom(run, setup, it.sourceKind, durationMs, clock.nowMs()) }
+        acts.collectLatest { now ->
+            if (recordingId in now.running) return@collectLatest
+            combine(runs.observeRuns(recordingId), setup) { rows, setup -> rows.firstOrNull() to setup }.collect { (run, setup) ->
+                val recording = db.recordingDao().getById(recordingId)
+                val durationMs = recording?.audioSha256?.let { db.audioBlobDao().get(it) }?.durationMs ?: recording?.durationMs
+                val card = recording?.let { cardFrom(run, setup, it.sourceKind, durationMs, clock.nowMs()) }
+                _card.update { if (acts.value == now) card else it }
+            }
         }
     } catch (e: CancellationException) {
         throw e
@@ -149,16 +159,19 @@ class TranscriptController(
     }
 
     private fun transcribe(recordingId: String, language: String) {
+        hold(recordingId)
         val shown = _card.value?.takeIf { it.act == CardAct.TRANSCRIBE }
         val queued = shown?.let(::leave)
-        ask("transcript.ask", queued, shown) { requests.request(recordingId, language) }
+        ask("transcript.ask", recordingId, queued, shown) { requests.request(recordingId, language) }
     }
 
     /** "Try now", "Retry transcription" and "Try again anyway". */
     private fun act(card: TranscriptCardModel) {
         val run = card.transcriptId ?: return
-        val queued = leave(card) ?: return // the second tap finds nothing
-        ask("transcript.act", queued, card) {
+        val recordingId = openId ?: return
+        hold(recordingId)
+        val queued = leave(card) ?: return release(recordingId) // the second tap finds nothing
+        ask("transcript.act", recordingId, queued, card) {
             when (card.act) {
                 CardAct.TRY_NOW -> requests.tryNow()
                 CardAct.RETRY -> requests.retry(run)
@@ -172,8 +185,13 @@ class TranscriptController(
     private fun leave(card: TranscriptCardModel): TranscriptCardModel? =
         card.copy(state = CardState.Queued(), sentAgain = false).takeIf { _card.compareAndSet(card, it) }
 
-    /** When nothing came of [what], the act is there again: [shown] takes the place of [queued]. */
-    private fun ask(event: String, queued: TranscriptCardModel?, shown: TranscriptCardModel?, what: suspend () -> Any) {
+    /** Before [leave], so that [watch] cannot draw between the two. */
+    private fun hold(recordingId: String) = acts.update { it.copy(running = it.running + recordingId) }
+
+    private fun release(recordingId: String) = acts.update { Acts(it.running - recordingId, it.ended + 1) }
+
+    /** When nothing came of [what], the act is there again: [shown] takes the place of [queued]. Ends the [hold] on the card. */
+    private fun ask(event: String, recordingId: String, queued: TranscriptCardModel?, shown: TranscriptCardModel?, what: suspend () -> Any) {
         scope.launch {
             val result = try {
                 what()
@@ -184,7 +202,7 @@ class TranscriptController(
             }
             if (queued != null && (result is Exception || result == RequestResult.NotSafe || result == RequestResult.Unknown)) _card.compareAndSet(queued, shown)
             AppLog.event(event, "outcome" to if (result is Exception) "REFUSED ${result::class.simpleName}" else result::class.simpleName)
-        }
+        }.invokeOnCompletion { release(recordingId) } // however it ended
     }
 
     /** A vault that cannot answer has promised nothing: the dialog then shows the price. */
