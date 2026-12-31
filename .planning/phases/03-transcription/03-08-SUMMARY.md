@@ -2,8 +2,8 @@
 phase: 03-transcription
 plan: 08
 subsystem: transcription
-status: partial
-completed: null
+status: complete
+completed: 2026-12-31
 tags: [billing-probe, usage-log, speed-runs, spend-ledger, proof-runner]
 requires:
   - phase: 03-transcription
@@ -16,14 +16,14 @@ affects: [03-11, 03-20, 03-32]
 estimate:
   tokens: 90000
 actuals:
-  tokens: 14219 # Task 1 only; the evidence of Tasks 2 and 3 is under 1,000 more
-  tasks: 2 # Tasks 1 and 3
-  commits: 2 # Task 1 only; the continuation is counted below
+  tokens: 21600 # Task 1: 14,219; the repair of the reader with its evidence: 7,370
+  tasks: 3
+  commits: 2 # Task 1 only; the continuations are counted below
 plan_head_before: f4b1462be0aeee2af6f7042262e9dc222e686fa2
 continuation_head_before: a0150b33ce8eb6ab247df7babbe38b96e4e787b3
 continuation_commits: 2 # before this file's own commit
 second_continuation_head_before: 6b633a2233d4f9a121bd73b7815f4fcd910b5a26
-second_continuation_commits: 5 # before this file's last commit
+second_continuation_commits: 9 # before the commit that completes this file
 tech-stack:
   added: []
   patterns:
@@ -42,7 +42,8 @@ key-decisions:
   - "Mode speed was added, so that s4a, s4b and s4c are one detached command and the core length is worked out by code"
   - "An amount of 0 on a request that Deepgram turned away (401, 402, 403, 429) counts as absent: it says nothing about a broken upload"
   - "Only status 403 makes the log unreadable and both words unknown; any other failure ends mode usage with exit 1 and no words"
-requirements-completed: []
+  - "The log is asked for without a limit; the page size comes from the answer, and a log without an end is a failed read"
+requirements-completed: [STT-01, STT-11] # copied from the plan as the template asks; other plans of this phase declare them too
 coverage:
   - id: D1
     description: "The three kinds of broken request can be made on demand, with the price reserved first"
@@ -75,9 +76,12 @@ coverage:
   - id: D3
     description: "S-2: what Deepgram's log shows for the six real requests"
     requirement: "STT-11"
-    verification: []
+    verification:
+      - kind: e2e
+        ref: "evidence/raw/s2-billing.md, last block 'S-2 usage by case'; Task 2 <automated>, verbatim"
+        status: pass
     human_judgment: true
-    rationale: "The six requests were sent, but Deepgram refuses page 0 of its request list with 400 INVALID_QUERY_PARAMETER (limit, range); no cost is known"
+    rationale: "All six requests are in the log, but no amount was found for any, so both words are unknown. Whether the log leaves the amount out or gives it in a form that the reader does not know was not looked into"
   - id: D4
     description: "S-4: three real one-hour runs and the core length"
     requirement: "STT-01"
@@ -90,12 +94,15 @@ coverage:
 
 # Phase 3 Plan 08: What a broken request costs, and how long an hour takes Summary
 
-**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 is open: the six broken requests were sent, but Deepgram refuses a query parameter when the reader asks for its log (400), so their cost is not known.**
+**S-4 is GO: one hour took 254.022 s at most, so 03-11 builds with `core_ms: 3300000`. S-2 is answered with `unknown`: Deepgram's log holds all six broken requests, but the reader found no amount for any of them.**
 
 | For later plans | Value |
 |---|---|
-| `cut_upload_billed` | **not measured yet**; this is not the word `unknown`, which needs a log that was read or a 403 |
-| `dropped_after_body_billed` | **not measured yet** |
+| `cut_upload_billed` | **unknown** |
+| `dropped_after_body_billed` | **unknown** |
+| `cut_1`, `cut_2` | status 422, US$ absent, both |
+| `dropped_1`, `dropped_2` | status 200, US$ absent, both |
+| `stalled_1`, `stalled_2` | status 408, US$ absent, both |
 | Wall time of `s4a`, `s4b`, `s4c` | 135.234 s, 254.022 s, 189.740 s |
 | `slowest_s` | 254.022 |
 | `core_ms` | 3300000 |
@@ -105,7 +112,8 @@ coverage:
 The ledger holds expected prices, reserved before each request. What Deepgram really charged is not known.
 
 - **03-11** builds with 55-minute cores (`CORE_MS = 3_300_000`).
-- **03-32** must wait for S-2. On `yes` or `unknown` it adds "Each try may cost about US$0.31." to the queued card while a part waits for an ordinary retry; on `no` the card keeps the UI-SPEC copy.
+- **03-32** adds "Each try may cost about US$0.31." to the queued card while a part waits for an ordinary retry, because the word is `unknown`. (On `no` the card would have kept the UI-SPEC copy.) `dropped_after_body_billed` changes no copy. No text may say that something was free.
+- **What `unknown` rests on:** `absent` here means that no amount was found, not that the request is missing from the log. The reader looks for `response.details.usd` in the list and on the entry's own page, as a number. It does not say whether Deepgram leaves the amount out or gives it in another place or form. Even the two requests with status 200 have none. A later look at the shape of an entry could still turn `unknown` into `yes` or `no`; the requests stay in the log for 90 days, by Deepgram's reference.
 
 ## Tasks 2 and 3, 2026-12-31
 
@@ -119,7 +127,7 @@ The ledger holds expected prices, reserved before each request. What Deepgram re
 | dropped | 2,446,403 of 2,446,403 | closed by us |
 | stalled | 2,380,867 of 2,446,403 | Deepgram answered 408 |
 
-**S-2, what stops it.** `tools/proof/run.sh s2 usage` ends with exit 1. Before the repair it said only `usage_log: failed`, `usage_status: 400`. Now it says where:
+**S-2, why the log could not be read at first.** Mode `usage` said only `usage_log: failed`, `usage_status: 400`. After the first repair it said where, and after the second one what:
 
 ```text
 PROOF usage_log: failed
@@ -131,11 +139,23 @@ PROOF usage_param: limit
 PROOF usage_reason: range
 ```
 
-- The first page of the request list is refused, and the error names `limit` and a range. The reader asks for `limit=1000`, which Deepgram's reference allows. `GET /v1/projects` works, and the page past the end was not the cause.
-- **The fix is known and not made:** send no `limit`, and read the page size from the answer. It breaks one older assertion, the last one of `usdByTag` in `BillingProbeTest`, which pins `&limit=1000` in the address. That line was not edited; the orchestrator decides. The fix was tried without a commit: 18 of 19 cases of `BillingProbeTest` and all 13 of `SpendLedgerTest` passed, and only that assertion failed. It was then taken out again. Whether Deepgram accepts the address without `limit` is not known.
-- The six cases and their tags are on disk in the run's folder. Nothing needs to be sent again.
+The reader asked for `limit=1000`. Now it sends no `limit` and takes the page size from the answer (10 if the answer has none). Deepgram accepts that. A log that has no end within 50 pages is a failed read, never a list that is cut short.
 
-**The repair of the reader.** Test first (`8a25075`), then the source (`dfc80d6`). Each new case was red on its own assertion against the old reader:
+### An older expectation that changed
+
+| | |
+|---|---|
+| File and case | `BillingProbeTest.kt`, `usdByTag` |
+| Old string | `requests?start=2026-12-28&limit=1000&page=0` |
+| New string | `requests?start=2026-12-28&page=0`; a new assertion beside it fails on any `limit` in a query |
+| Reason, measured | `usage_param: limit`, `usage_reason: range` on `list` page 0, although Deepgram's reference gives 1 to 1000. The old string came from that reference, not from a recorded answer |
+| Decided by | the orchestrator, council log 2026-12-31T09:05Z |
+
+No other older assertion changed.
+
+### The repairs of the reader
+
+Test first each time, and each case was red on its own assertion against the reader of that moment. Where the table names no commit: test `8a25075`, source `dfc80d6`.
 
 | New case in `BillingProbeTest` | What the old reader gave |
 |---|---|
@@ -146,10 +166,12 @@ PROOF usage_reason: range
 | `refusedEntryIsNoResult` | `expected:<1> but was:<0>`: a 400 on an entry's own page ended with exit 0 and `unknown` |
 | `refusedReadNamesTheParameter` (`e1ab46b`, fixed in `3a8cf7c`) | expected `param: end`, but was `page: 0` |
 | `refusedReadNamesTheReason` (the same) | expected `reason: required`, but was `error: other` |
+| `usdByTag` (`0b56353`, fixed in `cc85cf7`) | the asked address held `&limit=1000&page=0` |
+| `pageSizeComesFromTheAnswer` (the same) | `expected:<(3, [PROOF log_entries: 5])> but was:<(1, [PROOF log_entries: 2])>` |
+| `logWithoutAnEndIsNoResult` (the same) | expected exit 1 and `error: IOException`, but was exit 0 with `log_entries: 1` and both words `unknown` |
 
 - `usage_param` and `usage_reason` are words from two fixed lists, chosen by a search in the error's body and never copied from it. **Both lines are left out when both words would be `other`:** three older cases pin the lines of such a refusal exactly.
-
-- No older assertion changed. The test server `Log` got two parameters, for later pages and for the body of an error.
+- The test server `Log` got two parameters, for later pages and for the body of an error.
 - **The place is printed for 4xx only, not for 5xx.** `keyNeverPrinted` pins the exact two lines of a 500 (`usage_log`, `usage_status`), and that assertion stays.
 - **A refusal on one entry's own page now ends the mode.** The old reader swallowed it, so a 400 there became `absent` and then `unknown`. A 403 there makes the whole log unreadable.
 - A code with 16 hex digits in a row is printed as `other`: a key or an id without hyphens would otherwise fit the allowed shape.
@@ -160,9 +182,10 @@ PROOF usage_reason: range
 | `tools/proof/run.sh key key-check` | 0, `WORKS` |
 | Task 3 `<automated>`, verbatim, again after the repair | 0 |
 | Task 1 `<automated>`, verbatim, on the repaired reader | 0 |
-| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (19 and 13 cases, none skipped) | 0 |
-| `tools/proof/run.sh s2 usage`, on the repaired reader, four times | **1**; the last two printed the lines above |
-| Task 2 `<automated>`, verbatim | **1**: line 1 is `PENDING`, and there is no block with `EXIT=0` |
+| `:desktopApp:jvmTest --tests '*BillingProbeTest' --tests '*SpendLedgerTest'`, hidden (21 and 13 cases, none skipped) | 0 |
+| `tools/proof/run.sh s2 usage`, before `cc85cf7` | 1, each time |
+| `tools/proof/run.sh s2 usage`, on `cc85cf7` | 0; 457 log entries |
+| Task 2 `<automated>`, verbatim | 0 |
 | no-delete, schema-freeze, licence-header scans; `tools/privacy-files.sh` | 0 |
 
 | Commit | What |
@@ -174,10 +197,16 @@ PROOF usage_reason: range
 | `762c7e4` | S-2: the refused page |
 | `e1ab46b` | test: which parameter is wrong, and why |
 | `3a8cf7c` | fix: the two words |
+| `1632bf2` | S-2: the limit is refused |
+| `0b56353` | test: the log is asked for without a limit |
+| `cc85cf7` | fix: no limit, the page size from the answer |
+| `b747da0` | S-2: the log was read |
 
 The second continuation sent nothing to Deepgram but free reads: US$0. CI on its head is the orchestrator's and had not run when this was written.
 
-**Everything below was written when Task 1 ended.**
+A read of the log now takes about 6 minutes, because the reader opens the own page of every entry that has no amount in the list. Start it in the background.
+
+**Everything below was written when Task 1 ended,** except "What could not be verified" and the self-check.
 
 ## Commits
 
@@ -200,7 +229,7 @@ The second continuation sent nothing to Deepgram but free reads: US$0. CI on its
 | `check tdd-red-evidence` | MEASUREMENT UNAVAILABLE: it reads TAP output, Gradle writes JUnit XML |
 
 - CI only: the rest of the desktop suite, with the window, focus, Keychain and audio tests.
-- The plan's `<verification>` also names CI on the pull request head and a ledger total under US$2. Both are open.
+- The plan's `<verification>` also names CI on the pull request head and a ledger total under US$2. Both were open when Task 1 ended; the total is now US$1.295368.
 
 ## Command lines for Task 2 and Task 3
 
@@ -273,11 +302,11 @@ tools/evidence.sh "$R/s4-speed.md" "S-4 one hour three times" -- bash -c 'grep -
 
 ## What could not be verified
 
-- **Deepgram's real log.** The test page follows Deepgram's documentation, not a recorded answer. The documentation shows the tags once as a list and once as a string; both are read. If the real shape differs, `usage` ends with `usage_log: failed` or `absent`, never with 0.
-- **Whether the stored key may read the log.** If not, both words are `unknown`.
-- **What Deepgram does with the broken requests.** That is the question of S-2.
+- **What a broken request costs.** The log was read with the stored key and the six requests were found by their tags, but no amount was. See "What `unknown` rests on" above.
+- **Where Deepgram's real log keeps the amount.** The test page follows the documentation, not a recorded answer. A real shape that differs gives `absent`, never 0.
+- **CI on the head of this plan.** Push and CI are the orchestrator's.
 - **The clip.** `LONG.wav` has the right length, but its checksum is not the one that Phase 1 recorded for the downloaded source. I did not find out why; a decoded copy would explain it.
 
 ## Self-Check: PASSED
 
-Both commits and all five source files exist. `~/Markora-private/phase3` does not exist, so no test touched the real spend ledger.
+All commits named above are in `git log`, both evidence files exist, and the three `<automated>` blocks exit 0.
