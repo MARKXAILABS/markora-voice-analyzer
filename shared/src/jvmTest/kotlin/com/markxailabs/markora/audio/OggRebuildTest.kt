@@ -374,6 +374,15 @@ class OggRebuildTest {
         }
     }
 
+    /** "To the end, wherever it is": the number of samples up to there does not fit a Long. */
+    @Test
+    fun aSpanWithoutAnEndTakesTheRest() {
+        OggOpusReader(SyntheticOgg.write(dir, 10_000)).use { src ->
+            assertEquals((0 until 500).toList(), syntheticNumbers(src, core(0, Long.MAX_VALUE)))
+            assertEquals((400 until 500).toList(), syntheticNumbers(src, core(8_000, Long.MAX_VALUE)))
+        }
+    }
+
     @Test
     fun rebuiltLengthMatchesPlan() {
         val duration = 2 * CORE_MS + CORE_MS / 2 + 3
