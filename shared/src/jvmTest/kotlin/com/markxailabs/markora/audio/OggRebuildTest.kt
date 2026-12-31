@@ -1,7 +1,11 @@
 package com.markxailabs.markora.audio
 
+import com.markxailabs.markora.fakes.SyntheticOgg
+import com.markxailabs.markora.transcript.CORE_MS
+import com.markxailabs.markora.transcript.SAMPLE_MS
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SpanRole
+import com.markxailabs.markora.transcript.planNext
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -253,5 +257,164 @@ class OggRebuildTest {
         }
         assertFailsWith<IOException> { rebuild(source(0), 0L to 20L) }
         assertFailsWith<IOException> { rebuild(source(9), 0L to 20L) }
+    }
+
+    /** Every part of a recording as the job plans it. */
+    private fun parts(durationMs: Long): List<List<Span>> = buildList {
+        var at = 0L
+        while (at < durationMs) {
+            add(planNext(size, at, durationMs, CORE_MS, emptyList()))
+            at = last().last().srcEndMs
+        }
+    }
+
+    /** The packets of an upload, read back from a file. */
+    private fun <T> readBack(upload: ByteArray, use: (OggOpusReader) -> T): T {
+        val out = Files.createTempFile(dir, "part", ".ogg")
+        Files.write(out, upload)
+        return OggOpusReader(out).use(use).also { Files.delete(out) }
+    }
+
+    /** The numbers of the packets that [spans] take from a synthetic file, each of them byte for byte the file's own. */
+    private fun syntheticNumbers(reader: OggOpusReader, spans: List<Span>, bytes: Int = 10, frame: Int = 960): List<Int> =
+        readBack(OggOpusWriter(reader).rebuild(spans)) { back ->
+            back.packets().map { p ->
+                SyntheticOgg.numberOf(p.data).also { assertContentEquals(SyntheticOgg.packet(it, bytes = bytes, frame = frame), p.data, "packet $it") }
+            }.toList()
+        }
+
+    private fun core(from: Long, to: Long) = listOf(Span(SpanRole.CORE, from, to))
+
+    /** T-03-11-3: three hours, all parts, and what is new in each of them put together again. */
+    @Test
+    fun corePacketsExactlyOnce() {
+        val duration = 3 * 3_600_000L + 7 // the last packet is cut short
+        var next = 0
+        OggOpusReader(SyntheticOgg.write(dir, duration)).use { src ->
+            val parts = parts(duration)
+            assertTrue(parts.size > 2, "control: ${parts.size} parts")
+            for (part in parts) {
+                val overlap = part.dropLast(1).sumOf { it.srcEndMs - it.srcStartMs } / 20
+                val numbers = syntheticNumbers(src, part)
+                assertEquals((next - overlap until next).map { it.toInt() }, numbers.take(overlap.toInt()), "the end of the part before")
+                for (n in numbers.drop(overlap.toInt())) assertEquals(next++, n, "the core of the part at ${part.last().srcStartMs} ms")
+            }
+        }
+        assertEquals(3 * 180_000 + 1, next, "every packet of the recording")
+    }
+
+    @Test
+    fun packetsAcrossPages() {
+        // 600 bytes are three lacing values: on pages of four every packet but the first of three runs over an edge.
+        OggOpusReader(SyntheticOgg.write(dir, 2_000, bytes = 600, segments = 4)).use { src ->
+            val cuts = (0L..2_000L step 20L) + listOf(1L, 19L, 21L, 1_999L)
+            for (cut in cuts.filter { it in 1..1_980 }) {
+                val before = syntheticNumbers(src, core(0, cut), bytes = 600)
+                val after = syntheticNumbers(src, core(cut, 2_000), bytes = 600)
+                assertEquals((0 until 100).toList(), before + after, "cut at $cut ms")
+                assertEquals(((cut + 19) / 20).toInt(), after.first(), "cut at $cut ms")
+            }
+        }
+    }
+
+    @Test
+    fun continuedPackets() {
+        // Longer than a page: most pages end no packet, and their granule says so (-1).
+        OggOpusReader(SyntheticOgg.write(dir, 2_000, bytes = 1_100, segments = 2)).use { src ->
+            assertTrue(src.pages.count { it.granule < 0 } > src.pages.size / 3, "control")
+            for (n in 0 until 100) assertEquals(listOf(n), syntheticNumbers(src, core(n * 20L, n * 20L + 20), bytes = 1_100), "the packet at ${n * 20} ms alone")
+        }
+    }
+
+    @Test
+    fun oddFrameSizes() {
+        assertEquals(setOf(120, 240, 480, 960, 1_920, 2_880), SyntheticOgg.FRAMES)
+        for (frame in SyntheticOgg.FRAMES) for (preSkip in listOf(0, 312)) {
+            val all = ((6_000 * 48 + preSkip + frame - 1) / frame)
+            OggOpusReader(SyntheticOgg.write(dir, 6_000, frame = frame, preSkip = preSkip)).use { src ->
+                val whole = syntheticNumbers(src, core(0, 6_000), frame = frame)
+                assertEquals((all - whole.size until all).toList(), whole, "$frame samples, pre-skip $preSkip: only what lies inside the pre-skip is left out")
+                assertEquals(preSkip / frame, all - whole.size, "$frame samples, pre-skip $preSkip")
+                for (cut in listOf(1L, 2L, 3L, 999L, 1_000L, 1_001L, 3_500L, 5_900L)) {
+                    val cutInTwo = syntheticNumbers(src, core(0, cut), frame = frame) + syntheticNumbers(src, core(cut, 6_000), frame = frame)
+                    assertEquals(whole, cutInTwo, "$frame samples, pre-skip $preSkip, cut at $cut ms")
+                }
+            }
+        }
+    }
+
+    /** Granules that go backwards or fall behind the packets are wrong but real: such a file loses and doubles nothing either. */
+    @Test
+    fun oddGranulesLoseNothing() {
+        fun source(vararg granules: Long) = file(
+            page(2, 0, 5, 0, head()), page(0, 0, 5, 1, tags),
+            *Array(granules.size) { p -> page(if (p == granules.size - 1) 4 else 0, granules[p], 5, 2 + p, *Array(5) { packet(p * 5 + it) }) },
+        )
+        for (granules in listOf(longArrayOf(4_800, 6_720, 14_400), longArrayOf(4_800, 14_400, 9_600, 19_200))) {
+            val src = source(*granules)
+            for (cut in 1L..granules.max() / 48) {
+                val both = listOf(0L to cut, cut to 400L).flatMap { span -> runCatching { numbers(rebuild(src, span)) }.getOrDefault(emptyList()) }
+                assertEquals((0 until granules.size * 5).toList(), both.sorted(), "granules ${granules.toList()}, cut at $cut ms")
+            }
+        }
+    }
+
+    /** T-03-11-1: a part from the end of thirty hours costs what the part holds, not what lies before it. */
+    @Test
+    fun firstPageFoundBySearch() {
+        val hour = 3_600_000L
+        OggOpusReader(SyntheticOgg.write(dir, 30 * hour)).use { src ->
+            assertEquals(108_000, src.pages.size, "control: a page is a second")
+            val before = src.pagesRead
+            val from = 29 * hour
+            val spans = listOf(Span(SpanRole.OVERLAP, from - 5_000, from), Span(SpanRole.CORE, from, from + 60_000))
+            assertEquals((((from - 5_000) / 20).toInt() until ((from + 60_000) / 20).toInt()).toList(), syntheticNumbers(src, spans))
+            val read = src.pagesRead - before
+            assertTrue(read in 130..145, "$read pages were read for 65 seconds that are written in two passes")
+        }
+    }
+
+    @Test
+    fun rebuiltLengthMatchesPlan() {
+        val duration = 2 * CORE_MS + CORE_MS / 2 + 3
+        OggOpusReader(SyntheticOgg.write(dir, duration, preSkip = 312)).use { src ->
+            val sample = Span(SpanRole.SAMPLE, 60_011, 60_011 + SAMPLE_MS)
+            for (part in parts(duration).flatMap { listOf(it, listOf(sample) + it) }) {
+                val planned = part.sumOf { it.srcEndMs - it.srcStartMs }
+                val built = readBack(OggOpusWriter(src).rebuild(part)) { it.lastGranule - it.startGranule - it.preSkip } / 48
+                assertTrue(abs(built - planned) <= 20L * part.size, "$built ms were built, $planned were planned: $part")
+            }
+        }
+    }
+
+    @Test
+    fun noAudioPacketRefused() {
+        OggOpusReader(SyntheticOgg.write(dir, 10_000)).use { src ->
+            for (spans in listOf(core(10_000, 20_000), core(3_600_000, 7_200_000), core(5_001, 5_002), core(1, 20) + core(21, 40), emptyList())) {
+                assertFailsWith<IOException>("$spans") { OggOpusWriter(src).rebuild(spans) }
+            }
+        }
+    }
+
+    /** T-03-11-1: in a process of its own, whose whole heap is 64 MB. The upload alone is 15 of them. */
+    @Test
+    fun hourFitsInMemory() {
+        val src = SyntheticOgg.write(dir, 2 * 3_600_000L, bytes = 80)
+        val process = ProcessBuilder(
+            Paths.get(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx64m", "-Djava.awt.headless=true",
+            "-cp", System.getProperty("java.class.path"), HourRebuild::class.java.name, src.toString(),
+        ).redirectErrorStream(true).start()
+        val said = process.inputStream.bufferedReader().readText()
+        assertEquals(0, process.waitFor(), said)
+        val headers = 27 + 1 + 19 + 27 + 1 + 20
+        assertTrue("built ${headers + 3_600 * 27 + 180_000 * 81} bytes" in said, said)
+    }
+}
+
+/** The process of `hourFitsInMemory`: the second hour of a file. */
+internal object HourRebuild {
+    @JvmStatic
+    fun main(args: Array<String>) = OggOpusReader(Paths.get(args[0])).use { src ->
+        println("built ${OggOpusWriter(src).rebuild(listOf(Span(SpanRole.CORE, 3_600_000, 7_200_000))).size} bytes")
     }
 }
