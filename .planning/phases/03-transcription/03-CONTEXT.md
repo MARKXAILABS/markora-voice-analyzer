@@ -402,3 +402,8 @@ Exit gate — CLEAN — 2026-12-30 — second amendment before the freeze: one r
 Token census (T7, tokcensus.py --session bc661d95, whole execution session to date): TOTAL 28.4M | main 5.7M (93 calls) | 16 agents 22.7M
 plans_sha256 = c902f76dc777e214d8687293c8051b78c6e57afcf0b4bc127b8dc40b3e39bf8f
 EXIT_GATE_CLEAN = true
+
+Exit gate — CLEAN — 2027-01-01 — gap round before the operator's session: three new plans, 03-42 (words that only one of two overlapping parts heard, C-09 step 3), 03-43 and 03-44 (review fixes); 03-24 depends on them (wave 25), 03-25 follows (wave 26); 44 plans, 26 waves. Changed: C-01 to C-15 only where these plans build, 03-UI-SPEC.md, D-07 (one note: text may hold a word back, never bring one in), 03-24 and 03-25. No schema change. Plan-checkers: 4 blockers and 10 warnings, then 0 and 3, then 0 and 1, closed by one sentence in a case of 03-44 (03-CHECKER-ISSUES.md, iterations 8 to 10). Instruments: lint PASS (hard 0, DUP-CONTRACT 0, NO-GATE 0), step0 89 blocks, 11 verdicts, 0 crashes, false-green 0, consumers uncovered 0. 03-22 and 03-24 count as executed there, because their SUMMARY says `partial`; the planner ran the same three with 03-24 counted as open, all exit 0.
+Token census (T7, tokcensus.py --session 6c1ea7ab, whole execution session to date): TOTAL 100.4M | main 20.7M (437 calls) | 35 agents 79.7M; this round: gsd-planner 9.3M, gsd-plan-checker 2.2M and 1.7M.
+plans_sha256 = c10b2f2a77332156b279ddf62c555fd69b50a3c59de13993b068ebf841b85067
+EXIT_GATE_CLEAN = true

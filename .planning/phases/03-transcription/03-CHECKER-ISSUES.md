@@ -3759,3 +3759,28 @@ How each was closed:
 2. *An empty file (info).* A file without the sum is whole only with at least one complete line; `aRefusedDraftComesBackAfterARestart` has the case with 0 bytes. A first install keeps its defaults.
 3. *Three loose ends (info).* (a) Compared with what the files hold, so a failed write is tried again; `keptDraftsSurviveARestart`. (b) Every `read` and every flush begins with the entries that are not compared yet, and until then the act leaves them alone. (c) The act runs where `change` sets `reads`; `aNewerTextWins` has the case. Named beside them as an accepted limit: a draft dropped while the files cannot be written may be offered once more.
 4. *Source of the numbers (info).* As number 3 of the first list.
+
+## Iteration 10 — 2027-01-01 (last check, only the lines of the second revision)
+
+One checker, commit `d67a513`: **0 blockers, 1 warning, 0 infos.** All 13 points of the second revision are closed, and it found nothing that the revision broke.
+
+```yaml
+issues:
+  - plan: "03-44"
+    task: 1
+    dimension: gate_soundness
+    severity: warning
+    required_property: >
+      The named settings cases are red for a build that, after a failed second write, goes on
+      treating the file it read at the start as the good one.
+    description: >
+      The contract calls the good file "the one that was read, later the one written last", and no case tested "later".
+      A build that chooses it once passes every named case. In one life, with the second file of a change stopped
+      and the next change stopped too, 1,326 of 2,756 places leave mixed settings, 612 with sending on; the contract's rule 0.
+    fix_hint: >
+      In theOnlyWholeCopyIsNotWrittenFirst, a second start: two changes in one LocalPrefs, the file refusing from the start.
+```
+
+Closed by one sentence in that case of 03-44 Task 1, as the hint has it. No contract line changed, so no fourth pass (the checker's own advice).
+
+Also from this return: with the two new starts the build that always begins with `prefs.properties` is red at 119 of 633 and at 137 of 616 stops, the contract's rule at none. The probe with a directory in the copy's place works on the Mac; on Linux it was not run. `read`, the flush and the act can be built without a circle of locks.
