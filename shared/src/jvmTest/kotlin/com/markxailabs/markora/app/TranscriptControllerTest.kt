@@ -964,6 +964,23 @@ class TranscriptControllerTest {
         assertEquals(listOf("we met Anna today"), stored("run-1"))
     }
 
+    /** The editor moves to another line between two frames, and until the next one the field of the line before is still there. What it says is not for the new line. */
+    @Test
+    fun aLateLetterStaysOutOfTheNextLine() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana", "and then")
+        }
+        begin()
+        type(0, "we met Anna")
+        assertNotNull(transcript.actions.onEdit)(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[1], null)
+        eventually("the editor of the next line") { draft()?.text == "and then" }
+        transcript.actions.onDraft("we met Anna!", 12)
+        assertEquals("and then", draft()?.text, "the text of another line")
+        flush()
+        assertEquals(listOf("we met Anna", "and then"), stored("run-1"))
+    }
+
     /** D-12 beside D-16: the lines stay as they are under the user's hands; what was typed goes to the same words in the new run. */
     @Test
     fun aDraftKeepsItsLineThroughANewRun() = world {
