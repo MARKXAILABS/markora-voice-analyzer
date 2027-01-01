@@ -142,6 +142,11 @@ jobs:
             echo "::error::the desktop tests above were skipped; this lane must run every one of them"
             exit 1
           fi
+      - name: the Mac window cases did run and pass (absent, skipped or failed is red)
+        run: python3 -I tools/proof/junit_cases.py desktopApp/build/test-results/jvmTest tools/proof/ci-cases-macos.txt
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - name: session script self-test where it is used, with the bash 3.2 and the sqlite3 of a Mac (all fakes; RU-IN-03)
+        run: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/test_session.py
       - name: packaged app decodes all 8 formats through its own runtime (D-21)
         run: |
           ./gradlew :desktopApp:createDistributable
