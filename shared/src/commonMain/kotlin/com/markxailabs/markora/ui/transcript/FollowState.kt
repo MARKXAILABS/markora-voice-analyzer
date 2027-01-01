@@ -27,8 +27,8 @@ private const val SEEK_MS = 500L
 
 /**
  * Where [list] goes while a recording plays (D-15, UI-SPEC "Follow"). When the next current line is not whole on screen, its
- * header is put a quarter down; when it is, nothing moves. A scroll that is not the list's own ends it; [back] and a move of
- * the position begin it again. It waits while the user has a hand on the list or is busy with a line.
+ * header is put a quarter down; when it is, nothing moves. A scroll that is neither the list's own nor its editor's ends
+ * it; [back] and a move of the position begin it again. It waits while the user has a hand on the list or is busy with a line.
  */
 class FollowState(val list: LazyListState, following: Boolean = true) {
     var following by mutableStateOf(following)
@@ -49,6 +49,13 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
     /** A finger or a mouse button is down on the list. */
     var touched by mutableStateOf(false)
 
+    /** The field of the open editor has the keyboard. */
+    internal var typing = false
+
+    /** The open editor is being brought in whole, with its buttons. */
+    internal var showing = false
+
+    private var brought = false // the scroll that is under way is the editor's
     private var asked by mutableStateOf(0) // counts the calls of [resume], so that one more is a change
     private var moving by mutableStateOf(false)
     private var reached: Int? = null // the line that was last brought here, or was here when its turn came
@@ -72,6 +79,21 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
         following = false
     }
 
+    /**
+     * The list is scrolled to bring something in. Compose reports that as the user's own scroll, and only asks for the distance
+     * here. What the editor brings in, over the phone's keyboard or for one more row, is no scroll of the user's.
+     */
+    internal fun brings() {
+        if ((typing || showing) && list.isScrollInProgress) brought = true
+    }
+
+    /** A finger, the wheel or a trackpad is at the list: from here on the scroll is the user's, also one that began as the editor's. */
+    internal fun taken() {
+        if (!brought) return
+        rest = place()
+        brought = false
+    }
+
     /** The user moved the position with the slider, a skip or a key. */
     fun moved() = resume(leaving = line)
 
@@ -92,7 +114,14 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
     suspend fun keep() = coroutineScope {
         launch {
             snapshotFlow { (list.isScrollInProgress && !moving) to place() }
-                .collect { (scrolls, place) -> if (!scrolls) rest = place else if (place != rest) following = false }
+                .collect { (scrolls, place) ->
+                    if (!scrolls) {
+                        rest = place
+                        brought = false
+                    } else if (place != rest && !brought) {
+                        following = false
+                    }
+                }
         }
         // Whatever changes ends the move that is under way; what it did not reach is still to be reached.
         snapshotFlow { Wish(line, following && !touched && !menuOpen && !editing, asked) }.collectLatest { wish ->

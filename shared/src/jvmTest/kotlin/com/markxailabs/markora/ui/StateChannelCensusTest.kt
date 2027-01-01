@@ -45,6 +45,7 @@ import com.markxailabs.markora.ui.library.RecordingRow
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.vault.VaultState
+import org.junit.AfterClass
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -88,6 +89,7 @@ class StateChannelCensusTest {
         val shapes = marks.map { it.glyph.pathNodes() }
         assertTrue(shapes.all { it.isNotEmpty() && it.all { p -> p.isNotEmpty() } }, "a glyph has no path data")
         assertEquals(17, shapes.toSet().size, "two states share a glyph")
+        proof.took("states", "${marks.map { it.word }.toSet().size} words, ${shapes.toSet().size} paths")
     }
 
     @Test
@@ -108,6 +110,7 @@ class StateChannelCensusTest {
         val measured = pairs.map { (a, b) -> overlap(covered[a], covered[b]) to "${marks[a].word} / ${marks[b].word}" }.sortedByDescending { it.first }
         println("glyph overlap at 16 px, worst five: ${measured.take(5)}")
         assertTrue(measured.first().first < 0.5,"look-alike glyphs: ${measured.filter { it.first >= 0.5 }}")
+        proof.took("overlap", "at most %.2f in %d pairs".format(measured.first().first, pairs.size))
     }
 
     /**
@@ -116,6 +119,7 @@ class StateChannelCensusTest {
      */
     @Test
     fun greyscaleStillReads() {
+        val grey = mutableListOf<Pair<Double, Double>>()
         for ((theme, colors) in mapOf("light" to LightColors, "dark" to DarkColors)) {
             runSkikoComposeUiTest(Size(300f, 500f), Density(1f)) {
                 setContent {
@@ -132,6 +136,7 @@ class StateChannelCensusTest {
                     val word = (0 until px.height).flatMap { y -> (20 until px.width).map { x -> contrast(px.grey(x, y), ground) } }
                     assertTrue(glyph.max() >= 3.0, "$theme ${m.word}: glyph at ${glyph.max()}:1")
                     assertTrue(word.strongest() >= 4.5, "$theme ${m.word}: word at ${word.strongest()}:1")
+                    grey += glyph.max() to word.strongest()
                     // How far each pixel is from the ground, of the way to this glyph's strongest ink: its shape without its tint.
                     val off = List(256) { abs(tone(px[it % 16, top + it / 16]) - tone(colors.surface)) }
                     off.map { it / off.max() }
@@ -142,6 +147,7 @@ class StateChannelCensusTest {
                 }
             }
         }
+        proof.took("without colour", "%d badges in both themes, glyph at least %.1f:1, word at least %.1f:1".format(grey.size, grey.minOf { it.first }, grey.minOf { it.second }))
     }
 
     private fun PixelMap.grey(x: Int, y: Int): Float = this[x, y].luminance()
@@ -216,8 +222,13 @@ class StateChannelCensusTest {
         for (place in listOf(ROW, DETAIL)) assertEquals(1, badges(place, "Transcript failed").fetchSemanticsNodes().size, "$place: one badge per recording")
     }
 
-    private companion object {
-        const val ROW = "census-row"
-        const val DETAIL = "census-detail"
+    companion object {
+        private const val ROW = "census-row"
+        private const val DETAIL = "census-detail"
+        private val proof = Proof("M-01", "states", "overlap", "without colour")
+
+        @AfterClass
+        @JvmStatic
+        fun say() = proof.say()
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
@@ -101,7 +102,7 @@ fun LazyListScope.transcriptItems(
 @Stable
 class LineEditing internal constructor(internal val actions: TranscriptActions, internal val follow: FollowState, internal val draft: State<LineDraft?>) {
     /** The field has the keyboard. */
-    internal var typing = false
+    internal var typing by follow::typing
 }
 
 /**
@@ -159,11 +160,18 @@ fun rememberFollowState(of: String?): FollowState = key(of) {
     follow
 }
 
-/** Tells [follow] while a finger or a mouse button is down on the list. Watches only; every gesture stays with the list and its lines. */
+/**
+ * Tells [follow] while a finger or a mouse button is down on the list, and when the user takes over its scroll. Watches only;
+ * every gesture stays with the list and its lines.
+ */
 internal fun Modifier.touchesOf(follow: FollowState) = pointerInput(follow) {
     try {
         awaitPointerEventScope {
-            while (true) follow.touched = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                follow.touched = event.changes.any { it.pressed }
+                if (follow.touched || event.type == PointerEventType.Scroll || event.type == PointerEventType.PanMove) follow.taken()
+            }
         }
     } finally {
         follow.touched = false
@@ -180,7 +188,7 @@ internal fun ClicksScrollNothing(follow: FollowState, list: @Composable () -> Un
     val spec = remember(follow) {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
-                if (follow.aiming) 0f else super.calculateScrollDistance(offset, size, containerSize)
+                if (follow.aiming) 0f else super.calculateScrollDistance(offset, size, containerSize).also { if (it != 0f) follow.brings() }
         }
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = list)

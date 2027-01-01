@@ -1,6 +1,7 @@
 package com.markxailabs.markora.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.requiredSize
@@ -34,19 +35,31 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.Backlog
+import com.markxailabs.markora.app.NoKeyNote
 import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.SpeakerEntity
+import com.markxailabs.markora.fakes.SeededTranscript
 import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.library.DurationBand
 import com.markxailabs.markora.library.FolderFilter
@@ -69,6 +82,7 @@ import com.markxailabs.markora.ui.library.ACTIVE_FILTERS_TAG
 import com.markxailabs.markora.ui.library.CALENDAR_TAG
 import com.markxailabs.markora.ui.library.CalendarMonth
 import com.markxailabs.markora.ui.library.FOLDER_PANE_TAG
+import com.markxailabs.markora.ui.library.FilterPanel
 import com.markxailabs.markora.ui.library.FolderPane
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.LibraryActions
@@ -102,6 +116,7 @@ import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
+import com.markxailabs.markora.ui.transcript.TranscribeDialog
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
@@ -462,8 +477,9 @@ class RenderBackstopTest {
     // ---- E12, E13: the transcript badge ---------------------------------------------------------------------
 
     /** Every text on the frame but [except] is whole, inside the frame, and touches no other text; [nested] are the two of which one is a part of the other. */
-    private fun ComposeUiTest.textsWhole(what: String, width: Int, except: Set<String> = emptySet(), nested: Set<String> = emptySet()): Map<String, Rect> {
-        val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+    private fun ComposeUiTest.textsWhole(what: String, width: Int, except: Set<String> = emptySet(), nested: Set<String> = emptySet(), of: SemanticsMatcher? = null): Map<String, Rect> {
+        val all = SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
+        val texts = onAllNodes(if (of == null) all else all and of, useUnmergedTree = true)
         val boxes = List(texts.fetchSemanticsNodes().size) { i ->
             val layout = texts[i].layout()
             val text = layout.layoutInput.text.text
@@ -920,6 +936,180 @@ class RenderBackstopTest {
                 assertEquals(width - 32, node.layout().layoutInput.constraints.maxWidth, "$width $name: the room between the sides")
                 assertTrue(node.layout().lineCount > 1, "$width $name: a wrapping title is under test")
             }
+        }
+    }
+
+    // ---- the whole phase --------------------------------------------------------------------------------------
+
+    /**
+     * M-05 once more, with everything in its place at the same time: the rows in all their states, the filters, the switch,
+     * every banner, the detail with its notice, its lines, the open editor or find bar and the player, and each question and menu.
+     */
+    @Test
+    fun allSurfacesFit() {
+        var renders = 0
+        var texts = 0
+        // What only keeps a place free is not placed, and what is typed scrolls in its field: [menuAndEditorAt280] has that.
+        val shown = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced } and !hasSetTextAction()
+        val long = listOf(TranscriptListUiTest.ENGLISH, TranscriptListUiTest.HINDI, TranscriptListUiTest.MIXED)
+        val lines = List(6) { TranscriptLine(it + 1L, 36_000_000L + it * 4_000, 36_003_000L + it * 4_000, if (it % 2 == 0) "s1" else "s2", long[it % 3], edited = it >= 2) }
+        val voices = listOf(SpeakerLabel("s1", SHORT_NAME), SpeakerLabel("s2", LONG_NAME))
+        inBothLetters { wide ->
+            for (scale in listOf(1f, 1.3f, 2f)) for (dark in themesFor(wide)) {
+                val at = "x$scale-${if (dark) "dark" else "light"}"
+                fun surface(
+                    name: String, widths: List<Int>, height: Int = HEIGHT, of: SemanticsMatcher = shown, except: Set<String> = emptySet(), act: ComposeUiTest.() -> Unit = {},
+                    content: @Composable (Int) -> Unit,
+                ) = renderAt("allSurfacesFit-$name-$at", content, widths = widths, fontScale = scale, dark = dark, height = height, wide = wide) { width ->
+                    act()
+                    waitForIdle()
+                    texts += textsWhole("$width $name $at", width, except, of = of).size.also { assertTrue(it > 0, "$width $name $at: nothing is there") }
+                    renders++
+                }
+                val panes = listOf(280, 312, 360, 720)
+                fun screen(set: PhaseScreen.() -> Unit = {}) = PhaseScreen(lines, voices).apply { current = 2 }.apply(set)
+                fun PhaseScreen.surface(name: String, of: SemanticsMatcher = shown, height: Int = 14_000, act: ComposeUiTest.() -> Unit = {}) =
+                    surface(name, panes, height, of, setOf(LONG_NAME), act) { width -> Detail(width, height) }
+
+                // The text goes up to 2.0 (UI-SPEC), everything else to 1.3.
+                screen().surface("text")
+                if (scale == 2f) continue
+
+                val lost = TranscriptCardModel(CardState.AnswerLost("about US$1234.56", 120, "about US$1234.56"), "x", 228, 349)
+                screen { card = lost; skipSilence = true }.surface("notice")
+                screen { search("the") }.surface("find")
+                screen { edit(lines[1], failed = true) }.surface("editor")
+                screen { ui = TranscriptUi.Empty; card = lost }.surface("card")
+                val window = shown and hasAnyAncestor(isPopup() or isDialog())
+                screen().surface("recording-menu", window, HEIGHT, act = { onNodeWithContentDescription("Recording options").performClick() })
+                screen().surface("line-menu", window, 3_000, act = { onAllNodes(hasContentDescription("Line options"))[0].performClick() })
+
+                val two = listOf(360, 720)
+                val rows = VaultState.entries.map { row("$it", SHORT_NAME, it, 42).copy(transcriptState = TranscriptState.ON_HOLD) } +
+                    TranscriptState.entries.map { row("$it", LONG_TITLE).copy(transcriptState = it, transcriptPct = 40, remoteGone = true) }
+                surface("rows", two, 4_000, except = setOf(LONG_TITLE)) { Surface { Column { for (r in rows) RecordingRow(r, selected = false, onClick = {}, onRetry = {}) } } }
+                surface("filters", two, 2_400) { Surface { FilterPanel(LibraryQuery(states = setOf(StateFilter.NEEDS_ATTENTION)), {}) } }
+                for (on in listOf(false, true)) surface("switch-$on", two, 2_400) { SettingsScreen(SettingsUiState(AccountRow(AccountState.CONNECTED), emptyList(), isMac = false, nowMs = noon, transcribesNew = on), SettingsActions()) }
+                val backlog = Backlog(List(21) { "$it" }, 840 * 60_000L, 844 * 60_000L, 2)
+                for (kind in AlertKind.entries) surface("banner-$kind", two) { width -> AlertBanners(listOf(AppAlert(kind, 1238, 12, NoKeyNote.IMPORTS_GO, backlog)), { {} }, compact = width < COMPACT) }
+                surface("all-question", two, of = window, act = { onNode(hasText("Transcribe all…") and hasClickAction()).performClick() }) { width ->
+                    LibraryScreen(LibraryUiState(emptyList(), alerts = listOf(AppAlert(AlertKind.BACKLOG, 21, backlog = backlog))), LibraryActions(onTranscribeAll = {}), compact = width < COMPACT)
+                }
+                for ((again, kept) in listOf(false to false, true to false, true to true)) surface("question-again-$again-kept-$kept", two) { TranscribeDialog(108_000_000L, again, { kept }, {}, {}) }
+                surface("languages", two, act = { onNode(hasText("Other language…") and hasClickAction()).performClick() }) { TranscribeDialog(108_000_000L, false, { false }, {}, {}) }
+                surface("name", two, of = window) { width -> remember { screen { naming.value = SpeakerEntity("s2", "r", 2, LONG_NAME) } }.Detail(width, HEIGHT) }
+            }
+        }
+        println("PROOF M-05: $renders renders of every surface at 280 to 720 dp and text sizes 1.0, 1.3 and for the text 2.0, in both letters: $texts texts whole, 0 cut, 0 out of their frame, 0 on another one pass=yes")
+    }
+
+    /**
+     * M-10, what a Mac can say about it: the Fold is opened and closed with a draft and the find bar open, and with the list away
+     * from the line that is played. That the phone's keyboard leaves the edited line in sight is for the phone: `pass=fold`.
+     */
+    @Test
+    fun foldKeepsWhatIsOpen() = with(TranscriptEditUiTest()) {
+        val said = List(60) { (if (it % 2 == 0) "we met ana, number $it" else "the next review, number $it") to "s1" }
+        val list = hasScrollToIndexAction() and !hasTestTag("library-list")
+        val place = hasText("number", substring = true) and hasClickAction() and hasAnyAncestor(list)
+        fun ComposeUiTest.inSight() = onNode(list).fetchSemanticsNode().boundsInRoot.let { pane ->
+            onAllNodes(place).fetchSemanticsNodes().filter { it.layoutInfo.isPlaced && it.boundsInRoot.overlaps(pane) }.map { n -> n.config[SemanticsProperties.Text].last { "number" in it.text }.text to n.positionInRoot.y }
+        }
+        var draft = 0
+        var back = 0
+        shell(lines = said) { app ->
+            onNodeWithContentDescription("Recording options").performClick()
+            onNode(hasText("Find and replace") and hasAnyAncestor(isPopup())).performClick()
+            onNode(hasSetTextAction() and hasText("Find")).performTextInput("ana")
+            until("the count") { count("1 of 30") == 1 }
+            repeat(8) { onNode(hasContentDescription("Next match") and hasClickAction()).performClick(); waitForIdle() }
+            until("the ninth match") { count("9 of 30") == 1 }
+            choose("we met ana, number 16", "Edit")
+            val editor = hasSetTextAction() and !hasText("Find") and !hasText("Replace with (empty removes the word)")
+            until("the editor") { onAllNodes(editor).fetchSemanticsNodes().isNotEmpty() }
+            onNode(editor).performTextReplacement("we met Anna")
+            waitForIdle()
+            val calls = app.player.calls.toList()
+            val before = inSight()
+            assertTrue(before.isNotEmpty() && before.none { it.first.endsWith(" 0") }, "control: the list has moved: $before")
+            for (width in listOf(752, 360, 752, 360)) {
+                app.window(width)
+                waitForIdle()
+                onNode(editor).assertTextContains("we met Anna")
+                onNode(editor).assertIsFocused()
+                assertEquals(1, count("9 of 30"), "$width: the find bar and its place")
+                val (field, pane) = onNode(editor).bounds() to onNode(list).bounds()
+                assertTrue(field.top >= pane.top && field.bottom <= pane.bottom, "$width: the edited line is at $field in $pane")
+                assertEquals(calls, app.player.calls.toList(), "$width: the player")
+                if (width == 360) assertEquals(before, inSight(), "the list is where it was")
+                draft++
+            }
+        }
+        shell(lines = said) { app ->
+            onNodeWithContentDescription("Play").performClick() // only what is loaded has a line that is played
+            until("the audio") { app.player.loads.size == 1 }
+            app.player.state.value = PlayerState(PlayerStatus.PLAYING, 1_000, 180_000, 1f, null)
+            waitForIdle()
+            // An editor that was open through a fold and is closed again: the list goes on following.
+            choose("the next review, number 1", "Edit")
+            for (width in listOf(752, 360)) {
+                app.window(width)
+                waitForIdle()
+            }
+            onNodeWithText("Keep as it was").performClick()
+            waitForIdle()
+            app.player.state.value = PlayerState(PlayerStatus.PLAYING, 91_000, 180_000, 1f, null)
+            until("line 30, which is played") { inSight().any { it.first.endsWith(" 30") } }
+            app.player.state.value = PlayerState(PlayerStatus.PLAYING, 1_000, 180_000, 1f, null)
+            until("line 0 again") { inSight().any { it.first.endsWith(" 0") } }
+            onNode(list).performTouchInput { repeat(3) { swipeUp() } }
+            until("the way back") { count("Back to current line") == 1 }
+            waitForIdle()
+            val calls = app.player.calls.toList()
+            val first = inSight().first().first
+            for (width in listOf(752, 360)) {
+                app.window(width)
+                waitForIdle()
+                mainClock.advanceTimeBy(1_000)
+                assertEquals(1, count("Back to current line"), "$width: it does not go after the line again by itself")
+                assertEquals(first, inSight().first().first, "$width: the first line in sight")
+                back++
+            }
+            onNode(hasText("Back to current line") and hasClickAction()).performClick()
+            until("the line played") { inSight().any { it.first.endsWith(" 0") } }
+            app.window(752)
+            waitForIdle()
+            mainClock.advanceTimeBy(1_000)
+            assertEquals(0, count("Back to current line"), "it still follows")
+            assertEquals(calls, app.player.calls.toList(), "the player")
+            back++
+        }
+        println("PROOF M-10: on the Mac $draft foldings between 360 and 752 dp with a draft and the find bar open and $back away from the line played or after it: text, match and following kept, the list moved by 0 px, 0 calls to the player; the phone's keyboard is for the Fold pass=fold")
+    }
+
+    /**
+     * M-11, what can be counted and needs no clock: a list of thirty hours looks at the lines near what it shows, on opening and on
+     * a jump to its end. The times of D-15 are taken by `TranscriptBudgetTest` and on the phone: `pass=fold`.
+     */
+    @Test
+    fun longListLooksAtWhatItShows() {
+        val asked: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        val all = SeededTranscript.lines().mapIndexed { i, l -> TranscriptLine(i + 1L, l.startMs, l.endMs, "s1", l.text, edited = false) }
+        val lines = object : AbstractList<TranscriptLine>() {
+            override val size get() = all.size
+            override fun get(index: Int) = all[index].also { asked += index }
+        }
+        val s = PhaseScreen(lines)
+        inFrame(720, 900, content = { s.Detail(720, 900) }) {
+            waitForIdle()
+            val opened = asked.size
+            asked.clear()
+            onNode(hasScrollToIndexAction()).performScrollToIndex(all.size) // the title is item 0
+            waitForIdle()
+            onNode(hasText(all.last().text) and hasClickAction()).assertExists()
+            val jumped = asked.size
+            assertTrue(opened in 1..999 && jumped in 1..999, "$opened lines were looked at on opening and $jumped on a jump, of ${all.size}")
+            println("PROOF M-11: of ${all.size} lines $opened were looked at on opening and $jumped on a jump to the last; no time was taken here, the times of D-15 are for TranscriptBudgetTest and the Fold pass=fold")
         }
     }
 
