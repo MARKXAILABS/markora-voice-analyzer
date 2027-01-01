@@ -14,7 +14,8 @@ import java.nio.file.Path
  * Granule positions are in 48 kHz samples and include the pre-skip.
  */
 class OggOpusReader(path: Path) : Closeable {
-    class Page(val offset: Long, val granule: Long, val headerType: Int, val lacing: IntArray, val dataOffset: Long)
+    /** [samples] is the audio in the packets that begin on it. */
+    class Page(val offset: Long, val granule: Long, val headerType: Int, val lacing: IntArray, val dataOffset: Long, internal val samples: Int)
 
     /** A sound Ogg file that holds something else, Vorbis for example. Every other [IOException] is about a damaged or odd Opus file. */
     class NotOpus : IOException("no stream starts with OpusHead")
@@ -115,7 +116,15 @@ class OggOpusReader(path: Path) : Closeable {
         crc = crc(crc, segTable)
         crc = crc(crc, data)
         if (crc != stored) return null
-        val page = Page(pos, le64(header, 6), header[5].toInt() and 0xff, lacing, pos + 27 + nSeg)
+        var samples = 0
+        var off = 0
+        var begins = header[5].toInt() and 0x01 == 0
+        for (l in lacing) {
+            if (begins) samples += opusPacketSamples(data.copyOfRange(off, off + minOf(l, 2))) // it looks at no more than two bytes
+            begins = l < 255
+            off += l
+        }
+        val page = Page(pos, le64(header, 6), header[5].toInt() and 0xff, lacing, pos + 27 + nSeg, samples)
         return Triple(page, le32(header, 14), pos + 27 + nSeg + dataLen)
     }
 
@@ -164,6 +173,9 @@ class OggOpusReader(path: Path) : Closeable {
 
     /** The pages that a packet ends on; only their granules say a time (RFC 3533 §6). */
     private val timed: IntArray = pages.indices.filter { i -> pages[i].granule >= 0 && pages[i].lacing.any { it < 255 } }.toIntArray()
+
+    /** The audio that the packets hold. Less than the granules say when some of it is missing. */
+    val heldSamples: Long = pages.sumOf { it.samples.toLong() }
 
     /** False when the granules go backwards somewhere: then nothing can be found by search. */
     val inOrder: Boolean = (1 until timed.size).all { pages[timed[it - 1]].granule <= pages[timed[it]].granule }

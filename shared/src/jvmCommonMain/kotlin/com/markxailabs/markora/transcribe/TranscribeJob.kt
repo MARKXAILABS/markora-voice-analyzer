@@ -172,6 +172,9 @@ class TranscribeJob(
         /** [lengthMs] rounded up. */
         val endMs: Long = samples?.let { (it + SAMPLES_PER_MS - 1) / SAMPLES_PER_MS } ?: lengthMs
 
+        /** More than nine tenths are missing: what would be sent and paid is filling (#c-04-spans). */
+        val almostEmpty = ogg != null && ogg.heldSamples * 10 < checkNotNull(samples)
+
         fun body(spans: List<Span>): UploadBody =
             if (ogg == null) UploadBody(Files.size(path), type) { Files.newInputStream(path) }
             else OggOpusWriter(ogg).rebuild(spans).let { bytes -> UploadBody(bytes.size.toLong(), OGG) { bytes.inputStream() } }
@@ -191,7 +194,10 @@ class TranscribeJob(
         val knownMs = blob.durationMs?.takeIf { it > 0 }
             ?: if (blob.ext == "mp3" && wholeFileLimit(blob.sizeBytes, null) == null) mp3LengthMs(path) else null
         Audio(path, ContentType.parse(blob.mime), ogg, knownMs, blob.sizeBytes)
-    }.also { audio = it }
+    }.also {
+        audio = it
+        if (it.almostEmpty) throw UnusableAudio(IOException("more than nine tenths of the audio are missing"))
+    }
 
     private suspend fun <T> readAudio(read: suspend () -> T): T = try {
         withContext(Dispatchers.IO) { read() }

@@ -13,6 +13,10 @@ import java.nio.ByteOrder
  * packet's source time follows the granules of the pages, as the Mac player's does: zero is
  * `startGranule + preSkip`. A packet that begins inside the pre-skip and reaches past it counts as starting at 0;
  * one that lies wholly inside it, or holds no audio ([OggOpusReader.opusPacketSamples] is 0), is left out.
+ *
+ * Where the granules say that audio is missing, packets of one byte stand for it, one for each frame: a decoder fills them in (RFC 6716
+ * §3.2.1). So the file is as long as its spans, and a word behind a gap keeps its time (#c-04-spans). They only make up for what
+ * the upload is behind, so granules that go back and then forward again bring none.
  */
 class OggOpusWriter(private val reader: OggOpusReader) {
     /**
@@ -34,7 +38,7 @@ class OggOpusWriter(private val reader: OggOpusReader) {
         var size = page(out, BOS, granule, seq++, listOf(opusHead())) + page(out, 0, granule, seq++, listOf(OPUS_TAGS)).toLong()
         val held = ArrayList<ByteArray>(MAX_PAGE_PACKETS)
         var lacing = 0
-        for (packet in spans.asSequence().flatMap(::packetsOf)) {
+        fun add(packet: ByteArray) {
             val values = lacingValues(packet)
             if (values > MAX_PAGE_LACING) throw IOException("Opus packet of ${packet.size} bytes does not fit on a page")
             if (held.size == MAX_PAGE_PACKETS || lacing + values > MAX_PAGE_LACING) {
@@ -46,33 +50,75 @@ class OggOpusWriter(private val reader: OggOpusReader) {
             lacing += values
             granule += OggOpusReader.opusPacketSamples(packet)
         }
+        var begins = 0L // where the span begins in the upload, in samples
+        for (span in spans) {
+            read(span, ::add) { until, filler ->
+                val behind = begins + until - granule // also what a packet that begins after its span leaves open
+                for (i in 1..behind / OggOpusReader.opusPacketSamples(filler)) add(filler)
+            }
+            begins += (span.srcEndMs - span.srcStartMs) * SAMPLES_PER_MS
+        }
         if (held.isEmpty()) throw IOException("no audio packet in the spans")
         return size + page(out, EOS, granule, seq, held)
     }
 
-    /** Reads the pages of the span and one or two around them, wherever in the file they lie. */
-    private fun packetsOf(span: Span): Sequence<ByteArray> = sequence {
+    /**
+     * Gives each packet of the [span] to [add], in the order of the file, and calls [fill] where audio is missing, with the end of what
+     * is missing, in samples from the span's start, and with the packet that stands for one frame of it. Reads the pages of the span and
+     * one or two around them, wherever in the file they lie.
+     */
+    private fun read(span: Span, add: (ByteArray) -> Unit, fill: (until: Long, filler: ByteArray) -> Unit) {
         val zero = reader.startGranule + reader.preSkip
         val before = reader.lastPageEndingBy(zero + span.srcStartMs * SAMPLES_PER_MS)
         var at = -reader.preSkip.toLong() // source time of the next packet, in samples
         var page = maxOf(before, 0)
+        var last: ByteArray? = null // the last packet with audio
+
+        /** The pages up to [page] end, and the file says at [said]; by counting its packets they end at [at]. */
+        fun endOfPage(said: Long) {
+            val from = at
+            at = said
+            // Where granules go back, counting from page to page shows no gap. What the upload is behind does.
+            if (reader.inOrder && (said <= from || from / SAMPLES_PER_MS >= span.srcEndMs)) return
+            val next = if (reader.inOrder) said else minOf(said, beginsBehind[page] - zero)
+            if (next <= span.srcStartMs * SAMPLES_PER_MS) return
+            val packet = last ?: reader.packets().map { it.data }.firstOrNull { OggOpusReader.opusPacketSamples(it) > 0 } ?: return
+            // Not srcEndMs * 48 before it is known to be the smaller one: a span may end at Long.MAX_VALUE.
+            val until = if (next / SAMPLES_PER_MS < span.srcEndMs) next else span.srcEndMs * SAMPLES_PER_MS
+            fill(until - span.srcStartMs * SAMPLES_PER_MS, byteArrayOf((packet[0].toInt() and 0xFC).toByte()))
+        }
         for (packet in reader.packets(page)) {
-            if (packet.pageIndex == before) continue // it ends before the span begins
+            val samples = OggOpusReader.opusPacketSamples(packet.data)
+            if (packet.pageIndex == before) { // it ends before the span begins
+                if (samples > 0) last = packet.data
+                continue
+            }
             if (packet.pageIndex != page) {
                 // The granule of the page just finished is the truth; counting alone would drift after lost audio.
-                if (reader.pages[page].granule >= 0) at = reader.pages[page].granule - zero
-                if (reader.inOrder && (at - OggOpusReader.MAX_PACKET_SAMPLES) / SAMPLES_PER_MS >= span.srcEndMs) return@sequence
+                if (reader.pages[page].granule >= 0) endOfPage(reader.pages[page].granule - zero)
+                if (reader.inOrder && (at - OggOpusReader.MAX_PACKET_SAMPLES) / SAMPLES_PER_MS >= span.srcEndMs) return
                 page = packet.pageIndex
             }
-            val samples = OggOpusReader.opusPacketSamples(packet.data)
+            if (samples > 0) last = packet.data
             // No packet begins later than the end of its page allows. This matters only when a page says less than it holds:
             // without it a packet could lie past `before` by counting and on it by its page, and no span would take it.
             val granule = reader.pages[page].granule
             val begins = if (granule < 0) at else minOf(at, granule - zero - samples)
             val audible = samples > 0 && begins + samples > 0
-            if (audible && maxOf(begins, 0L) / SAMPLES_PER_MS in span.srcStartMs until span.srcEndMs) yield(packet.data)
+            if (audible && maxOf(begins, 0L) / SAMPLES_PER_MS in span.srcStartMs until span.srcEndMs) add(packet.data)
             at += samples
         }
+        endOfPage(reader.lastGranule - zero)
+    }
+
+    /** For each page the earliest granule at which one behind it begins: where granules go back, nothing is missing up to a later one. */
+    private val beginsBehind: LongArray by lazy {
+        val begins = LongArray(reader.pages.size)
+        reader.pages.foldRightIndexed(Long.MAX_VALUE) { i, page, earliest ->
+            begins[i] = earliest
+            if (page.granule < 0) earliest else minOf(earliest, page.granule - page.samples)
+        }
+        begins
     }
 
     /** The recording's own header values with a pre-skip of 0. The gain is kept: a decoder applies it. */
