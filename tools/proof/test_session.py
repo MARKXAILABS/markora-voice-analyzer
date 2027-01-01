@@ -537,12 +537,12 @@ def old_perf_result_refused(b):
     b.no("older", "fold-facts")
 
 
-def scored(b, moved=False):
-    """The Mac's library after the corrections of two windows."""
+def scored(b, chosen=None):
+    """The Mac's library after the corrections of two windows. [chosen]: the run of the first one that was put on the screen after them."""
     right = [windows.token(i) for i in range(20)]
     first = windows.window(1, right, 4, 2, at=9)
-    if moved:
-        first["runs"]["C3"]["hlc"] = windows.stamp(21)
+    if chosen:
+        first["runs"][chosen]["hlc"] = windows.stamp(21)
     for n in SIDES:
         (b.vault / n).unlink(missing_ok=True)
     windows.write(b.vault / "vault.db", [first, windows.window(2, right, 4, 2, shown="C3", at=1)])
@@ -564,10 +564,11 @@ def score_uses_the_harness_python(b):
         con.execute("PRAGMA journal_mode = WAL").fetchall()
     b.no("open the app", "score", "1", "2")  # the library of an app that is closed
     for bad in (("1",), ("1", "x"), ("1", "-2"), ("1", "2", "3")):
-        b.no("minute", "score", *bad)
-    scored(b, moved=True)
-    b.no("REFERENCE_MOVED", "score", "1", "2")
-    assert b.block(D21, "D-21 two real windows")[-1] == "EXIT=2"
+        assert re.search("minute.*Mixed.*Hindi", b.no("minute", "score", *bad)), "it does not say which minute is which"
+    for chosen, word in (("C2", "REFERENCE_MOVED"), ("C3", "SAME_SETTING")):
+        scored(b, chosen)
+        b.no(word, "score", "1", "2")
+        assert b.block(D21, "D-21 two real windows")[-1] == "EXIT=2"
 
 
 def quit_facts_need_an_open_run(b):
@@ -627,9 +628,38 @@ def facts_compare_each_recording(b):
     for change, word in ((lambda con: con.execute("UPDATE transcript SET completedAtMs = NULL WHERE id = 'run1'"), "runs_unfinished"),
                          (lambda con: con.execute("UPDATE transcript SET createdAtMs = 250"), "runs_after_first_edit"),
                          (lambda con: con.execute("UPDATE transcript_segment SET text = 'gone' WHERE transcriptId = 'run3'"), "edits_kept"),
-                         (lambda con: con.execute("UPDATE transcript_segment SET speakerId = NULL WHERE transcriptId = 'run3'"), "names_kept")):
+                         (lambda con: con.execute("UPDATE transcript_segment SET speakerId = NULL WHERE transcriptId = 'run3'"), "names_kept"),
+                         # A name that was given in the newest run itself says nothing about what that run kept.
+                         (lambda con: con.execute("UPDATE speaker SET nameHlc = ?", (windows.stamp(500),)), "names_kept")):
         now(change)
-        b.no(f"NOT YET: {word}", "mac-facts")
+        assert "LOOK AT" not in b.no(f"NOT YET: {word}", "mac-facts"), "there is nothing here that a look could put right"
+
+
+def what_was_not_found_is_looked_at(b):
+    b.ok("backup-mac")
+
+    def now(edits=0, names=0, late=0):
+        """The newest run shows one correction and one name; [edits] and [names] more were made before it, and [late] names in it."""
+        with library(b.vault, version=2) as con:
+            transcribed(con)
+            for i in range(edits):
+                put(con, "transcript_edit", id=f"gone{i}", recordingId="a", startMs=1000, endMs=2000, afterText=f"{MARK} gone", hlc=windows.stamp(301 + i), revokedHlc=None)
+            for i in range(names + late):
+                put(con, "speaker", id=f"more{i}", recordingId="a", name=f"{MARK} name", nameHlc=windows.stamp(311 if i < names else 500))
+            for i in range(names, names + late):
+                put(con, "transcript_segment", id=10 + i, transcriptId="run3", idx=1 + i, startMs=9000, endMs=9500, speakerId=f"more{i}", text=MARK)
+
+    now()
+    assert "LOOK AT" not in b.ok("mac-facts")
+    now(edits=39, names=2, late=1)
+    b.ok("mac-facts")
+    f, block = b.facts(MAC, "Mac facts"), b.block(MAC, "Mac facts")
+    assert (f["edits_kept"], f["names_kept"], f["submissions"]) == ("1 of=40", "1 of=3", "6 done=6 failed=0 lost=0 open=0"), f
+    attest = "MAC edits_not_found: 39 looked at, each is right on the screen (ATTESTED)"
+    assert block[-3] == "LOOK AT: 39 edits" and block[-2].endswith(f": {attest}") and block[-1] == "EXIT=0", block[-4:]
+    assert any(line.startswith("LOOK AT: 2 names") for line in block), block
+    # The gate of 03-24 looks for that line as a whole one, and what the step prints stands in the same file: only the operator may write it.
+    assert attest not in b.evidence(MAC).splitlines(), "the step attests for the operator"
 
 
 def mac_copy_is_the_library(b):
@@ -732,6 +762,13 @@ def dry_run_shows_every_step(b):
     assert b.log() == [] and not b.private.exists() and not b.evidence(MAC), "the dry run did something"
     told = {d: [line for line in out.splitlines() if line.startswith(f"OPERATOR {d}: ")] for d in ("Mac", "Fold")}
     assert all(0 < len(lines) <= 20 and max(map(len, lines)) <= 200 for lines in told.values()), {d: (len(x), max(map(len, x))) for d, x in told.items()}
+    # Connected later, the library no longer counts as new (D-05), so no bill follows from it.
+    [plaud] = [line for line in told["Mac"] if "Plaud" in line]
+    assert "connect it first" in plaud and "US$" not in plaud, plaud
+    # Which minute is which is said where it is noted, and where the two are typed.
+    assert any("minute" in line and "language" in line for line in told["Mac"]), told["Mac"]
+    [score] = [line for line in out.splitlines() if line.startswith("score: ")]
+    assert re.search("minute.*Mixed.*minute.*Hindi", score), score
     # Each step shows, at its start, what the operator has done by then.
     start = b.ok("backup-fold")
     lines = out.splitlines()
@@ -775,7 +812,7 @@ def no_step_removes_data(b):
 
 CASES = (suites_green, suite_failure_fails, suite_crash_fails, zero_tests_fails, skipped_case_fails, missing_case_fails, backup_takes_all_three_files, backup_after_force_stop, torn_copy_fails,
          backup_wrong_version_fails, install_refused_without_backup, perf_file_missing_is_rebuilt_or_fails, old_perf_result_refused, score_uses_the_harness_python, no_step_removes_data, adb_comes_from_sdk_dir,
-         quit_facts_need_an_open_run, facts_compare_each_recording, mac_copy_is_the_library, one_phone_and_no_emulator, second_start_refused, real_shaped_file_is_timed, dry_run_shows_every_step)
+         quit_facts_need_an_open_run, facts_compare_each_recording, what_was_not_found_is_looked_at, mac_copy_is_the_library, one_phone_and_no_emulator, second_start_refused, real_shaped_file_is_timed, dry_run_shows_every_step)
 
 if __name__ == "__main__":
     for test in CASES:

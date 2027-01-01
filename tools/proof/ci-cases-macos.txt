@@ -1,0 +1,7 @@
+# Cases that no local run may show and that the CI job desktop-macos must be seen to have run: <package.Class> <case>, read by junit_cases.py.
+com.markxailabs.markora.desktop.MacChromeTest trayNormal
+com.markxailabs.markora.desktop.MacChromeTest trayAuthLoss
+com.markxailabs.markora.desktop.MacChromeTest singleInstance
+com.markxailabs.markora.desktop.MacChromeTest droppedPathsOnly
+com.markxailabs.markora.desktop.MacChromeTest skippedDropsAreRefusals
+com.markxailabs.markora.desktop.MacChromeTest timerWakes

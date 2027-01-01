@@ -28,15 +28,15 @@ OPERATOR Mac: Quit the app from its tray icon and leave it closed.
 backup-mac: sqlite3 -readonly <library> ".backup <private folder>"; the copy has the same content, is whole, has version 1 and Safe recordings
 mac-build: scripts/gw :desktopApp:createDistributable, only while the library is still the same as the copy
 OPERATOR Mac: Open the new app. Is the library as before, with every recording Safe?
-OPERATOR Mac: Settings: does Plaud still say Connected? If not, stop here: connected later, the whole library counts as new and up to 36 hours a day are transcribed, about US$11.
+OPERATOR Mac: Settings: does Plaud still say Connected? If not, stop here and connect it first, or the questions of this session have nothing to ask about.
 OPERATOR Mac: Type the Deepgram key, press Test key, wait for Works. The Anthropic key too, if it is at hand.
 OPERATOR Mac: Switch on "Transcribe new recordings on this device" and answer "Not now".
 OPERATOR Mac: Take two recordings: one in Hinglish, one with two or more speakers. Transcribe the first as Mixed, and press Cmd+Q while it is transcribing. Leave it closed.
 quit-facts: sqlite3 -readonly <library>: runs without an end, and how many of their parts are done
 OPERATOR Mac: Open the app; the first goes on by itself. Transcribe the second as Mixed. Then "Transcribe again" as Hindi for both.
-OPERATOR Mac: Show Mixed for the first and Hindi for the second. Correct five minutes of each by ear: Edit, Find and replace, Undo once, name one speaker. Note both start minutes.
+OPERATOR Mac: Show Mixed for the first and Hindi for the second. Correct five minutes of each by ear: Edit, Find and replace, Undo once, name one speaker. Note each start minute and its language.
 OPERATOR Mac: Type a word into a line outside those minutes and press Cmd+Q with the line open. Open the app: is the word there? Undo it.
-score: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/score_windows.py <library> <first minute> <second minute>
+score: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/score_windows.py <library> <minute of the one that shows Mixed> <minute of the one that shows Hindi>
 OPERATOR Mac: "Transcribe again" the shorter one as English: are the names and corrections still there? Then choose its first setting again and press "Use kept transcript".
 OPERATOR Mac: Play it at 1.5x with Skip silence and click some words: is the sound where you click?
 OPERATOR Mac: Type into a line and leave by the Dock, the tray, the close button and a logout, once each: the words are still there. Escape twice: the line closes without them, nothing else does.
@@ -59,7 +59,7 @@ OPERATOR Fold: Unfolded, with the list beside it: is the transcript wide enough 
 fold-facts: adb shell am force-stop com.markxailabs.markora; adb exec-out run-as com.markxailabs.markora cat files/... and cache/perf-result.txt: recordings against the copy, runs, and the seven numbers of the last fold-suites
 EOF
 
-usage() { echo "usage: tools/proof/session.sh --print | <step> | score <first minute> <second minute>" >&2; exit 2; }
+usage() { echo "usage: tools/proof/session.sh --print | <step> | score <minute of the one that shows Mixed> <minute of the one that shows Hindi>" >&2; exit 2; }
 stop() { echo "STOP: $*" >&2; exit 1; }
 
 # ---- SQLite, read only. A library whose app has closed it well has no side file, and SQLite then refuses to open it read-only, because it
@@ -166,7 +166,7 @@ do_quit_facts() {
 }
 
 before_score() {
-  [ "$#" -eq 2 ] && [[ "$1 $2" =~ ^[0-9]{1,4}\ [0-9]{1,4}$ ]] || stop "score needs the start minute of the first and of the second stretch"
+  [ "$#" -eq 2 ] && [[ "$1 $2" =~ ^[0-9]{1,4}\ [0-9]{1,4}$ ]] || stop "score needs two start minutes: first that of the recording that shows Mixed, then that of the one that shows Hindi"
   need_copy mac
   # Apple's sqlite3 cannot open a library whose app has closed it well; others can, the scorer's too, and leave two side files beside it.
   # So the state is asked, not the error: no side file, and a head that says the library works with one (2 in its 19th byte).
@@ -176,6 +176,7 @@ do_score() { uv run --no-project --python 3.13 --with-requirements tools/stt-eva
 
 # ---- The facts of the new library against the copy of the old one: counts, never text.
 # An edit is kept when the newest run that was asked for after it shows its words near its time; a name, when a line of that run has it.
+# The search can miss an edit that is there (a word joined over two lines, a later edit over a part of it): what is missing is looked at.
 facts() { # <library> <copy>
   FACTS=$(ask "$1" "
     ATTACH 'file:$2?immutable=1' AS old;
@@ -188,7 +189,7 @@ facts() { # <library> <copy>
       WHERE s.transcriptId = n.id AND s.endMs >= e.startMs - 5000 AND s.startMs <= e.endMs + 5000 ORDER BY s.idx)) > 0 AS kept
       FROM main.transcript_edit e JOIN newest n ON n.recordingId = e.recordingId WHERE e.revokedHlc IS NULL AND e.afterText <> '' AND CAST(substr(e.hlc, 1, 15) AS INTEGER) < n.at;
     CREATE TEMP VIEW named AS SELECT EXISTS (SELECT 1 FROM main.transcript_segment s WHERE s.transcriptId = n.id AND s.speakerId = p.id) AS kept
-      FROM main.speaker p JOIN newest n ON n.recordingId = p.recordingId WHERE p.name IS NOT NULL AND p.nameHlc IS NOT NULL;
+      FROM main.speaker p JOIN newest n ON n.recordingId = p.recordingId WHERE p.name IS NOT NULL AND CAST(substr(p.nameHlc, 1, 15) AS INTEGER) < n.at;
     SELECT 'PROOF safe_before: ' || count(*) FROM was;
     SELECT 'PROOF safe_after: ' || count(*) FROM safe;
     SELECT 'PROOF safe_lost: ' || count(*) FROM was WHERE id NOT IN (SELECT id FROM safe);
@@ -210,6 +211,7 @@ need() { # <fact> <-ge or -eq> <number> <what to do>
   n=$(sed -n "s/^PROOF $1: \([0-9][0-9]*\).*/\1/p" <<<"$FACTS")
   [ -n "$n" ] && [ "$n" "$2" "$3" ] || { echo "NOT YET: $1: $4"; open=1; }
 }
+lost() { echo $(($(sed -n "s/^PROOF $1: \([0-9]*\) of=\([0-9]*\)$/\2 - \1/p" <<<"$FACTS"))); } # <fact>: "1 of=40" is 39
 need_recordings() {
   need safe_before -ge 1 "the copy has no Safe recording"
   need safe_lost -eq 0 "a recording that was Safe is not any more: stop, and change nothing on this device"
@@ -228,6 +230,12 @@ do_mac_facts() {
   need runs_after_first_edit -ge 1 "no run was asked for after the first correction"
   need edits_kept -ge 1 "the newest run shows no correction"
   need names_kept -ge 1 "the newest run shows no name"
+  if [ "$open" -eq 0 ]; then
+    [ "$(lost names_kept)" -eq 0 ] || echo "LOOK AT: $(lost names_kept) names: the newest run did not find their voices again"
+    # Never the bare line: this output is kept in the file where the gate looks for it, and would attest for the operator.
+    [ "$(lost edits_kept)" -eq 0 ] || printf '%s\n' "LOOK AT: $(lost edits_kept) edits" \
+      "if each is right on the screen, add this line to the file: MAC edits_not_found: $(lost edits_kept) looked at, each is right on the screen (ATTESTED)"
+  fi
   return "$open"
 }
 

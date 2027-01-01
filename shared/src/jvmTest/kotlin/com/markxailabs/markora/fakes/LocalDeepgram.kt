@@ -26,6 +26,8 @@ class LocalDeepgram : AutoCloseable {
         val body: ByteArray = "{}".encodeToByteArray(),
         val delayMs: Long = 0,
         val retryAfter: String? = null,
+        /** Where a 3xx points to. A path alone leads back here from every layer that could follow it; another host only from above [engine]. */
+        val location: String? = null,
         /** Takes the whole upload, then closes the connection without a status line. */
         val dropAfterBody: Boolean = false,
         /** Announces the whole [body], sends half of it and closes the connection. */
@@ -75,7 +77,7 @@ class LocalDeepgram : AutoCloseable {
             path = x.requestURI.rawPath,
             query = x.requestURI.rawQuery.orEmpty(),
             headers = x.requestHeaders.entries.associate { (k, v) -> k.lowercase() to v.joinToString() },
-            contentLength = x.requestHeaders.getFirst("Content-Length")?.toLong() ?: -1,
+            contentLength = x.requestHeaders.getFirst("Content-Length")?.toLong() ?: if (x.requestMethod == "GET") 0 else -1,
         )
         requests += request
         val reply = synchronized(script) { if (script.size > 1) script.poll() else script.peek() } ?: Reply()
@@ -97,6 +99,7 @@ class LocalDeepgram : AutoCloseable {
         if (!request.complete || reply.dropAfterBody) return
         if (reply.delayMs > 0) Thread.sleep(reply.delayMs)
         reply.retryAfter?.let { x.responseHeaders.add("Retry-After", it) }
+        reply.location?.let { x.responseHeaders.add("Location", it) }
         x.sendResponseHeaders(reply.status, if (reply.body.isEmpty()) -1 else reply.body.size.toLong())
         x.responseBody.write(reply.body, 0, if (reply.cutAnswer) reply.body.size / 2 else reply.body.size)
         x.responseBody.flush()

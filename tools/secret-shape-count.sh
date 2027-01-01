@@ -7,8 +7,8 @@
 set -euo pipefail
 
 # The patterns live only here, so tools/evidence.sh never sees them in argv: the shapes evidence.sh refuses,
-# plus the token field names, Google's token and client-secret prefixes, and a bare 40-hex key (Deepgram's
-# shape; bounded on both sides so a 64-hex content hash is not a hit).
+# a bare 40-hex key among them (Deepgram's shape; bounded on both sides so a 64-hex content hash is not a hit,
+# but a full commit hash is one), plus the token field names and Google's token and client-secret prefixes.
 PATTERN='[Bb]earer |eyJ[A-Za-z0-9_-]{8,}\.|X-Amz-|Signature=|sk-ant-|Token [A-Za-z0-9]{20,}|refresh_token|access_token'
 PATTERN="$PATTERN"'|ya29\.|1//[A-Za-z0-9_-]{20,}|GOCSPX-|(^|[^0-9A-Fa-f])[0-9A-Fa-f]{40}([^0-9A-Fa-f]|$)'
 
@@ -42,7 +42,8 @@ for arg in "$@"; do
   read_ok=0 hits=0
   if [ "$files" -gt 0 ]; then
     # grep's stderr names files: dropped. A file it cannot read prints no count line, so it shows as a shortfall.
-    out=$(xargs -0 grep -a -c -H -E -e "$PATTERN" -- <"$list" 2>/dev/null) || true
+    # LC_ALL=C: in a UTF-8 locale Apple's grep finds nothing on a line with a broken letter.
+    out=$(LC_ALL=C xargs -0 grep -a -c -H -E -e "$PATTERN" -- <"$list" 2>/dev/null) || true
     read -r read_ok hits <<<"$(printf '%s\n' "$out" | awk -F: '/:[0-9]+$/ { n++; s += $NF } END { print n + 0, s + 0 }')"
   fi
   if [ "$walk" -ne 0 ] || [ "$read_ok" -lt "$files" ]; then

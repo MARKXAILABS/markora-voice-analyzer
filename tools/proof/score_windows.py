@@ -1,10 +1,12 @@
 """Scores the default setting (C2) and Hindi alone (C3) on one corrected five-minute window in each of two recordings (03-CONTEXT D-21 part 2).
 
-    <Python command of 03-CONTRACTS.md #c-12-gates> tools/proof/score_windows.py <vault.db> <minute 1> <minute 2>
+    <Python command of 03-CONTRACTS.md #c-12-gates> tools/proof/score_windows.py <vault.db> <minute in C2> <minute in C3>
 
-The two recordings are those with a finished run in both settings, the newest first; a minute is where its window starts. The reference is
-the corrected text of the run on screen. So the score is taken BEFORE another run is made current: after that, the screen shows the other
-run's words with the corrections carried over, and a score against them would favour that run. Then the tool says REFERENCE_MOVED.
+The two recordings are those with a finished run in both settings; a minute is where its window starts. The first minute belongs to the one
+that shows C2 (Mixed), the second to the one that shows C3 (Hindi), whatever their dates: that is what the operator sees. Both showing the
+same is SAME_SETTING. The reference is the corrected text of the run on screen. So the score is taken BEFORE another run is made current:
+after that, the screen shows the other run's words with the corrections carried over, and a score against them would favour that run. Then
+the tool says REFERENCE_MOVED.
 
 The database is only read. Output is numbers and fixed words, never text, a title or an id. Exit 0: scored; 2: refused, one word why; 1: error.
 Speakers are counted, not scored: a correction changes words, and nobody says who really spoke.
@@ -42,31 +44,37 @@ def spoken(con, run, start, machine):
 
 
 def recordings(con):
-    """(id, {setting: run}) of every recording with a finished run in both settings, the newest first."""
+    """(id, {setting: run}) of every recording with a finished run in both settings."""
     settings = {harness.query(c): c for c in CONFIGS}
     found = {}
     for recording, run, params in con.execute(
-            "SELECT r.id, t.id, t.params FROM recording r JOIN transcript t ON t.recordingId = r.id WHERE t.completedAtMs IS NOT NULL"
-            " ORDER BY r.recordedAtMs DESC, r.id, t.rowid"):
+            "SELECT recordingId, id, params FROM transcript WHERE completedAtMs IS NOT NULL ORDER BY recordingId, rowid"):
         found.setdefault(recording, {})[settings.get(params)] = run
     return [(r, runs) for r, runs in found.items() if all(c in runs for c in CONFIGS)]
 
 
-def reference(con, recording, runs, start, n):
-    """(setting, run) that was on screen while the window was corrected."""
-    shown, active = con.execute(
-        "SELECT id, activeHlc FROM transcript WHERE recordingId = ? AND completedAtMs IS NOT NULL ORDER BY activeHlc DESC LIMIT 1", (recording,)).fetchone()
+def on_screen(con, both):
+    """{setting: (recording, its runs, the run it shows, since when)}. A run of another setting is under None."""
+    shown = {}
+    for recording, runs in both:
+        run, since = con.execute(
+            "SELECT id, activeHlc FROM transcript WHERE recordingId = ? AND completedAtMs IS NOT NULL ORDER BY activeHlc DESC LIMIT 1", (recording,)).fetchone()
+        config = next((c for c in CONFIGS if runs[c] == run), None)
+        if config and config in shown:
+            raise Refused(f"SAME_SETTING shown={config}")
+        shown[config] = recording, runs, run, since
+    return shown
+
+
+def need_reference(con, recording, since, start, n):
+    """The run that is on screen [since] then was there while the window was corrected."""
     # A later correction of the same words takes an edit out of force, so the first one is looked for among all of them.
     edits = con.execute("SELECT hlc, revokedHlc FROM transcript_edit WHERE recordingId = ? AND startMs < ? AND endMs >= ?",
                         (recording, start + WINDOW_MS, start)).fetchall()
     if all(revoked for _, revoked in edits):
         raise Refused(f"WINDOW_NOT_CORRECTED window={n}")
-    if active > min(hlc for hlc, _ in edits):
+    if since > min(hlc for hlc, _ in edits):
         raise Refused(f"REFERENCE_MOVED window={n}")
-    for config in CONFIGS:
-        if runs[config] == shown:
-            return config, shown
-    raise Refused(f"REFERENCE_OTHER_SETTING window={n}")
 
 
 def measure(con, minutes):
@@ -74,10 +82,14 @@ def measure(con, minutes):
     both = recordings(con)
     if len(both) != len(minutes):
         raise Refused(f"{'SINGLE_RUN' if len(both) < len(minutes) else 'MORE_THAN_TWO'} recordings={len(both)}")
+    shown = on_screen(con, both)
     out = []
-    for n, ((recording, runs), minute) in enumerate(zip(both, minutes), 1):
+    for n, (config, minute) in enumerate(zip(CONFIGS, minutes), 1):
+        if config not in shown:
+            raise Refused(f"REFERENCE_OTHER_SETTING window={n}")
+        recording, runs, run, since = shown[config]
         start = minute * 60_000
-        config, run = reference(con, recording, runs, start, n)
+        need_reference(con, recording, since, start, n)
         right = harness.words((text, None) for text, _ in spoken(con, run, start, machine=False))
         if not right:
             raise Refused(f"WINDOW_WITHOUT_WORDS window={n}")

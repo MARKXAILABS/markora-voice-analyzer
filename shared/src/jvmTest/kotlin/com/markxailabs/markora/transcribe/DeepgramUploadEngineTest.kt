@@ -129,6 +129,19 @@ class DeepgramUploadEngineTest {
         assertEquals(2, server.requests.size)
     }
 
+    /** T-03-27-1: a proxy or a captive portal answers with a 3xx. Neither the audio nor the key goes where it points. */
+    @Test
+    fun redirectIsNotFollowed() {
+        for (status in listOf(302, 307, 308)) {
+            server.requests.clear()
+            server.answer(Reply(status = status, location = "/elsewhere"), Reply())
+            val r = listen()
+            assertEquals(listOf("POST /v1/listen"), server.requests.map { "${it.method} ${it.path}" }, "$status")
+            assertEquals(ListenResult.Http(status, null), r)
+        }
+        assertEquals(3, sent.get())
+    }
+
     /** T-04: UPLOADING means Deepgram never had the whole file. */
     @Test
     fun sentBeforeLastBlock() {
