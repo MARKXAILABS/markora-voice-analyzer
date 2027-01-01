@@ -1,6 +1,7 @@
 package com.markxailabs.markora.transcribe
 
 import com.markxailabs.markora.core.Hlc
+import com.markxailabs.markora.fakes.FakeDeepgram
 import com.markxailabs.markora.fakes.FakeDeepgram.Act
 import com.markxailabs.markora.fakes.Killed
 import com.markxailabs.markora.jobs.JobHandler
@@ -12,8 +13,10 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import java.io.IOException
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -142,10 +145,14 @@ class TranscribeCrashTest {
 
     /**
      * [act] meets a disk that refuses the writes in [refused] as long as the first pass lasts. The end is kept: the job says "this
-     * device", no attempt counts, and the next decision, of whatever part, finds the row as [ended]. A relaunch gives the same.
+     * device", no attempt counts, and the next decision, of whatever part, finds the row as [ended]. A relaunch gives the same, or what
+     * [relaunched] says: an answer that was only in memory is lost then.
      */
-    private fun refusedForGood(act: Act, refused: Set<RunWrite>, stale: String, ended: String, history: List<String>, requests: Int) {
+    private fun refusedForGood(
+        act: Act, refused: Set<RunWrite>, stale: String, ended: String, alive: Pair<List<String>, Int>, relaunched: Pair<List<String>, Int> = alive,
+    ) {
         for (relaunch in listOf(false, true)) with(RunWorld()) {
+            val (history, requests) = if (relaunch) relaunched else alive
             var run = ""
             var full = true
             var tries = 0
@@ -177,17 +184,41 @@ class TranscribeCrashTest {
         }
     }
 
+    /** MO-WR-05: the answer is kept, so it is not paid for again while the process lives. */
     @Test
     fun doneWriteFailsForGood() =
-        refusedForGood(Act.Answer(), setOf(RunWrite.DONE), "SENT", "LOST", listOf("LOST", "DONE(re 0)"), requests = 2)
+        refusedForGood(Act.Answer(), setOf(RunWrite.DONE), "SENT", "DONE", listOf("DONE") to 1, relaunched = listOf("LOST", "DONE(re 0)") to 2)
 
     @Test
     fun failedWriteFailsForGood() =
-        refusedForGood(Act.Break(), setOf(RunWrite.FAILED), "UPLOADING", "FAILED", listOf("FAILED", "DONE"), requests = 1)
+        refusedForGood(Act.Break(), setOf(RunWrite.FAILED), "UPLOADING", "FAILED", listOf("FAILED", "DONE") to 1)
 
     @Test
     fun lostWriteFailsForGood() =
-        refusedForGood(Act.Drop, setOf(RunWrite.LOST), "SENT", "LOST", listOf("LOST", "DONE(re 0)"), requests = 2)
+        refusedForGood(Act.Drop, setOf(RunWrite.LOST), "SENT", "LOST", listOf("LOST", "DONE(re 0)") to 2)
+
+    /** Two answers are kept at once. One that the disk still refuses does not hold up the other, and each part finds its own. */
+    @Test
+    fun twoAnswersAreKept() = with(RunWorld()) {
+        var refuse = 6
+        launch(onWrite = { step, after -> if (!after && step == RunWrite.DONE && refuse-- > 0) throw IOException("disk full") }) {
+            val recording = import(FakeDeepgram.plaudLike(1))
+            val answers = mapOf("first" to byteArrayOf(1), "second" to byteArrayOf(2))
+            for ((id, answer) in answers) {
+                assertTrue(ledger.open(id, recording, "part $id", 1_000, null))
+                ledger.markSent(id)
+                assertFalse(assertFailsWith<EndNotWritten> { ledger.markDone(id, answer, 200) }.stillNot)
+            }
+            assertEquals(listOf("SENT", "SENT"), history(), "control: the disk took neither")
+            refuse = 3
+            assertTrue(assertFailsWith<EndNotWritten> { ledger.decide("part first") }.stillNot)
+            assertEquals(listOf("DONE", "SENT"), history().sorted(), "one of the two is stored")
+            for ((id, answer) in answers) {
+                assertEquals(SendDecision.UseAnswer(id), ledger.decide("part $id"))
+                assertContentEquals(answer, ledger.answer("part $id"))
+            }
+        }
+    }
 
     /** What the server answered is kept with the end, so the rule that follows is the one for that answer. */
     @Test
