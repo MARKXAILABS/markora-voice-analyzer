@@ -240,7 +240,7 @@ The second continuation sent nothing to Deepgram but free reads: US$0. CI on its
 
 ### One unexplained red run
 
-`dropAfterBodySendsAllOnce` in `BillingProbeTest` was red once on 2026-12-31. It guards the path that sends a body once. **The cause is not known**, and no command is known that makes it red again.
+`dropAfterBodySendsAllOnce` in `BillingProbeTest` was red once on 2026-12-31. It guards the path that sends a body once. **The cause was found on 2027-01-01** (`.planning/debug/billing-probe-no-request.md`, fix 8d549a5): the test's own server took a port on every address, and macOS also gives out a port on which another program listens on 127.0.0.1 alone. That program got the 300,001 bytes. The case as it was: 36 red of 133,000 runs; with the server on 127.0.0.1: 0 of 82,000. That the run of 2026-12-31 had this cause is the likely reading, not proven: its port was not kept. What follows is what was known then.
 
 | Fact | |
 |---|---|
@@ -359,7 +359,7 @@ tools/evidence.sh "$R/s4-speed.md" "S-4 one hour three times" -- bash -c 'grep -
 
 - **What a broken request costs.** The log's entries carry no amount field for this key. See "What `unknown` rests on" above.
 - **Whether an amount stands deeper in an entry,** inside one of the objects whose names were not listed. If it did, the reader would still print `absent`, never 0.
-- **Why `dropAfterBodySendsAllOnce` was red once.** See "One unexplained red run".
+- **That the one red run of `dropAfterBodySendsAllOnce` had the cause found later.** See "One unexplained red run".
 - **Why the log grew between reads** (457, 458, 459, 461). This plan sent no audio at that time.
 - **CI on the head of this plan.** Push and CI are the orchestrator's.
 - **The clip.** `LONG.wav` has the right length, but its checksum is not the one that Phase 1 recorded for the downloaded source. I did not find out why; a decoded copy would explain it.
