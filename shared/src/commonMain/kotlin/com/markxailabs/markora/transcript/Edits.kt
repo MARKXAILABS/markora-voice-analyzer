@@ -322,9 +322,11 @@ private fun changedRuns(before: Line, after: String): List<EditDraft>? {
     var i0 = 0
     var j0 = 0
     fun close(i: Int, j: Int, keeps: Boolean) {
-        // "no no" became "no", or "I was I was" became "I was": nobody can tell which one is gone, so the change is both.
-        val twin = if (i == i0 || j != j0) null else (1..row).firstOrNull { n -> (i - i0) % n == 0 && (i0 until i).all { old[it] == old[it - n] } }
-        var run: Run? = Run(i0 - (twin ?: 0), i, j0 - old.subList(i0 - (twin ?: 0), i0).sumOf { it.size }, j)
+        // "no no" became "no", or "I was I was" became "I was": nobody can tell which one is gone, so the change is all of them.
+        val again = if (i == i0 || j != j0) null else (1..row).firstOrNull { n -> (i - i0) % n == 0 && (i0 until i).all { old[it] == old[it - n] } }
+        var from = i0
+        if (again != null) while (i0 - from + again <= row && (from until from + again).all { old[it] == old[it - again] }) from -= again
+        var run: Run? = Run(from, i, j0 - old.subList(from, i0).sumOf { it.size }, j)
         if (i == i0) {
             val front = kept
             run = when {
