@@ -376,15 +376,16 @@ class AutoTranscribeTest {
         }
     }
 
-    /** The app dies while it queues the first one: what does not fit is on the disk already, and the rest goes at the next start. */
+    /** The app dies between the first run and the second: what does not fit is on the disk already, so a day later only the second goes. */
     @Test
     fun heldBeforeAnythingIsQueued() = with(Rule(PRESENT)) {
         launch {
             auto.pass()
             clock.now += 1_000
             repeat(3) { arrive("n$it", at = clock.now + it, lengthMs = 18 * HOUR) }
-            assertFailsWith<IllegalStateException> { rule { _, _, _ -> error("the app dies") }.pass() }
-            assertSent(0)
+            val dying = rule { id, language, auto -> if (id == "n0") app.requests.request(id, language, auto) else error("the app dies") }
+            assertFailsWith<IllegalStateException> { dying.pass() }
+            assertSent(1)
             clock.now += 25 * HOUR
         }
         launch {
@@ -548,6 +549,18 @@ class AutoTranscribeTest {
         }
         assertSent(2)
         assertEquals(setOf("first") to listOf("first"), prefs.heldIds to auto.backlog())
+    }
+
+    /** The user taps Transcribe, in another language, after the pass has judged and before it has queued: one transcript, one charge. */
+    @Test
+    fun aTapInBetweenWins() = ready {
+        arrive("a")
+        rule { id, language, auto ->
+            app.requests.request(id, "hi")
+            app.requests.request(id, language, auto)
+        }.pass()
+        assertSent(1)
+        assertEquals("hi", app.runs.currentRun("a")?.language)
     }
 
     // ---- The same through the app
