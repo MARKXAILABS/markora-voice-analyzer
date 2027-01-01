@@ -512,10 +512,20 @@ class TranscriptController(
         }
     }
 
-    /** An open draft stays as it is: what is taken back is an act that was stored, and the draft is none yet. */
+    /**
+     * An open draft stays as it is: what is taken back is an act that was stored, and the draft is none yet. The last change may be
+     * off the screen or an old one, so what was done is said; [only] is the "Undo" beside a message that has named it.
+     */
     private fun undo(only: String?) {
         val of = openId ?: return
-        scope.launch { if (change { it.undo(of, only) } == EditResult.Refused) say(of, TranscriptNotice(NOT_UNDONE)) }
+        scope.launch {
+            val result = change { it.undo(of, only) }
+            if (result == EditResult.Refused) say(of, TranscriptNotice(NOT_UNDONE))
+            if (result is EditResult.Done && only == null) {
+                val n = result.lines.size
+                say(of, TranscriptNotice(if (n == 1) "1 line changed back." else "$n lines changed back.", result.act))
+            }
+        }
     }
 
     /** Nothing when [of] has been left: its "Undo" would stand over another text. */
