@@ -264,11 +264,12 @@ class TranscriptKeysUiTest {
     private fun ComposeUiTest.until(what: String, check: () -> Boolean) = with(whole) { until(what, check) }
     private fun ComposeUiTest.count(of: String) = with(whole) { count(of) }
 
-    /** [line] reads [text] now, and the offer to undo that is on the screen. */
-    private fun ComposeUiTest.change(line: String, text: String) {
+    /** [line] reads [text] now, and the offer to undo that is on the screen; not the one of an earlier change. */
+    private fun ComposeUiTest.change(app: TranscriptEditUiTest.App, line: String, text: String) {
+        val earlier = app.graph.transcript.actions.offer
         with(whole) { edit(line, text) }
         onNodeWithText("Save").performClick()
-        until("the offer") { count("Undo") == 1 }
+        until("the offer") { app.graph.transcript.actions.offer !== earlier && count("Undo") == 1 }
     }
 
     /** From the library too, and where nothing has the focus. In an open bar the text to look for is selected, to be typed over. */
@@ -293,7 +294,10 @@ class TranscriptKeysUiTest {
             assertEquals(TextRange(0, 6), findField().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange], "mac=$mac")
             assertEquals("budget", find.value?.query)
 
-            runOnUiThread { app.graph.transcript.actions.onCloseFind() } // the field that had the focus is gone
+            runOnUiThread { app.graph.transcript.actions.onCloseFind() }
+            waitForIdle()
+            onNode(hasClickAction() and hasContentDescription("Fixture recording one", substring = true)).requestFocus()
+            app.window(360) // the row that had the focus is gone, and nothing else has it
             waitForIdle()
             chord(Key.F, mac)
             findField().assertIsFocused()
@@ -321,8 +325,8 @@ class TranscriptKeysUiTest {
     fun cmdZUndoesTranscript() {
         for (mac in listOf(true, false)) whole.shell(mac = mac, width = 1000) { app ->
             val before = app.stored()
-            change(before[0], "we met Anna")
-            change(before[1], "the next review")
+            change(app, before[0], "we met Anna")
+            change(app, before[1], "the next review")
             chord(Key.Z, mac)
             until("the last change taken back") { app.stored() == listOf("we met Anna", before[1]) }
             until("the end of the offer") { count("Undo") == 0 }
@@ -340,7 +344,7 @@ class TranscriptKeysUiTest {
     @Test
     fun cmdZInFieldIsTheFields() = whole.shell(mac = onAMac, width = 1000) { app ->
         val before = app.stored()
-        change(before[0], "we met Anna")
+        change(app, before[0], "we met Anna")
         chord(Key.F, onAMac)
         findField().assertIsFocused()
         chord(Key.Z, onAMac)
@@ -369,8 +373,9 @@ class TranscriptKeysUiTest {
         onNode(hasContentDescription("Line options") and hasAnyAncestor(hasText("we met ana"))).performClick()
         waitForIdle()
         val seen = mutableListOf(open())
-        repeat(3) {
-            chord(Key.Escape, command = false)
+        repeat(3) { i ->
+            // The window makes every Escape that nobody took a back event; the harness does so only for its own layer, which a menu is not in.
+            if (i == 0) runOnUiThread { app.back.press() } else chord(Key.Escape, command = false)
             waitForIdle()
             seen += open()
         }
@@ -416,7 +421,7 @@ class TranscriptKeysUiTest {
     @Test
     fun noShortcutSpends() {
         for (mac in listOf(true, false)) whole.shell(mac = mac, width = 1000) { app ->
-            change("we met ana", "we met Anna")
+            change(app, "we met ana", "we met Anna")
             val actions = app.graph.transcript.actions
             fun rows() = runBlocking {
                 app.graph.db.useReaderConnection { c ->
