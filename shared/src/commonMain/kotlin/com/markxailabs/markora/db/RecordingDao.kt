@@ -154,7 +154,8 @@ interface RecordingDao {
 
     /**
      * The library (D-24, C-13): ONE query over recording ⋈ audio_blob (LEFT) ⋈ its DOWNLOAD_AUDIO job (LEFT;
-     * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one) ⋈ the TRANSCRIBE job that speaks ([RUN_ORDER]) ⋈ its current run.
+     * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one) ⋈ the TRANSCRIBE job that
+     * speaks for it ([RUN_ORDER]) ⋈ its current run.
      * A recording may have many runs with a job each, so the last two are picked by a subquery: one row per recording,
      * always (D-19). Duplicates (D-09) are hidden. Room re-emits whenever one of the five tables changes; both states
      * are derived by the caller (T-03), from one read, so a row never mixes an old state with a new progress.
