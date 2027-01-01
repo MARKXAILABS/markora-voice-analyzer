@@ -12,8 +12,10 @@ import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.security.MessageDigest
 import kotlin.io.path.createTempDirectory
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -94,8 +96,8 @@ class OggRebuildTest {
 
     private fun audioPackets(bytes: ByteArray): List<List<Byte>> = rawPages(bytes).drop(2).flatMap { it.packets() }
 
-    /** The numbers that [packet] wrote. */
-    private fun numbers(bytes: ByteArray): List<Int> = audioPackets(bytes).map { it[1].toInt() }
+    /** The numbers that [packet] wrote. A packet of one byte stands for missing audio (#c-04-spans) and has none. */
+    private fun numbers(bytes: ByteArray): List<Int> = audioPackets(bytes).filter { it.size > 1 }.map { it[1].toInt() }
 
     @Test
     fun wholeFilePacketsIdentical() {
@@ -357,6 +359,197 @@ class OggRebuildTest {
                 assertEquals((0 until granules.size * 5).toList(), both.sorted(), "granules ${granules.toList()}, cut at $cut ms")
             }
         }
+    }
+
+    /** A file whose page [p] holds [packets]`[p]` and says [granules]`[p]`. */
+    private fun paged(packets: List<List<ByteArray>>, granules: List<Long>): Path = file(
+        page(2, 0, 5, 0, head()), page(0, 0, 5, 1, tags),
+        *Array(packets.size) { p -> page(if (p == packets.size - 1) 4 else 0, granules[p], 5, 2 + p, *packets[p].toTypedArray()) },
+    )
+
+    /** What lies where in an upload: its packets in words, "-20" for one of 20 ms that stands for missing audio, each run of them counted. */
+    private fun layout(upload: ByteArray): List<String> = buildList {
+        for (packet in audioPackets(upload).map { it.toByteArray() }) {
+            val word = if (packet.size == 1) "-${OggOpusReader.opusPacketSamples(packet) / 48}" else "${packet[1]}"
+            val (last, n) = lastOrNull()?.split(" x").orEmpty().let { it.firstOrNull() to (it.getOrNull(1)?.toInt() ?: 1) }
+            if (packet.size == 1 && last == word) set(lastIndex, "$word x${n + 1}") else add(word)
+        }
+    }
+
+    private fun lengthMs(upload: ByteArray): Long = rawPages(upload).last().granule / 48
+
+    /**
+     * MO-CR-01, #c-04-spans: one second is missing between the packets 4 and 5, as the granule of their page says. Deepgram gets that
+     * second too, so its answer is as long as the plan, and every word after the gap stands where it is in the recording.
+     */
+    @Test
+    fun missingAudioIsFilled() {
+        val src = paged(
+            listOf(listOf(packet(1), packet(2)), listOf(packet(3), packet(4)), listOf(packet(5), packet(6))),
+            listOf(1_920, 1_920 + 48_000 + 1_920, 1_920 + 48_000 + 3_840),
+        )
+        val whole = rebuild(src, 0L to 1_120L)
+        assertEquals(listOf("1", "2", "3", "4", "-20 x50", "5", "6"), layout(whole))
+        assertEquals(1_120, lengthMs(whole))
+        assertEquals(listOf<Byte>(0x78), audioPackets(whole)[4], "the first byte of the packet before, and nothing else")
+        val scan = OggOpusReader.scanPages(file(whole))
+        assertTrue(scan.intact)
+
+        assertEquals(listOf("3", "4", "-20 x25"), layout(rebuild(src, 40L to 580L)), "it ends in the gap")
+        assertEquals(listOf("-20 x25", "5", "6"), layout(rebuild(src, 580L to 1_120L)), "it begins in the gap")
+        assertEquals(listOf("-20 x10"), layout(rebuild(src, 200L to 400L)), "it lies in the gap")
+        val two = rebuild(src, 400L to 600L, 900L to 1_100L) // as an overlap and its core are
+        assertEquals(listOf("-20 x19", "5"), layout(two))
+        assertEquals(400, lengthMs(two))
+
+        // The same with nothing after it: the last page says that the recording is a second longer than its packets.
+        val end = paged(listOf(listOf(packet(1), packet(2))), listOf(1_920))
+        assertEquals(listOf("1", "2"), layout(rebuild(end, 0L to 40L)), "control")
+        val open = paged(listOf(listOf(packet(1), packet(2)), listOf(packet(3))), listOf(1_920, 2_880 + 48_000))
+        assertEquals(listOf("1", "2", "3", "-20 x50"), layout(rebuild(open, 0L to 1_060L)))
+    }
+
+    /** One frame for each packet that is put in, whatever the packets of the file hold: codes 1, 2 and 3, mono and stereo. */
+    @Test
+    fun missingAudioBetweenPacketsOfManyFrames() {
+        val code1 = 0x09 // two frames of 20 ms, equal
+        val code2 = 0x86 // two frames of 2.5 ms, stereo
+        val code3 = 0x1B // as many frames of 60 ms as its second byte says
+        fun packet(toc: Int, n: Int, count: Int = 0) = if (toc and 3 == 3) byteArrayOf(toc.toByte(), count.toByte(), n.toByte(), 0) else byteArrayOf(toc.toByte(), n.toByte(), 0)
+        for ((toc, count, packetMs, filler) in listOf(
+            listOf(code1, 0, 40_0, 0x08), listOf(code2, 0, 5_0, 0x84), listOf(code3, 2, 120_0, 0x18), listOf(0x0B, 3, 60_0, 0x08),
+        )) {
+            val samples = packetMs * 48L / 10
+            val src = paged(
+                listOf(List(3) { packet(toc, it, count) }, List(3) { packet(toc, 3 + it, count) }, List(3) { packet(toc, 6 + it, count) }),
+                listOf(3 * samples, 6 * samples + 14_400, 9 * samples + 14_400), // 300 ms are missing
+            )
+            val lengthMs = 9 * packetMs / 10 + 300L
+            val upload = rebuild(src, 0L to lengthMs)
+            val put = audioPackets(upload).filter { it.size == 1 }
+            val frame = OggOpusReader.opusPacketSamples(byteArrayOf(filler.toByte()))
+            assertEquals(List(14_400 / frame) { listOf(filler.toByte()) }, put, "first byte $toc")
+            assertEquals(List(6) { false } + put.map { true } + List(3) { false }, audioPackets(upload).map { it.size == 1 }, "first byte $toc: where")
+            assertEquals(lengthMs, lengthMs(upload), "first byte $toc")
+        }
+    }
+
+    /** Granules that go back and then forward again miss nothing: what they skip is in the upload already. */
+    @Test
+    fun granulesThatGoBackBringNoFiller() {
+        fun five(from: Int) = List(5) { packet(from + it) }
+        val back = paged(listOf(five(0), five(5), five(10), five(15)), listOf(4_800, 9_600, 4_800, 19_200))
+        assertEquals(List(20) { "$it" }, layout(rebuild(back, 0L to 400L)))
+        // The same with a real gap of 300 ms behind it: that one is filled, and only that.
+        val both = paged(listOf(five(0), five(5), five(10), five(15), five(20)), listOf(4_800, 9_600, 4_800, 19_200 + 14_400, 38_400))
+        assertEquals(List(20) { "$it" } + "-20 x15" + List(5) { "${20 + it}" }, layout(rebuild(both, 0L to 800L)))
+    }
+
+    /**
+     * Nor do granules that go far forward and then back: what the next pages take back was never missing. Filling it would send, and
+     * charge, more than the spans say. A real gap behind it is still filled.
+     */
+    @Test
+    fun granulesThatJumpAheadAndComeBackBringNoFiller() {
+        fun five(from: Int) = List(5) { packet(from + it) }
+        val all = List(25) { "$it" }
+        for (absurd in listOf(100_000L, 48_000L * 3_600, 1L shl 60)) {
+            val one = paged(List(5) { five(5 * it) }, listOf(4_800, absurd, 14_400, 19_200, 24_000))
+            assertEquals(all, layout(rebuild(one, 0L to 500L)), "$absurd")
+            // The packets 10 to 14 are said to lie past the end, so no span has them. Their time passes all the same, and no more than that.
+            val two = paged(List(5) { five(5 * it) }, listOf(4_800, absurd, absurd + 4_800, 19_200, 24_000))
+            assertEquals(all.take(10) + "-20 x5" + all.drop(15), layout(rebuild(two, 0L to 500L)), "$absurd, twice")
+            val gap = paged(List(5) { five(5 * it) }, listOf(4_800, absurd, 14_400, 19_200 + 14_400, 24_000 + 14_400))
+            assertEquals(all.take(20) + "-20 x15" + all.drop(20), layout(rebuild(gap, 0L to 800L)), "$absurd, then 300 ms are missing")
+        }
+    }
+
+    /** What is missing is less than a frame: nothing fits into it. Three times so, and a frame does. */
+    @Test
+    fun lessThanAFrameIsCarriedOver() {
+        val src = paged(List(5) { p -> List(2) { packet(2 * p + it) } }, listOf(1_920, 3_840 + 400, 5_760 + 800, 7_680 + 1_200, 9_600 + 1_200))
+        assertEquals(listOf("0", "1", "2", "3", "4", "5", "6", "7", "-20", "8", "9"), layout(rebuild(src, 0L to 225L)))
+    }
+
+    /** Packets without sound, as some recorders write while nobody speaks: the time passes all the same, also where no sound came before. */
+    @Test
+    fun packetsWithoutSoundAreMissingAudio() {
+        val src = paged(
+            listOf(listOf(packet(1)), listOf(ByteArray(0), ByteArray(0)), listOf(ByteArray(0)), listOf(packet(2))),
+            listOf(960, 48_000, 96_000, 96_960),
+        )
+        assertEquals(listOf("1", "-20 x99", "2"), layout(rebuild(src, 0L to 2_020L)))
+        assertEquals(listOf("-20 x25"), layout(rebuild(src, 1_200L to 1_700L)))
+    }
+
+    /**
+     * Any granules and any packets: each packet of the file is in exactly one part, and no part is shorter than its spans say by a
+     * packet or more. Deepgram's answer is judged by that length, after it is paid for.
+     */
+    @Test
+    fun noPartIsShorterThanItsSpans() {
+        val tocs = listOf(0x08, 0x09, 0x0A, 0x0B, 0x78, 0x80, 0x81, 0x83, 0x18, 0x00, 0x8B)
+        var filled = 0
+        for (seed in 0 until 400) {
+            val random = Random(seed)
+            val steady = seed % 2 == 0 // the granules never go back
+            var n = 0
+            var at = 0L
+            val granules = ArrayList<Long>()
+            val packets = List(random.nextInt(2, 9)) {
+                List(random.nextInt(1, 6)) {
+                    val toc = tocs.random(random)
+                    ByteBuffer.allocate(6).put(toc.toByte()).put(random.nextInt(1, 3).toByte()).putInt(n++).array()
+                }.also { page ->
+                    at += page.sumOf { OggOpusReader.opusPacketSamples(it) }
+                    at += when (random.nextInt(4)) {
+                        0 -> random.nextLong(1, 200_000)
+                        1 -> if (steady) 0 else -random.nextLong(0, minOf(at, 60_000) + 1)
+                        else -> 0
+                    }
+                    granules += at
+                }
+            }
+            OggOpusReader(paged(packets, granules)).use { r ->
+                val endMs = ((r.lastGranule - r.startGranule - r.preSkip + 47) / 48).coerceAtLeast(1)
+                val cuts =(listOf(0L, endMs) + List(3) { random.nextLong(0, endMs + 1) }).distinct().sorted()
+                val seen = ArrayList<Int>()
+                for ((from, to) in cuts.zipWithNext()) {
+                    val why = "seed $seed, $from to $to ms"
+                    val upload = try {
+                        OggOpusWriter(r).rebuild(core(from, to))
+                    } catch (_: IOException) {
+                        assertTrue(to - from < 120, "$why: refused")
+                        continue
+                    }
+                    val all = audioPackets(upload)
+                    filled += all.count { it.size == 1 }
+                    seen += all.filter { it.size > 1 }.map { ByteBuffer.wrap(it.toByteArray()).getInt(2) }
+                    assertTrue(lengthMs(upload) > to - from - 120, "$why: ${lengthMs(upload)} ms were built")
+                    if (steady) assertTrue(lengthMs(upload) < to - from + 120, "$why: ${lengthMs(upload)} ms were built")
+                }
+                if (steady) assertEquals((0 until n).toList(), seen, "seed $seed: every packet once")
+                assertEquals(seen.size, seen.distinct().size, "seed $seed: no packet twice")
+            }
+        }
+        assertTrue(filled > 10_000, "control: $filled were put in")
+    }
+
+    /** A recording without a gap is built as it always was: its bytes were recorded before the writer learned to fill. */
+    @Test
+    fun withoutAGapTheBytesAreTheOldOnes() {
+        fun of(paths: List<Path>): String {
+            val all = MessageDigest.getInstance("SHA-256")
+            for (path in paths) OggOpusReader(path).use { r ->
+                val endMs = (r.lastGranule - r.startGranule - r.preSkip + 47) / 48
+                val two = listOf(Span(SpanRole.OVERLAP, 500, 1_001), Span(SpanRole.CORE, 1_001, endMs))
+                for (spans in listOf(core(0, endMs), core(0, 999), core(999, endMs), two)) all.update(OggOpusWriter(r).rebuild(spans))
+            }
+            return all.digest().toHexString().take(16)
+        }
+        assertEquals("b17642a433f7dc18", of(listOf("plaud-shape.ogg", "opus.ogg", "opus.opus").map(fixtures::resolve)), "the fixtures") // pragma: allowlist secret
+        val made = SyntheticOgg.FRAMES.sorted().flatMap { frame -> listOf(0, 312).map { SyntheticOgg.write(dir, 6_001, frame = frame, preSkip = it) } }
+        assertEquals("1c1c22ff50ec081e", of(made), "packets of every length, with and without a pre-skip") // pragma: allowlist secret
     }
 
     /** T-03-11-1: a part from the end of thirty hours costs what the part holds, not what lies before it. */

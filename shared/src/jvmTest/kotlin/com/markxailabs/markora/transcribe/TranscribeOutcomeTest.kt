@@ -1,6 +1,8 @@
 package com.markxailabs.markora.transcribe
 
 import androidx.room3.useReaderConnection
+import com.markxailabs.markora.audio.OggOpusReader
+import com.markxailabs.markora.audio.OggOpusWriter
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Hlc
 import com.markxailabs.markora.db.JobEntity
@@ -11,6 +13,7 @@ import com.markxailabs.markora.fakes.FakeDecodeCheck
 import com.markxailabs.markora.fakes.FakeDeepgram
 import com.markxailabs.markora.fakes.FakeDeepgram.Act
 import com.markxailabs.markora.fakes.InMemorySecretStore
+import com.markxailabs.markora.fakes.SyntheticOgg
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.importer.ImportOutcome
 import com.markxailabs.markora.importer.ImportSource
@@ -35,8 +38,11 @@ import com.markxailabs.markora.vault.VaultStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.listDirectoryEntries
@@ -341,6 +347,68 @@ class TranscribeOutcomeTest {
                 assertNotNull(row.responseGz)
             }
             if (state == "FAILED") staysAsItIs(run, "DONE", 200)
+        }
+    }
+
+    /** [ogg], in which [gapMs] are missing after the page that ends at [afterMs]: from there on its pages say that much more. */
+    private fun withGap(ogg: ByteArray, afterMs: Long, gapMs: Long): ByteArray = ogg.copyOf().also { out ->
+        val page = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        var at = 0
+        while (at < out.size) {
+            val lacing = out[at + 26].toInt() and 0xFF
+            val end = at + 27 + lacing + (0 until lacing).sumOf { out[at + 27 + it].toInt() and 0xFF }
+            val granule = page.getLong(at + 6)
+            if (granule >= afterMs * 48) {
+                page.putLong(at + 6, granule + gapMs * 48).putInt(at + 22, 0)
+                page.putInt(at + 22, OggOpusReader.crc(0, out.copyOfRange(at, end)))
+            }
+            at = end
+        }
+    }
+
+    private fun synthetic(ms: Long): ByteArray = Files.readAllBytes(SyntheticOgg.write(createTempDirectory("with-gap"), ms))
+
+    /**
+     * MO-CR-01, #c-04-spans: 3 s are missing inside a recording of 15 s. Deepgram says how long the file is that it got, and hears a word
+     * at the start of the packet 250, which the recording has at 8.0 s. The paid answer is shown, and the word stands there.
+     */
+    @Test
+    fun missingAudioInside() = world {
+        val ogg = withGap(synthetic(12_000), afterMs = 5_000, gapMs = 3_000)
+        val source = Files.write(dir.resolve("source.ogg"), ogg)
+        val sent = OggOpusReader(source).use { OggOpusWriter(it).rebuild(listOf(Span(SpanRole.CORE, 0, 15_000))) }
+        var samples = 0L
+        var wordMs = -1L
+        OggOpusReader(Files.write(dir.resolve("sent.ogg"), sent)).use { r ->
+            for (packet in r.packets().map { it.data }) {
+                if (packet.size > 1 && SyntheticOgg.numberOf(packet) == 250) wordMs = samples / 48
+                samples += OggOpusReader.opusPacketSamples(packet)
+            }
+        }
+        val word = """{"word":"after","start":${wordMs / 1000.0},"end":${(wordMs + 300) / 1000.0},"speaker":0}"""
+        deepgram.next(Act.Answer(body = """{"metadata":{"duration":${samples / 48_000.0}},"results":{"utterances":[{"words":[$word]}]}}""".encodeToByteArray()))
+        life {
+            val run = ask(ogg)
+            pass()
+            assertEquals(MessageDigest.getInstance("SHA-256").digest(sent).toHexString(), deepgram.uploads.single().sha256, "control: the same file was sent")
+            assertEquals("DONE" to null, state(run), "an answer over ${samples / 48} ms")
+            assertEquals(listOf(8_000L to "after"), runs.lines(run).map { it.startMs to it.text })
+            assertEquals(15_000L to 15_000L, samples / 48 to rows().single().uploadMs, "as long as it is priced")
+            assertRequests(1)
+        }
+    }
+
+    /** #c-04-spans: a file of which more than nine tenths are missing is refused before anything is sent. */
+    @Test
+    fun almostAllMissing() {
+        for ((gapMs, error) in listOf(108_000L to null, 108_020L to "VERIFY_FAILED")) world {
+            life {
+                val run = ask(withGap(synthetic(12_000), afterMs = 5_000, gapMs = gapMs))
+                pass()
+                assertEquals((if (error == null) "DONE" else "FAILED") to error, state(run), "$gapMs ms are missing")
+                val sent = if (error == null) 1 else 0
+                assertEquals(listOf(sent, sent, sent), listOf(rows().size, deepgram.uploads.size, gateAsked), "$gapMs ms are missing: rows, uploads, gate")
+            }
         }
     }
 
