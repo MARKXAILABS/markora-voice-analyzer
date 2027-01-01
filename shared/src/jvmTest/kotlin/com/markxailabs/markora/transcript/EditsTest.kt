@@ -111,7 +111,7 @@ class EditsTest {
         for (wanted in listOf("ha he ha", "ha ha he", "he ha ha", "ha ha", "ha ha ha ha")) {
             assertEquals(wanted, applyEdits(listOf(twins), diffToEdits(twins, wanted).by("1")).single().line.text)
         }
-        val long = "w ".repeat(50_000).trim()
+        val long = "w ".repeat(400_000).trim()
         assertEquals(long, applyEdits(listOf(twins), diffToEdits(twins, long).by("1")).single().line.text, "a whole book pasted into a line")
     }
 
