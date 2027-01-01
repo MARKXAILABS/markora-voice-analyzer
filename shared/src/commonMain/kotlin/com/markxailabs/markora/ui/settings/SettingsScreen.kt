@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -21,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,8 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,6 +129,8 @@ data class SettingsUiState(
     /** Drive and watched-folder files that were refused, and those the next wake tries again: counts only (C-08). */
     val driveRefused: Int = 0,
     val driveWaiting: Int = 0,
+    /** "Transcribe new recordings on this device" (D-04). */
+    val transcribesNew: Boolean = false,
 )
 
 /** Every act the hosts wire (02-08 SettingsController). [onSaveKey] gets the pasted text; it never enters state. */
@@ -138,11 +146,13 @@ class SettingsActions(
     val onDisconnectDrive: () -> Unit = {},
     val onImportFromDrive: () -> Unit = {},
     val onChooseWatchedFolder: () -> Unit = {},
+    val onTranscribeNew: (Boolean) -> Unit = {},
 )
 
 const val SETTINGS_COLUMN_TAG = "settings-column"
 const val SYNC_DETAILS_TAG = "sync-details"
 const val DRIVE_ROW_TAG = "drive-row"
+const val TRANSCRIBE_SWITCH_TAG = "transcribe-switch"
 
 /** UI-SPEC "Key status words"; TESTING is the in-flight word beside the spinner. */
 fun keyStatusWord(kind: KeyStatusKind, provider: Provider): String = when (kind) {
@@ -252,6 +262,15 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                     KeyRow(row, state.nowMs, actions, onEnter = { entryFor = row }, onRemove = { removeFor = row.provider })
                 }
             }
+            Section("Transcription") {
+                TranscribeNewRow(state.transcribesNew, actions.onTranscribeNew)
+                val noKey = state.keys.any { it.provider == Provider.DEEPGRAM && it.status.kind == KeyStatusKind.NO_KEY }
+                Text(
+                    TRANSCRIBE_NEW_HELPER + if (noKey) " Starts once a Deepgram key is saved." else "",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
             Section("Background") {
                 Text(
                     if (state.isMac) {
@@ -317,6 +336,40 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
+    }
+}
+
+private const val TRANSCRIBE_NEW_HELPER =
+    "New recordings go to Deepgram as soon as their audio is safe. Older ones wait until you ask. Turn this on for one device only: " +
+        "each device pays for its own transcripts. Files you add with Import are sent to Deepgram, on your account, even when this is off."
+
+/**
+ * UI-SPEC Surface 9: the whole row is the switch. On is a track filled with `onSurface` and a check in the thumb, off an empty
+ * track without one, so the state needs no hue; Material would fill the track with `primary`, which is never more than a mark.
+ */
+@Composable
+private fun TranscribeNewRow(on: Boolean, onChange: (Boolean) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Transcribe new recordings on this device", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(
+            checked = on,
+            onCheckedChange = null,
+            modifier = Modifier.testTag(TRANSCRIBE_SWITCH_TAG),
+            thumbContent = if (on) {
+                { Icon(Glyphs.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
+            } else {
+                null
+            },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = c.surface, checkedTrackColor = c.onSurface, checkedBorderColor = c.onSurface, checkedIconColor = c.onSurface,
+                uncheckedThumbColor = c.outline, uncheckedTrackColor = Color.Transparent, uncheckedBorderColor = c.outline,
+            ),
+        )
     }
 }
 

@@ -110,6 +110,31 @@ class LocalPrefsTest {
         assertEquals(listOf(true, false), both())
     }
 
+    /** D-05: without them a restart would send what the guard held, or ask again about what the user put off. */
+    @Test
+    fun heldIdsSurviveARestart() {
+        LocalPrefs(dir).skipSilence = true
+        LocalPrefs(dir).transcribeNew = false
+        fun all(p: LocalPrefs) = listOf(p.heldIds, p.putOffIds, p.keySinceMs, p.switchOnSinceMs)
+        assertEquals(listOf<Any?>(emptySet<String>(), emptySet<String>(), null, null), all(LocalPrefs(dir)), "a file from an older build")
+
+        val held = setOf("0198-a", "drive:1_x-Y", "a=b, c:\\d #!")
+        with(LocalPrefs(dir)) {
+            assertTrue(hold(held))
+            putOffIds = setOf("p")
+            keySinceMs = 1_764_000_000_000
+            switchOnSinceMs = 1_764_000_000_001
+        }
+        assertEquals(listOf<Any?>(held, setOf("p"), 1_764_000_000_000, 1_764_000_000_001), all(LocalPrefs(dir)))
+        assertEquals(listOf<Any?>(true, false), LocalPrefs(dir).let { listOf(it.skipSilence, it.transcribeNew) }, "every other choice")
+
+        with(LocalPrefs(dir)) {
+            hold(emptySet())
+            keySinceMs = null
+        }
+        assertEquals(listOf<Any?>(emptySet<String>(), setOf("p"), null, 1_764_000_000_001), all(LocalPrefs(dir)), "and each can go")
+    }
+
     /** T-03-33-1: from an old or damaged file, anything but true reads as off. */
     @Test
     fun unknownValueIsOff() {

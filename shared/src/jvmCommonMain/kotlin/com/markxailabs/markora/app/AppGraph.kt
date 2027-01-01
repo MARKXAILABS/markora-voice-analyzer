@@ -10,7 +10,9 @@ import com.markxailabs.markora.drive.DriveAuthState
 import com.markxailabs.markora.drive.DriveClient
 import com.markxailabs.markora.drive.DriveInbox
 import com.markxailabs.markora.importer.Importer
+import com.markxailabs.markora.jobs.JobHandler
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.jobs.JobOutcome
 import com.markxailabs.markora.jobs.JobRunner
 import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.plaud.PlaudMcpClient
@@ -25,6 +27,7 @@ import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.transcribe.Assembler
+import com.markxailabs.markora.transcribe.AutoTranscribe
 import com.markxailabs.markora.transcribe.DeepgramClient
 import com.markxailabs.markora.transcribe.Ledger
 import com.markxailabs.markora.transcribe.PartGate
@@ -85,13 +88,14 @@ class AppGraph(
     val plaudOAuth = PlaudOAuth(http, secrets, platform.authBrowser, plaudAuth, clock)
     val plaudSource: PlaudSource = PlaudMcpClient(http, plaudAuth)
     val syncEngine = SyncEngine(db, plaudSource, clock)
+    private val download = DownloadJob(db, vault, plaudSource, http, clock)
     val jobRunner = JobRunner(
         db,
-        mapOf(JobKind.DOWNLOAD_AUDIO to DownloadJob(db, vault, plaudSource, http, clock)),
+        mapOf(JobKind.DOWNLOAD_AUDIO to JobHandler { job -> download.run(job).also { if (it is JobOutcome.Done) judge("DOWNLOAD") } }),
         clock,
         freeBytes = vault::freeBytes,
     )
-    val importer = Importer(vault, db, platform.decodeCheck, clock, scope)
+    val importer = Importer(vault, db, platform.decodeCheck, clock, scope, onImported = { judge("IMPORT") })
     val providerKeys = ProviderKeys(secrets)
     val keyTester = KeyTestClient(http)
 
@@ -138,6 +142,14 @@ class AppGraph(
         ledger = ledger, nextHlc = ::nextHlc,
     )
 
+    /** What goes to Deepgram without a tap (D-04, D-05), and the list of what waits for one. */
+    val autoTranscribe = AutoTranscribe(
+        db, clock, prefs.deviceId, prefs, platform.isMac, { providerKeys.last4(Provider.DEEPGRAM) }, transcripts::request,
+    )
+
+    /** One pass of the rule. It fails alone: a download, an import or a key that is saved ends as it would without it. */
+    private suspend fun judge(reason: String): Boolean = step(reason, "autoTranscribe") { autoTranscribe.pass(); true } ?: false
+
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
     val transcript: TranscriptController = TranscriptController(db, scope, transcripts, clock, flow { emitAll(cardSetup()) }) { id, player, atMs ->
         library.goTo(id, player, atMs)
@@ -147,7 +159,7 @@ class AppGraph(
     private fun cardSetup() = settings.state.map { s ->
         CardSetup(
             hasKey = s.keys.none { it.provider == Provider.DEEPGRAM && it.status.kind == KeyStatusKind.NO_KEY },
-            transcribesNew = prefs.transcribesNew(platform.isMac),
+            transcribesNew = s.transcribesNew,
             isMac = platform.isMac,
         )
     }.distinctUntilChanged()
@@ -168,6 +180,8 @@ class AppGraph(
         folderChooser = platform.folderChooser,
         wake = ::wake,
         secretsUnavailable = secretsUnavailable,
+        deepgramKeyWorks = { step("SETTINGS", "keyChanged") { transcripts.keyChanged() } },
+        judge = { judge("SETTINGS") },
     )
 
     /**
@@ -230,6 +244,9 @@ class AppGraph(
     private val transcribeLane = Lane(transcribeRunner) { wakeTranscribe() }
 
     @Volatile private var started = false
+
+    /** Like [started], of the rule's pass at the start; apart from it, because a failed startup step is no reason to go without. */
+    @Volatile private var judgedAtStart = false
 
     /**
      * One pass (D-30, T-02-08-3): on the first wake the vault startup check, the clearing of a killed app's import
@@ -306,6 +323,8 @@ class AppGraph(
             started = lost != null && swept != null && adopted != null
             if (started) AppLog.event("wake.start", "lost" to lost, "legacy" to adopted)
         }
+        // Before the first sync, so that what this sync finds is later than the two moments (D-05).
+        if (!judgedAtStart) judgedAtStart = judge("START")
         step(reason, "sync") {
             // Missing = never connected; Unavailable = a locked keychain, which has its own alert. A Corrupt grant is a
             // lost sign-in: the sync asks the token manager for it, which raises NeedsReconnect (T-17).
