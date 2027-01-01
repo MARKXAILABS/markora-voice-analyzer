@@ -272,8 +272,10 @@ class LocalPrefsTest {
         assertTrue(LocalPrefs(dir).hold(setOf("c")))
         for (one in listOf(file, copy)) {
             val (bytes, other) = bytesOf(one) to if (one == file) copy else file
-            put(mapOf(other to null))
-            assertEquals(listOf<Any?>(false, setOf("c")), LocalPrefs(dir).let { listOf(it.transcribeNew, it.heldIds) }, "${one.fileName} alone")
+            for (beside in listOf(null, ByteArray(0))) { // not there, or only just created
+                put(mapOf(other to beside))
+                assertEquals(listOf<Any?>(false, setOf("c")), LocalPrefs(dir).let { listOf(it.transcribeNew, it.heldIds) }, "${one.fileName} beside ${beside?.size} bytes")
+            }
             put(mapOf(file to bytes, copy to bytes))
         }
 
