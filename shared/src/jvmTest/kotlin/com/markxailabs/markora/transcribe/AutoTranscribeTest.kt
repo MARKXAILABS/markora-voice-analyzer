@@ -20,6 +20,7 @@ import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.importer.ImportOutcome
 import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
+import com.markxailabs.markora.jobs.JobRunner
 import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
@@ -613,7 +614,7 @@ class AutoTranscribeTest {
         suspend fun sync() {
             val id = "f${++seed}"
             s3.put("/audio/$id.ogg", file())
-            plaud.recordings += FakePlaud.Rec(id, "Fixture", 1_763_990_000_000L, 5_000L)
+            plaud.recordings += FakePlaud.Rec(id, "Fixture", 1_763_990_000_000L, 2_000L) // the length of [file]
             graph.wakeAndWait(WakeReason.SYNC_NOW)
             assertEquals(1, graph.db.number("SELECT COUNT(*) FROM recording WHERE sourceKey = '$id' AND audioSha256 IS NOT NULL"), "control: it is safe")
         }
@@ -683,6 +684,7 @@ class AutoTranscribeTest {
             step { import() }
             assertEquals(1 to 0, graph.db.number("SELECT COUNT(*) FROM transcript") to deepgram.requests, "it waits for the store")
             store.locked = false
+            clock.now += JobRunner.MAX_BACKOFF_MS
             step { graph.wakeAndWait(WakeReason.APP_OPEN) }
             assertSent(1)
         }
