@@ -87,7 +87,7 @@ Frequency × reversibility first, then the ordered rule. "Spends money" counts a
 | "Not now" | once, reversible (each keeps its own button) | L3 | position: trailing | none | 2 |
 | Settings switch | rare, reversible | L3 | position | none | 2: thumb position, check in the thumb |
 | "Open Settings", "Show affected recordings" | rare, reversible (they only navigate) | L3 | position: the button of its card or banner | none | 2: word, border |
-| Open find; close find | moderate, reversible | L3 | position: first overflow item and Cmd+F; end of the Find field's row and Escape | none | open 1 (word); close 1 shape (cross) |
+| Open find; close find | moderate, reversible | L3 | position: first overflow item and Cmd+F; end of the Find field's row and Escape in one of its fields | none | open 1 (word); close 1 shape (cross) |
 | "Whole words" | moderate, reversible | L3 | position: beside the match count | none | 3: check, weight, border |
 | "Undo", "Undo last change" | moderate, reversible | L3 | position: end of the snackbar; second overflow item | none | snackbar 2 (word, weight 600); overflow 1 (word) |
 | Language choice, "Other language…" | rare, reversible until confirmed | L3 | position: the dialog's list | none | 2: radio dot, weight |
@@ -311,7 +311,7 @@ The narrowest cases are the smallest Mac window and the Fold's *inner* screen, n
 - The line may grow while it is edited; that is the user's own act.
 - Mac: double-click opens it. The first click has already moved the position to that word, which is harmless.
 - Return, or "Done" on the phone keyboard, saves. A pasted line break becomes a space.
-- Leaving the line, the recording or the app **saves** the draft. Only Escape or "Keep as it was" drops it. System Back on Android closes the keyboard, then saves and closes the editor, then leaves.
+- Leaving the line, the recording or the app **saves** the draft. Only Escape pressed in the editor's own field, or "Keep as it was", drops it; Escape pressed anywhere else saves and closes the editor (amended 2027-01-01: Escape in the Find field dropped a correction that was open elsewhere). System Back on Android closes the keyboard, then saves and closes the editor, then leaves.
 - A refused write keeps the editor open with the text in it and shows an inline error.
 - **After a restart too.** A text that could not be saved before the app ended is offered again: its recording opens with the editor on that line, the text in it and the same inline error, and the list begins at that line. No banner, no dialog, nothing in the library.
 - The phone keyboard covers the bottom bar and the player; they are not pushed up. The edited line scrolls clear of the keyboard (M-10).
@@ -332,10 +332,10 @@ Opened by "Find and replace" in the detail overflow, or Cmd+F from anywhere in t
 - **No matches:** the slot reads "No matches". Previous, next and both replace buttons are not drawn, and their rows keep their height. Nothing typed: the slot is empty.
 - "Replace" changes the match you are on and moves to the next. "Replace all 41" changes all of them at once, with no question: one Undo restores everything.
 - Whole words: `QuietFilterChip`, off at first, not remembered.
-- Keys: Return = next, Shift+Return = previous, Escape = close.
+- Keys: Return = next, Shift+Return = previous, Escape = close the bar, also when a line editor is open; the editor stays as it is.
 - Search starts 200 ms after typing stops. If a match is off screen, the list jumps to it.
 
-**Undo.** Snackbar with "Undo" (long duration) after a save, "Replace", "Replace all" and "Use Deepgram's text"; also "Undo last change" in the overflow while there is one, and Cmd+Z when no text field has focus (inside a field, Cmd+Z is the field's own). **Undo of "Use Deepgram's text" must bring the user's words back.** If execution cannot provide that, the item needs a confirmation instead.
+**Undo.** Snackbar with "Undo" (long duration) after a save, "Replace", "Replace all" and "Use Deepgram's text"; also "Undo last change" in the overflow while there is one, and Cmd+Z when no text field has focus (inside a field, Cmd+Z is the field's own). **Undo of "Use Deepgram's text" must bring the user's words back.** If execution cannot provide that, the item needs a confirmation instead. "Undo last change" and Cmd+Z take back the last change of the **text**, which may be off the screen or older than a speaker's new name, so they say what they did: "1 line changed back." / "41 lines changed back.", with "Undo", which brings the change back (added 2027-01-01). The "Undo" of a snackbar says nothing more.
 
 ---
 
@@ -423,7 +423,7 @@ A new section "Transcription", after "Provider keys", as a normal Settings card:
 | Space, ← / → | play/pause, ±15 s (02) | a text field has focus: they type. A button has focus: Space presses it. |
 | Cmd+F | open find, or select its text when open | no transcript is open |
 | Cmd+Z | undo the last transcript change | a text field has focus: the field's own undo |
-| Escape | closes the innermost thing: menu, then editor (draft dropped), then find | |
+| Escape | in a field: closes what that field belongs to (the editor, draft dropped; the find bar). Elsewhere: closes the innermost thing: menu, then editor (draft **saved**), then find | |
 | Return on a focused line | go to that line, like a tap | |
 | Shift+F10 / Menu key, right-click | line menu | |
 | Double-click | open the editor | touch |
@@ -448,7 +448,7 @@ No act that spends money and no "Use Deepgram's text" has a shortcut. While any 
 - On the map: rarer, still irreversible: still L3 with a gate.
 
 ### P-2: silence trimming (answered 2026-12-29: not in this phase)
-- "No speech found" stays: a completed run whose answer holds no words. Card body: "There were no words to write down. The audio is kept, and you can still play it." No button.
+- "No speech found" stays: a completed run whose answer holds no words. Card body: "There were no words to write down. The audio is kept, and you can still play it." No button. The second sentence stands only when the audio is on this device and plays here (amended 2027-01-01).
 
 ### P-3: quick voice note
 No interface in this phase: no button, placeholder, menu item or setting.
@@ -484,14 +484,14 @@ Plain, short, the voice of 02. **Bold = fixed by CONTEXT, verbatim.** Numbers ar
 | Not transcribed, no key | "Not transcribed" | "Add your Deepgram key in Settings to transcribe this recording." | "Open Settings" |
 | Switch off (Plaud and Drive recordings) | **"Not transcribed here"** | "About US$0.22 at Deepgram. **Your Mac may already have done this; this is a separate charge.**" On a Mac: "Your other device may already have done this; this is a separate charge." | "Transcribe…" |
 | Queued | "Transcript queued" | "It starts when the recordings before it are done." Retrying: "No connection. Trying again at 14:32." · "Deepgram is busy. Trying again at 14:32." · "Deepgram had a problem. Trying again at 14:32." | "Try now" (retrying only) |
-| Queued, Android background limit | "Transcript queued" | "It continues when the app is open." | — |
+| Queued, waiting between two parts or for the same audio of another recording | "Transcript queued" | "It continues by itself." (amended 2027-01-01: whoever could read "when the app is open" had it open) | — |
 | Transcribing, one part | "Transcribing" | "The transcript appears here when it's done. You can listen meanwhile." | — |
 | Transcribing, several parts | "Transcribing 39%" | "13 of 33 parts are done. The transcript appears here when all of them are." | — |
 | On hold: no key / refused / credit | "Transcript on hold" | "Add your Deepgram key in Settings." / "Deepgram refused your key. Check it in Settings." / "**Your Deepgram credit is used up.** Add credit at Deepgram, then try again." | "Open Settings" / "Open Settings" / "Try now" |
 | Failed: refused audio | "Transcript failed" | "**Deepgram couldn't read this audio.** Trying again may cost about US$0.22." | **"Retry transcription"** |
-| Failed: automatic retries used up (D-06 rows 1 and 3) | "Transcript failed" | By cause. No connection: "Couldn't reach Deepgram after several tries." · 408, 422, 5xx: "Deepgram had a problem several times." · anything else: "This device couldn't finish the job after several tries." Then: "Trying again may cost about US$0.22." | "Retry transcription" |
+| Failed: automatic retries used up (D-06 rows 1 and 3) | "Transcript failed" | By cause. No connection: "Couldn't reach Deepgram after several tries." · 408, 422, 5xx: "Deepgram had a problem several times." · a file that cannot be read, which ends at the first try: "This device can't read the audio of this recording." · anything else: "This device couldn't finish the job after several tries." Then: "Trying again may cost about US$0.22." | "Retry transcription" |
 | Either row above, with some parts done | "Transcript failed" | The reason stays first; this takes the place of the cost sentence: "**28 of 33 parts are done and kept.** Retry does only the rest, about US$1.50." | "Retry transcription" |
-| Failed: answer not understood | "Transcript failed" | **"Needs an app update. Your paid result is kept."** | — |
+| Failed: answer not understood | "Transcript failed" | **"Needs an app update. Your paid result is kept."** When no answer was stored (a 2xx that is not 200, an answer over the size limit): "This app can't use the answer Deepgram sent." | — |
 | Sent again after a lost answer | as Queued or Transcribing | the P-1 stage 1 line, then the usual body | — |
 | Answer lost again · too long, too large · no speech | see P-1 stage 2 · P-4 · P-2 | | |
 | Re-run notice | "New transcript queued" / "Transcribing again" / "New transcript on hold" / "New transcript failed" | the matching body above + "The transcript below stays until the new one is ready." After a failure: "The transcript below is unchanged." | as above |
@@ -528,6 +528,8 @@ Plain, short, the voice of 02. **Bold = fixed by CONTEXT, verbatim.** Numbers ar
 | Find bar | fields "Find", "Replace with (empty removes the word)" · **"3 of 41"** · "No matches" · **"Whole words"** · **"Replace"** · **"Replace all 41"** · tooltips "Previous match", "Next match", "Close find" |
 | Snackbars | "Line saved." · "Replaced 1 match." / "Replaced 41 matches." · "Deepgram's text is back." (each with "Undo") · **"Transcript updated. 12 edits and 3 speaker names kept."** (a zero part is left out; nothing kept: "Transcript updated.") · refused, each without a button: Undo "Couldn't undo. Nothing was changed; try again." · "Use Deepgram's text" "Couldn't bring back Deepgram's text. Your text is unchanged; try again." · Replace "Couldn't save. Your text is still here; try again." (it stands in the find bar) |
 | Overflow | "Find and replace" · "Undo last change" · "Transcribe again…" |
+| Library that cannot be opened (added 2027-01-01) | instead of the list, never "No recordings yet": **"Couldn't open your recordings"** · "They are still on this device. If it is full, free some space, then try again." · button "Try again" |
+| The switch of Surface 9, when it could not be stored (added 2027-01-01) | it holds for as long as the app runs, and the app tries again to store it; until then, in place of the helper: "Couldn't save this yet. If the app closes now, it turns on again." / "… it turns off again." |
 | Settings | **"Transcribe new recordings on this device"** · helper: "New recordings go to Deepgram as soon as their audio is safe. Older ones wait until you ask. Turn this on for one device only: each device pays for its own transcripts. Files you add with Import are sent to Deepgram, on your account, even when this is off." · on the Mac, which has a watched folder, the last sentence reads: "Files you add with Import or put in the watched folder are sent to Deepgram, on your account, even when this is off." · no key: add "Starts once a Deepgram key is saved." |
 | Player bar | "Skip silence" |
 | Filters | group "Transcript": "Not transcribed", "Transcript in progress", "Transcript failed", "Transcribed" |
@@ -587,7 +589,7 @@ Element kinds added by hand where the engine's word match missed them: E2 intera
 | E7 Line editor | empty | resolved (explicit) | Saving an empty line is allowed and shows "Text removed" with the Edited mark. |
 | E7 | loading | resolved (backstop) | { statement: While a save is being written the draft stays visible, and a second tap on "Save" does nothing., verification: backstop } |
 | E7 | error | resolved (explicit) | A refused write keeps the editor open with the text in it and shows the inline error (Copywriting). |
-| E7 | partial | resolved (explicit) | Leaving the line, the recording or the app saves the draft; only Escape or "Keep as it was" drops it. |
+| E7 | partial | resolved (explicit) | Leaving the line, the recording or the app saves the draft; only Escape in its own field or "Keep as it was" drops it. |
 | E7 | overflow | resolved (backstop) | { statement: The editor grows with its text, and the edited line scrolls clear of the phone keyboard (M-10)., verification: backstop } |
 | E7 | long-text | resolved (backstop) | { statement: A 60-word line can be edited on the cover screen with the keyboard open (M-10)., verification: backstop } |
 | E8 "Edited" mark | loading | resolved (backstop) | { statement: An open draft carries no mark; it appears together with the saved text., verification: backstop } |
