@@ -34,7 +34,9 @@ import com.markxailabs.markora.ui.transcript.Found
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.LineChange
 import com.markxailabs.markora.ui.transcript.LineDraft
+import com.markxailabs.markora.ui.transcript.MACHINE_TEXT_NOT_BACK
 import com.markxailabs.markora.ui.transcript.NOT_SAVED
+import com.markxailabs.markora.ui.transcript.NOT_UNDONE
 import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
@@ -124,7 +126,7 @@ class TranscriptController(
 
     val ui: StateFlow<TranscriptUi> = _ui.asStateFlow()
 
-    /** What the newest run says while it is not complete, or that there is none (D-06, D-19); null: nothing. */
+    /** What the run that speaks (`observeRuns`) says while it is not complete, or that there is none (D-06, D-19); null: nothing. */
     val card: StateFlow<TranscriptCardModel?> = _card.asStateFlow()
 
     private val _updates = Channel<TranscriptUpdated>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -513,7 +515,7 @@ class TranscriptController(
             if (!saveDraft(of)) return@launch
             when (val result = useMachineText(line.id)) {
                 is EditResult.Done -> say(of, TranscriptNotice("Deepgram's text is back.", result.act))
-                EditResult.Refused -> say(of, TranscriptNotice(NOT_SAVED))
+                EditResult.Refused -> say(of, TranscriptNotice(MACHINE_TEXT_NOT_BACK))
                 else -> Unit
             }
         }
@@ -522,7 +524,7 @@ class TranscriptController(
     /** An open draft stays as it is: what is taken back is an act that was stored, and the draft is none yet. */
     private fun undo(only: String?) {
         val of = openId ?: return
-        scope.launch { if (change { it.undo(of, only) } == EditResult.Refused) say(of, TranscriptNotice(NOT_SAVED)) }
+        scope.launch { if (change { it.undo(of, only) } == EditResult.Refused) say(of, TranscriptNotice(NOT_UNDONE)) }
     }
 
     /** Nothing when [of] has been left: its "Undo" would stand over another text. */
@@ -636,7 +638,7 @@ class TranscriptController(
 private const val SEARCH_AFTER_MS = 200L
 
 /**
- * The card's facts from the newest [run] of a recording and from [setup]. Null: that run is complete, so its lines say the rest.
+ * The card's facts from the [run] that speaks for a recording and from [setup]. Null: that run is complete, so its lines say the rest.
  * [durationMs] may be the listed length. [sizeBytes] and [vaultMs] are the vault's own, the two that a refusal is judged by.
  */
 internal fun cardFrom(

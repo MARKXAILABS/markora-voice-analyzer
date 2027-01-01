@@ -154,7 +154,7 @@ interface RecordingDao {
 
     /**
      * The library (D-24, C-13): ONE query over recording ⋈ audio_blob (LEFT) ⋈ its DOWNLOAD_AUDIO job (LEFT;
-     * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one) ⋈ its newest TRANSCRIBE job ⋈ its current run.
+     * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one) ⋈ the TRANSCRIBE job that speaks ([RUN_ORDER]) ⋈ its current run.
      * A recording may have many runs with a job each, so the last two are picked by a subquery: one row per recording,
      * always (D-19). Duplicates (D-09) are hidden. Room re-emits whenever one of the five tables changes; both states
      * are derived by the caller (T-03), from one read, so a row never mixes an old state with a new progress.
@@ -199,6 +199,15 @@ class UntranscribedRow(
     val durationMs: Long?,
 )
 
+/**
+ * Which of a recording's runs speaks for it, in the library and on the card (D-19, #c-10-screen); `x` is the row of its job. A run
+ * at work comes first, of several the one inserted last, so that they do not take turns with their progress. With none at work it
+ * is the one whose job changed last. It says what is shown: nothing that sends or pays may ask it (#c-05-ledger).
+ */
+internal const val RUN_ORDER =
+    """x.state IN ('QUEUED', 'RUNNING', 'WAITING_REMOTE') DESC,
+       CASE WHEN x.state IN ('QUEUED', 'RUNNING', 'WAITING_REMOTE') THEN 0 ELSE x.updatedAtMs END DESC, x.rowid DESC"""
+
 /** The text of [RecordingDao.observeLibraryRows]. It runs on every change of a job, so it names no answer and no word blob (#c-02-schema). */
 internal const val LIBRARY_ROWS =
     """SELECT r.id, r.title, r.userTitle, r.recordedAtMs, r.durationMs, r.sourceKind, r.folderId, r.remoteGoneAtMs,
@@ -212,7 +221,7 @@ internal const val LIBRARY_ROWS =
        LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
        LEFT JOIN job j ON j.kind = 'DOWNLOAD_AUDIO' AND j.dedupeKey = r.id
        LEFT JOIN job n ON n.id = (SELECT x.id FROM job x WHERE x.recordingId = r.id
-         AND x.kind = 'TRANSCRIBE' ORDER BY x.createdAtMs DESC, x.id DESC LIMIT 1)
+         AND x.kind = 'TRANSCRIBE' ORDER BY $RUN_ORDER LIMIT 1)
        LEFT JOIN transcript t ON t.id = (SELECT c.id FROM transcript c WHERE c.recordingId = r.id AND $CURRENT_RUN)
        WHERE r.duplicateOfId IS NULL"""
 

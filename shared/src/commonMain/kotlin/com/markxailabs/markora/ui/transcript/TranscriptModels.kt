@@ -62,6 +62,10 @@ data class TranscriptNotice(val message: String, val undo: String? = null)
 /** A write that was refused, wherever the user's text still stands. */
 internal const val NOT_SAVED = "Couldn't save. Your text is still here; try again."
 
+/** The refused acts that have no text of the user's to keep: that one is still here would not be true of them. */
+internal const val NOT_UNDONE = "Couldn't undo. Nothing was changed; try again."
+internal const val MACHINE_TEXT_NOT_BACK = "Couldn't bring back Deepgram's text. Your text is unchanged; try again."
+
 /** The line [lineId] showed [shown] when the user chose, and shall read [text]. */
 data class LineChange(val lineId: Long, val shown: String, val text: String) {
     override fun toString() = "LineChange(lineId=$lineId, shown=${shown.length}, text=${text.length})"
