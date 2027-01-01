@@ -347,6 +347,52 @@ class LibraryControllerTest {
         assertEquals(2, player.calls.size)
     }
 
+    /**
+     * PL-CR-02: the next window's player joins what the service still plays, once it reports something. Not when the user has
+     * started something else there first, and not in the name of a file that was gone.
+     */
+    @Test
+    fun aNewPlayerJoinsOnlyWhatIsStillThere() = world {
+        safeRecording()
+        fun settle() = repeat(3) { time.scheduler.runCurrent() }
+        val before = FakePlayer()
+        library.attach(before)
+        library.play("r1", before)
+        eventually("the load") { "play" in before.calls }
+
+        val next = FakePlayer()
+        library.attach(next)
+        settle()
+        assertEquals(null, library.loadedId.value, "a player that reports nothing has nothing loaded")
+        next.at(PlayerStatus.PAUSED, 40_000)
+        settle()
+        assertEquals("r1", library.loadedId.value)
+        library.goTo("r1", next, 65_000)
+        settle()
+        assertEquals(listOf("seekTo(65000)"), next.calls, "it is loaded: a move loads nothing")
+
+        runBlocking { listed("r2"); becomesSafe("r2") }
+        eventually("the second recording") { library.rows.value.size == 2 }
+        val third = FakePlayer()
+        library.attach(third)
+        library.play("r2", third)
+        eventually("the load of the other one") { "play" in third.calls }
+        third.at(PlayerStatus.PLAYING, 500)
+        settle()
+        assertEquals("r2", library.loadedId.value)
+
+        val fourth = FakePlayer()
+        fourth.at(PlayerStatus.ERROR, error = PlayerError.FILE_MISSING)
+        library.attach(fourth)
+        library.play("r2", fourth)
+        eventually("the file is gone") { library.rows.value.any { it.vaultState == VaultState.MISSING } }
+        val fifth = FakePlayer()
+        library.attach(fifth)
+        fifth.at(PlayerStatus.PAUSED, 1_000)
+        settle()
+        assertEquals(null, library.loadedId.value, "whatever this is, it is not the recording whose file was gone")
+    }
+
     @Test
     fun goToPaused() = world {
         safeRecording()

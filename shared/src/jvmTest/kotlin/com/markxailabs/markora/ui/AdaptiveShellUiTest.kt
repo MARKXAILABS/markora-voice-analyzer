@@ -48,6 +48,10 @@ import androidx.room3.useWriterConnection
 import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.TranscriptSegmentEntity
+import com.markxailabs.markora.transcript.PackedWords
+import com.markxailabs.markora.transcript.WordBorder
+import androidx.compose.ui.test.hasStateDescription
 import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.library.LibraryQuery
@@ -132,6 +136,7 @@ class AdaptiveShellUiTest {
         second: Boolean = false,
         open: State<Boolean> = mutableStateOf(true),
         deepgram: FakeDeepgram? = null,
+        wide: Boolean = false,
         block: ComposeUiTest.(World) -> Unit,
     ) =
         runSkikoComposeUiTest(window, Density(1f)) {
@@ -139,11 +144,13 @@ class AdaptiveShellUiTest {
             try {
                 setContent {
                     AppTheme(darkTheme = false) {
-                        Box(Modifier.requiredSize(width.dp, height.dp)) {
-                            if (open.value) AdaptiveShell(
-                                w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
-                                windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings, openRecording = openRecording,
-                            )
+                        WideLetters(wide) {
+                            Box(Modifier.requiredSize(width.dp, height.dp)) {
+                                if (open.value) AdaptiveShell(
+                                    w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
+                                    windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings, openRecording = openRecording,
+                                )
+                            }
                         }
                     }
                 }
@@ -331,6 +338,67 @@ class AdaptiveShellUiTest {
             becomes(listOf("false", "true"), listOf("true", "false"))
             reopen()
             becomes(listOf("false", "true"), listOf("true", "false"), listOf("false"))
+        }
+    }
+
+    /** The one recording gets a transcript of [count] lines, "Line 0" and on, each [lineMs] long. */
+    private fun World.lines(count: Int, lineMs: Long) = runBlocking {
+        val runs = graph.db.transcriptDao()
+        runs.insertRun(
+            TranscriptEntity("run", graph.library.rows.value.single().id, "ab", graph.prefs.deviceId, "deepgram", "nova-3", "multi", "p", createdAtMs = clock.now),
+        )
+        runs.insertLines(List(count) { i ->
+            TranscriptSegmentEntity(
+                transcriptId = "run", idx = i, startMs = i * lineMs, endMs = (i + 1) * lineMs, speakerId = null, text = "Line $i",
+                words = PackedWords.encode(listOf(WordBorder(0, "Line $i".length, i * lineMs, (i + 1) * lineMs))),
+            )
+        })
+        runs.complete("run", nowMs = clock.now, activeHlc = "")
+    }
+
+    /**
+     * PL-CR-02: Android's service plays on while there is no screen (a fold, a rotation, Back). The next screen has a player of
+     * its own on that service: it shows and steers what plays, and loads nothing. The Mac's next player has nothing loaded, so
+     * there Play is a new load, as before. Two screens in a row, the first gone before its player was connected, change nothing.
+     */
+    @Test
+    fun aNewShellJoinsWhatIsPlaying() = inBothLetters { wide ->
+        for (playsOn in listOf(true, false)) {
+            val open = mutableStateOf(true)
+            shellTest(1000, 800, open = open, wide = wide) { w ->
+                fun playing(atMs: Long) = PlayerState(PlayerStatus.PLAYING, atMs, 90_000, 1.0f, null)
+                fun marked(line: Int) = onAllNodes(hasStateDescription("Current line") and hasText("Line $line")).fetchSemanticsNodes().size
+                w.lines(count = 3, lineMs = 30_000)
+                onNode(rowMatcher).performClick()
+                onNodeWithContentDescription("Play").performClick()
+                val first = w.platform.players.single()
+                waitUntil(timeoutMillis = 5_000) { first.loads.size == 1 }
+                first.state.value = playing(31_000)
+                waitUntil("control: line 1 is marked", 5_000) { marked(1) == 1 }
+
+                repeat(2) {
+                    open.value = false
+                    waitForIdle()
+                    open.value = true
+                    waitForIdle()
+                }
+                assertEquals(3, w.platform.players.size)
+                val last = w.platform.players.last()
+                if (playsOn) {
+                    last.state.value = playing(65_000)
+                    waitForIdle()
+                    assertEquals(1, onAllNodes(hasContentDescription("Pause")).fetchSemanticsNodes().size, "the button of what plays is \"Pause\"")
+                    assertEquals(1, onAllNodes(hasText("1:05")).fetchSemanticsNodes().size, "its time")
+                    waitUntil("line 2 is marked", 5_000) { marked(2) == 1 }
+                    onNodeWithContentDescription("Pause").performClick()
+                    assertEquals("pause", last.calls.last())
+                    assertEquals(emptyList(), last.loads, "it was loaded again")
+                } else {
+                    assertEquals(0, marked(1) + marked(2), "nothing plays")
+                    onNodeWithContentDescription("Play").performClick()
+                    waitUntil("Play loads it into the new player", 5_000) { last.loads.size == 1 }
+                }
+            }
         }
     }
 
