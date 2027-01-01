@@ -6,8 +6,10 @@ import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.UntranscribedRow
 import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.jobs.JobErrorKind
 import com.markxailabs.markora.settings.KeyPresence
 import com.markxailabs.markora.transcript.SttParams
+import com.markxailabs.markora.transcript.wholeFileLimit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -37,26 +39,35 @@ class AutoTranscribe(
      * The one entry: observe the two conditions, judge every recording without a run in the order of discovery, queue. What does
      * not fit into the guard is on the disk as held before the first run is queued, so an app that ends in between forgets
      * nothing. Without that place on the disk nothing is queued.
+     *
+     * A file that can never go is queued past the guard, also one that an older build held: it costs nothing, and its run is
+     * what lets its card say why.
      */
     suspend fun pass() = lock.withLock {
         observe()
         val held = prefs.heldIds
-        val new = untranscribed().filter { it.id !in held && isNew(it) }
-        if (new.isEmpty()) return@withLock
-        var leftMs = GUARD_MS - db.jobDao().autoQueuedMs(deviceId, clock.nowMs() - GUARD_WINDOW_MS)
+        val (refused, sendable) = untranscribed().partition { neverGoes(it.ext, it.sizeBytes, it.durationMs) }
+        val new = sendable.filter { it.id !in held && isNew(it) }
+        val free = refused.filter { it.id in held || isNew(it) }
+        if (new.isEmpty() && free.isEmpty()) return@withLock
+        var leftMs = GUARD_MS - autoQueuedMs()
         val (go, wait) = new.partition { r ->
             val costsMs = if (db.transcriptDao().isPaid(deviceId, r.audioSha256, SttParams.query(LANGUAGE))) 0 else r.lengthMs
             (costsMs <= leftMs).also { fits -> if (fits) leftMs -= costsMs }
         }
         if (!prefs.hold(held + wait.map { it.id })) return@withLock
-        for (r in go) request(r.id, LANGUAGE, true)
-        AppLog.event("transcribe.auto", "queued" to go.size, "held" to wait.size)
+        for (r in go + free) request(r.id, LANGUAGE, true)
+        AppLog.event("transcribe.auto", "queued" to go.size + free.size, "held" to wait.size)
     }
 
-    /** What waits for the user's yes: every safe recording without a run that is old or held, in the order of discovery. */
+    /**
+     * What waits for the user's yes: every safe recording without a run that is old or held, in the order of discovery. What can
+     * never go is left out as far as the rows can tell; a length that the vault does not know, and an `ogg` file without Opus in
+     * it, show only when the job opens the file.
+     */
     suspend fun backlog(): List<String> {
         val held = prefs.heldIds
-        return untranscribed().filter { it.id in held || !isNew(it) }.map { it.id }
+        return untranscribed().filter { (it.id in held || !isNew(it)) && !neverGoes(it.ext, it.sizeBytes, it.durationMs) }.map { it.id }
     }
 
     /**
@@ -71,6 +82,14 @@ class AutoTranscribe(
     }
 
     private suspend fun untranscribed(): List<UntranscribedRow> = db.recordingDao().untranscribed(deviceId)
+
+    /** The job's own rule (#c-08-requests), asked of a row. [vaultMs] is never the listed length: the job does not use that one. */
+    private fun neverGoes(ext: String, sizeBytes: Long, vaultMs: Long?): Boolean = ext != "ogg" && wholeFileLimit(sizeBytes, vaultMs) != null
+
+    /** What the guard has given out: all that the app queued by itself in the last day, but for what was or will be refused. */
+    private suspend fun autoQueuedMs(): Long = db.jobDao().autoQueued(deviceId, clock.nowMs() - GUARD_WINDOW_MS)
+        .filter { it.errorKind != JobErrorKind.TOO_LONG.name && !neverGoes(it.ext, it.sizeBytes, it.durationMs) }
+        .sumOf { it.lengthMs }
 
     private fun isNew(r: UntranscribedRow): Boolean {
         val key = prefs.keySinceMs ?: return false

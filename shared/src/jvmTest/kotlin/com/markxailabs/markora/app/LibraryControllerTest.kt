@@ -92,13 +92,13 @@ class LibraryControllerTest {
 
         /**
          * The library with the question about old recordings, as [AppGraph] builds it: what is asked for is queued, and no lane is
-         * there to send it. A second one on the same folder is the app after a restart.
+         * there to send it. A second one on the same folder is the app after a restart. [isMac]: the device has a watched folder.
          */
-        fun asking(tryHeldAgain: suspend () -> Unit = {}): LibraryController {
+        fun asking(isMac: Boolean = false, tryHeldAgain: suspend () -> Unit = {}): LibraryController {
             val prefs = LocalPrefs(platform.dataDir)
             val rule = AutoTranscribe(db, clock, prefs.deviceId, prefs, isMac = true, { KEY }, TranscribeRequests(db, clock, prefs.deviceId)::request)
             return LibraryController(
-                db, graph.vault, importer, scope, clock, {}, prefs = prefs, hlc = { "" }, autoTranscribe = rule, tryHeldAgain = tryHeldAgain,
+                db, graph.vault, importer, scope, clock, {}, prefs = prefs, hlc = { "" }, autoTranscribe = rule, tryHeldAgain = tryHeldAgain, isMac = isMac,
             )
         }
 
@@ -113,10 +113,12 @@ class LibraryControllerTest {
             db.recordingDao().insertIgnore(r)
         }
 
-        /** The audio of a listed recording is safe here; the file's own length is not known, so the listed one counts. */
-        suspend fun becomesSafe(id: String) {
+        /** The audio of a listed recording is safe here. [minutes] is the file's own length; null: not known, so the listed one counts. */
+        suspend fun becomesSafe(id: String, ext: String = "ogg", minutes: Long? = null, sizeBytes: Long = 9) {
             val sha = id.padStart(64, '0')
-            db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, sha.takeLast(32), 9, "ogg", "audio/ogg", null, "PLAYABLE", clock.now, "SHA", null, id, null))
+            db.audioBlobDao().insertIgnore(
+                AudioBlobEntity(sha, sha.takeLast(32), sizeBytes, ext, "audio/$ext", minutes?.let { it * 60_000 }, "PLAYABLE", clock.now, "SHA", null, id, null),
+            )
             db.recordingDao().setAudio(id, sha)
         }
 
@@ -612,6 +614,41 @@ class LibraryControllerTest {
         assertEquals(emptyList(), asked(), "nothing was sent by asking")
     }
 
+    /** D-03, D-05: the question counts what a yes would send. A length that only the list knows is a price for Ogg/Opus alone. */
+    @Test
+    fun backlogLeavesOutWhatCannotGo() {
+        fun LibraryController.backlog() = alert(AlertKind.BACKLOG)?.backlog
+        world {
+            val library = asking()
+            runBlocking {
+                listed("opus", minutes = 41)
+                listed("opus, listed", minutes = 35)
+                listed("wav", minutes = 120)
+                listed("mp3", minutes = 50)
+                becomesSafe("opus", minutes = 40)
+                becomesSafe("opus, listed")
+                becomesSafe("wav", ext = "wav", minutes = 120)
+                becomesSafe("mp3", ext = "mp3")
+            }
+            eventually("control: all are known") { library.rows.value.count { it.vaultState == VaultState.SAFE } == 4 }
+            library.judged(KEY, transcribesNew = true)
+            eventually("the question") { library.backlog() != null }
+            val b = library.backlog()!!
+            assertEquals(Backlog(listOf("mp3", "opus", "opus, listed"), 75 * 60_000L, 75 * 60_000L, 1), b.copy(ids = b.ids.sorted()))
+        }
+        world {
+            val library = asking()
+            runBlocking {
+                listed("wav", minutes = 120)
+                becomesSafe("wav", ext = "wav", minutes = 120)
+            }
+            library.judged(KEY, transcribesNew = true)
+            eventually("control: it is known") { library.rows.value.any { it.vaultState == VaultState.SAFE } }
+            repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+            assertNull(library.backlog(), "only one that can never go")
+        }
+    }
+
     /** E23 partial: "Not now" answers for the recordings that were counted, by name, and for no others. */
     @Test
     fun notNowAnswersForThese() = world {
@@ -741,6 +778,21 @@ class LibraryControllerTest {
         later.judged(KEY, transcribesNew = true)
         settle()
         assertEquals(listOf(true, false), listOf(AlertKind.NO_KEY, AlertKind.KEY_REFUSED).map { it in later.kinds() })
+    }
+
+    /** E25 on the Mac: with the switch off, what goes by itself after a key is saved is the watched folder too. */
+    @Test
+    fun noKeyNamesTheWatchedFolder() {
+        for ((isMac, note) in listOf(true to NoKeyNote.IMPORTS_AND_FOLDER_GO, false to NoKeyNote.IMPORTS_GO)) world {
+            val library = asking(isMac)
+            runBlocking {
+                listed("mine", kind = SourceKind.IMPORT)
+                becomesSafe("mine")
+            }
+            library.judged(KeyPresence.None, transcribesNew = false)
+            eventually("the banner") { library.noKey() != null }
+            assertEquals(note, library.noKey(), "on the Mac: $isMac")
+        }
     }
 
     /** E26: "Try now" twice while the first one is at work is one try. */

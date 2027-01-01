@@ -126,6 +126,19 @@ class ChunkPlanTest {
         }
     }
 
+    /** D-03: what can only go up whole. Exactly at a limit is not over it, and a file over both is too long. */
+    @Test
+    fun wholeFileLimits() {
+        val bytes = 2_000_000_000L
+        val ms = 5_400_000L
+        assertNull(wholeFileLimit(bytes, ms), "exactly at both")
+        assertEquals(WholeFileLimit.SIZE, wholeFileLimit(bytes + 1, ms), "one byte more")
+        assertEquals(WholeFileLimit.LENGTH, wholeFileLimit(bytes, ms + 1), "one ms more")
+        assertEquals(WholeFileLimit.LENGTH, wholeFileLimit(bytes + 1, ms + 1), "both")
+        assertNull(wholeFileLimit(bytes, null), "a length nobody knows")
+        assertEquals(WholeFileLimit.SIZE, wholeFileLimit(bytes + 1, null), "a length nobody knows, and one byte more")
+    }
+
     /** The same start, [expected] ms of the same core, everything before the core as it was. */
     private fun assertHalf(part: List<Span>, expected: Long): List<Span> {
         val half = checkNotNull(halved(part))

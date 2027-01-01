@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.TranscriptState
+import com.markxailabs.markora.transcript.WHOLE_FILE_MAX_BYTES
 import com.markxailabs.markora.transcript.WHOLE_FILE_MAX_MS
 import com.markxailabs.markora.transcript.transcriptPct
 import com.markxailabs.markora.transcript.transcriptStateWord
@@ -49,7 +50,7 @@ private val CardState.badge: TranscriptState?
         is CardState.Queued, CardState.WaitsForApp -> TranscriptState.QUEUED
         CardState.Transcribing -> TranscriptState.TRANSCRIBING
         is CardState.OnHold -> TranscriptState.ON_HOLD
-        is CardState.Failed, CardState.NeedsUpdate, is CardState.AnswerLost, CardState.TooLong -> TranscriptState.FAILED
+        is CardState.Failed, CardState.NeedsUpdate, is CardState.AnswerLost, CardState.TooLong, CardState.TooLarge -> TranscriptState.FAILED
         CardState.NoSpeech -> TranscriptState.NO_SPEECH
         CardState.Unreadable -> null
     }
@@ -67,12 +68,14 @@ internal fun transcriptCardCopy(card: TranscriptCardModel, again: Boolean, time:
         state is CardState.NotHere -> "Not transcribed here"
         state is CardState.AnswerLost -> "Deepgram's answer was lost"
         state == CardState.TooLong -> TOO_LONG
+        state == CardState.TooLarge -> TOO_LARGE
         else -> state.badge?.let { transcriptStateWord(it, transcriptPct(card.partsDone, card.partsTotal)) } ?: "Couldn't open this transcript"
     }
     val body = listOfNotNull(
         "Deepgram's first answer didn't arrive, so this ${if (card.partsTotal > 1) "part" else "recording"} is being sent again.".takeIf { card.sentAgain },
         "Deepgram's answer was lost.".takeIf { again && state is CardState.AnswerLost },
         "$TOO_LONG.".takeIf { again && state == CardState.TooLong },
+        "$TOO_LARGE.".takeIf { again && state == CardState.TooLarge },
         why(card, time),
         when {
             !again -> null
@@ -86,6 +89,7 @@ internal fun transcriptCardCopy(card: TranscriptCardModel, again: Boolean, time:
 private const val UNKNOWN_COST = "The length of this recording isn't known, so the cost can't be estimated."
 private const val PAID_KEPT = "Your paid result is kept."
 private const val TOO_LONG = "This file is too long to transcribe in this format"
+private const val TOO_LARGE = "This file is too large to transcribe in this format"
 
 private fun why(card: TranscriptCardModel, time: (Long) -> String): String {
     val done = "${card.partsDone} of ${card.partsTotal} parts ${if (card.partsDone == 1L) "is" else "are"} done"
@@ -145,6 +149,7 @@ private fun why(card: TranscriptCardModel, time: (Long) -> String): String {
         ).joinToString(" ")
         CardState.NoSpeech -> "There were no words to write down. The audio is kept, and you can still play it."
         CardState.TooLong -> "Files in this format can be up to ${WHOLE_FILE_MAX_MS / 60_000} minutes. Nothing was sent to Deepgram."
+        CardState.TooLarge -> "Files in this format can be up to ${WHOLE_FILE_MAX_BYTES / 1_000_000_000} GB. Nothing was sent to Deepgram."
         CardState.Unreadable -> "It is still stored on this device. Close the recording and open it again."
     }
 }

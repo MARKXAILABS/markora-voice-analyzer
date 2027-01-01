@@ -320,9 +320,31 @@ class TranscriptCardUiTest {
 
     /** Its headline is the longest of all: in the narrowest pane it goes on in the next line, and nothing of the card is cut. */
     @Test
-    fun tooLongCardAt280() = inBothLetters { wide ->
+    fun tooLongCardAt280() = inBothLetters { wide -> wholeAt280(CardState.TooLong, wide) }
+
+    /** P-4: too large, not too long: the same card with the limit that was hit, and whole in the narrowest pane. */
+    @Test
+    fun tooLargeCard() = inBothLetters { wide ->
+        val limit = "Files in this format can be up to 2 GB. Nothing was sent to Deepgram."
+        detail(TranscriptUi.Empty, run(CardState.TooLarge, total = 0), wide) { s ->
+            waitForIdle()
+            assertEquals(listOf("This file is too large to transcribe in this format", limit), said())
+            assertEquals(0, buttons())
+            s.ui = lines(3)
+            waitForIdle()
+            assertEquals(
+                listOf("New transcript failed", "This file is too large to transcribe in this format. $limit The transcript below is unchanged."),
+                said(),
+            )
+            assertEquals(0, buttons())
+        }
+        assertEquals(TranscriptState.FAILED.glyph, transcriptCardCopy(run(CardState.TooLarge), again = false, SystemDateText::time).glyph)
+        wholeAt280(CardState.TooLarge, wide)
+    }
+
+    private fun wholeAt280(state: CardState, wide: Boolean) {
         for (scale in listOf(1f, 1.3f)) for (ui in listOf(TranscriptUi.Empty, lines(1))) {
-            detail(ui, run(CardState.TooLong, total = 0), wide, height = 1_400, width = 280, fontScale = scale) {
+            detail(ui, run(state, total = 0), wide, height = 1_400, width = 280, fontScale = scale) {
                 val what = "x$scale ${if (ui == TranscriptUi.Empty) "card" else "notice"}"
                 val card = onNodeWithTag(TRANSCRIPT_CARD_TAG).getUnclippedBoundsInRoot()
                 assertTrue(card.left >= 0.dp && card.right <= 280.dp, "$what: the card leaves the pane: $card")

@@ -20,10 +20,12 @@ import com.markxailabs.markora.transcript.OVERLAP_MS
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SttPrice
+import com.markxailabs.markora.transcript.WholeFileLimit
 import com.markxailabs.markora.transcript.WordBorder
 import com.markxailabs.markora.transcript.findAll
 import com.markxailabs.markora.transcript.replaceIn
 import com.markxailabs.markora.transcript.tidy
+import com.markxailabs.markora.transcript.wholeFileLimit
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.EditResult
@@ -362,8 +364,8 @@ class TranscriptController(
             if (recordingId in now.running) return@collectLatest
             combine(runs.observeRuns(recordingId), setup) { rows, setup -> rows.firstOrNull() to setup }.collect { (run, setup) ->
                 val recording = db.recordingDao().getById(recordingId)
-                val durationMs = recording?.audioSha256?.let { db.audioBlobDao().get(it) }?.durationMs ?: recording?.durationMs
-                val card = recording?.let { cardFrom(run, setup, it.sourceKind, durationMs, clock.nowMs()) }
+                val blob = recording?.audioSha256?.let { db.audioBlobDao().get(it) }
+                val card = recording?.let { cardFrom(run, setup, it.sourceKind, blob?.durationMs ?: it.durationMs, clock.nowMs(), blob?.sizeBytes, blob?.durationMs) }
                 _card.update { if (acts.value == now) card else it }
             }
         }
@@ -575,8 +577,13 @@ class TranscriptController(
 /** UI-SPEC Surface 3: how long the typing has rested when the search begins. */
 private const val SEARCH_AFTER_MS = 200L
 
-/** The card's facts from the newest [run] of a recording and from [setup]. Null: that run is complete, so its lines say the rest. */
-internal fun cardFrom(run: TranscriptRunRow?, setup: CardSetup, sourceKind: String, durationMs: Long?, nowMs: Long): TranscriptCardModel? {
+/**
+ * The card's facts from the newest [run] of a recording and from [setup]. Null: that run is complete, so its lines say the rest.
+ * [durationMs] may be the listed length. [sizeBytes] and [vaultMs] are the vault's own, the two that a refusal is judged by.
+ */
+internal fun cardFrom(
+    run: TranscriptRunRow?, setup: CardSetup, sourceKind: String, durationMs: Long?, nowMs: Long, sizeBytes: Long? = null, vaultMs: Long? = durationMs,
+): TranscriptCardModel? {
     if (run == null) {
         val price = SttPrice.aboutUsdOf(durationMs, "multi")
         return TranscriptCardModel(
@@ -592,7 +599,7 @@ internal fun cardFrom(run: TranscriptRunRow?, setup: CardSetup, sourceKind: Stri
     val fault = faultOf(run)
     fun failed() = when (run.jobErrorKind) {
         JobErrorKind.API_CHANGED.name -> CardState.NeedsUpdate
-        JobErrorKind.TOO_LONG.name -> CardState.TooLong
+        JobErrorKind.TOO_LONG.name -> if (sizeBytes != null && wholeFileLimit(sizeBytes, vaultMs) == WholeFileLimit.SIZE) CardState.TooLarge else CardState.TooLong
         else -> CardState.Failed(fault, restMs(run, durationMs)?.let { SttPrice.aboutUsd(it, run.language) })
     }
     val state = when (JobState.valueOf(run.jobState)) {

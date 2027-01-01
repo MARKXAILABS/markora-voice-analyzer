@@ -51,6 +51,8 @@ private val ROWS = listOf(MIXED to "Mixed Hindi + English", "hi" to "Hindi", "en
 private const val CHARGE = "Your Deepgram account is charged, or its free credit is used."
 private const val KEPT = "Already transcribed with this setting. The kept result is used and nothing is sent to Deepgram."
 private const val USE_KEPT = "Use kept transcript"
+private const val WHAT_STAYS =
+    "Your edits are kept. Speaker names are kept for every voice the app finds again. Any other voice gets a number, like Speaker 2."
 
 /** Below this height (at text size 1.0) the cost and at least two rows no longer fit one below the other. */
 private const val LOW_DP = 240
@@ -110,7 +112,7 @@ fun TranscribeDialog(
             }
         }
         val rows = @Composable {
-            if (again) Text("Your edits and speaker names are kept.", Modifier.padding(bottom = Space.sm))
+            if (again) Text(WHAT_STAYS, Modifier.padding(bottom = Space.sm))
             Text("Language", style = MaterialTheme.typography.titleSmall)
             Column(Modifier.selectableGroup()) {
                 for ((code, name) in ROWS) RadioRow(name, language == code) { language = code }

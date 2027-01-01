@@ -482,6 +482,30 @@ class SettingsUiTest {
         }
     }
 
+    /** D-04: the files of a watched folder go like those of Import, also with the switch off, so the text names them where there is such a row. */
+    @Test
+    fun helperNamesTheWatchedFolder() {
+        val start = "New recordings go to Deepgram as soon as their audio is safe. Older ones wait until you ask. Turn this on for one device only: " +
+            "each device pays for its own transcripts. "
+        val folder = start + "Files you add with Import or put in the watched folder are sent to Deepgram, on your account, even when this is off."
+        val none = start + "Files you add with Import are sent to Deepgram, on your account, even when this is off."
+        val withKey = state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS))
+        val without = state(keyRow(Provider.DEEPGRAM, KeyStatusKind.NO_KEY, null))
+        val rows = listOf(WatchedFolderRow("Plaud exports") to folder, WatchedFolderRow(null) to folder, null to none)
+        transcription(withKey) { change, _ ->
+            for ((row, line) in rows) for ((ui, end) in listOf(withKey to "", without to " Starts once a Deepgram key is saved.")) {
+                change(ui.copy(watchedFolder = row))
+                val node = onNodeWithText(line + end)
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+                assertFalse(layouts.single().hasVisualOverflow, "every line is there")
+                val switch = onNode(isToggleable()).getUnclippedBoundsInRoot()
+                val box = node.getUnclippedBoundsInRoot()
+                assertTrue(box.top >= switch.bottom && box.left == switch.left && box.right <= switch.right, "under the row, at its width")
+            }
+        }
+    }
+
     /** DRIVE-BUILD: FALLBACK (raw/drive-spike.md; UI-SPEC Settings item 2, D-18, D-28). */
     @Test
     fun driveInboxLine() = runComposeUiTest {

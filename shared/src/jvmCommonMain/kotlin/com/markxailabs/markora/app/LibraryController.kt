@@ -203,13 +203,14 @@ class LibraryController(
 
     /**
      * The recordings that the question is about: on a device that transcribes new ones, once it has a key (D-05, D-20). Asked of
-     * the rule at every change, because its own list changes with a held recording too, which no row shows.
+     * the rule at every change, because its own list changes with a held recording too, which no row shows. The listed length is a
+     * price only for `ogg`, which goes whatever its length is; another file that nobody has measured may yet be refused.
      */
     private val backlog = combine(stored, keyAndSwitch, putOff, sending) { raw, now, off, going ->
         if (autoTranscribe == null || now == null || !now.transcribesNew || now.key !is KeyPresence.Present) return@combine null
         val known = raw.associateBy { it.id }
         autoTranscribe.backlog().filter { it !in off && it !in going }.mapNotNull(known::get)
-            .takeIf { it.isNotEmpty() }?.let { old -> backlogOf(old.map { it.id to (it.blobDurationMs ?: it.durationMs) }) }
+            .takeIf { it.isNotEmpty() }?.let { old -> backlogOf(old.map { it.id to (it.blobDurationMs ?: it.durationMs.takeIf { _ -> it.ext == "ogg" }) }) }
     }
 
     /** The five about transcripts (03 UI-SPEC Surface 7), from the rows of the list: what one cause holds or fails is one banner. */
@@ -235,7 +236,7 @@ class LibraryController(
             now.key is KeyPresence.Present -> null
             now.transcribesNew -> if (prefs.hadKey) NoKeyNote.NEW_ONES_WAIT else NoKeyNote.NEW_ONES_GO
             prefs.hadKey -> null
-            else -> NoKeyNote.IMPORTS_GO.takeIf { raw.any { it.sourceKind == SourceKind.IMPORT.name && transcriptStateOf(it) == TranscriptState.NOT_TRANSCRIBED } }
+            else -> (if (isMac) NoKeyNote.IMPORTS_AND_FOLDER_GO else NoKeyNote.IMPORTS_GO).takeIf { raw.any { it.sourceKind == SourceKind.IMPORT.name && transcriptStateOf(it) == TranscriptState.NOT_TRANSCRIBED } }
         }
         return note?.let { AppAlert(AlertKind.NO_KEY, noKey = it) }
     }

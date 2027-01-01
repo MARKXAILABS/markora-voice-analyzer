@@ -19,12 +19,11 @@ import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SpanRole
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.UNKNOWN_LENGTH_MS
-import com.markxailabs.markora.transcript.WHOLE_FILE_MAX_BYTES
-import com.markxailabs.markora.transcript.WHOLE_FILE_MAX_MS
 import com.markxailabs.markora.transcript.halved
 import com.markxailabs.markora.transcript.partsTotal
 import com.markxailabs.markora.transcript.planNext
 import com.markxailabs.markora.transcript.spansJson
+import com.markxailabs.markora.transcript.wholeFileLimit
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.http.ContentType
 import kotlinx.coroutines.Dispatchers
@@ -163,12 +162,12 @@ class TranscribeJob(
     }
 
     /** The vault file of a run. [ogg] is null when it is not Ogg/Opus. */
-    private class Audio(val path: Path, val type: ContentType, val ogg: OggOpusReader?, knownMs: Long?, tooLarge: Boolean) : Closeable {
+    private class Audio(val path: Path, val type: ContentType, val ogg: OggOpusReader?, knownMs: Long?, sizeBytes: Long) : Closeable {
         private val samples = ogg?.let { (it.lastGranule - it.startGranule - it.preSkip).coerceAtLeast(0) }
         val lengthMs: Long = samples?.div(SAMPLES_PER_MS) ?: knownMs ?: UNKNOWN_LENGTH_MS
 
         /** It can only go up whole, and it is more than that allows (D-03). */
-        val tooLong = ogg == null && (tooLarge || lengthMs > WHOLE_FILE_MAX_MS)
+        val tooLong = ogg == null && wholeFileLimit(sizeBytes, lengthMs) != null
 
         /** [lengthMs] rounded up. */
         val endMs: Long = samples?.let { (it + SAMPLES_PER_MS - 1) / SAMPLES_PER_MS } ?: lengthMs
@@ -188,9 +187,10 @@ class TranscribeJob(
         } catch (_: OggOpusReader.NotOpus) {
             null
         }
-        val tooLarge = blob.sizeBytes > WHOLE_FILE_MAX_BYTES
-        val knownMs = blob.durationMs?.takeIf { it > 0 } ?: if (blob.ext == "mp3" && !tooLarge) mp3LengthMs(path) else null
-        Audio(path, ContentType.parse(blob.mime), ogg, knownMs, tooLarge)
+        // One that is over the size is not read through for a length that changes nothing.
+        val knownMs = blob.durationMs?.takeIf { it > 0 }
+            ?: if (blob.ext == "mp3" && wholeFileLimit(blob.sizeBytes, null) == null) mp3LengthMs(path) else null
+        Audio(path, ContentType.parse(blob.mime), ogg, knownMs, blob.sizeBytes)
     }.also { audio = it }
 
     private suspend fun <T> readAudio(read: suspend () -> T): T = try {

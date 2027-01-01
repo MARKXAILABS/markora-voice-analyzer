@@ -167,7 +167,8 @@ interface RecordingDao {
      * counts, also one that was refused or is held. Duplicates never.
      */
     @Query(
-        """SELECT r.id, r.sourceKind, r.discoveredAtMs, b.sha256 AS audioSha256, $GUARD_LENGTH AS lengthMs
+        """SELECT r.id, r.sourceKind, r.discoveredAtMs, b.sha256 AS audioSha256, $GUARD_LENGTH AS lengthMs,
+             b.ext, b.sizeBytes, b.durationMs
            FROM recording r JOIN audio_blob b ON b.sha256 = r.audioSha256
            WHERE b.localLostAtMs IS NULL AND r.duplicateOfId IS NULL
              AND NOT EXISTS (SELECT 1 FROM transcript t WHERE t.recordingId = r.id AND t.deviceId = :deviceId)
@@ -186,8 +187,17 @@ interface RecordingDao {
  */
 internal const val GUARD_LENGTH = "CASE WHEN b.durationMs > 0 THEN b.durationMs WHEN r.durationMs > 0 THEN r.durationMs ELSE b.sizeBytes END"
 
-/** One recording without a run, as `AutoTranscribe` judges it. */
-class UntranscribedRow(val id: String, val sourceKind: String, val discoveredAtMs: Long, val audioSha256: String, val lengthMs: Long)
+/** One recording without a run, as `AutoTranscribe` judges it. [lengthMs] is what the guard counts, [durationMs] the vault's own length. */
+class UntranscribedRow(
+    val id: String,
+    val sourceKind: String,
+    val discoveredAtMs: Long,
+    val audioSha256: String,
+    val lengthMs: Long,
+    val ext: String,
+    val sizeBytes: Long,
+    val durationMs: Long?,
+)
 
 /** The text of [RecordingDao.observeLibraryRows]. It runs on every change of a job, so it names no answer and no word blob (#c-02-schema). */
 internal const val LIBRARY_ROWS =

@@ -233,6 +233,7 @@ class SyncBannerUiTest {
         NoKeyNote.IMPORTS_GO to "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. The ones already here wait until you ask.",
         NoKeyNote.ON_HOLD to "Transcripts are on hold. They continue when a key is saved.",
         NoKeyNote.NEW_ONES_WAIT to "New recordings are kept safe and are transcribed after a key is saved.",
+        NoKeyNote.IMPORTS_AND_FOLDER_GO to "Recordings are kept safe. After you save a key, files you add with Import or put in the watched folder are transcribed by themselves. The ones already here wait until you ask.",
     )
 
     private fun ComposeUiTest.banner(alerts: List<AppAlert>, widthDp: Int = 1000, wired: Boolean = true, alertState: MutableState<List<AppAlert>>? = null, compact: Boolean = widthDp < 600, wide: Boolean = false) {
