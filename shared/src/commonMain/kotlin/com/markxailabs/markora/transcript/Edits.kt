@@ -49,8 +49,8 @@ fun applyEdits(machine: List<Line>, edits: List<EditSpan>, joinsWithSpace: Boole
 /**
  * What the user changed in a line, one draft for each changed run of words (D-12). [before] is the machine's line. White space
  * is no change, and a line break is a space. An insertion takes a neighbour along, so that every edit covers some audio, and a
- * word that is taken away from beside an equal one takes that one along. The drafts, applied to [before], give the tidied
- * [afterText].
+ * word that is taken away from a row of equal ones takes the whole row along: nobody can tell which of them it was. The drafts,
+ * applied to [before], give the tidied [afterText].
  */
 fun diffToEdits(before: Line, afterText: String): List<EditDraft> {
     val after = tidy(afterText)
@@ -142,7 +142,7 @@ private class Placement(private val machine: List<Line>, private val edits: List
         fun isThere(run: List<Place>) = overlaps(edit, run) || fromItsStart(edit, run) <= NEAR_MS
         val before = nearest(edit.beforeText, ::isThere)
         if (squash(edit.beforeText) == squash(edit.afterText)) return before // "today" and "to day": heard is only what was there before
-        val after =nearest(edit.afterText) { isThere(it) && it.first().line == it.last().line } ?: return before
+        val after = nearest(edit.afterText) { isThere(it) && it.first().line == it.last().line } ?: return before
         if (before != null && fromItsStart(edit, after) >= fromItsStart(edit, before) && !after.containsAll(before)) return before
         heard += e
         return after
