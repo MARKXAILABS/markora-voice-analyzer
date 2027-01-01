@@ -39,6 +39,7 @@ import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.transcribe.RunWorld
 import com.markxailabs.markora.transcript.SttPrice
+import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.ui.detail.DetailActions
 import com.markxailabs.markora.ui.detail.RecordingDetail
 import com.markxailabs.markora.ui.library.LocalDateText
@@ -49,6 +50,7 @@ import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
+import com.markxailabs.markora.ui.transcript.TooLong
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
@@ -295,6 +297,25 @@ class TranscriptCardUiTest {
             assertEquals(null, wrong.find(copy.headline + copy.body)?.value, c.name)
             for (price in Regex("""US\$""").findAll(copy.body)) assertTrue(copy.body.take(price.range.first).endsWith("bout "), "${c.name}: a price without 'about'")
         }
+    }
+
+    /** P-4: the file goes nowhere, so the card offers nothing. Over an older transcript it says so in the notice. */
+    @Test
+    fun tooLongCard() = inBothLetters { wide ->
+        val limit = "Files in this format can be up to 90 minutes. Nothing was sent to Deepgram."
+        detail(TranscriptUi.Empty, run(TooLong, total = 0), wide) { s ->
+            waitForIdle()
+            assertEquals(listOf("This file is too long to transcribe in this format", limit), said())
+            assertEquals(0, buttons())
+            s.ui = lines(3)
+            waitForIdle()
+            assertEquals(
+                listOf("New transcript failed", "This file is too long to transcribe in this format. $limit The transcript below is unchanged."),
+                said(),
+            )
+            assertEquals(0, buttons())
+        }
+        assertEquals(TranscriptState.FAILED.glyph, transcriptCardCopy(run(TooLong), again = false, SystemDateText::time).glyph)
     }
 
     // ---- the notice -----------------------------------------------------------------------------------------

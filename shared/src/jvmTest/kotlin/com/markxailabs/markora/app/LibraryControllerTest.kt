@@ -34,6 +34,7 @@ import com.markxailabs.markora.settings.KeyPresence
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.transcribe.AutoTranscribe
 import com.markxailabs.markora.transcribe.TranscribeRequests
+import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.rowSummary
 import com.markxailabs.markora.ui.shell.SystemDateText
@@ -561,6 +562,22 @@ class LibraryControllerTest {
         runBlocking { sql("UPDATE job SET state = 'FAILED', errorKind = 'API_CHANGED' WHERE dedupeKey NOT IN ('run-again', 'run-held')") }
         eventually("nothing to do about any of them") { library.alert(AlertKind.TRANSCRIPTS_FAILED) == null }
         assertEquals(4, library.visible.value.rows.size, "their rows still say it")
+    }
+
+    /** P-4: no try can help a file that is too long, so it gives no reason for the banner; beside one that does it is counted. */
+    @Test
+    fun tooLongAloneNoBanner() = world {
+        val library = asking()
+        runBlocking {
+            transcript("long", "FAILED", "TOO_LONG")
+            transcript("held", "BLOCKED", "NO_CREDIT")
+        }
+        eventually("its row says failed") { library.visible.value.rows.any { it.id == "long" && it.transcriptState == TranscriptState.FAILED } }
+        eventually("control: the banners are up to date") { library.alert(AlertKind.NO_CREDIT) != null }
+        assertEquals(null, library.alert(AlertKind.TRANSCRIPTS_FAILED))
+
+        runBlocking { transcript("server", "FAILED", "HTTP_5XX") }
+        eventually("both are counted") { library.alert(AlertKind.TRANSCRIPTS_FAILED) == AppAlert(AlertKind.TRANSCRIPTS_FAILED, 2) }
     }
 
     /** D-05, D-20: asked on a device that transcribes new ones by itself, and only once there is a key. */
