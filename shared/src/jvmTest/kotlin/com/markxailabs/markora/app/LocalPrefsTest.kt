@@ -314,6 +314,61 @@ class LocalPrefsTest {
         }
     }
 
+    /** D-16: what a person typed is kept beside the settings and never with them, and only for as long as it is needed. */
+    @Test
+    fun keptDraftsSurviveARestart() {
+        val kept = listOf("drafts.properties", "drafts.copy.properties").map(dir::resolve)
+        fun keep(prefs: LocalPrefs, of: String, text: String?) = prefs.keepDraft(of) { text?.let { KeptDraft(7, it, "कमरा है") } }
+        LocalPrefs(dir).transcribeNew = false
+        val settings = both()
+        assertTrue(keep(LocalPrefs(dir), "r1", null))
+        assertTrue(LocalPrefs(dir).keptDrafts().isEmpty() && kept.none(Files::exists), "nothing to keep, nothing written")
+
+        val first = KeptDraft(41, "she said \"मेरा कमरा\"\nx = y \\u09", "she said नहीं")
+        val second = KeptDraft(42, "  #!=: two", "")
+        with(LocalPrefs(dir)) {
+            assertTrue(keepDraft("r1") { was -> assertEquals(null, was); first })
+            assertTrue(keepDraft("r2") { second })
+            assertTrue(keepDraft("r1") { was -> assertEquals(first, was); was })
+        }
+        assertEquals(mapOf("r1" to first, "r2" to second), LocalPrefs(dir).keptDrafts())
+        for (one in kept) assertTrue("कमरा" in Files.readString(one), "${one.fileName} holds them")
+        val (times, bytes) = kept.map { Files.getLastModifiedTime(it) } to kept.map { Files.readAllBytes(it) }
+        kept.forEach { it.toFile().setWritable(false) }
+        assertTrue(LocalPrefs(dir).keepDraft("r1") { it }, "an act that changes nothing writes nothing")
+        assertEquals(times, kept.map { Files.getLastModifiedTime(it) })
+
+        // No room for it: said by its class alone, and the same act tries again.
+        val lines = CopyOnWriteArrayList<String>()
+        val saved = AppLog.sink
+        AppLog.sink = { lines += it }
+        try {
+            val prefs = LocalPrefs(dir)
+            assertEquals(false, keep(prefs, "r1", "तीन three"))
+            assertEquals(false, keep(prefs, "r1", "तीन three"), "once more")
+            assertEquals(2, lines.size)
+            assertTrue(lines.all { Regex("prefs write=FAILED error=\\w+").matches(it) }, "$lines")
+            for ((one, was) in kept zip bytes) assertContentEquals(was, Files.readAllBytes(one))
+            kept.forEach { it.toFile().setWritable(true) }
+            assertTrue(keep(prefs, "r1", "तीन three"))
+        } finally {
+            AppLog.sink = saved
+        }
+        for (one in kept) assertTrue("तीन three" in Files.readString(one), "${one.fileName} holds it")
+        assertEquals(listOf("तीन three", second.text), LocalPrefs(dir).keptDrafts().let { all -> listOf("r1", "r2").map { all[it]?.text } })
+
+        with(LocalPrefs(dir)) { for (of in listOf("r1", "r2")) assertTrue(keep(this, of, null)) }
+        assertEquals(emptyMap(), LocalPrefs(dir).keptDrafts())
+        for (one in kept) assertTrue(listOf("three", "two", "r1", "r2", "कमरा").none { it in Files.readString(one) }, "${one.fileName} holds something of them")
+
+        // Damaged from outside, or not to be read at all: there is none, and the app starts.
+        for (damage in listOf("r1=no json\n", "r1={\"lineId\":1}\n", "r1=\\u09\n", "r1")) {
+            for (one in kept) Files.writeString(one, damage)
+            assertEquals(emptyMap(), LocalPrefs(dir).keptDrafts(), damage)
+        }
+        for ((path, was) in settings) assertContentEquals(was, bytesOf(path), "a kept text touched ${path.fileName}")
+    }
+
     /** A file cut inside a letter still opens: the app starts, with every line that is whole. */
     @Test
     fun aCutOffFileStillOpens() {

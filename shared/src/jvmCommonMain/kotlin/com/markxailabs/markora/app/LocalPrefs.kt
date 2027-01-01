@@ -85,6 +85,12 @@ private class TwoFiles(private val own: Path, private val copy: Path) {
     }
 }
 
+/** A correction that could not be stored: the line it is for, what the user typed, and what the line read then (D-16). */
+@Serializable
+data class KeptDraft(val lineId: Long, val text: String, val reads: String) {
+    override fun toString() = "KeptDraft(lineId=$lineId, chars=${text.length})"
+}
+
 /**
  * Per-device settings outside the DB (C-02): `prefs.properties` in `dataDir` and its copy, see [TwoFiles]. Not synced.
  * [deviceId] (UUIDv7) is created once; it feeds HLCs. A write that stops or fails changes no setting on the disk but to its new
@@ -204,6 +210,10 @@ class LocalPrefs(dataDir: Path) {
         set(v) {
             if (v != null) set(PrefKey.WATCHED_FOLDER_PATH, v.toString())
         }
+
+    fun keptDrafts(): Map<String, KeptDraft> = emptyMap()
+
+    fun keepDraft(recordingId: String, now: (KeptDraft?) -> KeptDraft?): Boolean = true
 
     /** The choices by name, read as text: one name this build does not know is dropped alone ([known]), not the whole file. */
     @Serializable

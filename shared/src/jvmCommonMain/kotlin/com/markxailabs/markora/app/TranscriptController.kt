@@ -94,6 +94,8 @@ class TranscriptController(
     private val search: (lines: List<String>, query: String, wholeWords: Boolean) -> List<Match> = ::findAll,
     /** Goes there and starts the sound. */
     private val playFrom: (recordingId: String, player: Player, atMs: Long) -> Unit = { _, _, _ -> },
+    /** Keeps a correction that the database refused beyond the end of the app. */
+    private val kept: LocalPrefs? = null,
     /** Goes there and never starts it. */
     private val goTo: (recordingId: String, player: Player, atMs: Long) -> Unit,
 ) {

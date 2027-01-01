@@ -94,6 +94,8 @@ data class LineDraft(
     val saving: Boolean = false,
     /** The last save was refused, and nothing has been typed or tried since. */
     val failed: Boolean = false,
+    /** What the line reads in the database. An undo can change that under the open editor. */
+    val reads: String = text,
 ) {
     override fun toString() = "LineDraft(lineId=$lineId, chars=${text.length}, saving=$saving, failed=$failed)"
 }
