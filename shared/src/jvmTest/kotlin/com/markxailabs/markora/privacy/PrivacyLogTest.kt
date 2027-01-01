@@ -347,12 +347,12 @@ class PrivacyLogTest {
             // An edit, one that is saved because the app is left, and one that is refused.
             acts.onEdit!!(lines()[0], null)
             eventually("the editor") { acts.drafts.value.isNotEmpty() }
-            acts.onDraft("Well $SENTINEL_EDIT $SENTINEL_TEXT", 3)
+            acts.onDraft(lines()[0].id, "Well $SENTINEL_EDIT $SENTINEL_TEXT", 3)
             acts.onSaveDraft()
             eventually("the edit") { SENTINEL_EDIT in texts() && acts.drafts.value.isEmpty() }
             acts.onEdit!!(lines()[1], null)
             eventually("the second editor") { acts.drafts.value.isNotEmpty() }
-            acts.onDraft("$SENTINEL_EDIT_HI $SENTINEL_TEXT_HI", 2)
+            acts.onDraft(lines()[1].id, "$SENTINEL_EDIT_HI $SENTINEL_TEXT_HI", 2)
             recorded { transcript.flushDraft() }
             eventually("the draft of an app that is left") { SENTINEL_EDIT_HI in texts() }
             for (text in listOf(SENTINEL_EDIT, SENTINEL_EDIT_HI)) {
@@ -366,7 +366,7 @@ class PrivacyLogTest {
             transcript.stampWith { error("a full disk") }
             acts.onEdit!!(lines()[0], null)
             eventually("the third editor") { acts.drafts.value.isNotEmpty() }
-            acts.onDraft("Well $SENTINEL_EDIT $SENTINEL_TEXT again $SENTINEL_EDIT_HI", 3)
+            acts.onDraft(lines()[0].id, "Well $SENTINEL_EDIT $SENTINEL_TEXT again $SENTINEL_EDIT_HI", 3)
             recorded { transcript.flushDraft() }
             assertTrue(acts.drafts.value.values.single().failed, "control: it was refused")
             for (f in kept) for (text in listOf(SENTINEL_EDIT, SENTINEL_EDIT_HI)) assertTrue(text in Files.readString(f), "control: ${f.fileName} keeps it")

@@ -11,11 +11,11 @@ import kotlin.test.assertTrue
 
 /** C-09, D-12, D-16: what an edit means. It always starts from the machine's words, and the user's text is never lost. */
 class EditsTest {
-    /** Words of 100 ms each, one right after the other. [glue] is what stands between two of them. */
-    private fun line(startMs: Long, text: String, glue: String = " "): Line {
+    /** Words of [wordMs] each, one right after the other. [glue] is what stands between two of them. */
+    private fun line(startMs: Long, text: String, glue: String = " ", wordMs: Long = 100): Line {
         var at = 0
         val borders = text.split(' ').mapIndexed { i, word ->
-            WordBorder(at, at + word.length, startMs + i * 100, startMs + (i + 1) * 100).also { at += word.length + glue.length }
+            WordBorder(at, at + word.length, startMs + i * wordMs, startMs + (i + 1) * wordMs).also { at += word.length + glue.length }
         }
         return Line(startMs, borders.last().endMs, 0, text.replace(" ", glue), borders)
     }
@@ -205,6 +205,98 @@ class EditsTest {
         assertEquals(listOf("Anna", "new bar", "Rob", "Right."), alone.map { it.line.text })
         assertEquals(listOf(200L, 300L, 1_100L, 5_000L), alone.map { it.line.startMs })
         alone.forEach { assertWordsPointIntoTheText(it.line) }
+    }
+
+    /** What a second run is for: it heard the words that the user had to correct. They are there once, and no other word is changed. */
+    @Test
+    fun aRunThatHeardItRightStaysAsItIs() {
+        val rows = listOf( // the first run, the user's text, the second run, what it shows
+            listOf("we have to go now", "we have not to go now", "we have not to go now", "we have not to go now"),
+            listOf("go now", "please go now", "please go now", "please go now"),
+            listOf("take two pills at two", "take ten pills at two", "take ten pills at two", "take ten pills at two"),
+            listOf("I saw the cat and the dog", "I saw a cat and the dog", "I saw a cat and the dog", "I saw a cat and the dog"),
+            listOf("us ne ka ghar ka kaam", "us ne uska ghar ka kaam", "us ne uska ghar ka kaam", "us ne uska ghar ka kaam"),
+            listOf("take two pills at two", "take ten pills at two", "take tin pills at two", "take ten pills at two"),
+        )
+        for (wordMs in listOf(100L, 300L)) for (shift in listOf(0L, 20L, -20L)) {
+            val shown = rows.map { (one, user, two) ->
+                applyEdits(listOf(line(1_000 + shift, two, wordMs = wordMs)), diffToEdits(line(1_000, one, wordMs = wordMs), user).by("1")).single().line.text
+            }
+            assertEquals(rows.map { it[3] }, shown, "words of $wordMs ms, $shift ms later")
+        }
+    }
+
+    /** Words that the user took away are looked for at their own time and nowhere else: a run that did not hear them loses none for it. */
+    @Test
+    fun aWordTakenAwayTakesNoOtherOne() {
+        for (wordMs in listOf(100L, 300L)) for (shift in listOf(0L, 20L, -20L)) {
+            fun shown(one: String, user: String, two: String, later: Long = 0) =
+                texts(listOf(line(1_000 + shift + later, two, wordMs = wordMs)), *diffToEdits(line(1_000, one, wordMs = wordMs), user).by("1").toTypedArray()).single()
+            val what = "words of $wordMs ms, $shift ms later"
+            assertEquals("so I can't", shown("so no I can't", "so I can't", "so no I can't"), what)
+            assertEquals("so yes no", shown("so no yes", "so yes", "so yes no"), what)
+            assertEquals("so go I can't", shown("so no I can't", "so I can't", "so go I can't"), what)
+            assertEquals("no I can't", shown("so no I can't", "so I can't", "no I can't", later = 1_000), what)
+        }
+        // A word without any length is its own run's all the same.
+        val still = Line(0, 200, 0, "a uh", listOf(WordBorder(0, 1, 0, 200), WordBorder(2, 4, 200, 200)))
+        assertEquals("a", texts(listOf(still), *diffToEdits(still, "a").by("1").toTypedArray()).single())
+    }
+
+    /** "no no I can't", and the user takes one "no" away. Another run hears one: wherever it puts it, that one is right and stays. */
+    @Test
+    fun ofTwoEqualWordsOneIsTakenAway() {
+        fun heard(vararg words: Triple<String, Long, Long>): Line {
+            val text = words.joinToString(" ") { it.first }
+            var at = 0
+            return Line(words.first().second, words.last().third, 0, text, words.map { (word, from, until) -> WordBorder(at, at + word.length, from, until).also { at += word.length + 1 } })
+        }
+        val one = heard(Triple("no", 1_000, 1_300), Triple("no", 1_300, 1_600), Triple("I", 1_600, 1_900), Triple("can't", 1_900, 2_200))
+        val edits = diffToEdits(one, "no I can't").by("1").toTypedArray()
+        val rest = arrayOf(Triple("I", 1_600L, 1_900L), Triple("can't", 1_900L, 2_200L))
+        for (place in listOf(1_000L to 1_300L, 1_300L to 1_600L, 1_000L to 1_600L)) {
+            assertEquals("no I can't", texts(listOf(heard(Triple("no", place.first, place.second), *rest)), *edits).single(), "heard once, at $place")
+        }
+        assertEquals("no I can't", texts(listOf(one), *edits).single(), "heard twice again")
+        assertEquals("no I can't", texts(listOf(heard(*rest)), *edits).single(), "not heard")
+
+        val twice = line(1_000, "I was I was going", wordMs = 300)
+        val once = diffToEdits(twice, "I was going").by("1").toTypedArray()
+        for (from in listOf(1_000L, 1_600L)) {
+            val run = heard(Triple("I", from, from + 300), Triple("was", from + 300, from + 600), Triple("going", 2_200, 2_500))
+            assertEquals("I was going", texts(listOf(run), *once).single(), "from $from")
+        }
+        val three = diffToEdits(line(1_000, "no no no yes", wordMs = 300), "no no yes").by("1").toTypedArray()
+        for (shift in listOf(0L, 150L, 300L)) assertEquals("no no yes", texts(listOf(line(1_000 + shift, "no no yes", wordMs = 300)), *three).single(), "two of three, $shift ms later")
+        val many = line(0, "no no no yes")
+        for (wanted in listOf("no no yes", "no yes", "yes", "no no no", "no no")) {
+            assertEquals(wanted, texts(listOf(many), *diffToEdits(many, wanted).by("1").toTypedArray()).single())
+        }
+    }
+
+    /** Only the spaces differ, so the run seems to have heard the user's text already. It has not. */
+    @Test
+    fun spacesAloneAreAChange() {
+        for ((heard, wanted) in listOf("see you today then" to "see you to day then", "see you to day then" to "see you today then", "today" to "to day")) {
+            assertEquals(wanted, texts(listOf(line(0, heard)), *diffToEdits(line(0, heard), wanted).by("1").toTypedArray()).single())
+        }
+    }
+
+    /** Two devices corrected the same words, and this run has heard what one of them wrote: the later act shows, once. */
+    @Test
+    fun theLaterActWinsAlsoWhereOneWasHeard() {
+        val run = listOf(line(1_000, "take ten pills"))
+        fun both(first: String, second: String) = texts(run, edit(1_100, 1_200, "two", first, "1"), edit(1_100, 1_200, "two", second, "2")).single()
+        assertEquals("take twelve pills", both("ten", "twelve"))
+        assertEquals("take ten pills", both("twelve", "ten"))
+        assertEquals("take ten pills", both("ten", ""))
+    }
+
+    /** An edit whose own place is empty takes no word away that is another edit's own. */
+    @Test
+    fun theOwnPlaceGoesBeforeAFarOne() {
+        val run = listOf(line(1_000, "take"), line(2_000, "two more"))
+        assertEquals(listOf("take ten", "six more"), texts(run, edit(1_200, 1_300, "two", "ten", "1"), edit(2_000, 2_100, "two", "six", "2")))
     }
 
     /** Two people talk at once: the long line's edit has no place of its own in this run, and the aside in its middle has one. */

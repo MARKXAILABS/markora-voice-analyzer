@@ -92,7 +92,7 @@ internal fun LineEditor(draft: LineDraft, editing: LineEditing) {
             value = field,
             onValueChange = { new ->
                 field = new.copy(text = new.text.map { if (it in LINE_BREAKS) ' ' else it }.joinToString("")) // letter for letter, so the caret stays right
-                actions.onDraft(field.text, field.selection.end)
+                actions.onDraft(draft.lineId, field.text, field.selection.end)
             },
             modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { editing.typing = it.isFocused }.onPreviewKeyEvent { e ->
                 val act: () -> Unit = when (e.key) {

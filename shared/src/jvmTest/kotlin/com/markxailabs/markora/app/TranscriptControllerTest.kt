@@ -49,12 +49,14 @@ import com.markxailabs.markora.privacy.SENTINEL_SPEAKER
 import com.markxailabs.markora.privacy.SENTINEL_TEXT
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
+import com.markxailabs.markora.transcribe.writeLines
 import com.markxailabs.markora.transcript.CORE_MS
 import com.markxailabs.markora.transcript.OVERLAP_MS
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.transcript.findAll
 import com.markxailabs.markora.transcript.planNext
 import com.markxailabs.markora.transcript.spansJson
 import com.markxailabs.markora.ui.AppTheme
@@ -65,6 +67,7 @@ import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.CardState
+import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
@@ -893,7 +896,7 @@ class TranscriptControllerTest {
         val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[i]
         assertNotNull(transcript.actions.onEdit, "no editor")(line, null)
         eventually("the editor of line $i") { draft(of)?.lineId == line.id }
-        transcript.actions.onDraft(text, text.length)
+        transcript.actions.onDraft(line.id, text, text.length)
         assertEquals(text, draft(of)?.text)
     }
 
@@ -953,12 +956,30 @@ class TranscriptControllerTest {
         transcript.stampWith { disk.await(); next() }
         transcript.actions.onSaveDraft()
         eventually("the save") { draft()?.saving == true }
-        transcript.actions.onDraft("we met Anna today", 17)
+        transcript.actions.onDraft(draft()!!.lineId, "we met Anna today", 17)
         transcript.actions.onDropDraft()
         assertEquals("we met Anna today", draft()?.text, "what is being stored cannot be dropped any more")
         disk.complete(Unit)
         eventually("the end of the save") { draft() == null }
         assertEquals(listOf("we met Anna today"), stored("run-1"))
+    }
+
+    /** The editor moves to another line between two frames, and until the next one the field of the line before is still there. What it says is not for the new line. */
+    @Test
+    fun aLateLetterStaysOutOfTheNextLine() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana", "and then")
+        }
+        begin()
+        type(0, "we met Anna")
+        val before = draft()!!.lineId
+        assertNotNull(transcript.actions.onEdit)(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[1], null)
+        eventually("the editor of the next line") { draft()?.text == "and then" }
+        transcript.actions.onDraft(before, "we met Anna!", 12)
+        assertEquals("and then", draft()?.text, "the text of another line")
+        flush()
+        assertEquals(listOf("we met Anna", "and then"), stored("run-1"))
     }
 
     /** D-12 beside D-16: the lines stay as they are under the user's hands; what was typed goes to the same words in the new run. */
@@ -1000,19 +1021,68 @@ class TranscriptControllerTest {
         assertEquals(1, edits().size, "a dropped draft writes nothing")
     }
 
-    /** An Escape that no field took has done its work when it comes back, as one in the field has. So the next one is never the same one again. */
+    /** Back on the phone, and on the Mac an Escape that the editor's own field did not take: both save the draft (UI-SPEC "Keyboard (Mac)"). */
     @Test
-    fun escapeDropsTheDraftAtOnce() = world {
+    fun backSavesOnBoth() = world {
         runBlocking {
             recording("r1")
             run("run-1", "r1", "1", "we met ana")
         }
+        transcript.stampWith(stamps())
         transcript.open("r1")
         eventually("the lines") { lines()?.size == 1 }
-        type(0, "nonsense")
-        transcript.actions.onBack()
-        assertNull(draft(), "the editor is still open after the key")
-        assertEquals(emptyList(), edits())
+        for ((mac, text) in listOf(true to "we met Anna", false to "we met Hanna")) {
+            setup.value = CardSetup(isMac = mac)
+            type(0, text)
+            transcript.actions.onBack()
+            eventually("the end of the editor") { draft() == null }
+            assertEquals(listOf(text), stored("run-1"), "mac=$mac")
+        }
+    }
+
+    /** The line of an open editor is undone. Where nothing was typed the editor has nothing to store, so the undo stays; a typed text is the user's, whatever it reads. */
+    @Test
+    fun anUntouchedEditorStoresNothing() {
+        for (way in listOf("saved", "left", "flushed", "typed and typed back")) kept {
+            type(0, "we met Anna")
+            flush()
+            val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0]
+            assertNotNull(transcript.actions.onEdit)(line, null)
+            eventually("the editor") { draft() != null }
+            transcript.actions.onDraft(line.id, line.text, 2) // a click into the field moves the caret
+            if (way == "typed and typed back") for (text in listOf("we met Anna B", "we met Anna")) transcript.actions.onDraft(line.id, text, text.length)
+            scope.launch { transcript.undoLast() }
+            eventually("the undo") { lines()?.first() == "we met ana" }
+            val before = edits()
+            when (way) {
+                "left" -> transcript.open(null)
+                "flushed" -> flush()
+                else -> transcript.actions.onSaveDraft()
+            }
+            eventually("$way: the end of the editor") { draft() == null }
+            if (way == "typed and typed back") {
+                assertEquals("we met Anna", stored("run-1")[0], way)
+            } else {
+                assertEquals("we met ana" to before, stored("run-1")[0] to edits(), "$way: the undo is undone by an editor in which nothing was typed")
+            }
+        }
+        // The flush hangs in the save of another recording and the app is killed. What is kept then is what was typed, so the next start offers nothing else.
+        kept {
+            runBlocking {
+                recording("r2")
+                run("run-b", "r2", "1", "another one")
+            }
+            refused(0, "we met Anna")
+            transcript.open("r2")
+            eventually("the other lines") { lines() == listOf("another one") }
+            eventually("the second refusal") { draft()?.saving == false }
+            assertNotNull(transcript.actions.onEdit)(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0], null)
+            eventually("the editor") { draft("r2") != null }
+            transcript.stampWith { awaitCancellation() }
+            scope.launch { transcript.flushDraft() }
+            eventually("the save of the first one") { draft()?.saving == true }
+            assertEquals(mapOf("r1" to "we met Anna"), onDisk())
+        }
     }
 
     /** Leaving a recording cannot be refused. So a draft that could not be stored waits there, and another recording can be edited meanwhile. */
@@ -1120,6 +1190,41 @@ class TranscriptControllerTest {
         runBlocking { db.jobDao().claim(checkNotNull(db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, hindi)).id, "me", clock.now, clock.now + 60_000) }
         eventually("Hindi is being transcribed") { transcript.card.value.let { it?.transcriptId == hindi && it.state == CardState.Transcribing } }
         assertEquals(listOf("Queued", "Transcribing"), cards.map { it?.state?.let { state -> state::class.simpleName } }.distinct())
+    }
+
+    /**
+     * UI-SPEC "Undo.": the last change of the text may be far from the screen, or older than a speaker's new name, so "Undo last change"
+     * and Cmd+Z say what they did. The "Undo" of that message brings the change back and says nothing more.
+     */
+    @Test
+    fun undoSaysWhatItDid() = world {
+        val before = listOf("we met ana", "then ana left", "and so on")
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", *before.toTypedArray())
+        }
+        begin()
+        val said = CopyOnWriteArrayList<TranscriptNotice>()
+        scope.launch { transcript.actions.notices.collect { said += it } }
+        fun act(what: suspend () -> EditResult) = scope.launch { assertIs<EditResult.Done>(what()) }.also { eventually("the act") { it.isCompleted } }
+        fun undo(only: String?, lines: List<String>) {
+            said.clear()
+            transcript.actions.onUndo(only)
+            eventually("the undo") { lines() == lines }
+            repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        }
+        act { transcript.saveLine(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0].id, "we met Anna") }
+        act { transcript.renameSpeaker("r1-s1", "Ben") }
+        undo(null, before)
+        assertEquals(listOf("1 line changed back."), said.map { it.message })
+        undo(assertNotNull(said.single().undo), listOf("we met Anna") + before.drop(1))
+        assertEquals(emptyList<TranscriptNotice>(), said, "its own Undo says nothing more")
+
+        val now = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines
+        act { transcript.replace(now, findAll(now.map { it.text }, "a", wholeWords = false), "A") }
+        undo(null, now.map { it.text })
+        assertEquals(listOf("3 lines changed back."), said.map { it.message })
+        assertNotNull(said.single().undo)
     }
 
     /** UI-SPEC "Snackbars": "Your text is still here" is said where a text of the user's stands, and nowhere else. */
@@ -1265,7 +1370,7 @@ class TranscriptControllerTest {
             app.transcript.stampWith { error("a full disk") }
             assertNotNull(app.transcript.actions.onEdit)(app.shows().lines[0], null)
             eventually("the editor") { app.drafts().isNotEmpty() }
-            app.transcript.actions.onDraft("we met Anna", 11)
+            app.transcript.actions.onDraft(app.drafts().values.single().lineId, "we met Anna", 11)
             runBlocking { app.transcript.flushDraft() } // the quit
             assertEquals(true, app.drafts()["r1"]?.failed)
         }
@@ -1352,6 +1457,43 @@ class TranscriptControllerTest {
         noEditor("a line of another recording")
     }
 
+    /**
+     * C-10 "At the next start": another run landed under the open editor, so the correction went into that one, and the app was killed
+     * before the kept text was taken out. The row of the older run never changes; what it reads with today's edits tells that all is well.
+     */
+    @Test
+    fun aDraftStoredInAnotherRunSaysNothing() {
+        kept {
+            type(0, "we met Anna")
+            val line = draft()!!.lineId
+            runBlocking { run("run-2", "r1", "2", "we met ana", "and then what") }
+            flush()
+            assertEquals("we met Anna", stored("run-2")[0])
+            restart { LocalPrefs(dir).keepDraft("r1") { KeptDraft(line, "we met Anna", "we met ana") } }
+            begin()
+            noEditor("it is in the new run")
+            assertEquals(listOf("we met Anna", "and then what"), lines())
+        }
+        // Control: what is undone under the open editor is not newer than its text, also where the editor is on a line of the older run.
+        for (heard in listOf("we met ana", "we met Hanna")) kept {
+            type(0, "we met Hanna")
+            flush()
+            type(0, "we met Anna")
+            runBlocking {
+                run("run-2", "r1", "2", heard, "and then what")
+                with(db.transcriptDao()) { writeLines(checkNotNull(get("run-2")), edits("r1")) }
+            }
+            scope.launch { transcript.undoLast() }
+            eventually("$heard: the undo") { edits().single().revokedHlc != null && lines()?.first() == "we met ana" }
+            assertEquals("we met Anna" to "we met ana", draft()?.let { it.text to it.reads }, heard)
+            fullDisk()
+            flush()
+            restart()
+            begin()
+            assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed }, "$heard: what was typed is gone")
+        }
+    }
+
     /** What is in the line now was stored after the kept text, so that text has lost, however it came to be there. */
     @Test
     fun aNewerTextWins() {
@@ -1418,13 +1560,42 @@ class TranscriptControllerTest {
             runBlocking { sql("ALTER TABLE gone RENAME TO transcript_segment") }
             if (next == "flushed") {
                 flush()
-                assertEquals("we met Anna", stored("run-1")[0])
-                noEditor(next)
-            } else {
-                begin()
-                assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed })
+                assertEquals("we met ana" to mapOf("r1" to "we met Anna"), stored("run-1")[0] to onDisk(), "nobody has seen it yet")
             }
+            begin()
+            assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed }, next)
         }
+    }
+
+    /**
+     * A text that was dropped while its files could not be written is offered once more (C-10), and nothing more than that: as long as
+     * its recording has not been opened in this life, neither a pause nor a quit stores it. It is not lost either. Once seen, it is a draft like any other.
+     */
+    @Test
+    fun anUnseenTextIsNotStored() = kept {
+        runBlocking {
+            recording("r2")
+            run("run-b", "r2", "1", "another one")
+        }
+        refused(0, "we met Anna")
+        for (way in listOf("before anything is opened", "with another one open", "left before its lines were there")) {
+            restart()
+            transcript.stampWith(stamps())
+            if ("another" in way) begin("r2")
+            flush()
+            if ("left" in way) {
+                transcript.open("r1")
+                transcript.open("r2")
+                eventually("the other lines") { lines() == listOf("another one") }
+            }
+            repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+            assertEquals("we met ana" to mapOf("r1" to "we met Anna"), stored("run-1")[0] to onDisk(), way)
+        }
+        begin()
+        assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed }, "it is offered")
+        flush()
+        assertEquals("we met Anna", stored("run-1")[0], "the user has seen it and has let it stand")
+        noEditor("stored at last")
     }
 
     private suspend fun World.sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }

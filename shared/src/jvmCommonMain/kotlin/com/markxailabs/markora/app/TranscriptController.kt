@@ -6,6 +6,7 @@ import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.ProviderRequestState
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SpeakerEntity
+import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptRunRow
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobErrorKind
@@ -13,6 +14,7 @@ import com.markxailabs.markora.jobs.JobState
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.transcribe.EditedRun
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.transcript.Match
@@ -46,7 +48,6 @@ import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -147,6 +148,9 @@ class TranscriptController(
     private val waiting: MutableMap<String, KeptDraft> = ConcurrentHashMap(kept?.keptDrafts().orEmpty())
     private val comparing = Mutex()
 
+    /** Recordings with a draft of an earlier life that has not been on the screen in this one. The user may have dropped it, so nothing stores it before. */
+    private val unseen: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** What there is to say about an act in the open recording, beside [updates]. */
     private val _notices = Channel<TranscriptNotice>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val _canUndo = MutableStateFlow(false)
@@ -157,7 +161,7 @@ class TranscriptController(
     val actions = TranscriptActions(
         onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid, onCardAct = ::act,
         drafts = _drafts.asStateFlow(), onEdit = ::editLine, onDraft = ::typed, onSaveDraft = { leaveDraft(openId) }, onDropDraft = { dropDraft(openId) },
-        onBack = ::backFromDraft, onPlayFrom = ::playFrom, onUseMachineText = ::backToMachine,
+        onBack = { leaveDraft(openId) }, onPlayFrom = ::playFrom, onUseMachineText = ::backToMachine,
         onRenameSpeaker = ::askName, naming = _naming.asStateFlow(), onSaveName = ::renameSpeaker, onEndNaming = { _naming.value = null },
         canUndo = _canUndo.asStateFlow(), onUndo = ::undo,
         // The one reader of [updates]: a second one would take half of them.
@@ -198,12 +202,14 @@ class TranscriptController(
             changing.withLock {
                 val now = (_ui.value as? TranscriptUi.Loaded)?.takeIf { it.recordingId == of }?.lines?.firstOrNull { it.id == line.id } ?: return@withLock
                 val caret = offset?.coerceIn(0, now.text.length) ?: now.text.length
-                _drafts.update { if (of in it) it else it + (of to LineDraft(now.id, now.text, caret, now.edited)) }
+                _drafts.update { if (of in it) it else it + (of to LineDraft(now.id, now.text, caret, now.edited, typed = false)) }
             }
         }
     }
 
-    private fun typed(text: String, caret: Int) = draftIn(openId) { it.copy(text = text, caret = caret, failed = false) }
+    private fun typed(lineId: Long, text: String, caret: Int) = draftIn(openId) {
+        if (it.lineId == lineId) it.copy(text = text, caret = caret, failed = false, typed = it.typed || text != it.text) else it
+    }
 
     private fun dropDraft(of: String?) {
         draftIn(of ?: return) { it.takeIf { draft -> draft.saving } } // what is being stored cannot be taken back here any more
@@ -217,12 +223,14 @@ class TranscriptController(
     }
 
     /**
-     * What is [kept] of a recording becomes what [_drafts] holds for it at that moment, or goes when there is nothing. [onlyKept]:
+     * What is [kept] of a recording becomes what is typed for it in [_drafts] at that moment, or goes when there is nothing. [onlyKept]:
      * not if nothing is kept yet. The lock of the files is the last one taken, and nothing waits inside it.
      */
     private fun keep(of: String, onlyKept: Boolean = false) {
         if (of in waiting) return
-        kept?.keepDraft(of) { was -> if (onlyKept && was == null) null else _drafts.value[of]?.let { KeptDraft(it.lineId, it.text, it.reads) } }
+        kept?.keepDraft(of) { was ->
+            if (onlyKept && was == null) null else _drafts.value[of]?.takeIf { it.typed }?.let { KeptDraft(it.lineId, it.text, it.reads) }
+        }
     }
 
     /**
@@ -235,8 +243,9 @@ class TranscriptController(
         comparing.withLock {
             for ((of, draft) in waiting.toMap()) {
                 val run = runs.runOfLine(draft.lineId)?.takeIf { it.recordingId == of }
-                val line = run?.let { runs.lines(it.id) }?.firstOrNull { it.id == draft.lineId }
+                val line = run?.let { linesOf(it) }?.firstOrNull { it.id == draft.lineId }
                 if (line != null && line.text == draft.reads && tidy(line.text) != tidy(draft.text)) {
+                    unseen += of
                     _drafts.update { if (of in it) it else it + (of to LineDraft(line.id, draft.text, edited = line.edited, failed = true, reads = draft.reads)) }
                 }
                 waiting.remove(of)
@@ -247,19 +256,9 @@ class TranscriptController(
 
     /** Leaves the editor and does not wait. While it is being left already there is nothing to do, so a second tap is none. */
     private fun leaveDraft(of: String?) {
-        if (_drafts.value[of ?: return]?.saving != false) return
+        if (_drafts.value[of ?: return]?.saving != false || of in unseen) return
         draftIn(of) { it.copy(saving = true, failed = false) }
         scope.launch { saveDraft(of) }
-    }
-
-    /**
-     * On the Mac a back event is an Escape that no field took: Compose has no other source of one there. On the phone it is Back.
-     * It begins on the caller's thread and [setup] has its answer ready, so the draft is gone when this returns, as after
-     * [dropDraft] itself. Later, the editor would still take the next Escape, which is the find bar's.
-     */
-    private fun backFromDraft() {
-        val of = openId ?: return
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { if (setup.first().isMac) dropDraft(of) else saveDraft(of) }
     }
 
     /**
@@ -272,7 +271,7 @@ class TranscriptController(
             draftIn(of) { it.copy(saving = true, failed = false) }
             var stored: Boolean? = null
             try {
-                val result = saveLine(draft.lineId, draft.text)
+                val result = if (draft.typed) saveLine(draft.lineId, draft.text) else EditResult.Unchanged // an undo may have changed the line since
                 stored = result is EditResult.Done || result == EditResult.Unchanged
                 if (result is EditResult.Done) say(of, TranscriptNotice("Line saved.", result.act)) // a refusal stands in the editor
             } finally {
@@ -286,7 +285,8 @@ class TranscriptController(
 
     /**
      * Stores what is typed anywhere, and comes back when that is done or refused: for the pause of the app and its end. A refused
-     * draft stays. Every text is [kept] before the database is asked for anything: a quit waits 3 seconds and no longer (03-40).
+     * draft stays, and so does one that is [unseen]. Every text is [kept] before the database is asked for anything: a quit waits
+     * 3 seconds and no longer (03-40).
      */
     suspend fun flushDraft() {
         for (of in _drafts.value.keys) keep(of)
@@ -297,7 +297,7 @@ class TranscriptController(
         } catch (e: Exception) {
             AppLog.event("transcript.kept", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
         }
-        for (of in _drafts.value.keys) saveDraft(of)
+        for (of in _drafts.value.keys) if (of !in unseen) saveDraft(of)
     }
 
     /** The player whose place [currentLine] follows, and which recording it has loaded. */
@@ -329,6 +329,7 @@ class TranscriptController(
                         onItsWay -> TranscriptUi.Waiting
                         else -> TranscriptUi.Empty
                     }
+                    unseen -= recordingId
                     shown = run
                     update?.let(_updates::trySend)
                     edited
@@ -347,9 +348,20 @@ class TranscriptController(
 
     private suspend fun loaded(recordingId: String, run: String) = TranscriptUi.Loaded(
         recordingId = recordingId,
-        lines = runs.lines(run).map { TranscriptLine(it.id, it.startMs, it.endMs, it.speakerId, it.text, it.edited) },
+        lines = runs.get(run)?.let { linesOf(it) }.orEmpty(),
         speakers = runs.speakers(recordingId).map(::labelOf),
     )
+
+    /** The lines of a run as they read with today's edits. An act writes them into the current run alone, so an older one has them only here. */
+    private suspend fun linesOf(run: TranscriptEntity): List<TranscriptLine> {
+        if (runs.currentRun(run.recordingId)?.id == run.id) return runs.lines(run.id).map { TranscriptLine(it.id, it.startMs, it.endMs, it.speakerId, it.text, it.edited) }
+        val rows = runs.segments(run.id)
+        val now = EditedRun(run, rows, runs.edits(run.recordingId).filter { it.revokedHlc == null })
+        return rows.mapIndexed { i, row ->
+            val text = now.lines[i].line.text
+            TranscriptLine(row.id, row.startMs, row.endMs, row.speakerId, text, edited = text != now.machine[i].text)
+        }
+    }
 
     /** Saves the text of a line (D-16). The draft is the caller's until this says [EditResult.Done] or [EditResult.Unchanged]. */
     suspend fun saveLine(lineId: Long, text: String): EditResult = change { it.save(lineId, text) }
@@ -383,8 +395,10 @@ class TranscriptController(
                 val lines = result.lines.associateBy { it.id }
                 val speakers = result.speakers.associateBy { it.id }
                 val open = _ui.value as? TranscriptUi.Loaded
-                // A line that is not in the list: it is new, or a newer run has landed. The list is read again.
-                val again = if (open == null || open.lines.mapTo(HashSet()) { it.id }.containsAll(lines.keys)) null else reread(open.recordingId)
+                // The list is read again when a line that changed is not in it: it is new, or a newer run has landed. Or when none changed: then
+                // the current run had heard the user's words itself, and the list may be that of an older one.
+                val inList = lines.isNotEmpty() && open?.lines?.mapTo(HashSet()) { it.id }.orEmpty().containsAll(lines.keys)
+                val again = if (open == null || inList || speakers.isNotEmpty()) null else reread(open.recordingId)
                 _ui.update { ui ->
                     if (again != null) return@update again
                     if (ui !is TranscriptUi.Loaded) return@update ui
@@ -395,7 +409,7 @@ class TranscriptController(
                 }
                 // An undo changes the line under its open editor. Without this the next start would take that for something newer.
                 for ((of, draft) in _drafts.value) {
-                    val line = lines[draft.lineId] ?: continue
+                    val line = lines[draft.lineId] ?: again?.lines?.firstOrNull { it.id == draft.lineId } ?: continue
                     draftIn(of) { if (it.lineId == line.id) it.copy(reads = line.text) else it }
                     keep(of, onlyKept = true)
                 }
@@ -521,10 +535,20 @@ class TranscriptController(
         }
     }
 
-    /** An open draft stays as it is: what is taken back is an act that was stored, and the draft is none yet. */
+    /**
+     * An open draft stays as it is: what is taken back is an act that was stored, and the draft is none yet. The last change may be
+     * off the screen or an old one, so what was done is said; [only] is the "Undo" beside a message that has named it.
+     */
     private fun undo(only: String?) {
         val of = openId ?: return
-        scope.launch { if (change { it.undo(of, only) } == EditResult.Refused) say(of, TranscriptNotice(NOT_UNDONE)) }
+        scope.launch {
+            val result = change { it.undo(of, only) }
+            if (result == EditResult.Refused) say(of, TranscriptNotice(NOT_UNDONE))
+            if (result is EditResult.Done && only == null) {
+                val n = result.lines.size
+                say(of, TranscriptNotice(if (n == 1) "1 line changed back." else "$n lines changed back.", result.act))
+            }
+        }
     }
 
     /** Nothing when [of] has been left: its "Undo" would stand over another text. */
