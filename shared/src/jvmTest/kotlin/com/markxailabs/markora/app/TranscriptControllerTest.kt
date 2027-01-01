@@ -479,6 +479,15 @@ class TranscriptControllerTest {
         }
     }
 
+    /** P-4: another try would be refused again, so the card offers none. It was refused before it had a plan. */
+    @Test
+    fun tooLongOffersNoTry() = world {
+        runBlocking { jobEnds(asked("too-long", 91 * 60_000L), "FAILED", "TOO_LONG", total = 0) }
+        eventually("the end of the job") { transcript.card.value?.state.let { it != null && it !is CardState.Queued && it != CardState.Transcribing } }
+        assertEquals(CardState.TooLong, transcript.card.value?.state)
+        assertEquals(null, transcript.card.value?.act)
+    }
+
     /** 33 whole cores, 28 of them answered, the next one lost twice, 4 without a plan. */
     @Test
     fun countsAndPricesComeFromThePlan() = world {
