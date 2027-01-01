@@ -21,10 +21,14 @@ import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.transcript.findAll
 import com.markxailabs.markora.transcript.replaceIn
+import com.markxailabs.markora.transcript.tidy
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.EditResult
+import com.markxailabs.markora.ui.transcript.FindUi
+import com.markxailabs.markora.ui.transcript.Found
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.LineChange
 import com.markxailabs.markora.ui.transcript.LineDraft
@@ -38,11 +42,13 @@ import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,6 +68,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** What the card of a recording without a run depends on beside the recording: is a Deepgram key saved, does this device transcribe new recordings by itself (D-04). */
@@ -80,6 +87,8 @@ class TranscriptController(
     private val clock: Clock = SystemClock,
     /** Again after each change in Settings. */
     private val setup: Flow<CardSetup> = flowOf(CardSetup()),
+    /** What the find bar counts with. */
+    private val search: (lines: List<String>, query: String, wholeWords: Boolean) -> List<Match> = ::findAll,
     /** Goes there and starts the sound. */
     private val playFrom: (recordingId: String, player: Player, atMs: Long) -> Unit = { _, _, _ -> },
     /** Goes there and never starts it. */
@@ -130,6 +139,8 @@ class TranscriptController(
     private val _notices = Channel<TranscriptNotice>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val _canUndo = MutableStateFlow(false)
     private val _naming = MutableStateFlow<SpeakerEntity?>(null)
+    private val _find = MutableStateFlow<FindUi?>(null)
+    private var replacing: Job? = null
 
     val actions = TranscriptActions(
         onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid, onCardAct = ::act,
@@ -139,6 +150,8 @@ class TranscriptController(
         canUndo = _canUndo.asStateFlow(), onUndo = ::undo,
         // The one reader of [updates]: a second one would take half of them.
         notices = merge(_notices.receiveAsFlow(), updates.map { TranscriptNotice(it.message) }),
+        find = _find.asStateFlow(), onFind = ::openFind, onFindText = ::lookFor, onReplaceText = { by -> _find.update { it?.copy(by = by) } },
+        onWholeWords = { _find.update { it?.copy(wholeWords = !it.wholeWords) } }, onFindStep = ::step, onReplace = ::replaceFound, onCloseFind = { _find.value = null },
     )
 
     /** Shows the transcript of [recordingId]. Opening the same one again does nothing, unless it could not be read. */
@@ -151,6 +164,7 @@ class TranscriptController(
         _card.value = null
         _naming.value = null
         _canUndo.value = false
+        _find.value = null
         do { // what was not shown yet was about the recording that is left
             val dropped = _notices.tryReceive().isSuccess || _updates.tryReceive().isSuccess
         } while (dropped)
@@ -158,6 +172,7 @@ class TranscriptController(
             scope.launch {
                 launch { watch(id) }
                 launch { watchUndo(id) }
+                launch { watchFind() }
                 read(id)
             }
         }
@@ -458,6 +473,75 @@ class TranscriptController(
         AppLog.event("transcript.undo", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
     }
 
+    private fun openFind() {
+        if (_ui.value is TranscriptUi.Loaded) _find.update { it?.copy(asked = it.asked + 1) ?: FindUi() }
+    }
+
+    private fun lookFor(text: String) = _find.update { it?.copy(query = text, found = it.found.takeIf { text.isNotEmpty() }) }
+
+    private fun step(by: Int) = _find.update { find ->
+        val found = find?.found?.takeIf { it.matches.isNotEmpty() && it.isFor(find) } ?: return@update find // the next count is on its way, and says where to begin
+        find.copy(at = (find.at + by).mod(found.matches.size))
+    }
+
+    private fun Found.isFor(find: FindUi) = query == find.query && wholeWords == find.wholeWords
+
+    /** What is to be counted. The lines are compared as a list, not one by one: each change of a text makes a new one. */
+    private class Wanted(val query: String, val wholeWords: Boolean, val lines: List<TranscriptLine>) {
+        override fun equals(other: Any?) = other is Wanted && query == other.query && wholeWords == other.wholeWords && lines === other.lines
+        override fun hashCode() = query.hashCode()
+    }
+
+    /**
+     * Keeps the count of the find bar true (D-16): it counts anew [SEARCH_AFTER_MS] after the last letter, and at once when the lines
+     * have changed. A new search ends the one before (T-03-21-2), and what was counted stands until the next count is ready.
+     */
+    private suspend fun watchFind() {
+        var typed = ""
+        combine(_find, _ui) { find, ui ->
+            if (find == null || find.query.isEmpty() || ui !is TranscriptUi.Loaded) null else Wanted(find.query, find.wholeWords, ui.lines)
+        }.distinctUntilChanged().collectLatest { wanted ->
+            val types = wanted != null && wanted.query != typed
+            if (types) delay(SEARCH_AFTER_MS)
+            typed = wanted?.query.orEmpty()
+            if (wanted == null) return@collectLatest
+            val matches = withContext(Dispatchers.Default) { search(wanted.lines.map { it.text }, wanted.query, wanted.wholeWords) }
+            val found = Found(wanted.query, wanted.wholeWords, wanted.lines, matches)
+            _find.update { find ->
+                if (find == null || !found.isFor(find)) return@update find
+                // On from where the user was, or from behind what was just replaced.
+                val (line, from) = find.goOn?.takeIf { wanted.lines !== find.found?.lines }?.let { (i, rest) -> i to (wanted.lines.getOrNull(i)?.text?.length ?: 0) - rest }
+                    ?: find.current?.let { it.line to it.start } ?: (0 to 0)
+                find.copy(found = found, at = matches.indexOfFirst { it.line > line || it.line == line && it.start >= from }.coerceAtLeast(0), goOn = null)
+            }
+        }
+    }
+
+    /**
+     * "Replace" and "Replace all": what changes is what was counted, or nothing (T-03-21-1). While a count is on its way the tap does
+     * nothing. An open draft is stored first. A line that reads another way by then makes the whole act [EditResult.Stale], and the
+     * new number is there as soon as the line is.
+     */
+    private fun replaceFound(all: Boolean) {
+        val of = openId ?: return
+        val find = _find.value ?: return
+        val found = find.found?.takeIf { it.isFor(find) && it.lines === (_ui.value as? TranscriptUi.Loaded)?.lines } ?: return
+        val matches = if (all) found.matches else listOfNotNull(find.current)
+        if (matches.isEmpty() || replacing?.isActive == true) return
+        replacing = scope.launch {
+            if (!saveDraft(of)) return@launch
+            if (!all) matches.single().let { m -> _find.update { it?.copy(goOn = m.line to tidy(found.lines[m.line].text.substring(m.end)).length) } }
+            val result = replace(found.lines, matches, find.by)
+            if (result !is EditResult.Done) _find.update { it?.copy(goOn = null) }
+            when (result) {
+                is EditResult.Done -> say(of, TranscriptNotice(if (matches.size == 1) "Replaced 1 match." else "Replaced ${matches.size} matches.", result.act))
+                EditResult.Refused -> say(of, TranscriptNotice(NOT_SAVED))
+                EditResult.Unchanged -> if (!all) step(1) // it reads like that already
+                EditResult.Stale -> Unit
+            }
+        }
+    }
+
     private fun askName(speakerId: String) {
         val of = openId ?: return
         scope.launch {
@@ -482,6 +566,9 @@ class TranscriptController(
         null
     }
 }
+
+/** UI-SPEC Surface 3: how long the typing has rested when the search begins. */
+private const val SEARCH_AFTER_MS = 200L
 
 /** The card's facts from the newest [run] of a recording and from [setup]. Null: that run is complete, so its lines say the rest. */
 internal fun cardFrom(run: TranscriptRunRow?, setup: CardSetup, sourceKind: String, durationMs: Long?, nowMs: Long): TranscriptCardModel? {

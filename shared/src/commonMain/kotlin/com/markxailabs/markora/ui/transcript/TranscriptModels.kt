@@ -2,6 +2,7 @@ package com.markxailabs.markora.ui.transcript
 
 import androidx.compose.runtime.Stable
 import com.markxailabs.markora.db.SpeakerEntity
+import com.markxailabs.markora.transcript.Match
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,6 +95,35 @@ data class LineDraft(
     val failed: Boolean = false,
 ) {
     override fun toString() = "LineDraft(lineId=$lineId, chars=${text.length}, saving=$saving, failed=$failed)"
+}
+
+/** A count that is ready: every place of [query] in [lines], which are the lines it was counted in. A replace changes these places and no other. */
+class Found(val query: String, val wholeWords: Boolean, val lines: List<TranscriptLine>, val matches: List<Match>) {
+    private val byLine = matches.groupBy { it.line }
+
+    /** Those in line [i], as long as it still reads what was counted. */
+    fun inLine(i: Int, line: TranscriptLine): List<Match> = byLine[i]?.takeIf { lines[i].text == line.text }.orEmpty()
+
+    override fun toString() = "Found(chars=${query.length}, lines=${lines.size}, matches=${matches.size})"
+}
+
+/** The open find bar (UI-SPEC Surface 3). The controller has it, as it has the draft: a fold cannot close it. */
+data class FindUi(
+    val query: String = "",
+    val by: String = "",
+    val wholeWords: Boolean = false,
+    /** The last count that is ready. It may be one for an earlier [query], until the next one is; null while nothing is typed. */
+    val found: Found? = null,
+    /** Which match the user is on. */
+    val at: Int = 0,
+    /** Where to go on once the match the user is on has been replaced: in this line, so many characters before its end. */
+    val goOn: Pair<Int, Int>? = null,
+    /** Counts the times the bar was asked for, so that once more is a change: the text to look for is selected then. */
+    val asked: Int = 0,
+) {
+    val current: Match? get() = found?.matches?.getOrNull(at)
+
+    override fun toString() = "FindUi(query=${query.length}, by=${by.length}, wholeWords=$wholeWords, found=$found, at=$at, asked=$asked)"
 }
 
 /** What the one button of a card does, and the word on it. */
@@ -214,4 +244,16 @@ class TranscriptActions(
     val onUndo: (only: String?) -> Unit = {},
     /** What the snackbar of the open recording says, each delivered once: so one screen reads it, and no other. */
     val notices: Flow<TranscriptNotice> = emptyFlow(),
+    /** The find bar; null: it is closed. */
+    val find: StateFlow<FindUi?> = MutableStateFlow(null),
+    /** "Find and replace": opens the bar. In the open one the text to look for is selected. */
+    val onFind: (() -> Unit)? = null,
+    val onFindText: (String) -> Unit = {},
+    val onReplaceText: (String) -> Unit = {},
+    val onWholeWords: () -> Unit = {},
+    /** Goes so many matches on; from the last one to the first, and back. */
+    val onFindStep: (Int) -> Unit = {},
+    /** Changes the match the user is on, or every one that was counted. */
+    val onReplace: (all: Boolean) -> Unit = {},
+    val onCloseFind: () -> Unit = {},
 )

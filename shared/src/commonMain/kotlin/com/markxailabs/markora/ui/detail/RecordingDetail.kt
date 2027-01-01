@@ -119,7 +119,10 @@ import com.markxailabs.markora.ui.transcript.BackToCurrentLine
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.ClicksScrollNothing
 import com.markxailabs.markora.ui.transcript.EditResult
+import com.markxailabs.markora.ui.transcript.FindBar
 import com.markxailabs.markora.ui.transcript.FollowState
+import com.markxailabs.markora.ui.transcript.GoesToMatch
+import com.markxailabs.markora.ui.transcript.MatchPlace
 import com.markxailabs.markora.ui.transcript.TranscribeDialog
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
@@ -307,7 +310,10 @@ fun RecordingDetail(
     val keys = remember { FocusRequester() }
     val plays = row != null && card == null
     // After a correction the keys are the player's again, without a click: nothing else has the focus then.
-    val editing = rememberLineEditing(transcript, transcriptActions, follow) { if (plays) keys.requestFocus() }
+    val find = transcriptActions.find.collectAsState().value?.takeIf { transcript is TranscriptUi.Loaded }
+    val editing = rememberLineEditing(transcript, transcriptActions, follow, finding = find != null) { if (plays) keys.requestFocus() }
+    val matchPlace = remember { MatchPlace() }
+    GoesToMatch(find, matchPlace, follow)
     val canUndo by transcriptActions.canUndo.collectAsState()
     val snackbars = remember { SnackbarHostState() }
     // The offer to undo that is made now. A newer change ends it, because it came too late; any other message waits for its end.
@@ -340,7 +346,9 @@ fun RecordingDetail(
         SideEffect { follow.itemsBefore = if (shown == null) 1 else 2 }
         Column(Modifier.fillMaxSize()) {
             // UI-SPEC detail top bar: Back on compact only; the overflow, in the order of Surface 6, at every width.
-            if (onBack != null || actions.onRename != null) {
+            if (find != null) {
+                FindBar(find, transcriptActions)
+            } else if (onBack != null || actions.onRename != null) {
                 TopAppBar(
                     title = {},
                     navigationIcon = {
@@ -352,6 +360,10 @@ fun RecordingDetail(
                                 var menu by remember { mutableStateOf(false) }
                                 IconAction(Glyphs.MoreVert, "Recording options") { menu = true }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    val onFind = transcriptActions.onFind
+                                    if (onFind != null && transcript is TranscriptUi.Loaded) {
+                                        DropdownMenuItem(text = { Text("Find and replace") }, onClick = { menu = false; onFind() })
+                                    }
                                     if (canUndo && transcript is TranscriptUi.Loaded) {
                                         DropdownMenuItem(
                                             text = { Text("Undo last change") },
@@ -413,6 +425,8 @@ fun RecordingDetail(
                                 card = shown,
                                 onCardAct = { if (it.act == CardAct.OPEN_SETTINGS) actions.onOpenSettings() else transcriptActions.onCardAct?.invoke(it) },
                                 editing = editing,
+                                find = find,
+                                matchPlace = matchPlace,
                             )
                         }
                     }
