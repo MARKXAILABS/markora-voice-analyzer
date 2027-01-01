@@ -157,7 +157,10 @@ class RerunEditsTest {
                 val numbers = first.withIndex().associate { (i, w) -> (edits[i] ?: if (i % 4 == 0) "x$i" else w.text) to i }
                 for (word in shown) {
                     val said = numbers.getValue(word.text)
-                    assertTrue(word.startMs - first[said].startMs in -400..400, "${word.text} moved by ${word.startMs - first[said].startMs} ms")
+                    // What the run did not hear goes to the nearest line, and no word is before its line (03-17): it stays in its pause.
+                    val around = if (said !in unheard) first[said].startMs - 400..first[said].startMs + 400
+                    else first[(said downTo 0).first { it !in unheard }].startMs + 30..first[(said..first.lastIndex).first { it !in unheard }].startMs + 30
+                    assertTrue(word.startMs in around, "${word.text} moved by ${word.startMs - first[said].startMs} ms")
                 }
                 val names = runs.speakers(recording).associate { it.id to it.name }
                 assertEquals(3, names.size, "nobody is new")
