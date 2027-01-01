@@ -28,6 +28,19 @@ const val WHOLE_FILE_MAX_MS = 5_400_000L
 /** The largest such file: Deepgram takes up to 2 GB in one request (D-03). */
 const val WHOLE_FILE_MAX_BYTES = 2_000_000_000L
 
+/** The limit that a file is over which can only go up whole. */
+enum class WholeFileLimit { LENGTH, SIZE }
+
+/**
+ * The one rule for what can never be sent (#c-08-requests), for a file that cannot be cut, so for all that is not Ogg/Opus.
+ * Null: it can go. A file over both limits is too long. Exactly at a limit, or with a length nobody knows, it is not over it.
+ */
+fun wholeFileLimit(sizeBytes: Long, lengthMs: Long?): WholeFileLimit? = when {
+    lengthMs != null && lengthMs > WHOLE_FILE_MAX_MS -> WholeFileLimit.LENGTH
+    sizeBytes > WHOLE_FILE_MAX_BYTES -> WholeFileLimit.SIZE
+    else -> null
+}
+
 /** Where the span of a file ends that is not Ogg/Opus and whose length nobody knows: at the longest there can be. */
 const val UNKNOWN_LENGTH_MS = WHOLE_FILE_MAX_MS
 
