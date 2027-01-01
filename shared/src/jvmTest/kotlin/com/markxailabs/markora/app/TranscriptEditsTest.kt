@@ -31,11 +31,14 @@ import com.markxailabs.markora.ui.transcript.LineChange
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -43,7 +46,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -132,10 +138,10 @@ class TranscriptEditsTest {
         }
     }
 
-    private fun world(block: suspend World.() -> Unit) {
+    private fun world(block: suspend World.(CoroutineScope) -> Unit) {
         val w = World()
         try {
-            runBlocking { w.recording(); w.block() }
+            runBlocking { w.recording(); w.block(this) }
         } finally {
             w.db.close()
         }
@@ -228,7 +234,9 @@ class TranscriptEditsTest {
         assertEquals(0, findAll(texts(), "ana", wholeWords = true).count { texts()[it.line].substring(it.start, it.end) == "ana" })
         assertEquals("Anna met Anna yesterday", texts()[0], "the word that was corrected before stays so")
         val act = "hlc = '${result.act}'"
-        assertEquals(listOf("42|1"), rows("SELECT COUNT(*), COUNT(DISTINCT batchId) FROM transcript_edit WHERE $act"), "41, and the older one written anew")
+        // In the line that was edited before, the second match stands beside the older change: one run of changed words, so one edit.
+        assertEquals(listOf("41|1"), rows("SELECT COUNT(*), COUNT(DISTINCT batchId) FROM transcript_edit WHERE $act"))
+        assertEquals(listOf("ana|Anna", "ana today|Anna yesterday"), rows("SELECT beforeText, afterText FROM transcript_edit WHERE $act AND startMs < 10000 ORDER BY startMs"))
         assertEquals(listOf("1"), rows("SELECT COUNT(*) FROM transcript_edit WHERE revokedHlc = '${result.act}'"))
         assertEquals(machine, machine())
 
@@ -399,6 +407,16 @@ class TranscriptEditsTest {
         done(edits.restore(line(1, "t2")))
         assertEquals(listOf("see the old", "barn yard now", "and so forth"), texts("t2"), "the machine's text of an edit is in both lines")
         assertEquals(machine, machine())
+
+        // One edit over the first border and one over the second: the third line keeps what it shows, too.
+        recording("r2")
+        run("u", "see the old barn yard now we go", recordingId = "r2")
+        edits.save(line(0, "u"), "see the new bar yard then I go")
+        run("u2", "see the old", "barn yard now", "we go", "on", recordingId = "r2", stepMs = 300)
+        edits.save(line(3, "u2"), "onwards")
+        assertEquals(listOf("see the new bar", "yard then I", "go", "onwards"), texts("u2"), "control")
+        done(edits.save(line(0, "u2"), "see the new car"))
+        assertEquals(listOf("see the new car", "yard then I", "go", "onwards"), texts("u2"))
     }
 
     @Test
@@ -455,6 +473,55 @@ class TranscriptEditsTest {
         } finally {
             val job = assertNotNull(scope.coroutineContext[Job])
             job.cancelAndJoin()
+        }
+    }
+
+    /** Lets [free] steps of its coroutines go on and keeps the later ones until [release]. */
+    private class Gate : CoroutineDispatcher() {
+        private val kept = ConcurrentLinkedQueue<Pair<CoroutineContext, Runnable>>()
+        val free = AtomicInteger(Int.MAX_VALUE)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (free.getAndDecrement() > 0) Dispatchers.Default.dispatch(context, block) else kept += context to block
+        }
+
+        fun release() {
+            free.set(Int.MAX_VALUE)
+            while (true) kept.poll()?.let { (context, block) -> Dispatchers.Default.dispatch(context, block) } ?: return
+        }
+    }
+
+    /** The reading of the lines is stopped at each of its steps in turn, and an act goes on: the screen ends with what is stored. */
+    @Test
+    fun anActWhileTheListIsRead() = world { test ->
+        run("t", "line one", "line two")
+        val gate = Gate()
+        val scope = CoroutineScope(SupervisorJob() + gate)
+        val transcript = TranscriptController(db, scope, TranscribeRequests(db, clock, DEVICE)) { _, _, _ -> }
+        transcript.stampWith(HlcStamps(clock, DEVICE, runs::greatestHlc)::next)
+        try {
+            val first = line(0)
+            repeat(20) { step ->
+                transcript.open(null)
+                delay(20)
+                gate.free.set(step)
+                transcript.open("r1")
+                delay(40) // the reading has come as far as it may
+                gate.free.set(Int.MAX_VALUE)
+                val saved = test.async(Dispatchers.Default) { transcript.saveLine(first, "said $step") }
+                withTimeoutOrNull(60) { saved.join() } // it waits if the reading is at the lines
+                gate.release()
+                done(saved.await())
+                val shown = withTimeoutOrNull(5_000) {
+                    while (transcript.ui.value !is TranscriptUi.Loaded) delay(1)
+                    delay(20)
+                    (transcript.ui.value as TranscriptUi.Loaded).lines[0].text
+                }
+                assertEquals("said $step", shown)
+            }
+        } finally {
+            gate.release()
+            assertNotNull(scope.coroutineContext[Job]).cancelAndJoin()
         }
     }
 
