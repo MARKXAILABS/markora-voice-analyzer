@@ -3,6 +3,9 @@ package com.markxailabs.markora.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -16,9 +19,11 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -29,6 +34,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
@@ -73,7 +79,7 @@ class SpeakerRenameUiTest {
     private val app = TranscriptEditUiTest()
     private val two = listOf(FIRST to "s1", SECOND to "s2", "nobody" to null)
 
-    private fun ComposeUiTest.label(name: String) = onNode(hasText(name) and hasClickAction() and hasAnyAncestor(hasTestTag(DETAIL_PANE_TAG)))
+    private fun ComposeUiTest.label(name: String) = onNode(hasContentDescription("Rename $name") and hasClickAction())
     private fun ComposeUiTest.field() = onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
     private fun SemanticsNodeInteraction.box(): Rect = getUnclippedBoundsInRoot().let { Rect(it.left.value, it.top.value, it.right.value, it.bottom.value) }
     private fun SemanticsNodeInteraction.typed() = fetchSemanticsNode().config[SemanticsProperties.EditableText].text
@@ -96,10 +102,14 @@ class SpeakerRenameUiTest {
     @Test
     fun tapLabelOpensDialog() = app.shell(mac = true, width = 1000, lines = two) { shown ->
         with(app) {
-            label("Speaker 2").box().let { assertTrue(it.width >= 48 && it.height >= 48, "the target is $it") }
+            val name = onNodeWithText("Speaker 2", useUnmergedTree = true)
+            label("Speaker 2").box().let {
+                assertTrue(it.width >= 48 && it.height >= 48, "the target is $it")
+                assertEquals(name.box().bottomLeft to name.box().right, it.bottomLeft to it.right, "and lies on the name")
+            }
             assertEquals(1, count("Speaker 1"))
             assertEquals(1, count("Speaker 2"), "the line that nobody is known to say has no label")
-            for (open in listOf({ label("Speaker 2").performClick() }, { choose(SECOND, "Rename speaker") }, { label("Speaker 2").requestFocus(); label("Speaker 2").performKeyInput { pressKey(Key.Enter) } })) {
+            for (open in listOf({ name.performTouchInput { click() } }, { choose(SECOND, "Rename speaker") }, { label("Speaker 2").requestFocus(); label("Speaker 2").performKeyInput { pressKey(Key.Enter) } })) {
                 open()
                 until("the dialog") { count("Rename Speaker 2") == 1 }
                 field().assertIsFocused()
@@ -189,7 +199,7 @@ class SpeakerRenameUiTest {
             val before = places()
             val labels = count("Speaker 1")
             assertTrue(before.size > 5 && labels > 2 && "Line 1" !in before, "$before")
-            onAllNodes(hasText("Speaker 1") and hasClickAction())[1].performClick()
+            onAllNodes(hasContentDescription("Rename Speaker 1"))[1].performClick()
             until("the dialog") { count("Rename Speaker 1") == 1 }
             field().performTextReplacement("Anna")
             onNodeWithText("Save name").performClick()
@@ -276,6 +286,41 @@ class SpeakerRenameUiTest {
             val out = File("build/renders/longNameFits-x$scale${if (wide) "-wide" else ""}-$width.png")
             out.parentFile.mkdirs()
             ImageIO.write(onNode(isDialog()).captureToImage().toAwtImage(), "png", out)
+        }
+    }
+
+    /** The name is a target of 48 dp, and no line is higher for it: also where "Edited" stands on a second row of the header. */
+    @Test
+    fun targetMakesNoLineHigher() = inBothLetters { wide ->
+        for (scale in listOf(1f, 1.3f, 2f)) for (name in listOf("Al", LONG_NAME)) runSkikoComposeUiTest(Size(280f, 800f), Density(1f, scale)) {
+            var onName by mutableStateOf<((String) -> Unit)?>(null)
+            val line = TranscriptLine(1, 36_000_000L, 36_000_900L, "s1", "one", edited = true)
+            setContent {
+                AppTheme(darkTheme = false) {
+                    WideLetters(wide) {
+                        CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                            Box(Modifier.requiredSize(280.dp, 800.dp)) {
+                                RecordingDetail(
+                                    RecordingRowModel("r", "Site visit", 1_764_000_000_000L, 600_000L, SourceKind.PLAUD, VaultState.SAFE, null, remoteGone = false, folderId = null),
+                                    fixed(PlayerState(PlayerStatus.PAUSED, 0, 600_000, 1.0f, null)), DetailActions(),
+                                    transcript = TranscriptUi.Loaded("r", listOf(line), listOf(SpeakerLabel("s1", name))),
+                                    transcriptActions = TranscriptActions(onGoTo = { _, _ -> }, onEdit = { _, _ -> }, onRenameSpeaker = onName),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            fun text() = onNodeWithText("one", useUnmergedTree = true).box() // under the header
+            val before = text()
+            onName = {}
+            waitForIdle()
+            val target = label(name).box()
+            val what = "'$name' x$scale"
+            assertTrue(target.width >= 48 && target.height >= 48, "$what: $target")
+            assertTrue(onNodeWithText("10:00:00", useUnmergedTree = true).box().left >= target.right + 7.5f, "$what: the time is not under it")
+            assertEquals(before, text(), what)
         }
     }
 
