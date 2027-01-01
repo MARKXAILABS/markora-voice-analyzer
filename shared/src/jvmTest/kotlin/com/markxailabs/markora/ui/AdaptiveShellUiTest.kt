@@ -58,6 +58,7 @@ import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
 import io.ktor.client.engine.mock.MockEngine
+import com.markxailabs.markora.ui.library.LIBRARY_LIST_TAG
 import com.markxailabs.markora.ui.library.LibraryActions
 import com.markxailabs.markora.ui.library.LibraryScreen
 import com.markxailabs.markora.ui.library.LibraryUiState
@@ -424,7 +425,8 @@ class AdaptiveShellUiTest {
         assertEquals(LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED)), library.query.value)
         waitUntil("the 4 rows", 5_000) { rows() == (0..3).map { "failed$it" }.toSet() }
         waitForIdle()
-        assertEquals(4, onAllNodes(hasClickAction() and hasContentDescription("Transcript failed", substring = true)).fetchSemanticsNodes().size, "on the screen")
+        val drawn = onAllNodes(hasClickAction() and hasContentDescription("Transcript failed", substring = true) and hasAnyAncestor(hasTestTag(LIBRARY_LIST_TAG)))
+        assertEquals(4, drawn.fetchSemanticsNodes().size, "on the screen")
 
         library.setQuery(hiding)
         onNode(bannerButton("1 recording needs attention", show)).performScrollTo().performClick()
