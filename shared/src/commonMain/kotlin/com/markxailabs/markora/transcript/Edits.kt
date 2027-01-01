@@ -48,8 +48,9 @@ fun applyEdits(machine: List<Line>, edits: List<EditSpan>, joinsWithSpace: Boole
 
 /**
  * What the user changed in a line, one draft for each changed run of words (D-12). [before] is the machine's line. White space
- * is no change, and a line break is a space. An insertion takes a neighbour along, so that every edit covers some audio. The
- * drafts, applied to [before], give the tidied [afterText].
+ * is no change, and a line break is a space. An insertion takes a neighbour along, so that every edit covers some audio, and a
+ * word that is taken away from beside an equal one takes that one along. The drafts, applied to [before], give the tidied
+ * [afterText].
  */
 fun diffToEdits(before: Line, afterText: String): List<EditDraft> {
     val after = tidy(afterText)
@@ -317,10 +318,13 @@ private fun changedRuns(before: Line, after: String): List<EditDraft>? {
     class Run(val i0: Int, var i1: Int, val j0: Int, var j1: Int)
     val runs = ArrayList<Run>()
     var kept: Pair<Int, Int>? = null // the word in front of the open run, and where it is now
+    var row = 0 // how many words in front of the open run were kept one after the other
     var i0 = 0
     var j0 = 0
     fun close(i: Int, j: Int, keeps: Boolean) {
-        var run: Run? = Run(i0, i, j0, j)
+        // "no no" became "no", or "I was I was" became "I was": nobody can tell which one is gone, so the change is both.
+        val twin = if (i == i0 || j != j0) null else (1..row).firstOrNull { n -> (i - i0) % n == 0 && (i0 until i).all { old[it] == old[it - n] } }
+        var run: Run? = Run(i0 - (twin ?: 0), i, j0 - old.subList(i0 - (twin ?: 0), i0).sumOf { it.size }, j)
         if (i == i0) {
             val front = kept
             run = when {
@@ -340,6 +344,7 @@ private fun changedRuns(before: Line, after: String): List<EditDraft>? {
         }
         if (keeps) {
             kept = i to j
+            row = if (i == i0 && j == j0) row + 1 else 1
             i0 = i + 1
             j0 = j + old[i].size
         }
