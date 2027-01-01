@@ -88,7 +88,12 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
          * transcription lane starts no new part, because a part that is cut off is paid for twice. Null while the app is on
          * the screen, which Android does not end.
          */
-        internal fun deadlineMs(startMs: Long, inFront: Boolean): Long? = if (inFront) null else startMs + LIMIT.inWholeMilliseconds
+        internal fun deadlineMs(startMs: Long, inFront: Boolean): Long? = if (inFront) null else deadlineMs(startMs)
+
+        internal fun deadlineMs(startMs: Long): Long = startMs + LIMIT.inWholeMilliseconds
+
+        /** The place for what leaving the app asks for. Today that is nothing. */
+        internal suspend fun appLeft(outstanding: suspend () -> Boolean, enqueue: (name: String, policy: ExistingWorkPolicy) -> Unit) = Unit
 
         /** Before consent [wake], and the graph it would build, is never touched (D-26); after it, at most [limit]. */
         internal suspend fun wakeIfConsented(accepted: Boolean, limit: Duration = LIMIT, wake: suspend () -> Unit) {

@@ -308,6 +308,9 @@ class AppGraph(
         )
     }
 
+    /** The place for the return to the app. Today nothing happens then. */
+    suspend fun backOnScreen() = Unit
+
     /** Written and read inside a pass of [transcribeLane] only. */
     private var transcribeStarted = false
 

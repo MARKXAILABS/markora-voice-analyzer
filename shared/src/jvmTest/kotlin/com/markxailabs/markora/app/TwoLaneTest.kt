@@ -22,6 +22,7 @@ import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.library.FolderResult
 import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.transcribe.AndroidGate
 import com.markxailabs.markora.transcribe.PartGate
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
@@ -55,8 +56,7 @@ import kotlin.test.assertTrue
  * one engine. `f1` is a recording that Plaud lists; transcripts are asked for recordings that were imported.
  */
 class TwoLaneTest {
-    private class World(private val gate: PartGate, grant: Boolean) {
-        val clock = TestClock()
+    private class World(private val gate: PartGate, grant: Boolean, val clock: TestClock) {
         val deepgram = FakeDeepgram()
         val s3 = FakeS3().apply { put("/audio/f1.ogg", Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))) }
         val net = FakeNet(FakePlaud(bearer = TOKEN, s3Host = s3.host).apply { recordings += FakePlaud.Rec("f1", "Fixture", 1_763_990_000_000L, 5_006L) }, s3)
@@ -103,8 +103,10 @@ class TwoLaneTest {
         }
     }
 
-    private fun world(gate: PartGate = PartGate.OPEN, grant: Boolean = true, check: suspend World.() -> Unit) = runBlocking(Dispatchers.Default) {
-        val w = World(gate, grant)
+    private fun world(
+        gate: PartGate = PartGate.OPEN, grant: Boolean = true, clock: TestClock = TestClock(), check: suspend World.() -> Unit,
+    ) = runBlocking(Dispatchers.Default) {
+        val w = World(gate, grant, clock)
         try {
             w.platform.secretStore.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY)
             w.check()
@@ -274,6 +276,53 @@ class TwoLaneTest {
             awaitState(run, "DONE")
             assertEquals(1 to 1, asked to deepgram.requests, lift)
             asked = 0
+        }
+    }
+
+    /**
+     * Android's rule in the whole lane (D-01, #c-07-lane). The clock stands still, so a part that starts did not wait for its
+     * next try in 30 s: a worker that finds the other parts done would be over before that, again and again.
+     */
+    @Test
+    fun androidStartsAPartOnTheScreenOrInAWorkersTime() {
+        val clock = TestClock()
+        val android = AndroidGate(clock)
+        world(android, grant = false, clock) {
+            val run = queue(import())
+            suspend fun assertHeld(why: String) = assertEquals("WAITING_REMOTE" to 0, job(run).state to deepgram.uploads.size, why)
+            graph.wakeTranscribe()
+            assertHeld("the app is not on the screen and no worker holds its process")
+            android.held(clock.now + PartGate.MIN_LEFT_MS - 1) { graph.wakeAndWait(WakeReason.WORKER) }
+            assertHeld("a worker that is over too soon")
+            android.held(clock.now + 540_000) {}
+            graph.wakeTranscribe()
+            assertHeld("a worker that has returned")
+
+            android.held(clock.now + PartGate.MIN_LEFT_MS) { graph.wakeAndWait(WakeReason.WORKER) }
+            assertEquals("DONE" to 1, job(run).state to deepgram.requests, "the next worker with enough time")
+        }
+    }
+
+    /** The user is back in an app that was never closed: what was held back goes on, and nobody has asked about the credit. */
+    @Test
+    fun backOnTheScreenTheHeldPartStarts() {
+        val clock = TestClock()
+        val android = AndroidGate(clock)
+        world(android, grant = false, clock) {
+            android.started()
+            deepgram.next(Act.Answer(402))
+            val unpaid = queue(import(1))
+            graph.wakeTranscribe()
+            assertEquals("BLOCKED" to "NO_CREDIT", job(unpaid).let { it.state to it.errorKind }, "control")
+            android.stopped()
+            val run = queue(import(2))
+            graph.wakeTranscribe()
+            assertEquals("WAITING_REMOTE" to 1, job(run).state to deepgram.requests, "the app was left")
+
+            android.started()
+            graph.backOnScreen()
+            awaitState(run, "DONE")
+            assertEquals("BLOCKED" to 2, job(unpaid).state to deepgram.requests, "the run without credit is not sent again")
         }
     }
 
