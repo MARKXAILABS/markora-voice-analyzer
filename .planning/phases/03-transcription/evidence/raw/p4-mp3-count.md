@@ -22,3 +22,9 @@ PROOF split_mp3: no
 ```
 exit=0
 
+### What follows from it
+
+PROOF split_built: no
+
+A Plaud MP3 over 90 minutes would be refused before any spend.
+
