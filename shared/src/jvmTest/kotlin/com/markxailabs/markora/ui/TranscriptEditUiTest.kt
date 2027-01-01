@@ -705,10 +705,10 @@ class TranscriptEditUiTest {
         onNodeWithContentDescription("Recording options").performClick()
         waitForIdle()
         val before = items()
-        assertEquals("Transcribe again…", before.first())
+        assertEquals(listOf("Find and replace", "Transcribe again…"), before.take(2))
         assertTrue(UNDO_LAST !in before)
         runBlocking { app.graph.transcript.saveLine(app.loaded().lines[0].id, "we met Anna") }
-        until("the item") { items() == listOf(UNDO_LAST) + before }
+        until("the item") { items() == before.take(1) + UNDO_LAST + before.drop(1) }
         onNode(hasText(UNDO_LAST) and hasAnyAncestor(isPopup())).performClick()
         until("the words of before") { count(FIRST) == 1 }
         assertEquals(listOf(FIRST, SECOND), app.stored())

@@ -15,21 +15,36 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.room3.useReaderConnection
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerState
@@ -39,6 +54,7 @@ import com.markxailabs.markora.ui.detail.DetailPane
 import com.markxailabs.markora.ui.detail.RecordingDetail
 import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.library.RecordingRowModel
+import com.markxailabs.markora.ui.shell.DETAIL_PANE_TAG
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.TranscriptActions
@@ -46,9 +62,12 @@ import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import java.awt.Component
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import java.awt.event.KeyEvent as AwtKeyEvent
 
 /**
@@ -220,5 +239,213 @@ class TranscriptKeysUiTest {
         assertEquals(Triple(" ", 1, emptyList<String>()), Triple(typed.text, saves, calls.toList()))
         stroke(Key.DirectionRight)
         assertEquals(listOf("skip(15000)"), calls)
+    }
+
+    // ---- the window's shortcuts, over the whole shell (UI-SPEC "Keyboard and pointer (Mac)") ---------------
+
+    private val whole = TranscriptEditUiTest()
+
+    /** A text field takes its undo by the keys of the system it runs on, whatever the shell is told. CI runs this on Linux. */
+    private val onAMac = System.getProperty("os.name").startsWith("Mac")
+
+    /** [key] with Cmd on the [mac], with Ctrl elsewhere. It goes to what is on top: an open menu, or the window. */
+    @OptIn(InternalComposeUiApi::class)
+    private fun ComposeUiTest.chord(key: Key, mac: Boolean = true, shift: Boolean = false, alt: Boolean = false, command: Boolean = true) {
+        for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) {
+            onAllNodes(isRoot()).onLast().performKeyPress(
+                KeyEvent(key, type, isCtrlPressed = command && !mac, isMetaPressed = command && mac, isAltPressed = alt, isShiftPressed = shift),
+            )
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.findField() = onNode(hasSetTextAction() and hasText("Find"))
+    private fun ComposeUiTest.fields() = onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag(DETAIL_PANE_TAG))).fetchSemanticsNodes().size
+    private fun ComposeUiTest.until(what: String, check: () -> Boolean) = with(whole) { until(what, check) }
+    private fun ComposeUiTest.count(of: String) = with(whole) { count(of) }
+
+    /** [line] reads [text] now, and the offer to undo that is on the screen; not the one of an earlier change. */
+    private fun ComposeUiTest.change(app: TranscriptEditUiTest.App, line: String, text: String) {
+        val earlier = app.graph.transcript.actions.offer
+        with(whole) { edit(line, text) }
+        onNodeWithText("Save").performClick()
+        until("the offer") { app.graph.transcript.actions.offer !== earlier && count("Undo") == 1 }
+    }
+
+    /** From the library too, and where nothing has the focus. In an open bar the text to look for is selected, to be typed over. */
+    @Test
+    fun cmdFOpensAndSelects() {
+        for (mac in listOf(true, false)) whole.shell(mac = mac, width = 1000) { app ->
+            val find = app.graph.transcript.actions.find
+            chord(Key.F, mac = !mac)
+            assertNull(find.value, "mac=$mac: the other system's keys")
+            chord(Key.F, mac, shift = true)
+            chord(Key.F, mac, alt = true)
+            chord(Key.F, mac, command = false)
+            assertNull(find.value, "mac=$mac: other keys")
+
+            chord(Key.F, mac)
+            findField().assertIsFocused()
+            findField().performTextInput("budget")
+            until("the match") { count("1 of 1") == 1 }
+            onNode(hasSetTextAction() and hasText("Replace with (empty removes the word)")).requestFocus()
+            chord(Key.F, mac)
+            findField().assertIsFocused()
+            assertEquals(TextRange(0, 6), findField().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange], "mac=$mac")
+            assertEquals("budget", find.value?.query)
+
+            runOnUiThread { app.graph.transcript.actions.onCloseFind() }
+            waitForIdle()
+            onNode(hasClickAction() and hasContentDescription("Fixture recording one", substring = true)).requestFocus()
+            app.window(360) // the row that had the focus is gone, and nothing else has it
+            waitForIdle()
+            chord(Key.F, mac)
+            findField().assertIsFocused()
+        }
+    }
+
+    @Test
+    fun cmdFWithoutTranscript() = whole.shell(mac = true, width = 1000) { app ->
+        val find = app.graph.transcript.actions.find
+        onNode(hasText("Settings") and hasClickAction()).performClick()
+        waitForIdle()
+        chord(Key.F)
+        assertNull(find.value, "the transcript is not on the screen")
+        onNode(hasText("Library") and hasClickAction()).performClick()
+        waitForIdle()
+        runOnUiThread { app.graph.library.select(null) }
+        waitForIdle()
+        chord(Key.F)
+        assertNull(find.value, "no recording is open")
+        assertEquals(0, fields())
+    }
+
+    /** The last change, whichever it was; its offer on the screen ends with it. */
+    @Test
+    fun cmdZUndoesTranscript() {
+        for (mac in listOf(true, false)) whole.shell(mac = mac, width = 1000) { app ->
+            val before = app.stored()
+            change(app, before[0], "we met Anna")
+            change(app, before[1], "the next review")
+            chord(Key.Z, mac)
+            until("the last change taken back") { app.stored() == listOf("we met Anna", before[1]) }
+            until("the end of the offer") { count("Undo") == 0 }
+            chord(Key.Z, mac, shift = true)
+            chord(Key.Z, mac = !mac)
+            assertEquals("we met Anna", app.stored()[0], "mac=$mac: other keys")
+            chord(Key.Z, mac)
+            until("the first one taken back") { app.stored() == before && !app.graph.transcript.actions.canUndo.value }
+            chord(Key.Z, mac)
+            assertEquals(before, app.stored(), "mac=$mac: nothing is left to take back")
+        }
+    }
+
+    /** In a text field it is the field's own, also where that has nothing to take back. */
+    @Test
+    fun cmdZInFieldIsTheFields() = whole.shell(mac = onAMac, width = 1000) { app ->
+        val before = app.stored()
+        change(app, before[0], "we met Anna")
+        chord(Key.F, onAMac)
+        findField().assertIsFocused()
+        chord(Key.Z, onAMac)
+        assertEquals("we met Anna", app.stored()[0], "an empty field")
+        findField().performTextInput("budget")
+        waitForIdle()
+        chord(Key.Z, onAMac)
+        assertEquals("", app.graph.transcript.actions.find.value?.query, "what was typed is taken back")
+        assertEquals("we met Anna", app.stored()[0])
+
+        runOnUiThread { app.graph.transcript.actions.onCloseFind() }
+        waitForIdle()
+        with(whole) { choose("the next budget review", "Edit") }
+        until("the editor") { fields() == 1 }
+        chord(Key.Z, onAMac)
+        assertEquals("we met Anna", app.stored()[0], "the editor of a line")
+    }
+
+    /** One thing at a time, from the inside: the menu, the editor with its draft, the bar. */
+    @Test
+    fun escapeClosesInnermost() = whole.shell(mac = true, width = 1000) { app ->
+        fun open() = Triple(onAllNodes(isPopup() and hasAnyDescendant(hasText("Edit"))).fetchSemanticsNodes().size, app.graph.transcript.actions.drafts.value.size, fields())
+        chord(Key.F)
+        with(whole) { choose("the next budget review", "Edit") }
+        until("the editor") { fields() == 3 }
+        onNode(hasContentDescription("Line options") and hasAnyAncestor(hasText("we met ana"))).performClick()
+        waitForIdle()
+        val seen = mutableListOf(open())
+        repeat(3) { i ->
+            // The window makes every Escape that nobody took a back event; the harness does so only for its own layer, which a menu is not in.
+            if (i == 0) runOnUiThread { app.back.press() } else chord(Key.Escape, command = false)
+            waitForIdle()
+            seen += open()
+        }
+        assertEquals(listOf(Triple(1, 1, 3), Triple(0, 1, 3), Triple(0, 0, 2), Triple(0, 0, 0)), seen.toList())
+        assertEquals(app.recording, app.graph.library.selected.value, "the recording is still open")
+        assertEquals(emptyList(), app.edits())
+    }
+
+    /** In both fields of the bar. Return in "Replace with" replaces nothing. */
+    @Test
+    fun returnNextShiftReturnPrevious() = whole.shell(mac = true, width = 1000, lines = listOf("ana one" to "s1", "ana two" to "s1", "ana three" to "s1")) { app ->
+        val before = app.stored()
+        chord(Key.F)
+        findField().performTextInput("ana")
+        until("the count") { count("1 of 3") == 1 }
+        for (field in listOf("Find", "Replace with (empty removes the word)")) {
+            onNode(hasSetTextAction() and hasText(field)).requestFocus()
+            val seen = listOf(false, false, false, true, true).map { back ->
+                chord(Key.Enter, command = false, shift = back)
+                app.graph.transcript.actions.find.value!!.at
+            }
+            assertEquals(listOf(1, 2, 0, 2, 1), seen, field)
+            chord(Key.Enter, command = false, shift = true)
+        }
+        assertEquals(before, app.stored())
+        assertEquals(emptyList(), app.moves(), "looking is not going there")
+    }
+
+    @Test
+    fun returnOnAFocusedLineGoesThere() = whole.shell(mac = true, width = 1000) { app ->
+        stroke(Key.Tab) // the keyboard is in use, so a line can have the focus
+        app.player.calls.clear()
+        val line = onNode(hasText("the next budget review") and hasClickAction() and !hasSetTextAction())
+        line.requestFocus()
+        line.assertIsFocused()
+        chord(Key.Enter, command = false)
+        until("the position") { app.moves().isNotEmpty() }
+        assertEquals(1, app.moves().size, "${app.moves()}")
+        assertTrue(app.moves().single().startsWith("seekTo("), "there, and no sound: ${app.moves()}")
+    }
+
+    /** No key and no chord asks for a transcript, asks for a price, or gives a line Deepgram's text back. */
+    @Test
+    fun noShortcutSpends() {
+        for (mac in listOf(true, false)) whole.shell(mac = mac, width = 1000) { app ->
+            change(app, "we met ana", "we met Anna")
+            val actions = app.graph.transcript.actions
+            fun rows() = runBlocking {
+                app.graph.db.useReaderConnection { c ->
+                    c.usePrepared("SELECT (SELECT COUNT(*) FROM transcript), (SELECT COUNT(*) FROM job WHERE kind = 'TRANSCRIBE'), (SELECT COUNT(*) FROM transcript_edit)") {
+                        it.step()
+                        listOf(it.getInt(0), it.getInt(1), it.getInt(2))
+                    }
+                }
+            }
+            val before = rows() to app.stored()
+            val keys = ((AwtKeyEvent.VK_A..AwtKeyEvent.VK_Z) + (AwtKeyEvent.VK_0..AwtKeyEvent.VK_9) + (AwtKeyEvent.VK_F1..AwtKeyEvent.VK_F12)).map { Key(it) } +
+                listOf(Key.Enter, Key.Delete, Key.Backspace, Key.Comma, Key.Period, Key.Slash)
+            for (key in keys) for (shift in listOf(false, true)) for (alt in listOf(false, true)) for (command in listOf(false, true)) {
+                if (key == Key.Z && command && !shift && !alt) continue // takes back the change: `cmdZUndoesTranscript`
+                chord(key, mac, shift, alt, command)
+                val what = "mac=$mac: $key shift=$shift alt=$alt command=$command"
+                assertEquals(0, onAllNodes(isDialog()).fetchSemanticsNodes().size, "$what opens a dialog")
+                assertEquals(emptyMap(), actions.drafts.value, what)
+                if (actions.find.value != null) {
+                    runOnUiThread { actions.onCloseFind() }
+                    waitForIdle()
+                }
+            }
+            assertEquals(before, rows() to app.stored(), "mac=$mac")
+        }
     }
 }

@@ -56,6 +56,7 @@ import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.StateFilter
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.transcript.Match
 import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.transcript.transcriptStateWord
 import com.markxailabs.markora.ui.alerts.ALERT_BANNER_TAG
@@ -93,7 +94,9 @@ import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.player.formatTime
 import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.ui.transcript.CardState
+import com.markxailabs.markora.ui.transcript.FindUi
 import com.markxailabs.markora.ui.transcript.FollowState
+import com.markxailabs.markora.ui.transcript.Found
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.RunFault
@@ -723,6 +726,84 @@ class RenderBackstopTest {
                     assertTrue(button.right <= width - 16 && button.bottom < list.bottom, "$width $what: 'Undo' at $button")
                     val target = onNode(hasText("Undo") and hasClickAction()).fetchSemanticsNode().touchBoundsInRoot
                     assertTrue(target.width >= 48 && target.height >= 48, "$width $what: the target is $target")
+                }
+            }
+        }
+    }
+
+    /**
+     * E9-overflow, E9-long-text (M-05, M-06): the find bar with the longest count there is, with none, and before anything is typed.
+     * In a narrow pane the count's row and the buttons' row wrap; from 600 dp on there are two rows. What was typed scrolls in its
+     * field; everything else is whole, and each target has its 48 dp for itself.
+     */
+    @Test
+    fun findBarAt280() = inBothLetters { wide ->
+        val lines = List(40) { TranscriptLine(it + 1L, it * 1_000L, it * 1_000L + 900, "s1", "Hello there", edited = false) }
+        val phrase = List(12) { "phrase" }.joinToString(" ")
+        val most = Found(phrase, true, lines, List(31_000) { Match(39, 0, 5) })
+        val cases = mapOf(
+            "typed" to FindUi(phrase, phrase, wholeWords = true, found = most, at = 30_999),
+            "none" to FindUi(phrase, phrase, found = Found(phrase, false, lines, emptyList())),
+            "empty" to FindUi(),
+        )
+        val replaceWith = "Replace with (empty removes the word)"
+        for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) for ((case, find) in cases) {
+            val what = "$case x$scale-${if (dark) "dark" else "light"}"
+            renderAt(
+                "findBarAt280-$case-x$scale-${if (dark) "dark" else "light"}",
+                {
+                    RecordingDetail(
+                        row("r"), fixed(PlayerState(PlayerStatus.PAUSED, 0, 125_000, 1.0f, null)), DetailActions(onRename = {}),
+                        transcript = TranscriptUi.Loaded("r", lines, listOf(SpeakerLabel("s1", SHORT_NAME))),
+                        transcriptActions = TranscriptActions(onGoTo = { _, _ -> }, find = remember { MutableStateFlow(find) }),
+                    )
+                },
+                widths = listOf(280, 312, 360, 600, 720), fontScale = scale, dark = dark, wide = wide,
+            ) { width ->
+                val place = "$width $what"
+                // The unmerged tree also has what only keeps a place free; that is not placed.
+                val placed = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
+                fun text(of: String) = onNode(hasText(of) and !hasSetTextAction() and placed, useUnmergedTree = true)
+                val words = listOf("Find", replaceWith, "Whole words") + when (case) {
+                    "typed" -> listOf("31000 of 31000", "Replace", "Replace all 31000")
+                    "none" -> listOf("No matches")
+                    else -> emptyList()
+                }
+                val boxes = words.associateWith { word ->
+                    val layout = text(word).layout()
+                    layout.whole("$place: '$word'")
+                    for (l in 0 until layout.lineCount - 1) assertTrue(word[layout.getLineEnd(l) - 1] == ' ', "$place: '$word' breaks inside a word")
+                    if (word != replaceWith) assertEquals(1, layout.lineCount, "$place: '$word' on one row")
+                    text(word).bounds().also { assertTrue(it.left >= 0 && it.right <= width, "$place: '$word' at $it") }
+                }
+                for ((a, p) in boxes) for ((b, q) in boxes) if (a < b) assertFalse(p.overlaps(q), "$place: '$a' at $p lies on '$b' at $q")
+
+                val list = onNode(hasScrollToIndexAction()).bounds()
+                val fields = onAllNodes(hasSetTextAction())
+                assertEquals(2, fields.fetchSemanticsNodes().size)
+                val acts = onAllNodes(hasClickAction() and !hasSetTextAction() and !hasAnyAncestor(hasScrollToIndexAction())).fetchSemanticsNodes()
+                    .filter { it.boundsInRoot.bottom <= list.top }.map { it.touchBoundsInRoot }
+                assertEquals(if (case == "typed") 6 else 2, acts.size, "$place: the buttons that are drawn")
+                for (act in acts) assertTrue(act.width >= 48 && act.height >= 48 && act.left >= 0 && act.right <= width, "$place: a target of $act")
+                val places = acts + listOf(fields[0].bounds(), fields[1].bounds())
+                for (a in places.indices) for (b in a + 1 until places.size) assertFalse(places[a].overlaps(places[b]), "$place: ${places[a]} lies on ${places[b]}")
+                for (i in 0..1) assertTrue(fields[i].bounds().width >= 120, "$place: field $i is ${fields[i].bounds().width} wide")
+                assertTrue(list.height >= 200, "$place: ${list.height} px are left of the list")
+
+                val close = onNode(hasContentDescription("Close find") and hasClickAction()).bounds()
+                val chip = onNode(hasText("Whole words") and hasClickAction()).bounds()
+                assertEquals(width - 16f - 4f, close.right, 0.5f, "$place: the cross ends the row of the first field") // 4: its target is that much wider than its state
+                assertTrue(close.top < fields[0].bounds().bottom, "$place")
+                if (width < 600) {
+                    assertTrue(chip.top >= fields[0].bounds().bottom && fields[1].bounds().top >= chip.bottom, "$place: a row of its own")
+                } else if (!wide) {
+                    assertTrue(chip.top < fields[0].bounds().bottom, "$place: one row")
+                }
+                if (case == "typed") {
+                    val all = onNode(hasText("Replace all 31000") and hasClickAction()).bounds()
+                    val one = onNode(hasText("Replace") and hasClickAction()).bounds()
+                    if (width < 600) assertTrue(one.top >= fields[1].bounds().bottom, "$place: a row of its own")
+                    if (width == 280) assertTrue(all.top >= one.bottom && chip.top >= boxes.getValue("31000 of 31000").bottom, "$place: both rows wrap")
                 }
             }
         }

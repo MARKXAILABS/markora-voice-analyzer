@@ -70,6 +70,9 @@ fun LazyListScope.transcriptItems(
     onCardAct: (TranscriptCardModel) -> Unit = {},
     /** From [rememberLineEditing]; without it a line has no menu. */
     editing: LineEditing? = null,
+    /** The open find bar, and who wants to know where its match stands. */
+    find: FindUi? = null,
+    matchPlace: MatchPlace? = null,
 ) {
     if (ui == TranscriptUi.Loading) item(key = "transcript-loading") { Loading() }
     val loaded = ui as? TranscriptUi.Loaded
@@ -87,7 +90,10 @@ fun LazyListScope.transcriptItems(
                 play(line)
             }
         }
-        TranscriptLineItem(line, speaker, current = i == currentLine && onGoTo != null, onGoTo, editing, playFrom)
+        val found = find?.found?.inLine(i, line).orEmpty()
+        TranscriptLineItem(
+            line, speaker, current = i == currentLine && onGoTo != null, onGoTo, editing, playFrom, found, find?.current?.takeIf { it in found }, matchPlace,
+        )
     }
 }
 
@@ -99,24 +105,31 @@ class LineEditing internal constructor(internal val actions: TranscriptActions, 
 }
 
 /**
- * The editing of the transcript [ui]. While a line is edited the list follows nothing, and Back is the editor's before it is the
- * shell's. Both are here and not with the line: a line that is scrolled away is gone, its draft is not. [onKeysFree] is called
- * when an editor closes that had the keyboard.
+ * The editing of the transcript [ui]. While a line is edited or the find bar is open ([finding]) the list follows nothing, and Back
+ * is the editor's, then the bar's, before it is the shell's. All of it is here and not with the line: a line that is scrolled away
+ * is gone, its draft is not. [onKeysFree] is called when an editor closes that had the keyboard, and when the bar does.
  */
 @Composable
-internal fun rememberLineEditing(ui: TranscriptUi, actions: TranscriptActions, follow: FollowState, onKeysFree: () -> Unit): LineEditing {
+internal fun rememberLineEditing(ui: TranscriptUi, actions: TranscriptActions, follow: FollowState, finding: Boolean, onKeysFree: () -> Unit): LineEditing {
     val drafts = actions.drafts.collectAsState()
     val recordingId = (ui as? TranscriptUi.Loaded)?.recordingId
     val draft = remember(drafts, recordingId) { derivedStateOf { drafts.value[recordingId] } }
     val open by remember(draft) { derivedStateOf { draft.value != null } } // once for all the letters
-    if (open) DisposableEffect(follow) {
+    if (open || finding) DisposableEffect(follow) { // one hold for both, so the end of one is not the end of the other
         follow.editing = true
         onDispose { follow.editing = false }
     }
+    // The last one that is on gets the event: the editor is further in than the bar.
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = finding, onBackCompleted = actions.onCloseFind)
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = open, onBackCompleted = actions.onBack)
     val editing = remember(actions, follow, draft) { LineEditing(actions, follow, draft) }
     val typed = remember(editing, open) { editing.typing } // read before the field goes, which takes the focus with it
     LaunchedEffect(editing, open) { if (!open && typed) onKeysFree() }
+    var found by remember(editing) { mutableStateOf(false) }
+    LaunchedEffect(editing, finding) {
+        if (found && !finding && !open) onKeysFree()
+        found = finding
+    }
     return editing
 }
 

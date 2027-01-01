@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,15 +46,19 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.transcript.Match
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
 import com.markxailabs.markora.ui.activeLanguage
 import com.markxailabs.markora.ui.currentLineRail
 import com.markxailabs.markora.ui.player.formatTime
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** The widest a line, and anything else in its column, gets. */
 internal val LINE_MAX_WIDTH = 720.dp
@@ -61,10 +72,12 @@ private val MENU_WIDTH = 48.dp
  * Without [onGoTo] it is text to read. The mark of the [current] line is drawn over padding that is always there: it moves nothing.
  * With [editing] its speaker's name asks for another one, and it has its menu and, while it is the line being edited, a field in the place of its text. Then it is no target
  * itself: a space typed in the field would press it.
+ * [found] is what the find bar found in it, and [on] the match the user is on, if that is here; [place] gets to know where it stands.
  */
 @Composable
 internal fun TranscriptLineItem(
     line: TranscriptLine, speaker: String?, current: Boolean, onGoTo: ((TranscriptLine, Int?) -> Unit)?, editing: LineEditing? = null, onPlayFrom: (() -> Unit)? = null,
+    found: List<Match> = emptyList(), on: Match? = null, place: MatchPlace? = null,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var clicked by remember { mutableStateOf<Int?>(null) } // the character of the last tap, where the editor puts its caret
@@ -122,9 +135,59 @@ internal fun TranscriptLineItem(
             // The user cleared it (D-12). There is no word to go to, so a tap here is a tap on the line.
             Text("Text removed", style = body, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Text(line.text, words, style = body, onTextLayout = { layout = it })
+            val now = { layout?.takeIf { it.layoutInput.text.text == line.text } } // what was laid out, if it is still this text
+            val marks = if (found.isEmpty()) Modifier else Modifier.matchMarks(found, on, now)
+            val sought = if (on != null && place != null) Modifier.bringIntoViewRequester(place.requester) else Modifier
+            if (on != null && place != null) DisposableEffect(place, on, line.text) {
+                val here = MatchPlace.Of(on) { now()?.rowsOf(on)?.firstOrNull() }
+                place.of = here
+                onDispose { if (place.of === here) place.of = null } // the line of the next match may have come first
+            }
+            Text(line.text, words.then(sought).then(marks), style = body, onTextLayout = { layout = it })
         }
     }
+}
+
+/**
+ * Behind the letters, from where they have been laid out: no style of the text changes, so none can move it (M-03). Two shapes, not
+ * two colours: a line on the lower edge of the row, and a closed box for [on], around the letters. Both end half a stroke below that
+ * edge: the deepest Hindi signs leave only 1 dp free above it, and the next row leaves 4 below it (M-07).
+ */
+@Composable
+private fun Modifier.matchMarks(found: List<Match>, on: Match?, text: () -> TextLayoutResult?): Modifier {
+    val c = MaterialTheme.colorScheme
+    val (line, box) = c.outline to c.onSurface
+    return drawBehind {
+        val laidOut = text() ?: return@drawBehind
+        val thick = 2.dp.toPx()
+        for (match in found) for (row in laidOut.rowsOf(match)) {
+            val low = row.bottom + floor(thick / 2)
+            if (match == on) {
+                val edge = Rect(row.left - thick, row.top, row.right + thick, low).deflate(thick / 2)
+                drawRect(box, edge.topLeft, edge.size, style = Stroke(thick))
+            } else {
+                drawRect(line, Offset(row.left, low - thick), Size(row.width, thick))
+            }
+        }
+    }
+}
+
+/** The part of each row that [match] takes, on whole pixels and as high as the row: one with Hindi in it can be higher than the next. */
+private fun TextLayoutResult.rowsOf(match: Match): List<Rect> = (getLineForOffset(match.start)..getLineForOffset(match.end - 1)).mapNotNull { row ->
+    val from = maxOf(match.start, getLineStart(row))
+    val to = minOf(match.end, getLineEnd(row, visibleEnd = true))
+    if (from >= to) return@mapNotNull null
+    // Not `getPathForRange`: for a part of a Hindi syllable, as "प" in "पू", it is empty.
+    val end = when {
+        to < getLineEnd(row) -> getHorizontalPosition(to, usePrimaryDirection = true)
+        getBidiRunDirection(to - 1) == ResolvedTextDirection.Rtl -> getLineLeft(row)
+        else -> getLineRight(row)
+    }
+    var at = from
+    var start = getHorizontalPosition(at, usePrimaryDirection = true)
+    while (start == end && at > getLineStart(row)) start = getHorizontalPosition(--at, usePrimaryDirection = true) // a sign alone: its whole syllable
+    val bottom = if (row < lineCount - 1) getLineTop(row + 1) else size.height.toFloat()
+    Rect(floor(minOf(start, end)), getLineTop(row), ceil(maxOf(start, end)), bottom)
 }
 
 /** The first and the last row are as high as those between them, so a line's height is a whole number of rows and a mark above or below a letter has its room. */

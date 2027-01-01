@@ -67,6 +67,11 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
     /** "Back to current line". */
     fun back() = resume(leaving = null)
 
+    /** The find bar takes the list to a match: that is where the user wants to be, as after a scroll. */
+    fun left() {
+        following = false
+    }
+
     /** The user moved the position with the slider, a skip or a key. */
     fun moved() = resume(leaving = line)
 
