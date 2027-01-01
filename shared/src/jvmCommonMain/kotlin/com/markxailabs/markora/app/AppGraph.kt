@@ -158,9 +158,10 @@ class AppGraph(
         (step(reason, "autoTranscribe") { autoTranscribe.pass(); true } ?: false).also { judged.update { it + 1 } }
 
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
-    val transcript: TranscriptController = TranscriptController(db, scope, transcripts, clock, flow { emitAll(cardSetup()) }) { id, player, atMs ->
-        library.goTo(id, player, atMs)
-    }
+    val transcript: TranscriptController = TranscriptController(
+        db, scope, transcripts, clock, flow { emitAll(cardSetup()) },
+        playFrom = { id, player, atMs -> library.goTo(id, player, atMs, play = true) },
+    ) { id, player, atMs -> library.goTo(id, player, atMs) }
 
     /** Asked for when a recording is open: [settings] is built last. A locked store is not a missing key (D-26). */
     private fun cardSetup() = settings.state.map { s ->

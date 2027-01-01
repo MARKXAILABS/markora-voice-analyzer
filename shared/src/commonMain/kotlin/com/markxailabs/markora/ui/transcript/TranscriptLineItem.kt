@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,8 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
@@ -46,46 +49,72 @@ import com.markxailabs.markora.ui.player.formatTime
 /** The widest a line, and anything else in its column, gets. */
 internal val LINE_MAX_WIDTH = 720.dp
 
-/** Kept free at the end of every header for the "Line options" button (03-36), so nothing moves when it comes. */
+/** The "Line options" button at the end of every header. It is kept free where there is none, so a line wraps the same with and without it. */
 private val MENU_WIDTH = 48.dp
 
 /**
  * One line (UI-SPEC "Anatomy of a line"). [speaker] is null where it is the same as on the line before, or not known.
  * A tap on the text goes to the word under it, a tap elsewhere to the line's start (T-15); neither waits for a second tap.
  * Without [onGoTo] it is text to read. The mark of the [current] line is drawn over padding that is always there: it moves nothing.
+ * With [editing] it has its menu and, while it is the line being edited, a field in the place of its text. Then it is no target
+ * itself: a space typed in the field would press it.
  */
 @Composable
-internal fun TranscriptLineItem(line: TranscriptLine, speaker: String?, current: Boolean, onGoTo: ((TranscriptLine, Int?) -> Unit)?) {
+internal fun TranscriptLineItem(
+    line: TranscriptLine, speaker: String?, current: Boolean, onGoTo: ((TranscriptLine, Int?) -> Unit)?, editing: LineEditing? = null, onPlayFrom: (() -> Unit)? = null,
+) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var clicked by remember { mutableStateOf<Int?>(null) } // the character of the last tap, where the editor puts its caret
+    var menu by remember { mutableStateOf(false) }
+    val draft by remember(editing, line.id) { derivedStateOf { editing?.draft?.value?.takeIf { it.lineId == line.id } } }
     val interaction = remember { MutableInteractionSource() }
-    val target = if (onGoTo == null) {
+    val target = if (onGoTo == null || draft != null) {
         Modifier
     } else {
         Modifier
             .activeLanguage(interaction)
-            .clickable(interaction, indication = null, onClickLabel = "Go to this line") { onGoTo(line, null) }
+            .clickable(interaction, indication = null, onClickLabel = "Go to this line") {
+                clicked = null
+                onGoTo(line, null)
+            }
             .pointerHoverIcon(PointerIcon.Hand)
     }
     val words = if (onGoTo == null) {
         Modifier
     } else {
-        Modifier.pointerInput(line, onGoTo) { detectTapGestures { at -> onGoTo(line, layout?.getOffsetForPosition(at)) } }
+        Modifier.pointerInput(line, onGoTo) {
+            detectTapGestures { at ->
+                clicked = layout?.getOffsetForPosition(at)
+                onGoTo(line, clicked)
+            }
+        }
     }
+    val opens = if (editing == null || draft != null) Modifier else Modifier.opensMenuAndEditor({ menu = true }) { editing.actions.onEdit?.invoke(line, clicked) }
     Column(
         Modifier
             .widthIn(max = LINE_MAX_WIDTH)
             .fillMaxWidth()
+            .then(opens)
             .then(target)
             .then(if (current) Modifier.currentLineRail() else Modifier)
-            .semantics(mergeDescendants = true) { if (current) stateDescription = "Current line" }
+            .semantics(mergeDescendants = true) {
+                if (current) stateDescription = "Current line"
+                if (onPlayFrom != null) customActions = listOf(CustomAccessibilityAction("Play from here") { onPlayFrom(); true })
+            }
             .padding(start = Space.md, end = Space.md, bottom = Space.sm),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        Box(Modifier.heightIn(min = 48.dp).padding(end = MENU_WIDTH), contentAlignment = Alignment.BottomStart) {
-            Header(speaker, formatTime(line.startMs), line.edited)
+        Box(contentAlignment = Alignment.BottomEnd) {
+            Box(Modifier.heightIn(min = 48.dp).padding(end = MENU_WIDTH), contentAlignment = Alignment.BottomStart) {
+                Header(speaker, formatTime(line.startMs), draft?.edited ?: line.edited)
+            }
+            if (editing != null) LineMenu(line, draft?.text ?: line.text, editing, onPlayFrom, menu, { menu = it }, Modifier.size(MENU_WIDTH))
         }
         val body = MaterialTheme.typography.bodyLarge.merge(WholeRows)
-        if (line.text.isBlank()) {
+        val open = draft
+        if (open != null && editing != null) {
+            LineEditor(open, editing)
+        } else if (line.text.isBlank()) {
             // The user cleared it (D-12). There is no word to go to, so a tap here is a tap on the line.
             Text("Text removed", style = body, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {

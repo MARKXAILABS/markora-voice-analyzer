@@ -1,6 +1,8 @@
 package com.markxailabs.markora.ui.transcript
 
 import androidx.compose.runtime.Stable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** One line as the screen shows it, without its words. */
 data class TranscriptLine(
@@ -66,6 +68,20 @@ sealed interface EditResult {
 
     /** It could not be stored. The transcript is as it was, and the user's draft is still to be saved. */
     data object Refused : EditResult
+}
+
+/** The line that is being edited and what the user has typed so far (D-16). The controller has it, not the screen: a fold or a scroll cannot drop it. */
+data class LineDraft(
+    val lineId: Long,
+    val text: String,
+    val caret: Int = text.length,
+    /** What the line's mark was when the editor was opened. An open draft has stored nothing, so it changes nothing about the mark. */
+    val edited: Boolean = false,
+    val saving: Boolean = false,
+    /** The last save was refused, and nothing has been typed or tried since. */
+    val failed: Boolean = false,
+) {
+    override fun toString() = "LineDraft(lineId=$lineId, chars=${text.length}, saving=$saving, failed=$failed)"
 }
 
 /** What the one button of a card does, and the word on it. */
@@ -153,4 +169,21 @@ class TranscriptActions(
     val isPaid: suspend (recordingId: String, language: String) -> Boolean = { _, _ -> false },
     /** Does the [CardAct] of the card that is on screen: "Try now", "Retry transcription" and "Try again anyway". The others are the screen's own. */
     val onCardAct: ((card: TranscriptCardModel) -> Unit)? = null,
+    /** The open drafts, by recording. Only the shown recording's has an editor; another one is there because its save was refused. */
+    val drafts: StateFlow<Map<String, LineDraft>> = MutableStateFlow(emptyMap()),
+    /** Opens the editor of a line, with the caret at a character offset or at the end. The line edited before is saved first. */
+    val onEdit: ((line: TranscriptLine, offset: Int?) -> Unit)? = null,
+    /** Every change of the text or the caret in the open editor. */
+    val onDraft: (text: String, caret: Int) -> Unit = { _, _ -> },
+    /** "Save" and Return. */
+    val onSaveDraft: () -> Unit = {},
+    /** "Keep as it was" and Escape: the only ways to drop a draft. */
+    val onDropDraft: () -> Unit = {},
+    /** A back event while an editor is open. What it means depends on the platform, which the controller knows. */
+    val onBack: () -> Unit = {},
+    /** Plays from the start of a line. */
+    val onPlayFrom: ((line: TranscriptLine) -> Unit)? = null,
+    /** "Use Deepgram's text". */
+    val onUseMachineText: ((line: TranscriptLine) -> Unit)? = null,
+    val onRenameSpeaker: ((speakerId: String) -> Unit)? = null,
 )
