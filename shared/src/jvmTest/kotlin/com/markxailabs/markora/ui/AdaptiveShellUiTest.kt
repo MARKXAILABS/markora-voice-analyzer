@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.room3.useReaderConnection
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import com.markxailabs.markora.app.AppGraph
@@ -51,7 +53,12 @@ import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.WordBorder
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.library.LibraryQuery
@@ -137,6 +144,8 @@ class AdaptiveShellUiTest {
         open: State<Boolean> = mutableStateOf(true),
         deepgram: FakeDeepgram? = null,
         wide: Boolean = false,
+        /** The window's width as the user drags it; [width] is only the first one. */
+        dragged: State<Int> = mutableStateOf(width),
         block: ComposeUiTest.(World) -> Unit,
     ) =
         runSkikoComposeUiTest(window, Density(1f)) {
@@ -145,10 +154,10 @@ class AdaptiveShellUiTest {
                 setContent {
                     AppTheme(darkTheme = false) {
                         WideLetters(wide) {
-                            Box(Modifier.requiredSize(width.dp, height.dp)) {
+                            Box(Modifier.requiredSize(dragged.value.dp, height.dp)) {
                                 if (open.value) AdaptiveShell(
                                     w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
-                                    windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings, openRecording = openRecording,
+                                    windowAdaptiveInfo = adaptiveInfo(dragged.value, height), openSettings = openSettings, openRecording = openRecording,
                                 )
                             }
                         }
@@ -398,6 +407,69 @@ class AdaptiveShellUiTest {
                     waitUntil("Play loads it into the new player", 5_000) { last.loads.size == 1 }
                 }
             }
+        }
+    }
+
+    /**
+     * SC-WR-03: the folder column comes and goes at 1200 dp while the user drags the window's edge. That takes nothing away: the
+     * place in the text, whether it follows, and the name that is being typed in either dialog stay.
+     */
+    @Test
+    fun aDraggedEdgeKeepsPlaceAndDialogs() = inBothLetters { wide ->
+        val width = mutableStateOf(1100)
+        shellTest(1100, 900, wide = wide, dragged = width) { w ->
+            fun across(check: (Int) -> Unit) = listOf(1300, 1100).forEach { to ->
+                width.value = to
+                waitForIdle()
+                assertEquals(to >= 1200, onAllNodes(hasTestTag(FOLDER_COLUMN_TAG)).fetchSemanticsNodes().isNotEmpty(), "control: the column at $to")
+                check(to)
+            }
+            val player = w.platform.players.single()
+            fun at(line: Int) {
+                player.state.value = PlayerState(PlayerStatus.PLAYING, line * 1_000L, 500_000, 1.0f, null)
+                waitUntil("line $line is marked", 5_000) { onAllNodes(hasStateDescription("Current line") and hasText("Line $line")).fetchSemanticsNodes().size == 1 }
+                waitForIdle()
+            }
+            val list = hasScrollToIndexAction() and hasAnyAncestor(hasTestTag(DETAIL_PANE_TAG))
+            fun places() = onNode(list).fetchSemanticsNode().positionInRoot.y.let { top ->
+                (250..360).mapNotNull { i -> onAllNodes(hasText("Line $i") and hasClickAction()).fetchSemanticsNodes().singleOrNull()?.let { i to it.positionInRoot.y - top } }
+            }.take(4) // what is below the lower edge is made ready at the list's own pace
+            fun back() = onAllNodes(hasText("Back to current line") and hasClickAction()).fetchSemanticsNodes().size
+
+            w.lines(count = 500, lineMs = 1_000)
+            onNode(rowMatcher).performClick()
+            onNodeWithContentDescription("Play").performClick()
+            waitUntil(timeoutMillis = 5_000) { player.loads.size == 1 }
+            at(300)
+            val following = places()
+            assertTrue(following.size > 3 && back() == 0, "control: it follows at line 300: $following")
+            across { assertEquals(following to 0, places() to back(), "$it: the place while it follows") }
+            at(340)
+            assertTrue(places().any { it.first == 340 }, "it still follows")
+
+            onNode(list).performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.9f) }
+            waitForIdle()
+            onNode(list).performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.9f) }
+            waitForIdle()
+            val reading = places()
+            assertTrue(reading.size > 3 && back() == 1, "control: the user reads elsewhere: $reading")
+            across { assertEquals(reading to 1, places() to back(), "$it: the place while the user reads") }
+
+            onNodeWithContentDescription("Recording options").performClick()
+            onNodeWithText("Rename").performClick()
+            onNode(hasSetTextAction()).performTextReplacement("Half a name")
+            across { assertEquals(1, onAllNodes(hasSetTextAction() and hasText("Half a name")).fetchSemanticsNodes().size, "$it: the title being typed") }
+            onNodeWithText("Keep title").performClick()
+
+            onNodeWithContentDescription("Folders").performClick()
+            onNodeWithText("Add folder").performClick()
+            onNode(hasSetTextAction()).performTextReplacement("Half a folder")
+            across { assertEquals(1, onAllNodes(hasSetTextAction() and hasText("Half a folder")).fetchSemanticsNodes().size, "$it: the folder's name being typed") }
+            onNodeWithText("Don't create folder").performClick()
+            onNodeWithText("Add folder").assertIsDisplayed() // the drawer is open, as it was before the edge moved
+            onNode(hasText("Unfiled") and hasClickAction()).performClick()
+            waitForIdle()
+            onNodeWithText("Add folder").assertIsNotDisplayed() // and it still closes
         }
     }
 
