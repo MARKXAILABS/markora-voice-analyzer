@@ -646,11 +646,12 @@ class TranscriptEditUiTest {
         assertEquals(0, count("Edited"))
 
         mainClock.autoAdvance = false
+        fun look() = listOf<Any>(isOpen(), count("Edited"), count(FIRST))
+        val seen = mutableListOf(look()) // before the disk answers: a fast one is done before the first frame
         disk.complete(Unit)
-        val seen = mutableListOf<List<Any>>()
         until("the save") {
             mainClock.advanceTimeByFrame()
-            val now = listOf(isOpen(), count("Edited"), count(FIRST))
+            val now = look()
             if (seen.lastOrNull() != now) seen += now
             !isOpen()
         }
