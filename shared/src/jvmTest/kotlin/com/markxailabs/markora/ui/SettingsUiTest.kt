@@ -81,6 +81,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -418,16 +419,6 @@ class SettingsUiTest {
             val switch = onNodeWithTag(TRANSCRIBE_SWITCH_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertTrue(label.left == box.left && label.right <= switch.left && switch.right == box.right, "words, then the switch at the end")
             assertTrue(label.top >= box.top && label.bottom <= box.bottom && switch.top >= box.top && switch.bottom <= box.bottom, "both in the row")
-            row.performTouchInput { click(centerLeft + Offset(4f, 0f)) }
-            row.performTouchInput { click(centerRight - Offset(4f, 0f)) }
-            assertEquals(listOf(true, true), asked, "it asks for the other state, and shows what the app says")
-
-            change(off.copy(transcribesNew = true))
-            onNode(isToggleable()).assertIsOn()
-            asked.clear()
-            row.performTouchInput { click(centerLeft + Offset(4f, 0f)) }
-            assertEquals(listOf(false), asked)
-
             fun top(title: String) = onNodeWithText(title).getUnclippedBoundsInRoot().top
             assertTrue(top("Provider keys") < top("Transcription") && top("Transcription") < top("Background"))
 
@@ -436,25 +427,37 @@ class SettingsUiTest {
             val ground = colors.surfaceContainerHighest
             fun drawn() = onNodeWithTag(TRANSCRIBE_SWITCH_TAG, useUnmergedTree = true).captureToImage().toPixelMap()
             fun PixelMap.all() = buildList { for (y in 0 until height) for (x in 0 until width) add(this@all[x, y]) }
+            infix fun Color.near(c: Color) = maxOf(abs(red - c.red), abs(green - c.green), abs(blue - c.blue)) < 2.5f / 255 // a layer rounds
             fun contrast(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
+            // Before the clicks below: a row that has the focus is tinted as a whole.
+            change(off.copy(transcribesNew = true))
+            onNode(isToggleable()).assertIsOn()
             drawn().let { on ->
                 assertEquals(52 to 32, on.width to on.height)
-                assertEquals(colors.onSurface, on[10, 16], "the track")
-                assertEquals(colors.surface, on[36, 6], "the thumb")
-                val check = (28..43).sumOf { x -> (8..23).count { y -> on[x, y] == colors.onSurface } }
-                assertTrue(check in 10..120, "a check in the thumb: $check px")
-                assertFalse(colors.primary in on.all())
+                assertTrue(on[10, 16] near colors.onSurface, "the track: ${on[10, 16]}")
+                assertTrue(on[36, 6] near colors.surface, "the thumb: ${on[36, 6]}")
+                val inThumb = (28..43).flatMap { x -> (8..23).map { y -> on[x, y] } }
+                val check = inThumb.count { contrast(it, colors.surface) >= 3 } // its strokes are thin: few pixels have the full colour
+                assertTrue(check in 10..120 && inThumb.any { it near colors.onSurface }, "a check in the thumb: $check px")
+                assertTrue(on.all().none { it near colors.primary })
                 assertTrue(contrast(on[10, 16], ground) >= 3 && contrast(on[36, 6], on[10, 16]) >= 3, "in grey, too")
             }
             change(off)
-            mainClock.advanceTimeBy(1_000)
             drawn().let { px ->
-                assertEquals(ground, px[36, 16], "no track")
-                assertEquals(colors.outline, px[26, 0], "its border")
-                assertEquals(setOf(colors.outline), (12..20).flatMap { x -> (12..20).map { y -> px[x, y] } }.toSet(), "the thumb, without a check")
-                assertFalse(colors.primary in px.all())
+                assertTrue(px[36, 16] near ground, "no track: ${px[36, 16]}")
+                assertTrue(px[26, 0] near colors.outline, "its border: ${px[26, 0]}")
+                assertTrue((12..20).all { x -> (12..20).all { y -> px[x, y] near colors.outline } }, "the thumb, without a check")
+                assertTrue(px.all().none { it near colors.primary })
                 assertTrue(contrast(px[26, 0], ground) >= 3 && contrast(px[16, 16], ground) >= 3, "in grey, too")
             }
+
+            row.performTouchInput { click(centerLeft + Offset(4f, 0f)) }
+            row.performTouchInput { click(centerRight - Offset(4f, 0f)) }
+            assertEquals(listOf(true, true), asked, "it asks for the other state, and shows what the app says")
+            change(off.copy(transcribesNew = true))
+            asked.clear()
+            row.performTouchInput { click(centerLeft + Offset(4f, 0f)) }
+            assertEquals(listOf(false), asked)
         }
     }
 
