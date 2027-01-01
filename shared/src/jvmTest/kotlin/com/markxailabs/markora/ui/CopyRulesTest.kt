@@ -50,7 +50,7 @@ class CopyRulesTest {
     /** What the phase puts on the screen from parts, in every state that changes a word of it. */
     private fun built(): Set<String> = buildSet {
         val prices = listOf("about US$0.05", null)
-        val states = listOf(CardState.NeedsKey, CardState.WaitsForApp, CardState.Transcribing, CardState.NeedsUpdate, CardState.NoSpeech, CardState.TooLong, CardState.Unreadable, CardState.Queued()) +
+        val states = listOf(CardState.NeedsKey, CardState.WaitsForApp, CardState.Transcribing, CardState.NeedsUpdate, CardState.NoSpeech, CardState.TooLong, CardState.TooLarge, CardState.Unreadable, CardState.Queued()) +
             prices.flatMap { p ->
                 listOf(CardState.NotTranscribed(if (p == null) null else 600_000, p), CardState.NotHere(p, onMac = true), CardState.NotHere(p, onMac = false), CardState.AnswerLost("about US$0.05", if (p == null) 0 else 4, p)) +
                     RunFault.entries.flatMap { listOf(CardState.Queued(1_764_000_000_000L, it, p), CardState.Failed(it, p)) }

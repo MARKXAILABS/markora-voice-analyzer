@@ -131,18 +131,20 @@ class TranscriptControllerTest {
             throw AssertionError("timed out waiting for: $what")
         }
 
-        /** A recording whose audio is here. */
-        suspend fun recording(id: String, durationMs: Long? = 9_000, sourceKind: String = "PLAUD") {
+        /** A recording whose audio is here. [durationMs], [ext] and [sizeBytes] are the vault's, [listedMs] is the source's. */
+        suspend fun recording(
+            id: String, durationMs: Long? = 9_000, sourceKind: String = "PLAUD", ext: String = "ogg", sizeBytes: Long = 9, listedMs: Long? = durationMs,
+        ) {
             val sha = id.padEnd(64, '0')
             db.recordingDao().insertIgnore(
                 RecordingEntity(
                     id = id, sourceKind = sourceKind, sourceAccountId = null, sourceKey = id, title = "Fixture", userTitle = null,
-                    userTitleHlc = null, recordedAtMs = 1, durationMs = durationMs, audioVariant = "AUDIO", audioSha256 = null,
+                    userTitleHlc = null, recordedAtMs = 1, durationMs = listedMs, audioVariant = "AUDIO", audioSha256 = null,
                     duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
                     sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = 1,
                 ),
             )
-            db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, id.padEnd(32, '0'), 9, "ogg", "audio/ogg", durationMs, "PLAYABLE", 1, "SHA", null, id, null))
+            db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, id.padEnd(32, '0'), sizeBytes, ext, "audio/$ext", durationMs, "PLAYABLE", 1, "SHA", null, id, null))
             db.recordingDao().setAudio(id, sha)
             db.transcriptDao().insertSpeakers(listOf(SpeakerEntity("$id-s1", id, 1), SpeakerEntity("$id-s2", id, 2, name = SENTINEL_SPEAKER)))
         }
@@ -391,8 +393,10 @@ class TranscriptControllerTest {
     // ---- the card -------------------------------------------------------------------------------------------
 
     /** Opens a new recording with one run and gives the run's id. */
-    private suspend fun World.asked(recording: String, durationMs: Long? = CORE_MS, language: String = "multi"): String {
-        recording(recording, durationMs)
+    private suspend fun World.asked(
+        recording: String, durationMs: Long? = CORE_MS, language: String = "multi", ext: String = "ogg", sizeBytes: Long = 9, listedMs: Long? = durationMs,
+    ): String {
+        recording(recording, durationMs, ext = ext, sizeBytes = sizeBytes, listedMs = listedMs)
         transcript.open(recording)
         return assertIs<RequestResult.Queued>(TranscribeRequests(db, clock, DEVICE).request(recording, language)).transcriptId
     }
@@ -489,6 +493,22 @@ class TranscriptControllerTest {
         eventually("the end of the job") { transcript.card.value?.state.let { it != null && it !is CardState.Queued && it != CardState.Transcribing } }
         assertEquals(CardState.TooLong, transcript.card.value?.state)
         assertEquals(null, transcript.card.value?.act)
+    }
+
+    /** P-4: the card names the limit that the file is over. The job stores one word for both, so the vault's row says which. */
+    @Test
+    fun tooLargeSaysSo() = world {
+        fun refused(id: String, lengthMs: Long?, sizeBytes: Long, state: CardState, listedMs: Long? = lengthMs) {
+            runBlocking { jobEnds(asked(id, lengthMs, ext = "wav", sizeBytes = sizeBytes, listedMs = listedMs), "FAILED", "TOO_LONG", total = 0) }
+            eventually("$id: the end of the job") { transcript.card.value?.state.let { it != null && it !is CardState.Queued && it != CardState.Transcribing } }
+            assertEquals(state, transcript.card.value?.state, id)
+            assertEquals(null, transcript.card.value?.act, id)
+        }
+        val large = 2_000_000_001L
+        refused("an hour, too large", 60 * 60_000L, large, CardState.TooLarge)
+        refused("91 minutes, too large", 91 * 60_000L, large, CardState.TooLong)
+        refused("only the job could measure it", null, 9, CardState.TooLong)
+        refused("too large, and only listed with a length", null, large, CardState.TooLarge, listedMs = 100 * 60_000L) // the job never asks that one
     }
 
     /** 33 whole cores, 28 of them answered, the next one lost twice, 4 without a plan. */
