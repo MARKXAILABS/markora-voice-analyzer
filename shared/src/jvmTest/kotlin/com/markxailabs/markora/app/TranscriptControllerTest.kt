@@ -49,6 +49,7 @@ import com.markxailabs.markora.privacy.SENTINEL_SPEAKER
 import com.markxailabs.markora.privacy.SENTINEL_TEXT
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
+import com.markxailabs.markora.transcribe.writeLines
 import com.markxailabs.markora.transcript.CORE_MS
 import com.markxailabs.markora.transcript.OVERLAP_MS
 import com.markxailabs.markora.transcript.PackedWords
@@ -1436,6 +1437,43 @@ class TranscriptControllerTest {
         restart { LocalPrefs(dir).keepDraft("r2") { KeptDraft(line, "and then what", "and then") } }
         begin()
         noEditor("a line of another recording")
+    }
+
+    /**
+     * C-10 "At the next start": another run landed under the open editor, so the correction went into that one, and the app was killed
+     * before the kept text was taken out. The row of the older run never changes; what it reads with today's edits tells that all is well.
+     */
+    @Test
+    fun aDraftStoredInAnotherRunSaysNothing() {
+        kept {
+            type(0, "we met Anna")
+            val line = draft()!!.lineId
+            runBlocking { run("run-2", "r1", "2", "we met ana", "and then what") }
+            flush()
+            assertEquals("we met Anna", stored("run-2")[0])
+            restart { LocalPrefs(dir).keepDraft("r1") { KeptDraft(line, "we met Anna", "we met ana") } }
+            begin()
+            noEditor("it is in the new run")
+            assertEquals(listOf("we met Anna", "and then what"), lines())
+        }
+        // Control: what is undone under the open editor is not newer than its text, also where the editor is on a line of the older run.
+        for (heard in listOf("we met ana", "we met Hanna")) kept {
+            type(0, "we met Hanna")
+            flush()
+            type(0, "we met Anna")
+            runBlocking {
+                run("run-2", "r1", "2", heard, "and then what")
+                with(db.transcriptDao()) { writeLines(checkNotNull(get("run-2")), edits("r1")) }
+            }
+            scope.launch { transcript.undoLast() }
+            eventually("$heard: the undo") { edits().single().revokedHlc != null && lines()?.first() == "we met ana" }
+            assertEquals("we met Anna" to "we met ana", draft()?.let { it.text to it.reads }, heard)
+            fullDisk()
+            flush()
+            restart()
+            begin()
+            assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed }, "$heard: what was typed is gone")
+        }
     }
 
     /** What is in the line now was stored after the kept text, so that text has lost, however it came to be there. */
