@@ -107,6 +107,17 @@ class HeardByOneTest {
         }
     }
 
+    /** Two people at once: Deepgram gives one utterance after the other, so a word can stand behind one that starts later. */
+    @Test
+    fun aPauseOfOnePersonIsNoneWhileTheOtherTalks() {
+        val one = talk(0, PAUSE) + talk(PAUSE + 2_900, PAUSE + 5_000)
+        val rest = talk(PAUSE + 5_100, LENGTH)
+        val x = word(PAUSE + 1_200, PAUSE + 1_500, "x")
+        val between = word(PAUSE + 950, PAUSE + 2_000, "y", speaker = 1)
+        assertEquals(listOf(x), inOrder(one + x + rest).let { next -> heard(one + rest, next).alsoNext.words(next) }, "control")
+        assertEquals(emptyList(), heard(one + between + rest, inOrder(one + x + rest)).alsoNext)
+    }
+
     @Test
     fun aWordThatDoesNotFitStaysHidden() {
         val both = talk(0, PAUSE) + talk(PAUSE + 3_000, LENGTH)
