@@ -208,6 +208,33 @@ class TranscriptEditsTest {
         assertEquals(listOf("we met Anna B. today"), texts())
     }
 
+    /** T-03-17-2: quotes, a statement and wildcards are text. They are saved, searched for and read back letter for letter, and no other row changes. */
+    @Test
+    fun aStatementIsText() = world {
+        val statement = "o'clock'); DROP TABLE speaker; --"
+        val signs = """100% "sure" \ _ ?1 :id ${'$'}2 ' OR 1=1 /* `x`"""
+        recording("r2")
+        run("t", "we met ana", "then ana left", "and so on")
+        run("other", "we met ana", recordingId = "r2")
+        val before = everything()
+        val touched = setOf("${line(0)}", "${line(1)}", "r1-s1")
+
+        done(edits.save(line(0), "we met $statement"))
+        assertEquals("we met $statement", texts()[0])
+        done(edits.rename("r1-s1", statement))
+        done(edits.replace(allOf(statement, signs)))
+        assertEquals(listOf("we met $signs", "then ana left", "and so on"), texts(), "found as it stands, and replaced")
+        done(edits.replace(allOf("ana", statement)))
+
+        restart()
+        assertEquals(listOf("we met $signs", "then $statement left", "and so on"), texts())
+        assertEquals(listOf(statement, null), listOf("r1-s1", "r1-s2").map { runs.speaker(it)?.name })
+        assertEquals(listOf("ana" to signs, "ana" to statement), runs.edits("r1").filter { it.revokedHlc == null }.map { it.beforeText to it.afterText })
+        assertEquals(touched, (before - everything().toSet()).map { it.substringBefore('|') }.toSet(), "every other row is as it was")
+        done(edits.undo("r1"))
+        assertEquals(listOf("we met $signs", "then ana left", "and so on"), texts())
+    }
+
     /** 41 matches in 31 lines. Whichever write fails, the database is as it was. */
     @Test
     fun replaceAllIsOneBatch() = world {
