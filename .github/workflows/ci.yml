@@ -78,6 +78,8 @@ jobs:
                <(awk '{print "fixtures/audio/" $2}' fixtures/audio/SHA256SUMS | sort)
       - name: Gradle check and debug APK (Licensee, licence header scan, APP_NAME scan, all tests)
         run: ./gradlew check :androidApp:assembleDebug
+      - name: the cases that only CI runs did run and pass (absent, skipped or failed is red; T-15)
+        run: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/junit_cases.py shared/build/test-results/jvmTest tools/proof/ci-cases.txt
       - name: exported schema equals the committed schema (the build rewrites it; T-13)
         run: |
           git diff --exit-code -- shared/schemas
