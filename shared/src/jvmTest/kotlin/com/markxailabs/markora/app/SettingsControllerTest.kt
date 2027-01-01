@@ -27,6 +27,7 @@ import com.markxailabs.markora.ui.settings.ProviderKeyRow
 import com.markxailabs.markora.ui.transcript.CardState
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -47,6 +48,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
@@ -276,13 +278,17 @@ class SettingsControllerTest {
         private val clock = TestClock()
         val deepgram = FakeDeepgram()
         @Volatile var keyTest = HttpStatusCode.OK
+
+        /** One key whose free test is answered with this instead, and only once it is there. */
+        @Volatile var late: Pair<String, CompletableDeferred<HttpStatusCode>>? = null
         private val s3 = FakeS3()
         private val net = FakeNet(FakePlaud(s3Host = s3.host), s3)
         private val platform = object : PlatformServices by JvmTestPlatform(net, "unused", clock.now, grant = false) {
             override val isMac = true
         }
         private val engine = MockEngine { req ->
-            if (req.url.encodedPath == "/v1/listen") deepgram.engine.config.requestHandlers.single()(req) else respond("{}", keyTest)
+            if (req.url.encodedPath == "/v1/listen") deepgram.engine.config.requestHandlers.single()(req)
+            else respond("{}", late?.takeIf { (key, _) -> req.headers[HttpHeaders.Authorization] == "Token $key" }?.second?.await() ?: keyTest)
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val graph = AppGraph(platform, engine, scope, clock)
@@ -344,6 +350,74 @@ class SettingsControllerTest {
             eventually("the saved key starts it") { job(run).first == "DONE" }
             assertEquals(1, deepgram.requests)
         }
+    }
+
+    private val other = SENTINEL_KEY.reversed()
+
+    private suspend fun SettingsController.stays(kind: KeyStatusKind) = repeat(40) {
+        assertEquals(kind, deepgram())
+        delay(10)
+    }
+
+    /** ED-WR-04: a key test speaks only about the key that is stored now. Here it is removed before the answer. */
+    @Test
+    fun aTestOfARemovedKeySaysNothing() = keys {
+        val answer = CompletableDeferred<HttpStatusCode>()
+        late = SENTINEL_KEY to answer
+        graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+        awaitStatus(Provider.DEEPGRAM, KeyStatusKind.TESTING)
+        graph.settings.removeKey(Provider.DEEPGRAM)
+        awaitStatus(Provider.DEEPGRAM, KeyStatusKind.NO_KEY)
+        answer.complete(HttpStatusCode.OK)
+        graph.settings.stays(KeyStatusKind.NO_KEY)
+    }
+
+    /** Here another one is stored before the answer: its own verdict stays, and the old key's yes frees nothing that is held. */
+    @Test
+    fun aTestOfAReplacedKeySaysNothing() {
+        for ((first, second, shown) in listOf(
+            Triple(HttpStatusCode.OK, HttpStatusCode.Unauthorized, KeyStatusKind.REJECTED),
+            Triple(HttpStatusCode.Unauthorized, HttpStatusCode.OK, KeyStatusKind.WORKS),
+        )) keys {
+            val run = if (shown == KeyStatusKind.REJECTED) held() else null
+            val answer = CompletableDeferred<HttpStatusCode>()
+            late = SENTINEL_KEY to answer
+            keyTest = second
+            graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+            awaitStatus(Provider.DEEPGRAM, KeyStatusKind.TESTING)
+            graph.settings.saveKey(Provider.DEEPGRAM, other)
+            awaitStatus(Provider.DEEPGRAM, shown)
+            answer.complete(first)
+            graph.settings.stays(shown)
+            if (run != null) assertEquals(("BLOCKED" to "AUTH") to 0, job(run) to deepgram.requests, "nothing goes out with the refused one")
+        }
+    }
+
+    /** Here it is replaced between the test's look at the key and its first word on the row, which must not stay "Testing…" either. */
+    @Test
+    fun aKeyReplacedAsItsTestBeginsHasItsOwnVerdict() = keys {
+        val store = graph.platform.secretStore
+        val next = AtomicReference<CompletableDeferred<Unit>?>(null)
+        val slow = object : SecretStore by store {
+            override suspend fun get(key: SecretKey): SecretRead = store.get(key).also { next.getAndSet(null)?.await() }
+        }
+        val settings = SettingsController(
+            ProviderKeys(slow), graph.keyTester, graph.plaudOAuth, graph.plaudAuth, graph.library, graph.platform.alertNotifier, scope, graph.clock,
+        )
+        settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+        eventually("control: it works") { settings.deepgram() == KeyStatusKind.WORKS }
+        late = SENTINEL_KEY to CompletableDeferred(HttpStatusCode.OK)
+        keyTest = HttpStatusCode.Unauthorized
+        val read = CompletableDeferred<Unit>()
+        next.set(read)
+        settings.testKey(Provider.DEEPGRAM)
+        eventually("the test has read the key") { next.get() == null }
+        settings.saveKey(Provider.DEEPGRAM, other)
+        delay(200) // long enough for the new key's own test, if nothing makes it wait
+        read.complete(Unit)
+        delay(200)
+        eventually("the new key's verdict, not ${settings.deepgram()}") { settings.deepgram() == KeyStatusKind.REJECTED }
+        settings.stays(KeyStatusKind.REJECTED)
     }
 
     @Test
