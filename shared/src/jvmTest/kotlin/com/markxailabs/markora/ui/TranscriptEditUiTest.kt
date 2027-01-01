@@ -717,8 +717,9 @@ class TranscriptEditUiTest {
         save()
         until("the snackbar") { count(SAVED) == 1 }
         undoLastChange()
+        mainClock.advanceTimeBy(500) // it fades, long before its own time is over
+        assertEquals(0, count(SAVED), "an offer that came too late")
         until("the words of before") { count(FIRST) == 1 }
-        until("the end of an offer that came too late") { count(SAVED) == 0 }
 
         val lines = app.loaded().lines
         runBlocking { app.graph.transcript.replace(lines, findAll(lines.map { it.text }, "e", wholeWords = false), "E") }
@@ -860,6 +861,13 @@ class TranscriptEditUiTest {
         undoLastChange()
         until("the undo") { count(SECOND) == 1 }
         assertEquals(listOf("we met Anna", SECOND), app.stored())
+
+        edit(SECOND, "the next meeting")
+        runOnUiThread { app.graph.transcript.open("another one") } // a tap in the other pane
+        until("the save") { app.stored()[1] == "the next meeting" }
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        assertEquals(0, count(SAVED))
     }
 
     private fun ComposeUiTest.openRecording() {
