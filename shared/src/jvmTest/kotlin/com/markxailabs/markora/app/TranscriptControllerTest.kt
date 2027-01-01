@@ -1022,7 +1022,7 @@ class TranscriptControllerTest {
     /** The line of an open editor is undone. Where nothing was typed the editor has nothing to store, so the undo stays; a typed text is the user's, whatever it reads. */
     @Test
     fun anUntouchedEditorStoresNothing() {
-        for (way in listOf("saved", "left", "flushed", "killed in the flush", "typed and typed back")) kept {
+        for (way in listOf("saved", "left", "flushed", "typed and typed back")) kept {
             type(0, "we met Anna")
             flush()
             val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0]
@@ -1036,14 +1036,6 @@ class TranscriptControllerTest {
             when (way) {
                 "left" -> transcript.open(null)
                 "flushed" -> flush()
-                "killed in the flush" -> {
-                    transcript.stampWith { awaitCancellation() }
-                    scope.launch { transcript.flushDraft() }
-                    repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
-                    restart()
-                    begin()
-                    flush()
-                }
                 else -> transcript.actions.onSaveDraft()
             }
             eventually("$way: the end of the editor") { draft() == null }
@@ -1052,6 +1044,23 @@ class TranscriptControllerTest {
             } else {
                 assertEquals("we met ana" to before, stored("run-1")[0] to edits(), "$way: the undo is undone by an editor in which nothing was typed")
             }
+        }
+        // The flush hangs in the save of another recording and the app is killed. What is kept then is what was typed, so the next start offers nothing else.
+        kept {
+            runBlocking {
+                recording("r2")
+                run("run-b", "r2", "1", "another one")
+            }
+            refused(0, "we met Anna")
+            transcript.open("r2")
+            eventually("the other lines") { lines() == listOf("another one") }
+            eventually("the second refusal") { draft()?.saving == false }
+            assertNotNull(transcript.actions.onEdit)(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0], null)
+            eventually("the editor") { draft("r2") != null }
+            transcript.stampWith { awaitCancellation() }
+            scope.launch { transcript.flushDraft() }
+            eventually("the save of the first one") { draft()?.saving == true }
+            assertEquals(mapOf("r1" to "we met Anna"), onDisk())
         }
     }
 
