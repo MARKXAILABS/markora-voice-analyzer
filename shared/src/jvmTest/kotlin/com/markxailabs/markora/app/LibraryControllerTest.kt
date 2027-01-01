@@ -1,8 +1,19 @@
 package com.markxailabs.markora.app
 
+import androidx.room3.testing.MigrationTestHelper
 import androidx.room3.useWriterConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.db.VaultDatabaseConstructor
+import com.markxailabs.markora.drive.DriveAuth
+import com.markxailabs.markora.drive.DriveAuthState
+import com.markxailabs.markora.ui.library.LibraryEmpty
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Rule
+import kotlin.io.path.createTempDirectory
 import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceAccountEntity
 import com.markxailabs.markora.db.SyncStateEntity
@@ -212,6 +223,79 @@ class LibraryControllerTest {
             assertTrue(lines.none { "Standup" in it }, "a title reached the log")
         } finally {
             AppLog.sink = saved
+        }
+    }
+
+    private val v1File = createTempDirectory("library-v1").resolve("vault.db")
+
+    @get:Rule
+    val v1 = MigrationTestHelper(
+        schemaDirectoryPath = Path.of(System.getProperty("markora.fixtures")).parent.parent.resolve("shared/schemas"),
+        databasePath = v1File,
+        driver = BundledSQLiteDriver(),
+        databaseClass = VaultDatabase::class,
+        databaseFactory = { VaultDatabaseConstructor.initialize() },
+    )
+
+    /**
+     * ST-WR-03 (C-07): the new version cannot upgrade the library at its first start, as on a full disk. Nothing leaves a
+     * coroutine (on the phone that ends the app), and the library does not say that it is empty. The start's other news still
+     * come. It is read again on the next wake: then the rows are there, and so is every later change.
+     */
+    @Test
+    fun aLibraryThatCannotBeUpgradedIsNotEmpty() {
+        runBlocking { v1.createDatabase(1) }.use { c ->
+            c.execSQL("INSERT INTO recording (id, sourceKind, sourceKey, title, recordedAtMs, discoveredAtMs) VALUES ('r1', 'IMPORT', 'r1', 'Fixture', 2, 3)")
+            c.execSQL("CREATE VIEW transcript AS SELECT 1 AS recordingId") // the upgrade wants a table and its index here, so it is refused and rolled back
+        }
+        val clock = TestClock()
+        val s3 = FakeS3()
+        val net = FakeNet(FakePlaud(s3Host = s3.host), s3)
+        val drive = object : DriveAuth { // with Drive, Settings reads the database too
+            override val state = MutableStateFlow<DriveAuthState>(DriveAuthState.Connected)
+            override suspend fun connect() = Unit
+            override suspend fun bearer() = "drive-token"
+            override suspend fun disconnect() = Unit
+            override suspend fun pick(allowMultiple: Boolean, allowFolders: Boolean, mimeTypes: List<String>) = emptyList<String>()
+        }
+        val platform = JvmTestPlatform(net, "unused", clock.now, grant = false, driveAuth = drive)
+        val file = platform.dataDir.resolve("vault.db")
+        Files.copy(v1File, file)
+        val escaped = CopyOnWriteArrayList<Throwable>()
+        val lines = CopyOnWriteArrayList<String>()
+        val saved = AppLog.sink
+        AppLog.sink = { lines += it }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> escaped += e })
+        val graph = AppGraph(platform, net.engine, scope, clock)
+        val library = graph.library
+        fun soon(what: String, check: () -> Boolean) {
+            repeat(500) { if (check()) return else Thread.sleep(10) }
+            throw AssertionError("timed out waiting for: $what; empty says ${library.empty.value}, ${library.rows.value.size} rows, escaped ${escaped.map { it::class.simpleName }}")
+        }
+        try {
+            runBlocking { graph.wake(WakeReason.APP_OPEN) }
+            soon("it is not called empty") { library.empty.value != LibraryEmpty.NO_RECORDINGS }
+            runBlocking { graph.wake(WakeReason.TIMER) } // it fails again
+            Thread.sleep(200)
+            assertEquals(emptyList(), escaped.map { it::class.simpleName }, "an exception that nobody catches ends the phone app")
+            assertTrue(library.empty.value != LibraryEmpty.NO_RECORDINGS && library.rows.value.isEmpty())
+            graph.settings.setTranscribeNew(!graph.settings.state.value.transcribesNew)
+            soon("the settings go on") { graph.settings.state.value.transcribesNew == graph.prefs.transcribeNew }
+            library.raiseAlert(AppAlert(AlertKind.NEEDS_RECONNECT))
+            soon("and the banners") { library.alerts.value.any { it.kind == AlertKind.NEEDS_RECONNECT } }
+            assertTrue(lines.none { "Fixture" in it || file.toString() in it }, "a title or a path reached the log: $lines")
+
+            BundledSQLiteDriver().open(file.toString()).use { it.execSQL("DROP VIEW transcript") } // there is space again
+            runBlocking { graph.wake(WakeReason.TIMER) }
+            soon("the recording is there without a restart") { library.rows.value.map { it.id } == listOf("r1") }
+            runBlocking { graph.db.recordingDao().setUserTitle("r1", "Mine", "1") }
+            soon("and a later change reaches it too") { library.rows.value.single().title == "Mine" }
+            assertEquals(emptyList(), escaped.map { it::class.simpleName })
+        } finally {
+            AppLog.sink = saved
+            scope.cancel()
+            runBlocking { scope.coroutineContext[kotlinx.coroutines.Job]?.join() } // a live query must not meet a closed database
+            graph.db.close()
         }
     }
 

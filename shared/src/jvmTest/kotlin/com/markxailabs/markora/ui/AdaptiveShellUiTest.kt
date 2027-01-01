@@ -47,7 +47,12 @@ import com.markxailabs.markora.jobs.JobRunner
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.performScrollTo
 import androidx.room3.useWriterConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.RecordingEntity
+import com.markxailabs.markora.db.openVaultDatabase
+import java.nio.file.Path
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptSegmentEntity
@@ -112,7 +117,7 @@ class AdaptiveShellUiTest {
     private class World(val graph: AppGraph, val scope: CoroutineScope, val platform: JvmTestPlatform, val clock: TestClock)
 
     /** With [deepgram] a key is saved before the app starts, and Deepgram's address answers as that double says. */
-    private fun world(grant: Boolean = true, second: Boolean = false, deepgram: FakeDeepgram? = null): World {
+    private fun world(grant: Boolean = true, second: Boolean = false, deepgram: FakeDeepgram? = null, before: (Path) -> Unit = {}): World {
         val clock = TestClock()
         val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
         val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
@@ -129,6 +134,7 @@ class AdaptiveShellUiTest {
             (if (req.url.host == "api.deepgram.com") deepgram.engine else net.engine).config.requestHandlers.single()(req)
         }
         if (deepgram != null) runBlocking { platform.secretStore.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY) }
+        before(platform.dataDir.resolve("vault.db"))
         val graph = AppGraph(platform, engine, scope, clock)
         if (grant) runBlocking { graph.wake(WakeReason.APP_OPEN) }
         return World(graph, scope, platform, clock)
@@ -146,10 +152,12 @@ class AdaptiveShellUiTest {
         wide: Boolean = false,
         /** The window's width as the user drags it; [width] is only the first one. */
         dragged: State<Int> = mutableStateOf(width),
+        /** What the library's file is before the app starts. */
+        before: (Path) -> Unit = {},
         block: ComposeUiTest.(World) -> Unit,
     ) =
         runSkikoComposeUiTest(window, Density(1f)) {
-            val w = world(grant, second, deepgram)
+            val w = world(grant, second, deepgram, before)
             try {
                 setContent {
                     AppTheme(darkTheme = false) {
@@ -735,6 +743,45 @@ class AdaptiveShellUiTest {
         navItem("Library").assertExists()
         onNodeWithText("No recordings yet").assertExists()
         onNodeWithText("Import").assertExists()
+    }
+
+    /**
+     * ST-WR-03, UI-SPEC "Library that cannot be opened": the screen says that, never "No recordings yet", and "Try again" brings
+     * the rows once the library opens. The one here is of a version this app does not know; it must not be replaced by an empty one.
+     */
+    @Test
+    fun aLibraryThatCannotBeOpenedSaysSo() = inBothLetters { wide ->
+        for ((width, height) in listOf(360 to 840, 1280 to 800)) {
+            fun version(file: Path, n: Int) = BundledSQLiteDriver().open(file.toString()).use { it.execSQL("PRAGMA user_version = $n") }
+            fun library(file: Path) = openVaultDatabase(file).let { db ->
+                val row = RecordingEntity(
+                    id = "r1", sourceKind = "IMPORT", sourceAccountId = null, sourceKey = "r1", title = TITLE, userTitle = null, userTitleHlc = null,
+                    recordedAtMs = 1, durationMs = 5_006, audioVariant = "AUDIO", audioSha256 = null, duplicateOfId = null, folderId = null, folderHlc = null,
+                    sourceUpdatedAtMs = null, sourceSchemaVersion = null, sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0,
+                    remoteGoneAtMs = null, discoveredAtMs = 1,
+                )
+                runBlocking { db.recordingDao().insertIgnore(row) }
+                db.close()
+                version(file, 99)
+            }
+            shellTest(width, height, grant = false, wide = wide, before = ::library) { w ->
+                fun says(text: String) = onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+                waitUntil("the screen says it", 5_000) { says("Couldn't open your recordings") }
+                assertTrue(says("They are still on this device. If it is full, free some space, then try again."))
+                assertTrue(!says("No recordings yet"))
+
+                onNodeWithText("Try again").performClick() // not yet
+                waitForIdle()
+                Thread.sleep(200)
+                waitForIdle()
+                assertTrue(says("Couldn't open your recordings") && !says("No recordings yet"), "after a try that failed")
+
+                version(w.platform.dataDir.resolve("vault.db"), 2)
+                onNodeWithText("Try again").performClick()
+                waitUntil("the recording is there", 5_000) { onAllNodes(rowMatcher).fetchSemanticsNodes().isNotEmpty() }
+                assertTrue(!says("Couldn't open your recordings"))
+            }
+        }
     }
 
     /** E8-overflow: on the cover screen Filters collapses to glyph + count, Import keeps its word, the title ellipsizes. */
