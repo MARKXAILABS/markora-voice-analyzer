@@ -92,7 +92,7 @@ class TranscriptFileTest {
             }
         }
         assertTrue(scope.isActive, "the scope is the caller's")
-        assertEquals(listOf("vault.db"), dir.names(), "closed")
+        assertEquals(listOf("vault.db"), dir.names() - "vault.db.lck", "closed; the empty lock file is Room's, and it leaves it")
         assertEquals(60_000, TranscriptFile.measureAudio(SyntheticOgg.write(dir, 60_000)))
     }
 
