@@ -182,7 +182,7 @@ Plans:
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
 
-**Plans**: 28/41 plans executed
+**Plans**: 29/41 plans executed
 
 **Wave 1**
 
@@ -266,7 +266,7 @@ Plans:
 **Wave 18** *(blocked on Wave 17 completion)*
 
 - [ ] 03-34-PLAN.md — One question for older recordings, one banner per cause (W18)
-- [ ] 03-35-PLAN.md — A new run keeps every edit and name (W18)
+- [x] 03-35-PLAN.md — A new run keeps every edit and name (W18)
 
 **Wave 19** *(blocked on Wave 18 completion)*
 
@@ -408,7 +408,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
 | 2. Vault and Import | 24/24 | In Progress|  |
-| 3. Transcription | 28/41 | In Progress|  |
+| 3. Transcription | 29/41 | In Progress|  |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
 | 6. Search and Ask | 0/TBD | Not started | - |
