@@ -211,6 +211,7 @@ class RecordingDetailUiTest {
 
         ask()
         onNodeWithText("Transcribe this recording").assertExists()
+        onNodeWithText("Your edits", substring = true).assertDoesNotExist() // there is nothing yet that could be kept
         onNodeWithText("30 min, about US$0.16. Your Deepgram account is charged, or its free credit is used.").assertExists()
         waitForIdle()
         onNodeWithText("Don't transcribe").assertIsFocused()
@@ -287,7 +288,7 @@ class RecordingDetailUiTest {
         onNodeWithText("Rename").assertDoesNotExist()
         assertEquals(2, onAllNodesWithText("Transcribe again").fetchSemanticsNodes().size, "the title and the act")
         onNodeWithText("Transcribe this recording").assertDoesNotExist()
-        onNodeWithText("Your edits and speaker names are kept.").assertExists()
+        onNodeWithText("Your edits are kept. Speaker names are kept for every voice the app finds again. Any other voice gets a number, like Speaker 2.").assertExists()
         onNodeWithText("30 min, about US$0.16. Your Deepgram account is charged, or its free credit is used.").assertExists()
         waitForIdle()
         onNodeWithText("Keep this transcript").assertIsFocused()
