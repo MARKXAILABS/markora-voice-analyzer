@@ -92,13 +92,13 @@ class LibraryControllerTest {
 
         /**
          * The library with the question about old recordings, as [AppGraph] builds it: what is asked for is queued, and no lane is
-         * there to send it. A second one on the same folder is the app after a restart.
+         * there to send it. A second one on the same folder is the app after a restart. [isMac]: the device has a watched folder.
          */
-        fun asking(tryHeldAgain: suspend () -> Unit = {}): LibraryController {
+        fun asking(isMac: Boolean = false, tryHeldAgain: suspend () -> Unit = {}): LibraryController {
             val prefs = LocalPrefs(platform.dataDir)
             val rule = AutoTranscribe(db, clock, prefs.deviceId, prefs, isMac = true, { KEY }, TranscribeRequests(db, clock, prefs.deviceId)::request)
             return LibraryController(
-                db, graph.vault, importer, scope, clock, {}, prefs = prefs, hlc = { "" }, autoTranscribe = rule, tryHeldAgain = tryHeldAgain,
+                db, graph.vault, importer, scope, clock, {}, prefs = prefs, hlc = { "" }, autoTranscribe = rule, tryHeldAgain = tryHeldAgain, isMac = isMac,
             )
         }
 
@@ -778,6 +778,21 @@ class LibraryControllerTest {
         later.judged(KEY, transcribesNew = true)
         settle()
         assertEquals(listOf(true, false), listOf(AlertKind.NO_KEY, AlertKind.KEY_REFUSED).map { it in later.kinds() })
+    }
+
+    /** E25 on the Mac: with the switch off, what goes by itself after a key is saved is the watched folder too. */
+    @Test
+    fun noKeyNamesTheWatchedFolder() {
+        for ((isMac, note) in listOf(true to NoKeyNote.IMPORTS_AND_FOLDER_GO, false to NoKeyNote.IMPORTS_GO)) world {
+            val library = asking(isMac)
+            runBlocking {
+                listed("mine", kind = SourceKind.IMPORT)
+                becomesSafe("mine")
+            }
+            library.judged(KeyPresence.None, transcribesNew = false)
+            eventually("the banner") { library.noKey() != null }
+            assertEquals(note, library.noKey(), "on the Mac: $isMac")
+        }
     }
 
     /** E26: "Try now" twice while the first one is at work is one try. */
