@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.PrintStream
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -57,7 +58,7 @@ class BillingProbeTest {
         inner class Request(val head: String, val body: ByteArray, val openMs: Long)
 
         private val requests = LinkedBlockingQueue<Request>()
-        private val socket: ServerSocket = sockets.createServerSocket(0).also { open += it }
+        private val socket: ServerSocket = sockets.createServerSocket(0, 50, LOCAL).also { open += it }
         val port get() = socket.localPort
 
         init {
@@ -320,7 +321,7 @@ class BillingProbeTest {
         // Anything else is no result at all.
         assertEquals(1 to listOf("PROOF usage_log: failed", "PROOF usage_status: 500"), note { usage("s2", key, dir, UsageLookup(Log(whole, refuse = "requests" to 500).base), ledger) })
         assertEquals(1 to listOf("PROOF usage_log: failed", "PROOF error: IOException"), note { usage("s2", key, dir, UsageLookup(Log("{\"id\":\"$PROJECT\"").base), ledger) })
-        val closed = URI("http://127.0.0.1:${ServerSocket(0).use { it.localPort }}")
+        val closed = URI("http://127.0.0.1:${ServerSocket(0, 50, LOCAL).use { it.localPort }}")
         assertEquals(1 to listOf("PROOF usage_log: failed", "PROOF error: ConnectException"), note { usage("s2", key, dir, UsageLookup(closed), ledger) })
         assertEquals(1 to listOf("PROOF cases: none"), note { usage("s2", key, dir.resolve("no-such-run"), UsageLookup(closed), ledger) })
 
@@ -670,6 +671,11 @@ class BillingProbeTest {
     }
 
     private companion object {
+        /**
+         * Where every server here listens. Without an address a server listens on all of them, and macOS then also gives out a port on which
+         * another program (a Gradle daemon) listens on 127.0.0.1 alone: that program gets the connection, and the server never hears of it.
+         */
+        val LOCAL: InetAddress = InetAddress.getByName("127.0.0.1")
         const val FAKE_KEY = "not-a-real-key-0123456789" // pragma: allowlist secret (synthetic)
         const val STORE_WORD = "only-for-this-test" // pragma: allowlist secret (synthetic)
         const val PROJECT = "11111111-2222-3333-4444-555555555555"
