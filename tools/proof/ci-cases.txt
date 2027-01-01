@@ -5,4 +5,12 @@ com.markxailabs.markora.ui.TranscriptKeysUiTest mousePressKeepsFieldFocus
 com.markxailabs.markora.ui.TranscriptKeysUiTest keysWorkAgainAfterTheField
 com.markxailabs.markora.ui.TranscriptKeysUiTest buttonsKeepSpace
 com.markxailabs.markora.ui.TranscriptKeysUiTest realEditorKeepsItsKeys
+com.markxailabs.markora.ui.TranscriptKeysUiTest cmdFOpensAndSelects
+com.markxailabs.markora.ui.TranscriptKeysUiTest cmdFWithoutTranscript
+com.markxailabs.markora.ui.TranscriptKeysUiTest cmdZUndoesTranscript
+com.markxailabs.markora.ui.TranscriptKeysUiTest cmdZInFieldIsTheFields
+com.markxailabs.markora.ui.TranscriptKeysUiTest escapeClosesInnermost
+com.markxailabs.markora.ui.TranscriptKeysUiTest returnNextShiftReturnPrevious
+com.markxailabs.markora.ui.TranscriptKeysUiTest returnOnAFocusedLineGoesThere
+com.markxailabs.markora.ui.TranscriptKeysUiTest noShortcutSpends
 com.markxailabs.markora.ui.ConfirmDialogFocusTest everyConfirmDialogFocusesItsSafeButton
