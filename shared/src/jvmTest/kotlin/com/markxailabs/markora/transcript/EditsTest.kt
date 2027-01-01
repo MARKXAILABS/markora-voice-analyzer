@@ -11,11 +11,11 @@ import kotlin.test.assertTrue
 
 /** C-09, D-12, D-16: what an edit means. It always starts from the machine's words, and the user's text is never lost. */
 class EditsTest {
-    /** Words of 100 ms each, one right after the other. [glue] is what stands between two of them. */
-    private fun line(startMs: Long, text: String, glue: String = " "): Line {
+    /** Words of [wordMs] each, one right after the other. [glue] is what stands between two of them. */
+    private fun line(startMs: Long, text: String, glue: String = " ", wordMs: Long = 100): Line {
         var at = 0
         val borders = text.split(' ').mapIndexed { i, word ->
-            WordBorder(at, at + word.length, startMs + i * 100, startMs + (i + 1) * 100).also { at += word.length + glue.length }
+            WordBorder(at, at + word.length, startMs + i * wordMs, startMs + (i + 1) * wordMs).also { at += word.length + glue.length }
         }
         return Line(startMs, borders.last().endMs, 0, text.replace(" ", glue), borders)
     }
@@ -205,6 +205,25 @@ class EditsTest {
         assertEquals(listOf("Anna", "new bar", "Rob", "Right."), alone.map { it.line.text })
         assertEquals(listOf(200L, 300L, 1_100L, 5_000L), alone.map { it.line.startMs })
         alone.forEach { assertWordsPointIntoTheText(it.line) }
+    }
+
+    /** What a second run is for: it heard the words that the user had to correct. They are there once, and no other word is changed. */
+    @Test
+    fun aRunThatHeardItRightStaysAsItIs() {
+        val rows = listOf( // the first run, the user's text, the second run, what it shows
+            listOf("we have to go now", "we have not to go now", "we have not to go now", "we have not to go now"),
+            listOf("go now", "please go now", "please go now", "please go now"),
+            listOf("take two pills at two", "take ten pills at two", "take ten pills at two", "take ten pills at two"),
+            listOf("I saw the cat and the dog", "I saw a cat and the dog", "I saw a cat and the dog", "I saw a cat and the dog"),
+            listOf("us ne ka ghar ka kaam", "us ne uska ghar ka kaam", "us ne uska ghar ka kaam", "us ne uska ghar ka kaam"),
+            listOf("take two pills at two", "take ten pills at two", "take tin pills at two", "take ten pills at two"),
+        )
+        for (wordMs in listOf(100L, 300L)) for (shift in listOf(0L, 20L, -20L)) {
+            val shown = rows.map { (one, user, two) ->
+                applyEdits(listOf(line(1_000 + shift, two, wordMs = wordMs)), diffToEdits(line(1_000, one, wordMs = wordMs), user).by("1")).single().line.text
+            }
+            assertEquals(rows.map { it[3] }, shown, "words of $wordMs ms, $shift ms later")
+        }
     }
 
     /** Two people talk at once: the long line's edit has no place of its own in this run, and the aside in its middle has one. */

@@ -170,6 +170,20 @@ class RerunEditsTest {
                 }
                 assertEquals("Transcript updated. 12 edits and 3 speaker names kept.", screen.message())
                 assertEquals(runs.lines(two).map { it.text }, screen.texts(), "the screen shows them")
+
+                // A third run hears the corrected words itself, a missing one too, and one of the old words a second time close by.
+                correct(this@with, recording, "w10", "w10 and")
+                val right = first.flatMapIndexed { i, w ->
+                    val from = w.startMs + 20
+                    val until = w.endMs + 20
+                    val half = (from + until) / 2
+                    if (i == 10) listOf(Said(from, half, w.person, w.text), Said(half, until, w.person, "and"))
+                    else listOf(Said(from, until, w.person, if (i == 7) "w5" else edits[i] ?: w.text))
+                }
+                val three = run(this@with, recording, right, "en")
+                assertEquals(right.map { it.text }, shown(three).map { it.text }, "a run that heard it right stays as it is")
+                assertEquals("Transcript updated. 13 edits and 3 speaker names kept.", screen.message())
+                assertEquals(runs.lines(three).map { it.text }, screen.texts())
             }
         }
     }
