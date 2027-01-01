@@ -58,30 +58,52 @@ private fun firstPacketIsOpusHead(path: Path): Boolean = RandomAccessFile(path.t
  * PCM from the cursor time-stretched by Sonic at [speed] with pitch kept (pitch 1.0), as interleaved 16-bit
  * chunks. Reads at most [inputSeconds] of source audio. (Moved from the Phase-1 OpusPlayer, any rate now.)
  *
- * With [onSkip], long pauses are left out ([SilenceRule], D-18). It is called for each piece left out, after every
- * frame before it was yielded: output frame `at` is where the sound goes on from source frame `resume`, both counted
- * from the start of this stream. A chunk can then be empty: a long silence gives nothing to play, and the caller must
- * get the chance to stop between two reads.
+ * With [skipSilence], long pauses are left out ([SilenceRule], D-18). A chunk can then be empty: a long silence gives
+ * nothing to play, and the caller must get the chance to stop between two reads.
+ *
+ * [onAnchor] says where in the source the sound is: output frame `at` is source frame `source`, both counted from the start
+ * of this stream, and from there they go on together at [speed] until the next anchor. It is called after every frame before
+ * `at` was yielded: for each piece of a pause left out, and whenever Sonic has used more or less than [speed] says. At 1.75x
+ * it cuts a third of each pitch period to whole samples, which is 1 to 3 s in an hour.
  */
 fun PcmDecoder.stream(
     speed: Float,
     inputSeconds: Double = Double.POSITIVE_INFINITY,
-    onSkip: ((at: Long, resume: Long) -> Unit)? = null,
+    skipSilence: Boolean = false,
+    onAnchor: (at: Long, source: Long) -> Unit = { _, _ -> },
 ): Sequence<ShortArray> = sequence {
     val sonic = Sonic(sampleRate, channels).apply { setSpeed(speed); setPitch(1.0f) }
     val out = ShortArray(OUT_CHUNK * channels)
-    val rule = if (onSkip != null) SilenceRule(sampleRate, channels) else null
+    val rule = if (skipSilence) SilenceRule(sampleRate, channels) else null
     var held = ShortArray(0) // read, and not yet decided by the rule
+    var given = 0L // source frames that Sonic got
     var yielded = 0L
+    var anchorAt = 0L
+    var anchorSource = 0L
     var inSonic = false
-    fun drain(): List<ShortArray> {
-        val chunks = ArrayList<ShortArray>()
-        while (sonic.samplesAvailable() > 0) {
+    fun anchor(source: Long) {
+        anchorAt = yielded
+        anchorSource = source
+        onAnchor(yielded, source)
+    }
+
+    /**
+     * Sonic does not say what it has used, but it holds back less than two of its longest pitch periods, and inside a cycle it is
+     * less than one off its speed. Only a count outside that is wrong, so a speed that Sonic keeps exactly gets no anchor.
+     */
+    fun follow() {
+        val period = sampleRate / SONIC_MIN_PITCH
+        val counted = anchorSource + ((yielded - anchorAt) * speed.toDouble()).toLong()
+        val used = counted.coerceIn(given - 3 * period, given + period)
+        if (used != counted) anchor(used)
+    }
+    suspend fun SequenceScope<ShortArray>.drain() {
+        while (true) {
             val n = sonic.readShortFromStream(out, OUT_CHUNK)
             if (n <= 0) break
-            chunks += out.copyOf(n * channels)
+            yielded += n
+            yield(out.copyOf(n * channels))
         }
-        return chunks
     }
     suspend fun SequenceScope<ShortArray>.playKept(kept: Kept) {
         var used = 0
@@ -95,11 +117,9 @@ fun PcmDecoder.stream(
                 inSonic = false
             }
             used += samples
-            for (chunk in drain()) {
-                yielded += chunk.size / channels
-                yield(chunk)
-            }
-            if (!r.play) onSkip?.invoke(yielded, r.until)
+            given = r.until
+            drain()
+            if (r.play) follow() else anchor(r.until)
         }
         held = held.copyOfRange(used, held.size)
         yield(NOTHING)
@@ -114,13 +134,16 @@ fun PcmDecoder.stream(
             playKept(rule.feed(pcm, pcm.size / channels))
         } else {
             sonic.writeShortToStream(pcm, pcm.size / channels)
-            yieldAll(drain())
+            given += pcm.size / channels
+            drain()
+            follow()
         }
     }
     if (rule != null) playKept(rule.finish())
     sonic.flushStream()
-    yieldAll(drain())
+    drain()
 }
 
 private const val OUT_CHUNK = 4096 // stretched frames per yielded chunk
+private const val SONIC_MIN_PITCH = 65 // Hz, Sonic's own: its longest pitch period is 15 ms
 private val NOTHING = ShortArray(0)

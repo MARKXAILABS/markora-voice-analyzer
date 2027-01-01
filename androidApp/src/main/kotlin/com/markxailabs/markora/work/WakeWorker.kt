@@ -1,6 +1,5 @@
 package com.markxailabs.markora.work
 
-import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.markxailabs.markora.MainApplication
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.vault.VaultState
@@ -40,17 +40,11 @@ import kotlin.time.Duration.Companion.minutes
 class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as MainApplication
+        val endMs = deadlineMs(SystemClock.nowMs()) // before the graph is built, which takes some of the time
         wakeIfConsented(app.consentAccepted) {
-            app.graph.wakeAndWait(WakeReason.WORKER, deadlineMs(app.graph.clock.nowMs(), inFront()))
+            app.gate.held(endMs) { app.graph.wakeAndWait(WakeReason.WORKER) }
         }
         return Result.success()
-    }
-
-    /** Whether the app is on the screen now. A playback service alone is not: its importance is a step lower. */
-    private fun inFront(): Boolean {
-        val state = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(state)
-        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     /** Only used where WorkManager runs work as a foreground service (expedited work before API 31). */
@@ -72,6 +66,7 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         const val UNIQUE_NAME = "markora-wake"
         private const val ONCE_NAME = "markora-wake-once"
         private const val ONCE_TRANSCRIPT_NAME = "markora-wake-once-transcript"
+        private const val LEFT_NAME = "markora-wake-left"
 
         /** UI-SPEC Copywriting Contract: the worker channel (older Android only). */
         const val CHANNEL_NAME = "Downloads"
@@ -85,10 +80,10 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
         /**
          * When a run that began at [startMs] may lose its process, on the app's clock (D-01): with too little time left the
-         * transcription lane starts no new part, because a part that is cut off is paid for twice. Null while the app is on
-         * the screen, which Android does not end.
+         * transcription lane starts no new part, because a part that is cut off is paid for twice. Every run names it to
+         * [com.markxailabs.markora.transcribe.AndroidGate], also when the app is on the screen, which the user may leave.
          */
-        internal fun deadlineMs(startMs: Long, inFront: Boolean): Long? = if (inFront) null else startMs + LIMIT.inWholeMilliseconds
+        internal fun deadlineMs(startMs: Long): Long = startMs + LIMIT.inWholeMilliseconds
 
         /** Before consent [wake], and the graph it would build, is never touched (D-26); after it, at most [limit]. */
         internal suspend fun wakeIfConsented(accepted: Boolean, limit: Duration = LIMIT, wake: suspend () -> Unit) {
@@ -108,11 +103,27 @@ class WakeWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
          * they do not wait up to 30 minutes if the user leaves the app or the network drops. KEEP: at most one of each kind
          * is queued or running.
          */
-        suspend fun runOnceOnEnqueue(ctx: Context, rows: Flow<List<RecordingRowModel>>) = downloadsAppear(rows).collect { name ->
+        suspend fun runOnceOnEnqueue(ctx: Context, rows: Flow<List<RecordingRowModel>>) =
+            downloadsAppear(rows).collect { name -> runOnce(ctx, name, ExistingWorkPolicy.KEEP) }
+
+        private fun runOnce(ctx: Context, name: String, policy: ExistingWorkPolicy) {
             val request = OneTimeWorkRequestBuilder<WakeWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork(name,ExistingWorkPolicy.KEEP, request)
+            WorkManager.getInstance(ctx).enqueueUniqueWork(name, policy, request)
+        }
+
+        /** The app has left the screen, so nothing holds its process any more: [appLeft], with WorkManager. */
+        suspend fun runOnLeaving(ctx: Context, outstanding: suspend () -> Boolean) =
+            appLeft(outstanding) { name, policy -> runOnce(ctx, name, policy) }
+
+        /**
+         * D-01: one run for the part that may be under way, if a transcript is [outstanding]. Under a name of its own, so that no
+         * run from before swallows it, and with REPLACE, because that run may be the one of an earlier leave, with little time
+         * left. What the replaced run waited for goes on in the app's scope, and the new run waits for it with its own 9 minutes.
+         */
+        internal suspend fun appLeft(outstanding: suspend () -> Boolean, enqueue: (name: String, policy: ExistingWorkPolicy) -> Unit) {
+            if (outstanding()) enqueue(LEFT_NAME, ExistingWorkPolicy.REPLACE)
         }
 
         /**

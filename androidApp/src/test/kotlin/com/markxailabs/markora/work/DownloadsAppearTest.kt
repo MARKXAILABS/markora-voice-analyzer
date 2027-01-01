@@ -1,5 +1,6 @@
 package com.markxailabs.markora.work
 
+import androidx.work.ExistingWorkPolicy
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.transcript.TranscriptState.FAILED
@@ -79,5 +80,25 @@ class DownloadsAppearTest {
         val both = runs(listOf(DOWNLOADING to null, SAFE to null), listOf(DOWNLOADING to null, SAFE to QUEUED))
         assertEquals(2, both.size)
         assertEquals("two different runs", 2, both.toSet().size)
+    }
+
+    /**
+     * D-01: leave at 10:00, back at 10:05, a part starts at 10:06, leave at 10:07. WorkManager by its documented rule: while a run
+     * of one name is not over, KEEP drops the next one and REPLACE ends it for the next one.
+     */
+    @Test
+    fun everyLeaveIsHeldForNineMinutes() = runBlocking {
+        val held = HashMap<String, Int>() // by name, until when
+        suspend fun leave(at: Int, outstanding: Boolean = true) = WakeWorker.appLeft({ outstanding }) { name, policy ->
+            if (policy == ExistingWorkPolicy.REPLACE || at >= (held[name] ?: 0)) held[name] = at + 9
+        }
+        runs(listOf(DOWNLOADING to null), listOf(SAFE to QUEUED)).forEach { held[it] = 9 } // those of this transcript are still going
+        leave(at = 0, outstanding = false)
+        assertEquals("nothing to wait for, nothing asked", 2, held.size)
+
+        for (at in listOf(1, 7, 30)) {
+            leave(at)
+            assertEquals("left at minute $at", at + 9, held.values.max())
+        }
     }
 }

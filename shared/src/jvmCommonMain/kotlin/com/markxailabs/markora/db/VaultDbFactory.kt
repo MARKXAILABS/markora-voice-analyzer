@@ -3,6 +3,8 @@ package com.markxailabs.markora.db
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteDriver
+import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import kotlinx.coroutines.Dispatchers
@@ -16,10 +18,27 @@ import java.nio.file.Path
  */
 fun openVaultDatabase(file: Path): VaultDatabase =
     Room.databaseBuilder<VaultDatabase>(file.toString()) { VaultDatabaseConstructor.initialize() }
-        .setDriver(BundledSQLiteDriver())
+        .setDriver(SyncedCommits(BundledSQLiteDriver()))
         .setQueryCoroutineContext(Dispatchers.IO)
         .addCallback(NoDeleteTriggers)
         .build()
+
+/**
+ * "Committed means on the disk" (#c-05-ledger), for each connection of Room's pool. Room opens them when they are needed and then
+ * sets `synchronous = NORMAL` on every one, after the driver's `open` and with a callback for the first of them only. With a
+ * write-ahead log that lets a power cut take back the last commits, so it is this statement of Room's that is changed.
+ * `fullfsync` empties the drive's own cache as well. Only a Mac knows it; elsewhere it changes nothing.
+ */
+private class SyncedCommits(private val driver: SQLiteDriver) : SQLiteDriver by driver {
+    override fun open(fileName: String): SQLiteConnection {
+        val connection = driver.open(fileName)
+        connection.execSQL("PRAGMA fullfsync = ON")
+        return object : SQLiteConnection by connection {
+            override fun prepare(sql: String): SQLiteStatement =
+                connection.prepare(if (sql.startsWith("PRAGMA synchronous =")) "PRAGMA synchronous = FULL" else sql)
+        }
+    }
+}
 
 /**
  * Every abort message starts with `no-delete`, or with `no-double-submit` in the two money triggers (T-06), so a caught
