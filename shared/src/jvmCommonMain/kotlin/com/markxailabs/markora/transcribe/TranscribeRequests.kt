@@ -73,10 +73,12 @@ class TranscribeRequests(
     /** The app hands in `AppGraph.nextHlc`, the one source of stamps in a process. */
     private val nextHlc: suspend () -> String = HlcStamps(clock, deviceId, db.transcriptDao()::greatestHlc)::next,
 ) {
+    private val assembler = Assembler(db, ledger, clock, nextHlc)
+
     /**
      * [language] is a Deepgram code or `multi`. The same recording with the same settings has one run: when it is complete it
-     * becomes the current one and nothing is sent; otherwise, also when it failed, it is due now. That allows no send which the
-     * [Ledger] does not allow, so asking again is no yes to a second charge ([tryAgainAnyway]).
+     * becomes the current one, with the edits of today in it, and nothing is sent; otherwise, also when it failed, it is due now.
+     * That allows no send which the [Ledger] does not allow, so asking again is no yes to a second charge ([tryAgainAnyway]).
      *
      * [auto]: the app asks by itself ([AutoTranscribe]). Then a recording that has any run of this device is left alone, also
      * when a tap has made that run since, and a run that will cost something is marked for the flood guard (D-05).
@@ -93,6 +95,7 @@ class TranscribeRequests(
             val now = clock.nowMs()
             val same = runs.sameRun(recordingId, deviceId, sha, params)
             if (same?.completedAtMs != null) {
+                assembler.reapplyEdits(same.id) // here, not after the commit: a kill in between would leave it without them for good
                 runs.makeCurrent(same.id, nextHlc())
                 return@withWriteTransaction RequestResult.KeptResult(same.id)
             }

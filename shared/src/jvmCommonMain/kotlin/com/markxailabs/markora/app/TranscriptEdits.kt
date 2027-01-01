@@ -6,21 +6,15 @@ import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.SpeakerEntity
 import com.markxailabs.markora.db.TranscriptEditEntity
 import com.markxailabs.markora.db.TranscriptEntity
-import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.transcribe.EditedRun
+import com.markxailabs.markora.transcribe.writeLines
 import com.markxailabs.markora.transcript.EditDraft
-import com.markxailabs.markora.transcript.EditSpan
-import com.markxailabs.markora.transcript.EditedLine
-import com.markxailabs.markora.transcript.Line
-import com.markxailabs.markora.transcript.PackedWords
-import com.markxailabs.markora.transcript.SttLanguages
-import com.markxailabs.markora.transcript.applyEdits
 import com.markxailabs.markora.transcript.diffToEdits
 import com.markxailabs.markora.transcript.tidy
 import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.LineChange
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
-import com.markxailabs.markora.ui.transcript.TranscriptLine
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -52,7 +46,7 @@ class TranscriptEdits(private val db: VaultDatabase, private val nextHlc: suspen
     suspend fun restore(lineId: Long): EditResult = act("restore") {
         val run = runOf(lineId)
         val edits = inForce(run.recordingId)
-        val shown = Shown(run, dao.segments(run.id), edits)
+        val shown = EditedRun(run, dao.segments(run.id), edits)
         store(run.recordingId, edits, shown.lines[shown.indexOf(lineId)].edits.map(edits::get), emptyList())
     }
 
@@ -81,7 +75,7 @@ class TranscriptEdits(private val db: VaultDatabase, private val nextHlc: suspen
         val run = runOf(wanted.keys.first())
         val edits = inForce(run.recordingId)
         val rows = dao.segments(run.id)
-        val shown = Shown(run, rows, edits)
+        val shown = EditedRun(run, rows, edits)
         val changed = wanted.entries.associate { (id, text) -> shown.indexOf(id) to tidy(text) }.filter { (i, text) -> text != tidy(rows[i].text) }
         if (changed.isEmpty()) return EditResult.Unchanged
 
@@ -101,7 +95,7 @@ class TranscriptEdits(private val db: VaultDatabase, private val nextHlc: suspen
 
     /** Revokes and adds edits, and writes the lines of the current run that read otherwise now. */
     private suspend fun store(
-        recordingId: String, inForce: List<TranscriptEditEntity>, revoked: List<TranscriptEditEntity>, added: List<EditDraft>, verify: (Shown) -> Unit = {},
+        recordingId: String, inForce: List<TranscriptEditEntity>, revoked: List<TranscriptEditEntity>, added: List<EditDraft>, verify: (EditedRun) -> Unit = {},
     ): EditResult {
         if (revoked.isEmpty() && added.isEmpty()) return EditResult.Unchanged
         val run = checkNotNull(dao.currentRun(recordingId)) { "no run to change" }
@@ -110,19 +104,7 @@ class TranscriptEdits(private val db: VaultDatabase, private val nextHlc: suspen
         val new = added.map { TranscriptEditEntity(Ids.newV7(), recordingId, it.startMs, it.endMs, it.beforeText, it.afterText, batch, stamp) }
         for (edit in revoked) check(dao.revoke(edit.id, stamp) == 1) { "revoked before" }
         dao.insertEdits(new)
-
-        val rows = dao.segments(run.id)
-        val now = Shown(run, rows, inForce - revoked.toSet() + new)
-        verify(now)
-        val changed = rows.mapIndexedNotNull { i, row ->
-            val line = now.lines[i].line
-            if (line === now.machine[i] && row.machineText == null && row.machineWords == null) return@mapIndexedNotNull null
-            val words = PackedWords.encode(line.words)
-            if (line.text == row.text && words.contentEquals(row.words)) return@mapIndexedNotNull null
-            check(dao.rewrite(row.id, line.text, words) == 1)
-            TranscriptLine(row.id, row.startMs, row.endMs, row.speakerId, line.text, edited = line.text != now.machine[i].text)
-        }
-        return EditResult.Done(stamp, changed)
+        return EditResult.Done(stamp, dao.writeLines(run, inForce - revoked.toSet() + new, verify))
     }
 
     private suspend fun runOf(lineId: Long): TranscriptEntity = checkNotNull(dao.runOfLine(lineId)) { "no such line" }
@@ -144,17 +126,6 @@ class TranscriptEdits(private val db: VaultDatabase, private val nextHlc: suspen
         )
         return result
     }
-}
-
-/** A run with [edits] in it: [machine] and [lines] have one entry for each of its rows. */
-private class Shown(val run: TranscriptEntity, private val rows: List<TranscriptSegmentEntity>, edits: List<TranscriptEditEntity>) {
-    val machine: List<Line> = rows.map {
-        Line(it.startMs, it.endMs, null, it.machineText ?: it.text, PackedWords.decode(it.machineWords ?: it.words))
-    }
-    val lines: List<EditedLine> =
-        applyEdits(machine, edits.map { EditSpan(it.startMs, it.endMs, it.beforeText, it.afterText, it.hlc) }, SttLanguages.joinsWithSpace(run.language))
-
-    fun indexOf(lineId: Long): Int = rows.indexOfFirst { it.id == lineId }.also { check(it >= 0) { "no such line in this run" } }
 }
 
 internal fun labelOf(speaker: SpeakerEntity) = SpeakerLabel(speaker.id, speaker.name ?: "Speaker ${speaker.ordinal}")

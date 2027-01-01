@@ -37,6 +37,15 @@ sealed interface TranscriptUi {
     }
 }
 
+/** Another run took the place of the one on screen: how many of the user's [edits] and speaker [names] it shows (D-12). */
+data class TranscriptUpdated(val edits: Int, val names: Int) {
+    /** The copy of the UI-SPEC: a part with nothing in it is left out. */
+    val message: String get() {
+        val kept = listOf(edits to "edit", names to "speaker name").filter { it.first > 0 }.joinToString(" and ") { (n, what) -> if (n == 1) "1 $what" else "$n ${what}s" }
+        return if (kept.isEmpty()) "Transcript updated." else "Transcript updated. $kept kept."
+    }
+}
+
 /** The line [lineId] showed [shown] when the user chose, and shall read [text]. */
 data class LineChange(val lineId: Long, val shown: String, val text: String) {
     override fun toString() = "LineChange(lineId=$lineId, shown=${shown.length}, text=${text.length})"
