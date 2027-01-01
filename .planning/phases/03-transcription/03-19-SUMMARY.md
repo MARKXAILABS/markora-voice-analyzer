@@ -76,7 +76,7 @@ completed: 2026-12-31
 
 **While a text field in the detail has the focus, Space and the arrows are its own and a click in it leaves the focus there; and the CI job `build` is red when one of the named keyboard cases did not run and pass.**
 
-Everything on this side is done. **The keyboard cases have been compiled, not run:** they are lane CI. No run of them, red or green, exists yet. Push, pull request and CI are the orchestrator's. No money was spent.
+Everything is done. The keyboard cases are lane CI; CI has shown them red on the old rule and green on the new one (next section). No money was spent.
 
 ## Commits
 
@@ -102,7 +102,17 @@ ran com.markxailabs.markora.ui.TranscriptKeysUiTest buttonsKeepSpace
 
 If a case is red, the Gradle step before it is red already and this step does not run.
 
-**The failing run the plan asks for is open.** `ec2b23e` is the head on which CI would show it. From reading I expect four red there and `arrowsMoveTheCaret` green, because a field takes the arrows itself. That is an expectation, not a result.
+**The failing run** (the tests on the old rule, head `ec2b23e`, CI run 52999362018, job `build`, 1109 cases, exactly these five red):
+
+| Case | What it said |
+|---|---|
+| `spaceTypesInAField` | `expected:<[]> but was:<[playPause]>` |
+| `buttonsKeepSpace` | `expected:<( , 0, [])> but was:<( , 0, [playPause])>` |
+| `arrowsMoveTheCaret`, `mousePressKeepsFieldFocus`, `keysWorkAgainAfterTheField` | `Failed to assert the following: (Focused = 'true')`: the pane had taken the focus from the pressed field |
+
+The executor had expected `arrowsMoveTheCaret` to be green there, because a field takes the arrows itself. It was red for the focus, not for the arrows.
+
+**The passing run** (head `55a6d4f`, CI run 53079454609, all three jobs green): the step printed the five `ran` lines above, word for word.
 
 ## What happens today with a text field in the pane
 
@@ -132,14 +142,14 @@ All hidden, on this Mac, on the committed source.
 ## Red runs
 
 - The six cases of `test_junit_cases.py` were each red against a stand-in that accepts everything.
-- The five cases of `TranscriptKeysUiTest`: never seen red, never seen green (above).
+- The five cases of `TranscriptKeysUiTest`: red in CI run 52999362018, green in CI run 53079454609 (above).
 - `check tdd-red-evidence`: MEASUREMENT UNAVAILABLE: it reads TAP output, Gradle writes JUnit XML.
 
 ## Acceptance
 
 | Criterion | Status |
 |---|---|
-| CI green on a head with this task, with the new step | Open: the orchestrator reads it |
+| CI green on a head with this task, with the new step | Met: CI run 53079454609 |
 | That step fails when a case is absent, skipped or red | Met, by the self-test and by the run above |
 | `playerKeys` still works for the cases Phase 2 tests | Met |
 
@@ -161,7 +171,7 @@ All hidden, on this Mac, on the committed source.
 
 ## Not verified
 
-- The rule itself in a running app or test, as said above. Not on a Mac window, not on the Fold with a keyboard.
+- The rule in a running app: not on a Mac window, not on the Fold with a keyboard.
 - `InterceptPlatformTextInput` is marked experimental in Compose; an update may change it. The five cases would then turn red.
 
 ## Known Stubs
