@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
@@ -513,13 +514,29 @@ class LibraryController(
         }
     }
 
-    /** The shell's player, once per shell: a new engine has nothing loaded, whatever the one before it had. */
+    /**
+     * The shell's player, once per shell. A new engine has nothing loaded, whatever the one before it had. Android's service
+     * plays on without a screen though, and its next player says so once it is connected: then it has what was loaded before.
+     */
     @Synchronized
     fun attach(player: Player) {
+        val before = loaded
         _loadedId.value = null
-        loaded = null
         transcript?.attach(player, loadedId)
+        joining?.cancel()
+        // A load that was cut off says nothing about what the service holds, so it is loaded again.
+        if (before == null || !before.ready.isCompleted || before.ready.isCancelled || !before.ready.getCompleted()) return
+        joining = scope.launch {
+            player.state.first { it.status != PlayerStatus.IDLE }
+            synchronized(this@LibraryController) {
+                if (!isActive || loaded !== before) return@launch // a newer screen, or the user has started something else
+                loaded = Load(before.id, player, before.fact, before.ready)
+                _loadedId.value = before.id
+            }
+        }
     }
+
+    private var joining: Job? = null
 
     /** What a player was last asked to load; [ready] says true when the engine can play it, false when its file is gone. */
     private class Load(val id: String, val player: Player, val fact: String, val ready: Deferred<Boolean>)

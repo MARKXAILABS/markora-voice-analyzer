@@ -371,21 +371,22 @@ class LibraryControllerTest {
         settle()
         assertEquals(listOf("seekTo(65000)"), next.calls, "it is loaded: a move loads nothing")
 
-        runBlocking { listed("r2"); becomesSafe("r2") }
-        eventually("the second recording") { library.rows.value.size == 2 }
+        runBlocking { listed("b2"); becomesSafe("b2") }
+        eventually("the second recording") { library.rows.value.count { it.vaultState == VaultState.SAFE } == 2 }
         val third = FakePlayer()
         library.attach(third)
-        library.play("r2", third)
+        library.play("b2", third)
         eventually("the load of the other one") { "play" in third.calls }
         third.at(PlayerStatus.PLAYING, 500)
         settle()
-        assertEquals("r2", library.loadedId.value)
+        assertEquals("b2", library.loadedId.value)
 
         val fourth = FakePlayer()
         fourth.at(PlayerStatus.ERROR, error = PlayerError.FILE_MISSING)
         library.attach(fourth)
-        library.play("r2", fourth)
+        library.play("b2", fourth)
         eventually("the file is gone") { library.rows.value.any { it.vaultState == VaultState.MISSING } }
+        settle()
         val fifth = FakePlayer()
         library.attach(fifth)
         fifth.at(PlayerStatus.PAUSED, 1_000)

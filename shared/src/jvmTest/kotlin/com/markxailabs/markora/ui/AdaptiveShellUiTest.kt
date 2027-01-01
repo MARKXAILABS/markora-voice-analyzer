@@ -386,8 +386,7 @@ class AdaptiveShellUiTest {
                 val last = w.platform.players.last()
                 if (playsOn) {
                     last.state.value = playing(65_000)
-                    waitForIdle()
-                    assertEquals(1, onAllNodes(hasContentDescription("Pause")).fetchSemanticsNodes().size, "the button of what plays is \"Pause\"")
+                    waitUntil("the button of what plays is \"Pause\"", 5_000) { onAllNodes(hasContentDescription("Pause")).fetchSemanticsNodes().size == 1 }
                     assertEquals(1, onAllNodes(hasText("1:05")).fetchSemanticsNodes().size, "its time")
                     waitUntil("line 2 is marked", 5_000) { marked(2) == 1 }
                     onNodeWithContentDescription("Pause").performClick()
