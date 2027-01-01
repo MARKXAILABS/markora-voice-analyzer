@@ -182,7 +182,7 @@ Plans:
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
 
-**Plans**: 38/41 plans executed
+**Plans**: 38/44 plans executed
 
 **Wave 1**
 
@@ -289,13 +289,22 @@ Plans:
 - [x] 03-23-PLAN.md — Rendered measurements M-01 to M-13, privacy sweep (W22)
 - [x] 03-38-PLAN.md — Speed over 30 hours on the Mac; files and debug-only suite for the Fold (W22)
 
-**Wave 23** *(blocked on Wave 22 completion)*
+**Wave 23** *(blocked on Wave 22 completion; gap plans of 2027-01-01)*
 
-- [ ] 03-24-PLAN.md — The one operator session: keys, Mac, Fold, two real recordings (W23)
+- [ ] 03-42-PLAN.md — Words that only one of two overlapping parts heard are shown; every stored run joined again in numbers (W23)
+- [ ] 03-43-PLAN.md — Review fixes: files that can never be sent, the watched folder in the help text, what "Transcribe again" promises (W23)
 
 **Wave 24** *(blocked on Wave 23 completion)*
 
-- [ ] 03-25-PLAN.md — Evidence table and the operator's decision on the merge that carries 2.json (W24)
+- [ ] 03-44-PLAN.md — Review fixes: a correction that could not be saved outlives the app, the run that works is shown, memory of a second run at 30 hours (W24)
+
+**Wave 25** *(blocked on Wave 24 completion)*
+
+- [ ] 03-24-PLAN.md — The one operator session: keys, Mac, Fold, two real recordings (W25)
+
+**Wave 26** *(blocked on Wave 25 completion)*
+
+- [ ] 03-25-PLAN.md — Evidence table and the operator's decision on the merge that carries 2.json (W26)
 
 **UI hint**: yes
 
@@ -408,7 +417,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
 | 2. Vault and Import | 24/24 | In Progress|  |
-| 3. Transcription | 38/41 | In Progress|  |
+| 3. Transcription | 38/44 | In Progress|  |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
 | 6. Search and Ask | 0/TBD | Not started | - |

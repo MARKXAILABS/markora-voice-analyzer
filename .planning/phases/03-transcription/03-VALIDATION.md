@@ -49,7 +49,7 @@ Every row of the map also runs in CI, except the Fold and $ lanes.
 
 ## Per-Task Verification Map
 
-One row per task of the 41 plans (80 tasks), generated from each task's `<verify>` block. The command itself stays in the plan, so there is one copy. "❌ W0": the gate was run on 2026-12-29 before any code existed and ended with `MISSING:`, as it must. The first row of a plan lists its threats.
+One row per task of the 44 plans (89 tasks), generated from each task's `<verify>` block. The command itself stays in the plan, so there is one copy. "❌ W0": the gate was run on 2026-12-29 before any code existed and ended with `MISSING:`, as it must; for 03-42 to 03-44 that was on 2027-01-01, before their code existed. The first row of a plan lists its threats.
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
@@ -129,10 +129,19 @@ One row per task of the 41 plans (80 tasks), generated from each task's `<verify
 | 03-23-T2 | 23 | 22 | UI-01, UI-03, STT-01 | as above | Nothing personal is logged | L: shared tests | `<automated>` at 03-23-PLAN.md line 118 (PrivacyLogTest, ToStringPrivacyTest) | ❌ W0 | ⬜ pending |
 | 03-38-T1 | 38 | 22 | UI-01, STT-11 | T-03-38-1, T-03-38-2, T-03-38-3 | The Mac's numbers, and the two files for the Fold | L: shared tests; captured evidence | `<automated>` at 03-38-PLAN.md line 100 (TranscriptBudgetTest) | ❌ W0 | ⬜ pending |
 | 03-38-T2 | 38 | 22 | UI-01, STT-11 | as above | A debug screen that cannot reach the vault, and its device suite | L: shared tests; Android unit tests; device suite compiles | `<automated>` at 03-38-PLAN.md line 132 (TranscriptFileTest, ManifestContractTest) | ❌ W0 | ⬜ pending |
-| 03-24-T1 | 24 | 23 | STT-01, STT-02, STT-04, STT-06, STT-07, UI-01, UI-03 | T-03-24-1, T-03-24-2, T-03-24-3, T-03-24-4 | Prepare the session so that nothing has to be decided in it | L: Python self-test | `<automated>` at 03-24-PLAN.md line 121 | ❌ W0 | ⬜ pending |
-| 03-24-T2 | 24 | 23 | STT-01, STT-02, STT-04, STT-06, STT-07, UI-01, UI-03 | as above | The one operator session, Mac and Fold | Fold + operator + $: captured evidence | `<automated>` at 03-24-PLAN.md line 156 | ❌ W0 | ⬜ pending |
-| 03-25-T1 | 25 | 24 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | T-03-25-1, T-03-25-2 | Verdicts and the evidence table | L: shared tests; captured evidence | `<automated>` at 03-25-PLAN.md line 94 (PayloadKeyTest) | ❌ W0 | ⬜ pending |
-| 03-25-T2 | 25 | 24 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | as above | Merge the pull request that carries 2.json | operator: recorded answer | `<automated>` at 03-25-PLAN.md line 147 | ❌ W0 | ⬜ pending |
+| 03-42-T1 | 42 | 23 | STT-02, STT-11, STT-12 | T-03-42-1, T-03-42-2, T-03-42-3, T-03-42-4, T-03-42-5 | The words that one part heard alone stand in the pause of the other | L: shared tests | `<automated>` at 03-42-PLAN.md line 145 (HeardByOneTest, SeamTest, MatchSpeakersTest) | ❌ W0 | ⬜ pending |
+| 03-42-T2 | 42 | 23 | STT-02, STT-11, STT-12 | as above | The stored run says where its words came from | L: shared tests | `<automated>` at 03-42-PLAN.md line 175 (AssemblyTest, RerunEditsTest) | ❌ W0 | ⬜ pending |
+| 03-42-T3 | 42 | 23 | STT-02, STT-11, STT-12 | as above | Every stored run joined again, in numbers | L: Python self-test; captured evidence | `<automated>` at 03-42-PLAN.md line 217 | ❌ W0 | ⬜ pending |
+| 03-43-T1 | 43 | 23 | STT-01, STT-06, UI-03 | T-03-43-1, T-03-43-2, T-03-43-3 | A file that is too large says that it is too large | L: shared tests | `<automated>` at 03-43-PLAN.md line 119 (ChunkPlanTest, TooLongTest, TranscriptControllerTest, TranscriptCardUiTest, CopyRulesTest) | ❌ W0 | ⬜ pending |
+| 03-43-T2 | 43 | 23 | STT-01, STT-06, UI-03 | as above | The question counts only what would be sent | L: shared tests | `<automated>` at 03-43-PLAN.md line 155 (AutoTranscribeTest, LibraryControllerTest, TooLongTest) | ❌ W0 | ⬜ pending |
+| 03-43-T3 | 43 | 23 | STT-01, STT-06, UI-03 | as above | Two promises in plain words, and a bound that holds | L: shared tests | `<automated>` at 03-43-PLAN.md line 190 (SettingsUiTest, RecordingDetailUiTest, TranscribeDialogUiTest, LibraryUiTest, CopyRulesTest) | ❌ W0 | ⬜ pending |
+| 03-44-T1 | 44 | 24 | STT-06, STT-07, STT-11, UI-03 | T-03-44-1, T-03-44-2, T-03-44-3, T-03-44-4, T-03-44-5 | A correction that could not be saved is still there after a restart | L: shared tests | `<automated>` at 03-44-PLAN.md line 132 (LocalPrefsTest, TranscriptControllerTest, TranscriptEditUiTest, PrivacyLogTest) | ❌ W0 | ⬜ pending |
+| 03-44-T2 | 44 | 24 | STT-06, STT-07, STT-11, UI-03 | as above | The run that works speaks, and a refusal says what is true | L: shared tests | `<automated>` at 03-44-PLAN.md line 168 (LibraryQueryTest, TranscriptControllerTest, TranscribeRequestsTest, CopyRulesTest) | ❌ W0 | ⬜ pending |
+| 03-44-T3 | 44 | 24 | STT-06, STT-07, STT-11, UI-03 | as above | Does a phone hold the end of a new run on 30 corrected hours? | L: shared tests; captured evidence | `<automated>` at 03-44-PLAN.md line 200 (RerunMemoryTest) | ❌ W0 | ⬜ pending |
+| 03-24-T1 | 24 | 25 | STT-01, STT-02, STT-04, STT-06, STT-07, UI-01, UI-03 | T-03-24-1, T-03-24-2, T-03-24-3, T-03-24-4 | Prepare the session so that nothing has to be decided in it | L: Python self-test | `<automated>` at 03-24-PLAN.md line 121 | ❌ W0 | ⬜ pending |
+| 03-24-T2 | 24 | 25 | STT-01, STT-02, STT-04, STT-06, STT-07, UI-01, UI-03 | as above | The one operator session, Mac and Fold | Fold + operator + $: captured evidence | `<automated>` at 03-24-PLAN.md line 156 | ❌ W0 | ⬜ pending |
+| 03-25-T1 | 25 | 26 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | T-03-25-1, T-03-25-2 | Verdicts and the evidence table | L: shared tests; captured evidence | `<automated>` at 03-25-PLAN.md line 94 (PayloadKeyTest) | ❌ W0 | ⬜ pending |
+| 03-25-T2 | 25 | 26 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | as above | Merge the pull request that carries 2.json | operator: recorded answer | `<automated>` at 03-25-PLAN.md line 147 | ❌ W0 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -148,6 +157,7 @@ Each item is created by the plan that first needs it, test first; no later plan 
 - [ ] `SeededTranscript`, the 30-hour transcript shared by the UI tests, the Mac timing and the Fold: 03-12; its file for the Fold, and a 30-hour audio file: 03-38
 - [ ] The proof runner, an operator tool outside `check`, with its spend ledger: 03-05
 - [ ] `tools/proof/test_*.py`, run in CI in one loop: 03-05; `junit_cases.py` with `ci-cases.txt`, so that window and focus cases are seen to have run: 03-19
+- [ ] `HeardByOneTest` and `test_rejoin.py`, the third step of the joining rule and its numbers: 03-42; `RerunMemoryTest`, a second run with corrections in a child process: 03-44
 - [ ] `test_session.py`, the operator session on a fake phone: 03-24 Task 1
 
 ---
@@ -169,7 +179,7 @@ Each item is created by the plan that first needs it, test first; no later plan 
 
 ## Validation Sign-Off
 
-- [x] All tasks have `<automated>` verify or Wave 0 dependencies (80 of 80 tasks)
+- [x] All tasks have `<automated>` verify or Wave 0 dependencies (89 of 89 tasks)
 - [x] Sampling continuity: no 3 consecutive tasks without automated verify
 - [x] Wave 0 covers all MISSING references
 - [x] No watch-mode flags
