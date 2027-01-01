@@ -47,21 +47,28 @@ requirements-completed: []
 
 **What counts as proof of 30 hours is code and is committed before any of the money is spent. Task 1 of 3 is done; nothing was sent, downloaded or started in this visit (US$0).**
 
-## Decide this before Task 3 spends US$9.69
+## Settled: the gap check is right, and it is expected to fail truthfully
 
-The check `longest_gap_over_speech_ms` (at most 2,000) will most likely fail on the real run, and 03-22's gate accepts only `same_voice_pct` as a failed check.
+The check `longest_gap_over_speech_ms` (at most 2,000) will most likely fail on the 30-hour run. The first visit left open whether the gaps are speech that Deepgram left out. **At the two longest places they are.** The run goes on unchanged and the pass list stays as it is. 03-22's gate accepts only `same_voice_pct` as a failed check; what follows from a second one is not this plan's question.
 
-I measured it on two recordings that were transcribed earlier in this phase and that the 30 hours are built from. The sound level was taken per second as the plan says, and compared with the stored lines:
+Measured in the first visit, sound level per second against the stored lines:
 
 | Recording | Longest stretch as loud as speech without a line | Stretches over 2 s |
 |---|---|---|
 | Talk, one hour (`s4-hour.ogg`, run `s4a`) | 12.97 s, at 1,298 s | 13 |
 | Book, three hours (`s3-three-hours.ogg`, run `s3-overlap`; hour 3 repeats hour 1) | 14.79 s, at 3,706 s | 10 |
 
-- The choice of -45 dB does not cause it. The longest gap is the same at every level from -60 to -40 dB in the talk and from -60 to -40 dB in the book. At -30 dB there are still 9 in the talk and 1 in the book.
-- Loudness cannot tell a voice from laughter, applause or music. So this is either speech that Deepgram left out, or sound that is no speech. **Nobody has listened yet.** That is the open question.
-- I did not soften the check or fit the level to this result. `ProofReport` prints `longest_gap_at_ms` beside the number, so the place can be found and listened to.
-- My lean: listen to the two places above first (a few seconds each). If they are not speech, the contract needs a better definition of "has speech". If they are speech, the run will truly fail this line, and 03-22's gate has to say what follows. Both change a contract or a plan, so neither is mine.
+Measured since. The orchestrator gave me these numbers; I did not repeat them:
+
+| Place | Result |
+|---|---|
+| Book, the 14.8 s at 3,706 s | Deepgram's raw answer holds no word there, in two separate runs. A second speech model, run offline on this Mac, hears 23 to 26 words. So it is missed speech |
+| Book, all 10 loud places over 2 s | In 7 of them the second model hears no words either |
+| Talk, the 13 s at 1,298 s | 38 words came back when only that place was sent again in the same setting. So it holds speech too |
+
+- The choice of -45 dB does not cause it. The longest gap is the same at every level from -60 to -40 dB in both recordings. At -30 dB there are still 9 in the talk and 1 in the book.
+- The check measures loudness, so some of the shorter places it finds are no speech, as the 7 of 10 show. The longest one in each recording is.
+- The check was not softened and the level was not fitted to this result. `ProofReport` prints `longest_gap_at_ms` beside the number.
 
 ## What was built
 
