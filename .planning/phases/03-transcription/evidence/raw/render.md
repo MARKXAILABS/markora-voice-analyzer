@@ -2,10 +2,11 @@ VERDICT: GO: all thirteen measurements hold on the Mac. Still open for the Fold 
 
 Each line is printed by the test that took the number, from rendered pixels and nodes, without a window. Where text is measured, it is measured in the Mac's letters and in wider ones.
 
-Two defects were found on the way, seen red and fixed in the source:
+Three defects were found on the way, seen red and fixed in the source:
 
 - A row with "Download audio again" in wide letters at text size 1.3 broke its time into pieces and hid its length (M-05).
 - A fold while a line was being edited moved the list and ended the following (M-10).
+- The phone's keyboard, or one more row of text, under an edited line ended the following (M-10). `TranscriptEditUiTest` holds it with a keyboard that is only a height; the real one is for the Fold.
 
 What the lines leave out:
 
@@ -14,8 +15,8 @@ What the lines leave out:
 - M-13: one sentence of Phase 2 about the audio file, "kept exactly as it arrived", is not about a transcript and is left out by name.
 
 ### UI measurements M-01 to M-13
-- utc: 2027-01-01T06:47:16Z
-- git: 3016cef
+- utc: 2027-01-01T07:04:05Z
+- git: 18cbb5d
 
 $ bash -c JAVA_TOOL_OPTIONS=-Dapple.awt.UIElement=true scripts/gw :shared:jvmTest --rerun --tests "*RenderedContrastTest" --tests "*TargetCensusTest" --tests "*EmphasisCensusTest" --tests "*CopyRulesTest" --tests "*SpendOnceUiTest" --tests "*RenderBackstopTest" --tests "*StateChannelCensusTest" > build/render.log 2>&1 || { echo "the tests failed"; exit 1; }; grep -ho "PROOF M-.*" shared/build/test-results/jvmTest/*.xml | sort > build/render.txt; cat build/render.txt; echo "lines: $(grep -c . build/render.txt)"; test "$(cut -d: -f1 build/render.txt | sort -u | grep -c .)" -eq 13 && test "$(grep -c . build/render.txt)" -eq 13
 
