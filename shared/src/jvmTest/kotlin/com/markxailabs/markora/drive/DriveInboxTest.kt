@@ -164,6 +164,24 @@ class DriveInboxTest {
         assertEquals(1, media().size)
     }
 
+    /**
+     * MO-CR-02, D-05: a file was recorded when it was created in Drive, whether the folder's list, the Picker or a later try brings it.
+     * Where Drive does not say when, its arrival stands there, and that is no time before it arrived: it waits for a yes.
+     */
+    @Test
+    fun recordedWhenItWasCreatedInDrive() = world {
+        drive.addFile("listed", "a.ogg", listOf("inbox1"), fixture("opus.ogg"), "audio/ogg", createdTime = "2024-03-05T06:07:08.090Z")
+        drive.addFile("picked", "b.mp3", listOf("anywhere"), fixture("cbr.mp3"), createdTime = "2024-03-05T11:37:08+05:30")
+        drive.addFile("silent", "c.mp3", listOf("anywhere"), fixture("vbr-id3.mp3"))
+        drive.addFile("odd", "d.wav", listOf("anywhere"), fixture("s16.wav"), "audio/wav", createdTime = "yesterday")
+        assertEquals(InboxRunResult(1, 0, 0, 0), inbox.importFiles(client.listChildren("inbox1")))
+        drive.pickedIds = listOf("picked", "silent", "odd")
+        assertEquals(InboxRunResult(3, 0, 0, 0), inbox.importPicked(auth))
+        val seen = listOf("listed", "picked", "silent", "odd").map { assertNotNull(db.recordingDao().getById(Ids.fromNaturalKey("drive:$it"))) }
+        assertEquals(listOf(1_709_618_828_090, 1_709_618_828_000, clock.now, clock.now), seen.map { it.recordedAtMs })
+        assertEquals(List(4) { clock.now }, seen.map { it.discoveredAtMs }, "here since now")
+    }
+
     @Test
     fun md5Mismatch() = world {
         drive.addFile("bad1", "a.mp3", listOf("inbox1"), fixture("cbr.mp3"), listedMd5 = WRONG_MD5)

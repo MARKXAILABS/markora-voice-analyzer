@@ -118,7 +118,7 @@ class DriveClientTest {
         val req = api().last()
         assertEquals("GET", req.method)
         assertEquals("${FakeDrive.FILES_PATH}/abc_DEF-123", req.path)
-        assertEquals("id,name,mimeType,md5Checksum,size", parseQueryString(req.query)["fields"])
+        assertEquals("id,name,mimeType,md5Checksum,size,createdTime", parseQueryString(req.query)["fields"])
         assertEquals(f.md5, meta.md5Checksum)
         assertEquals(bytes.size.toLong(), meta.size)
         assertEquals("audio/mpeg", meta.mimeType)
