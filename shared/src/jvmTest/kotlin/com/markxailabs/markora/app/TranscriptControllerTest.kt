@@ -953,6 +953,21 @@ class TranscriptControllerTest {
         assertEquals(1, edits().size, "a dropped draft writes nothing")
     }
 
+    /** An Escape that no field took has done its work when it comes back, as one in the field has. So the next one is never the same one again. */
+    @Test
+    fun escapeDropsTheDraftAtOnce() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana")
+        }
+        transcript.open("r1")
+        eventually("the lines") { lines()?.size == 1 }
+        type(0, "nonsense")
+        transcript.actions.onBack()
+        assertNull(draft(), "the editor is still open after the key")
+        assertEquals(emptyList(), edits())
+    }
+
     /** Leaving a recording cannot be refused. So a draft that could not be stored waits there, and another recording can be edited meanwhile. */
     @Test
     fun aRefusedDraftWaitsInItsRecording() = world {
