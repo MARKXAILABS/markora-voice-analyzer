@@ -7,11 +7,18 @@ import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.StateFilter
 import com.markxailabs.markora.library.TranscriptFilter
+import java.io.StringReader
+import java.io.StringWriter
 import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.Properties
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** P3-WR-19: what a full disk or a cut-off write may do to the per-device preferences (C-02). */
@@ -144,6 +151,165 @@ class LocalPrefsTest {
         }
         LocalPrefs(dir)[PrefKey.SKIP_SILENCE] = "true" // the same key is the one that is read
         assertEquals(true, LocalPrefs(dir).skipSilence)
+    }
+
+    // ---- a write that stops (T-13, D-04) ------------------------------------------------------------------------
+
+    private val copy = dir.resolve("prefs.copy.properties")
+
+    /** Null: there is no such file. */
+    private fun bytesOf(path: Path): ByteArray? = if (Files.isRegularFile(path)) Files.readAllBytes(path) else null
+
+    private fun put(files: Map<Path, ByteArray?>) = files.forEach { (path, bytes) -> if (bytes == null) Files.deleteIfExists(path) else Files.write(path, bytes) }
+
+    private fun both() = listOf(file, copy).associateWith(::bytesOf)
+
+    private fun settings() = LocalPrefs(dir).let { prefs -> PrefKey.entries.associateWith { prefs[it] } }
+
+    /** The stops of a change from [start], where the files that are written before the one that stops are whole, and those after it untouched. */
+    private fun inOrder(order: List<Path>, before: Map<Path, ByteArray?>, after: Map<Path, ByteArray?>) = order.filter { !before[it].contentEquals(after[it]) }.flatMap { stops ->
+        torn(before[stops], after[stops]).map { bytes ->
+            order.associateWith { if (it == stops) bytes else if (order.indexOf(it) < order.indexOf(stops)) after[it] else before[it] }
+        }
+    }
+
+    private fun torn(old: ByteArray?, new: ByteArray?): List<ByteArray> {
+        val (o, n) = (old ?: ByteArray(0)) to (new ?: ByteArray(0))
+        return (0..n.size).map { n.copyOf(it) + o.drop(it) }
+    }
+
+    /** A directory in the place of the copy: a class that writes the copy first ends there and leaves `prefs.properties` as it was. */
+    private fun orderFrom(before: Map<Path, ByteArray?>, change: (LocalPrefs) -> Unit): List<Path> {
+        put(before)
+        Files.deleteIfExists(copy)
+        Files.createDirectory(copy)
+        change(LocalPrefs(dir))
+        val copyFirst = bytesOf(file).contentEquals(before[file])
+        Files.delete(copy)
+        return if (copyFirst) listOf(copy, file) else listOf(file, copy)
+    }
+
+    /**
+     * T-13: wherever a change of a setting stops, "do not transcribe new recordings" still says so, no recording becomes a new one,
+     * and every setting is the one from before the change or the one from after it.
+     */
+    @Test
+    fun aStoppedWriteNeverTurnsSendingOn() {
+        val bad = mutableListOf<String>()
+        for (on in listOf(false, true)) {
+            put(mapOf(file to null, copy to null))
+            LocalPrefs(dir).apply {
+                transcribeNew = on
+                keySinceMs = 1_764_000_000_000
+                if (on) switchOnSinceMs = 1_764_000_000_000
+                hold(setOf("0198-held-1", "0198-held-2"))
+                putOffIds = setOf("0198-off-1", "0198-off-2")
+                watchedFolder = Paths.get("/Volumes/Recorder/Inbox")
+                this[PrefKey.FILTERS] = "f".repeat(60)
+            }
+            val whole = both()
+            val values = Properties().apply { load(StringReader(assertNotNull(whole[file]).decodeToString())) }
+            val older = StringWriter().also { values.store(it, null) }.toString().toByteArray()
+            val starts = mapOf(
+                "two whole files" to whole,
+                "one file of an older build" to mapOf(file to older, copy to null),
+                "a copy that is cut" to mapOf(file to whole[file], copy to (whole[copy] ?: older).let { it.copyOf(it.size / 2) }),
+            )
+            for ((name, before) in starts) for (to in listOf("l".repeat(160), "s")) {
+                val change = { prefs: LocalPrefs -> prefs[PrefKey.FILTERS] = to }
+                val order = orderFrom(before, change)
+                put(before)
+                val old = settings()
+                change(LocalPrefs(dir))
+                val after = both()
+                val new = settings()
+                assertEquals(to, new[PrefKey.FILTERS], "control: the change is there")
+
+                val stops = if (before !== whole) {
+                    inOrder(order, before, after)
+                } else { // whichever comes first, the other one is as it was or as it will be
+                    inOrder(listOf(file, copy), before, after) + inOrder(listOf(copy, file), before, after)
+                }
+                var (sends, earlier, mixed) = listOf(0, 0, 0)
+                for (stop in stops) {
+                    put(stop)
+                    val now = settings()
+                    val prefs = LocalPrefs(dir)
+                    if (!on && prefs.transcribesNew(isMac = true)) sends++
+                    if (listOf(prefs.keySinceMs, prefs.switchOnSinceMs).any { it != null && it < 1_764_000_000_000 }) earlier++
+                    if (PrefKey.entries.any { now[it] != old[it] && now[it] != new[it] }) mixed++
+                }
+                assertTrue(stops.size > 300, "control: ${stops.size} stops")
+                if (sends + earlier + mixed > 0) {
+                    bad += "switch ${if (on) "on" else "off"}, $name, to ${to.length} letters, ${stops.size} stops: " +
+                        "$sends read as on, $earlier have an earlier time, $mixed have a setting that is neither the old nor the new one"
+                }
+            }
+        }
+        assertEquals(emptyList(), bad, bad.joinToString("\n"))
+    }
+
+    /** The one file that is whole is the only place where the settings are. It is not touched until the other one is whole too. */
+    @Test
+    fun theOnlyWholeCopyIsNotWrittenFirst() {
+        fun start() {
+            LocalPrefs(dir).apply {
+                transcribeNew = false
+                keySinceMs = 1_764_000_000_000
+            }
+        }
+        fun refused(what: String, whole: ByteArray?, prefs: LocalPrefs) {
+            assertEquals(false, prefs.hold(setOf("b")), "$what: it counts as stored")
+            assertContentEquals(whole, bytesOf(copy), "$what: the only whole copy was written first")
+        }
+        start()
+        val whole = assertNotNull(bytesOf(copy), "there is no copy")
+        Files.write(file, bytesOf(file)!!.let { it.copyOf(it.size / 2) })
+        file.toFile().setWritable(false)
+        refused("cut and locked", whole, LocalPrefs(dir))
+        assertEquals(false, LocalPrefs(dir).transcribeNew, "read from the copy")
+        file.toFile().setWritable(true)
+        assertTrue(LocalPrefs(dir).hold(setOf("c")))
+        for (one in listOf(file, copy)) {
+            val (bytes, other) = bytesOf(one) to if (one == file) copy else file
+            put(mapOf(other to null))
+            assertEquals(listOf<Any?>(false, setOf("c")), LocalPrefs(dir).let { listOf(it.transcribeNew, it.heldIds) }, "${one.fileName} alone")
+            put(mapOf(file to bytes, copy to bytes))
+        }
+
+        // The same in one life: which of the two is the good one changes with every write, also with one that ends half way.
+        val prefs = LocalPrefs(dir)
+        file.toFile().setWritable(false)
+        assertEquals(false, prefs.hold(setOf("a")))
+        val first = assertNotNull(bytesOf(copy))
+        assertTrue("HELD_IDS=a\n" in first.decodeToString(), "control: the first change reached the copy")
+        refused("in one life", first, prefs)
+        file.toFile().setWritable(true)
+        assertTrue(prefs.hold(setOf("d")))
+        assertEquals(setOf("d"), LocalPrefs(dir).heldIds)
+    }
+
+    /** What the app before this one wrote: one file, its date in the first line, and blank lines over what was longer once. */
+    @Test
+    fun aFileOfAnOlderBuildIsRead() {
+        val values = Properties().apply {
+            setProperty("DEVICE_ID", "0198-old")
+            setProperty("TRANSCRIBE_NEW", "false")
+            setProperty("HELD_IDS", "a\nb=c")
+            setProperty("WATCHED_FOLDER_PATH", "/x/कमरा")
+        }
+        Files.writeString(file, StringWriter().also { values.store(it, null) }.toString() + "\n".repeat(40))
+        fun all() = LocalPrefs(dir).let { listOf(it.deviceId, it.transcribeNew, it.heldIds, it.watchedFolder) }
+        val old = listOf<Any?>("0198-old", false, setOf("a", "b=c"), Paths.get("/x/कमरा"))
+        assertEquals(old, all())
+        LocalPrefs(dir).skipSilence = true
+        for (one in listOf(file, copy)) {
+            val now = both()
+            put(mapOf((if (one == file) copy else file) to null))
+            assertEquals(old, all(), "${one.fileName} alone")
+            assertEquals(true, LocalPrefs(dir).skipSilence)
+            put(now)
+        }
     }
 
     /** A file cut inside a letter still opens: the app starts, with every line that is whole. */
