@@ -513,7 +513,7 @@ Plain, short, the voice of 02. **Bold = fixed by CONTEXT, verbatim.** Numbers ar
 | Banner | Headline | Body | Actions |
 |---|---|---|---|
 | Backlog | **"21 recordings aren't transcribed."** | **"About 14 hours, about US$4.40"** | **"Transcribe all…"**, **"Not now"** |
-| No key | "Add your Deepgram key to transcribe" | (a) Switch on, no key yet: "Recordings are kept safe. After you save a key, new ones are transcribed by themselves, and the app asks first about any already here." (b) Switch off, no key yet: "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. The ones already here wait until you ask." (c) Key removed, transcripts waiting, switch on or off: "Transcripts are on hold. They continue when a key is saved." (d) Key removed, nothing waiting, switch on: "New recordings are kept safe and are transcribed after a key is saved." | "Open Settings" |
+| No key | "Add your Deepgram key to transcribe" | (a) Switch on, no key yet: "Recordings are kept safe. After you save a key, new ones are transcribed by themselves, and the app asks first about any already here." (b) Switch off, no key yet: "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. The ones already here wait until you ask." Where Settings offers a watched folder, chosen or not (the Mac), it is named too, as in Surface 9: "Recordings are kept safe. After you save a key, files you add with Import or put in the watched folder are transcribed by themselves. The ones already here wait until you ask." (c) Key removed, transcripts waiting, switch on or off: "Transcripts are on hold. They continue when a key is saved." (d) Key removed, nothing waiting, switch on: "New recordings are kept safe and are transcribed after a key is saved." | "Open Settings" |
 | Key refused | "Deepgram refused your key" | "Transcripts are on hold. Check the key in Settings, or add a new one." | "Open Settings" |
 | No credit | **"Your Deepgram credit is used up"** | "Transcripts are on hold. Add credit at Deepgram, then try again." | "Try now" |
 | Failed | "4 transcripts failed" | "The recordings themselves are safe. Open one to see why." | "Show affected recordings" |
@@ -710,7 +710,7 @@ Element kinds added by hand where the engine's word match missed them: E2 intera
 | E24 | error | resolved (explicit) | The surface itself sends nothing; a later failure shows in that recording's card (E18). |
 | E24 | overflow | resolved (backstop) | { statement: At 360 dp and font scale 1.3 the body and both buttons can be reached (M-05)., verification: backstop } |
 | E24 | long-text | resolved (backstop) | { statement: The body with the unknown-length sentence wraps and is whole at 360 dp (M-05)., verification: backstop } |
-| E25 "No key" banner | loading | resolved (explicit) | The body is picked at once from the switch and the key (Copywriting, a to d). |
+| E25 "No key" banner | loading | resolved (explicit) | The body is picked at once from the switch, the key and, for (b), whether this device offers a watched folder (Copywriting, a to d). |
 | E25 | error | resolved (explicit) | It is an info banner, not action needed: nothing has failed. |
 | E25 | overflow | resolved (explicit) | At most two banners are visible, then "{n} more alerts" (02). |
 | E25 | long-text | resolved (backstop) | { statement: At 360 dp the banner's text wraps and its actions stack or wrap, all whole (M-05)., verification: backstop } |

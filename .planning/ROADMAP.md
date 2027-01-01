@@ -292,11 +292,11 @@ Plans:
 **Wave 23** *(blocked on Wave 22 completion; gap plans of 2027-01-01)*
 
 - [ ] 03-42-PLAN.md — Words that only one of two overlapping parts heard are shown; every stored run joined again in numbers (W23)
-- [ ] 03-43-PLAN.md — Review fixes: files that can never be sent, the watched folder in the help text, what "Transcribe again" promises (W23)
+- [ ] 03-43-PLAN.md — Review fixes: files that can never be sent, the watched folder in the help text and the "No key" banner, what "Transcribe again" promises (W23)
 
 **Wave 24** *(blocked on Wave 23 completion)*
 
-- [ ] 03-44-PLAN.md — Review fixes: a correction that could not be saved outlives the app, the run that works is shown, memory of a second run at 30 hours (W24)
+- [ ] 03-44-PLAN.md — Review fixes: a stopped write changes no setting, a correction that could not be saved outlives the app, the run that works is shown, memory of a second run at 30 hours (W24)
 
 **Wave 25** *(blocked on Wave 24 completion)*
 
@@ -304,7 +304,7 @@ Plans:
 
 **Wave 26** *(blocked on Wave 25 completion)*
 
-- [ ] 03-25-PLAN.md — Evidence table and the operator's decision on the merge that carries 2.json (W26)
+- [ ] 03-25-PLAN.md — Evidence table, the operator's answer to every failed check and to criterion 5, and the decision on the merge that carries 2.json (W26)
 
 **UI hint**: yes
 
