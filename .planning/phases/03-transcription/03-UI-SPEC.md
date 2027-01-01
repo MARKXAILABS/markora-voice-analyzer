@@ -148,6 +148,8 @@ Rules:
 4. The job is blocked by a key or credit: `ON_HOLD`. Failed, or an answer lost again (P-1 stage 2): `FAILED`.
 5. No run and no job: `NOT_TRANSCRIBED`, also when no key is saved (the banner explains that).
 
+With several runs, "the job" is that of a run at work or waiting; with none of these, that of the run that changed last. So a language asked for again shows at once, also when another one failed after it. The card follows the same run (C-10).
+
 A recording whose audio was later lost keeps its transcript badge, because its transcript is still there (rule 3).
 
 **Safe never changes.** The vault badge keeps its place, word, ink and glyph whatever the transcript does.
@@ -311,6 +313,7 @@ The narrowest cases are the smallest Mac window and the Fold's *inner* screen, n
 - Return, or "Done" on the phone keyboard, saves. A pasted line break becomes a space.
 - Leaving the line, the recording or the app **saves** the draft. Only Escape or "Keep as it was" drops it. System Back on Android closes the keyboard, then saves and closes the editor, then leaves.
 - A refused write keeps the editor open with the text in it and shows an inline error.
+- **After a restart too.** A text that could not be saved before the app ended is offered again: its recording opens with the editor on that line, the text in it and the same inline error, and the list begins at that line. No banner, no dialog, nothing in the library.
 - The phone keyboard covers the bottom bar and the player; they are not pushed up. The edited line scrolls clear of the keyboard (M-10).
 
 ---
@@ -385,6 +388,7 @@ One dialog, two titles. "Transcribe…" is the card's button. "Transcribe again�
 - The backlog banner shows **only on a device whose switch is on** (D-05). The other four show where this device has a transcript waiting or failed, which on the Fold means its own imports and runs started by hand; "No Deepgram key" also shows whenever the switch is on, and with the switch off and no key yet while this device holds an untranscribed import. Its body follows the switch and the key (Copywriting, a to d). One shared cause gives one banner.
 - **Failed count = the number of rows the "Transcript failed" filter shows,** every cause included ("Needs an app update" and too long as well). The banner is drawn only while at least one of them has a button in its card, so that there is always something to do. "Needs an app update" and too long have none: alone they never raise it, and their rows still say "Transcript failed". Failed re-runs are in neither number.
 - "Not now" is the first banner button that dismisses. It is a verb, not an ×. It answers for the recordings counted at that moment; a later overflow of the 36-hour guard (D-05) asks again.
+- **The backlog counts only what would be sent.** A file that is too long or too large in its format (P-4) is in neither the number nor the hours nor the price, in the banner and in the dialog alike. It keeps the badge "Not transcribed"; asked for by hand, its card says at once why not, and nothing is sent.
 - "Transcribe all…" opens `ConfirmDialog` with `destructive = false`, safe button focused.
 - No new Android notification and no new Mac tray item.
 - Channels: glyph shape, headline words, ground lightness. Button borders on action-needed banners follow S-4.
@@ -407,7 +411,7 @@ A new section "Transcription", after "Provider keys", as a normal Settings card:
 
 - One 48 dp row: "Transcribe new recordings on this device" (Body) with a `Switch` at the end. The whole row is the target, with role Switch.
 - Switch colours: on = `onSurface` track, `surface` thumb with a `check` in `onSurface`; off = `outline` border and thumb on the card's ground, no check. Material's default fills the track with `primary`, which 02 forbids: accent is never a fill larger than a mark.
-- Helper text below (Body, `onSurfaceVariant`), see Copywriting.
+- Helper text below (Body, `onSurfaceVariant`), see Copywriting. Where the screen offers a watched folder, it names that folder beside Import, chosen or not: its files are imports, so they are sent with the switch off as well (D-04).
 - Saved per device. On at first on the Mac, off on the Fold (D-04).
 
 ---
@@ -451,6 +455,7 @@ No interface in this phase: no button, placeholder, menu item or setting.
 
 ### P-4: files too long in their format (working assumption: refused above 90 minutes)
 - Badge "Transcript failed". Card headline, **fixed wording (D-03)**: "This file is too long to transcribe in this format". Body: "Files in this format can be up to 90 minutes. Nothing was sent to Deepgram." No button, because no retry can work.
+- **Too large, not too long** (over 2 GB, 90 minutes or less, or of unknown length): the same badge and the same place, with the limit that was hit. Headline: "This file is too large to transcribe in this format". Body: "Files in this format can be up to 2 GB. Nothing was sent to Deepgram." No button. A file over both limits is "too long". What this document says about too-long files holds for these too.
 - Too-long files alone never raise the "transcripts failed" banner; when it shows for another reason, they are in its count (Surface 7).
 
 ---
@@ -488,7 +493,7 @@ Plain, short, the voice of 02. **Bold = fixed by CONTEXT, verbatim.** Numbers ar
 | Either row above, with some parts done | "Transcript failed" | The reason stays first; this takes the place of the cost sentence: "**28 of 33 parts are done and kept.** Retry does only the rest, about US$1.50." | "Retry transcription" |
 | Failed: answer not understood | "Transcript failed" | **"Needs an app update. Your paid result is kept."** | — |
 | Sent again after a lost answer | as Queued or Transcribing | the P-1 stage 1 line, then the usual body | — |
-| Answer lost again · too long · no speech | see P-1 stage 2 · P-4 · P-2 | | |
+| Answer lost again · too long, too large · no speech | see P-1 stage 2 · P-4 · P-2 | | |
 | Re-run notice | "New transcript queued" / "Transcribing again" / "New transcript on hold" / "New transcript failed" | the matching body above + "The transcript below stays until the new one is ready." After a failure: "The transcript below is unchanged." | as above |
 | Text can't be loaded | "Couldn't open this transcript" | "It is still stored on this device. Close the recording and open it again." | — |
 
@@ -497,7 +502,7 @@ Plain, short, the voice of 02. **Bold = fixed by CONTEXT, verbatim.** Numbers ar
 | Dialog | Copy |
 |---|---|
 | Transcribe | Title "Transcribe this recording". Section "Language". Options **"Mixed Hindi + English"**, **"Hindi"**, **"English"**, **"Other language…"**. Cost: "42 min, about US$0.22. Your Deepgram account is charged, or its free credit is used." Buttons "Don't transcribe" / "Transcribe recording" |
-| Transcribe again | Title "Transcribe again". As above + "Your edits and speaker names are kept." Buttons "Keep this transcript" / "Transcribe again" |
+| Transcribe again | Title "Transcribe again". As above + "Your edits are kept. Speaker names are kept for every voice the app finds again. Any other voice gets a number, like Speaker 2." Buttons "Keep this transcript" / "Transcribe again" |
 | Setting already paid | Replaces the cost: "Already transcribed with this setting. The kept result is used and nothing is sent to Deepgram." Confirm: "Use kept transcript" |
 | Other language | Title "Choose a language", field "Filter languages", no result "No language matches". Buttons "Keep current choice" / "Choose language" |
 | Transcribe all | Title "Transcribe 21 recordings?" Body "About 14 hours, about US$4.40, in Mixed Hindi + English. Your Deepgram account is charged, or its free credit is used." With unknown lengths, add "2 more have an unknown length and aren't in this estimate." Buttons "Don't transcribe" / "Transcribe 21 recordings" |
@@ -508,7 +513,7 @@ Plain, short, the voice of 02. **Bold = fixed by CONTEXT, verbatim.** Numbers ar
 | Banner | Headline | Body | Actions |
 |---|---|---|---|
 | Backlog | **"21 recordings aren't transcribed."** | **"About 14 hours, about US$4.40"** | **"Transcribe all…"**, **"Not now"** |
-| No key | "Add your Deepgram key to transcribe" | (a) Switch on, no key yet: "Recordings are kept safe. After you save a key, new ones are transcribed by themselves, and the app asks first about any already here." (b) Switch off, no key yet: "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. The ones already here wait until you ask." (c) Key removed, transcripts waiting, switch on or off: "Transcripts are on hold. They continue when a key is saved." (d) Key removed, nothing waiting, switch on: "New recordings are kept safe and are transcribed after a key is saved." | "Open Settings" |
+| No key | "Add your Deepgram key to transcribe" | (a) Switch on, no key yet: "Recordings are kept safe. After you save a key, new ones are transcribed by themselves, and the app asks first about any already here." (b) Switch off, no key yet: "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. The ones already here wait until you ask." Where Settings offers a watched folder, chosen or not (the Mac), it is named too, as in Surface 9: "Recordings are kept safe. After you save a key, files you add with Import or put in the watched folder are transcribed by themselves. The ones already here wait until you ask." (c) Key removed, transcripts waiting, switch on or off: "Transcripts are on hold. They continue when a key is saved." (d) Key removed, nothing waiting, switch on: "New recordings are kept safe and are transcribed after a key is saved." | "Open Settings" |
 | Key refused | "Deepgram refused your key" | "Transcripts are on hold. Check the key in Settings, or add a new one." | "Open Settings" |
 | No credit | **"Your Deepgram credit is used up"** | "Transcripts are on hold. Add credit at Deepgram, then try again." | "Try now" |
 | Failed | "4 transcripts failed" | "The recordings themselves are safe. Open one to see why." | "Show affected recordings" |
@@ -518,12 +523,12 @@ Plain, short, the voice of 02. **Bold = fixed by CONTEXT, verbatim.** Numbers ar
 | Place | Copy |
 |---|---|
 | Line menu | button "Line options" (tooltip and content description) · "Play from here" · "Edit" · "Copy text" · "Rename speaker" · **"Use Deepgram's text"** |
-| Editor | "Save" · **"Keep as it was"** · error "Couldn't save. Your text is still here; try again." |
+| Editor | "Save" · **"Keep as it was"** · error "Couldn't save. Your text is still here; try again.", also after a restart |
 | Marks | "Edited" · "Text removed" · **"Back to current line"** |
 | Find bar | fields "Find", "Replace with (empty removes the word)" · **"3 of 41"** · "No matches" · **"Whole words"** · **"Replace"** · **"Replace all 41"** · tooltips "Previous match", "Next match", "Close find" |
-| Snackbars | "Line saved." · "Replaced 1 match." / "Replaced 41 matches." · "Deepgram's text is back." (each with "Undo") · **"Transcript updated. 12 edits and 3 speaker names kept."** (a zero part is left out; nothing kept: "Transcript updated.") |
+| Snackbars | "Line saved." · "Replaced 1 match." / "Replaced 41 matches." · "Deepgram's text is back." (each with "Undo") · **"Transcript updated. 12 edits and 3 speaker names kept."** (a zero part is left out; nothing kept: "Transcript updated.") · refused, each without a button: Undo "Couldn't undo. Nothing was changed; try again." · "Use Deepgram's text" "Couldn't bring back Deepgram's text. Your text is unchanged; try again." · Replace "Couldn't save. Your text is still here; try again." (it stands in the find bar) |
 | Overflow | "Find and replace" · "Undo last change" · "Transcribe again…" |
-| Settings | **"Transcribe new recordings on this device"** · helper: "New recordings go to Deepgram as soon as their audio is safe. Older ones wait until you ask. Turn this on for one device only: each device pays for its own transcripts. Files you add with Import are sent to Deepgram, on your account, even when this is off." · no key: add "Starts once a Deepgram key is saved." |
+| Settings | **"Transcribe new recordings on this device"** · helper: "New recordings go to Deepgram as soon as their audio is safe. Older ones wait until you ask. Turn this on for one device only: each device pays for its own transcripts. Files you add with Import are sent to Deepgram, on your account, even when this is off." · on the Mac, which has a watched folder, the last sentence reads: "Files you add with Import or put in the watched folder are sent to Deepgram, on your account, even when this is off." · no key: add "Starts once a Deepgram key is saved." |
 | Player bar | "Skip silence" |
 | Filters | group "Transcript": "Not transcribed", "Transcript in progress", "Transcript failed", "Transcribed" |
 | Loading | "Loading transcript…" |
@@ -705,7 +710,7 @@ Element kinds added by hand where the engine's word match missed them: E2 intera
 | E24 | error | resolved (explicit) | The surface itself sends nothing; a later failure shows in that recording's card (E18). |
 | E24 | overflow | resolved (backstop) | { statement: At 360 dp and font scale 1.3 the body and both buttons can be reached (M-05)., verification: backstop } |
 | E24 | long-text | resolved (backstop) | { statement: The body with the unknown-length sentence wraps and is whole at 360 dp (M-05)., verification: backstop } |
-| E25 "No key" banner | loading | resolved (explicit) | The body is picked at once from the switch and the key (Copywriting, a to d). |
+| E25 "No key" banner | loading | resolved (explicit) | The body is picked at once from the switch, the key and, for (b), whether this device offers a watched folder (Copywriting, a to d). |
 | E25 | error | resolved (explicit) | It is an info banner, not action needed: nothing has failed. |
 | E25 | overflow | resolved (explicit) | At most two banners are visible, then "{n} more alerts" (02). |
 | E25 | long-text | resolved (backstop) | { statement: At 360 dp the banner's text wraps and its actions stack or wrap, all whole (M-05)., verification: backstop } |

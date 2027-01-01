@@ -3234,3 +3234,528 @@ Checked: the two warnings, and in full 03-02, 03-03, 03-05, 03-14, 03-39, 03-41.
 - Warning 2 closed: the pattern of `oneWayIn` counts 0 on the amended trigger SQL and 1 on Room's generated insert.
 - Info, 03-05 Task 1: `refusesPastStop` names US$ amounts only, so a conversion from micro-US$ that gives 0 could pass. No plan edit; the executor adds a case that starts from an upload length.
 - Not verified by it: the new cases themselves (they do not exist yet), `:shared:compileAndroidMain` with the change, the joint model of two recordings (run separately, see the Exit Gate Log).
+
+## Iteration 8 — 2027-01-01 (gap round: seam and review fixes)
+
+Checked: 03-42, 03-43, 03-44 and the changed shared files. Two checkers; both returns are condensed here, the two issue lists are complete. Below each list stands how every issue was closed in the one revision that followed.
+
+**Together: 4 blockers, 10 warnings, 8 infos.**
+
+### Checker 1 (03-42)
+
+**2 blockers, 4 warnings, 3 infos.** Its own model of step 3, written from the contract before it opened the planner's, agrees with the plan's numbers: 20 words in `long30` (seams 4, 14, 31), none in the two others, and today's cut is the stored one at all 38 seams.
+
+```yaml
+issues:
+  - plan: "03-42"
+    task: 1
+    dimension: context_compliance
+    severity: blocker
+    description: >
+      The truth "No word appears twice because of it" and the contract's "Never twice" do not hold. The guard compares the
+      NUMBER of words in a pause with the number of unpaired words beside it, so it protects only a retimed word that is
+      alone in the pause. Constructed case: a word given 700 ms later, plus one real word in the same pause of 5,280 ms.
+      Both are added and the retimed word is shown twice (the same with 3 or 10 real words, and at 2,000 ms).
+      The planned case sameWordAtOtherTimesIsNotShownTwice feeds only the single-word form, so it stays green.
+      Deepgram does retime words: in the stored overlaps, 44 of 11,931 words have no partner in either answer although the
+      same word stands within 2 s. In long30 seam 2 (pause at 0.4 to 1.4 s of the overlap) the rule would show such a
+      word twice; only the cut, which always lies in the middle minute, keeps it out.
+      Simulated at about that rate (0.4%, up to 1 s, six pauses a seam, 4,000 seams): 289 doubled at 1 s, 52 at 2 s.
+      The contract's accepted limits do not name this; the plan asks the KDoc for two other limits only.
+      The ruling says "Nothing may appear twice".
+    required_property: >
+      Either no retimed word is doubled, or the limit stands in #c-09-pure with its number, the truth says what holds,
+      a case shows it, and the session that gave the ruling has accepted it.
+    fix_hint: >
+      Write the limit down and get it accepted. I found no time-only rule that closes it: dropping one word per unpaired
+      neighbour still left 161 doubled and hid 3,250 words instead of 887.
+
+  - plan: "03-42"
+    task: 1
+    dimension: startability
+    severity: blocker
+    description: >
+      oneStrayWordHidesNothing asks for "60 joins ... none doubled" without naming shift or jitter. Correct code fails it
+      with the helper the plan points to: `reading` in SeamTest.kt always adds up to 40 ms of jitter. Five blocks of 60,
+      run on the planner's own rule: shift 0, jitter 40: 7, 1, 3, 5, 5 doubled. Shift up to 300, no jitter: 8, 8, 12, 12, 2.
+      No jitter and shift up to 60: 0 in every block. The contract's "none doubled" was measured without jitter.
+      An executor would have to bend either the rule or the case.
+    required_property: "The case names conditions under which the contract's rule passes."
+    fix_hint: "Say: no jitter, shift 0 (or up to 60 ms); the bound of 1 in 1,000 counts the talker's words in the overlap."
+
+  - plan: "03-42"
+    task: 3
+    dimension: startability
+    severity: warning
+    description: >
+      finds_both_runs: "neither there, or not complete -> ends non-zero". In every rebuilt file the OLD run is not complete:
+      ProofRunner.kt:591 sets completedAtMs = NULL for it. Measured in long30-again and s3-overlap-again. A tool that asks
+      both runs to be complete passes its own tests and refuses all three real files.
+    required_property: "Only the run again-<id> must be complete; the old one is recognised by its lines."
+    fix_hint: "Say it in the behaviour, and let the test database have completedAtMs NULL for the old run."
+
+  - plan: "03-42"
+    task: 3
+    dimension: gate_soundness
+    severity: warning
+    description: >
+      The gate accepts additions at the wrong seams. I ran it on a made-up block with seam 15 in place of 14: exit 0.
+      It checks "3 seams, 20 words" only, while the plan knows 4 (1), 14 (1) and 31 (18).
+    required_property: "The gate is red when the additions stand at other seams than 4, 14 and 31, or in other numbers."
+    fix_hint: "Compare the three lines: seam 4 = 0/1, seam 14 = 1/0, seam 31 = 18/0 (later/earlier)."
+
+  - plan: "03-42"
+    task: 2
+    dimension: source_grounding
+    severity: warning
+    description: >
+      read_first says personSilentInOneOverlap shows "how one part is made to hear less". It does not: there the person is
+      silent for both parts (`said` itself leaves them out). FakeDeepgram has one `said` for all uploads. The named lines
+      225 to 245 are lineAcrossTheSeam and wholeOrAbsent.
+    required_property: "The plan names a mechanism that exists for one answer that hears less."
+    fix_hint: "Act.Answer(before = { deepgram.said = less }) works: `before` runs before `said` is read. Set it back for part 3."
+
+  - plan: "03-42"
+    task: 1
+    dimension: task_completeness
+    severity: warning
+    description: >
+      Two people would not build quite the same step 3:
+      (a) "words of S directly beside the stretch": the word with the latest end, or the one before in the list? They differ
+      when two people talk. (b) Does a word of S outside the overlap, or outside the 2,000 ms, count as "no partner"?
+      (c) `before` may name a word behind the cut, which is not shown; the planner's model clamps it to the cut, the contract
+      does not say so, and an unclamped addition would vanish. (d) Is FIT_MS measured on moved times?
+      None changes a stored run: (a) and (b) give 20/0/0 either way, and (c) never occurred in my simulations.
+      (a) does change simulated results (retimed words doubled: 100 or 86).
+    required_property: "Each of the four has one answer in #c-09-pure."
+    fix_hint: "One clause each; for (c): never behind prevEnd, never before nextStart."
+
+  - plan: "03-42"
+    task: 1
+    dimension: scope_sanity
+    severity: info
+    description: >
+      PAIR_EDGE_MS is not needed by any number I found. With 0 the stored runs give the same 20/0/0, no simulation doubled
+      noticeably more (292 against 289 at worst), and beside a stray word it hid fewer (31 against 75). No case or gate would notice its absence.
+    required_property: "A constant in the contract has a case that fails without it, or is left out."
+    fix_hint: "Drop it, or add the case it was made for."
+
+  - plan: "03-42"
+    task: 1
+    dimension: gate_soundness
+    severity: info
+    description: >
+      Without the partner test, Task 1 may stay green (0 or 1 doubled in 2,000 overlaps). Task 3 catches it: 21 words
+      in long30 and 1 in s3-samples.
+    required_property: "The partner test has a case of its own."
+    fix_hint: "Slow talk with pauses up to 1.5 s: 5 doubled in 1,000 overlaps without it, 0 with it."
+
+  - plan: "03-42"
+    task: 1
+    dimension: verification_derivation
+    severity: info
+    description: >
+      MIN_SHIFT_WORDS = 10 helps at the shifts seen so far (20 ms at most): with one word heard, 21 doubled against 52.
+      With shifts up to 300 ms and 8 to 12 words heard it hurts: 261, 213, 168 and 95 doubled, against 39, 34, 21 and 8.
+    required_property: "The choice is recorded with the shift range it is made for."
+    fix_hint: "One sentence in the contract."
+```
+
+Also from this return:
+
+- 1 s against 2 s: 1 s is defensible. 500 ms gains nothing in the stored runs and doubles about nine times as often (924 against 98 in 1,000 overlaps with 2% of the words retimed by up to 0.9 s); 2 s loses 8 real words of `long30`.
+- Tried to break the old text: pauses in one or both parts, at the borders and at the cut, two people at once, and 2% of the words stretched by up to 4 s doubled nothing. Retimed words did (the first blocker), and so did parts that heard about 10 words at a shift of 300 ms (168 in 500 overlaps) and overlaps of 30, 10 and 3 s (7, 40 and 27).
+- Would a wrong build be seen? A shift with the wrong sign, no fit test, no end at the border and an ignored third part: yes, each by a case. No partner test: only by Task 3. No `PAIR_EDGE_MS`, or additions at the wrong seam: by nothing.
+- Frontmatter and waves of 03-24 and 03-25: correct. About 20 premises read at source, 1 contradicted, 1 incomplete; 3 gates read, 1 passes in a broken world.
+- Not checked: no Kotlin was built; three parts over one time were judged by reading; nobody has listened to the 20 words.
+
+How each was closed:
+
+1. *Retimed word shown twice (blocker).* Step 3 holds a word back when a shown word with the same letters stands within 2 s of it and has no partner with these letters. Retimed words doubled in 1,000 overlaps: 88 with the checked text, now 0; at up to 2 s 3,857, now 1. What is left (moved and spelled in another way: 10 words in 4,000 overlaps) is a limit in #c-09-pure and in the KDoc; the truth says so; `sameWordAtOtherTimesIsNotShownTwice` has the form with real words, `simulatedRetimedWords` the numbers.
+2. *`oneStrayWordHidesNothing` without conditions (blocker).* The case names 300 overlaps, a text of its own for every word, borders up to 40 ms and answers up to 300 ms apart. Under them the new rule added no word twice in 32,000 overlaps. At most 20 in 1,000 words may stay hidden; the model has 3 to 14, by the shift and the pauses. With the words of real talk 9 were doubled in 32,000 overlaps; that limit is in #c-09-pure.
+3. *The old run has no end (warning).* Only `again-<id>` must be complete; the old one counts by its lines, and the test database has NULL there.
+4. *Wrong seams pass the gate (warning).* The gate compares the three lines themselves, and no other seam line may be there.
+5. *Wrong pointer (warning).* `Act.Answer(before = …)` is named, in `read_first` and in the case.
+6. *Four open readings (warning).* (a) is gone with the count; (b) a word outside the overlap is in no pair, so it counts; (c) `before` never leaves its side of the cut; (d) every time of the other part is its moved time. All in #c-09-pure; `aShownWordOutsideTheOverlapCounts`, `bordersOfTheOverlap`, `shiftCounts`.
+7. *`PAIR_EDGE_MS` (info).* Gone: nothing was better with it, and more words stayed hidden.
+8. *Partner test without a case (info).* `aPairIsOneWordHoweverSpelled`.
+9. *Range of `MIN_SHIFT_WORDS` (info).* Gone, and the count of unpaired neighbours with it. With the letters no named case needs either of them: the first would keep 7 words in 32,000 overlaps with a single stray word from doubling, the second some of those that are moved and spelled differently.
+
+### Checker 2 (03-43, 03-44)
+
+**2 blockers, 6 warnings, 5 infos.** Both blockers are in 03-44 Task 1. Two warnings belong to 03-25 and one to 03-24.
+
+```yaml
+issues:
+- plan: "03-44"
+  task: 1
+  dimension: source_grounding
+  severity: blocker
+  description: >
+    A kept draft can destroy other settings, in the very case the feature is made for (a full disk).
+    LocalPrefs.kt:53-68 writes one file in place and not atomically. On the JDK the keys come out sorted,
+    so KEPT_DRAFTS stands before KEY_SINCE, PUT_OFF_IDS, SKIP_SILENCE, SORT_*, TRANSCRIBE_NEW and WATCHED_FOLDER_PATH.
+    Measured with the same write code, 60 put-off ids, a 60-fold Hindi phrase and a file limit of 4,096 bytes:
+    4,169 bytes wanted, IOException, file cut at 4,096. Reading it back, TRANSCRIBE_NEW and WATCHED_FOLDER_PATH
+    were gone and SORT_KEY was cut. A lost TRANSCRIBE_NEW=false reads as ON on the Mac (LocalPrefs.kt, transcribesNew),
+    so new recordings go to Deepgram after the user said no. The next good write repairs it, but here the app ends first.
+    "Not now" stores 37 bytes per recording, and 03-24 step 2 tells the operator to choose it.
+    The weakness is older than this plan; the plan adds unbounded text and writes at the worst moment.
+  required_property: "A write of KEPT_DRAFTS that stops at any byte leaves every other setting readable and unchanged"
+  fix_hint: "Write KEPT_DRAFTS as the last entry of the file; add a case that cuts the file at every length and reads the other keys"
+
+- plan: "03-44"
+  task: 1
+  dimension: gate_soundness
+  severity: blocker
+  description: >
+    Broken world: AppGraph never passes `kept`, so nothing survives a restart in the real app. The gate stays green.
+    The new controller cases build their own controller. The only proof over the real graph is the extension of
+    transcriptionSweep, but that case exists already, and the grep for "prefs.properties" matches today
+    (PrivacyLogTest.kt:262 and :436). Forgetting both the wiring and the extension passes.
+  required_property: "The gate is red when the real AppGraph does not hand its LocalPrefs to TranscriptController"
+  fix_hint: "A case with a new name over two AppGraphs in one folder, named in the gate"
+
+- plan: "03-43"
+  task: 2
+  dimension: source_grounding
+  severity: warning
+  description: >
+    "The question counts only what would be sent" is not true for an MP3 without a vault length, and C-08 describes it wrongly
+    ("in the question as an unknown length"). LibraryController.kt:212 counts `blobDurationMs ?: durationMs`, so the plan's own
+    example (listed with 100 min) enters the hours and the price, and is refused later if it really is that long.
+    VaultVerify.kt:74 measures only Opus, so a downloaded Plaud MP3 has no vault length. The number is too high, never too low.
+  required_property: "Contract, truth and code say the same about an MP3 with only a listed length, and its hours and price are not promised as sent"
+  fix_hint: "Count such a file as unknown length, or state the exception in C-08 and the truth; assert audioMs and unknown for it"
+
+- plan: "03-43"
+  task: 2
+  dimension: requirement_coverage
+  severity: warning
+  description: >
+    A too-long file takes the guard's hours until the lane has refused it. autoQueuedMs leaves out only jobs that ended TOO_LONG,
+    and a new job waits QUEUED while a long run is going (AppGraph.kt, KDoc of wakeTranscribe). A 40 h WAV queued behind
+    a long run leaves -4 h, so every new recording is held for good. A second too-long file is held too (0 <= -4 h is false).
+    backlog() then hides it, so it never gets the card that says why. The planned case lets the lane run in between and misses this.
+  required_property: "A file that wholeFileLimit refuses takes no hours at any moment and is never held"
+  fix_hint: "Pass such rows around the partition, and apply the same limit in autoQueuedMs; add the case without a lane run between two passes"
+
+- plan: "03-44"
+  task: 1
+  dimension: context_compliance
+  severity: warning
+  description: >
+    A kept text can overwrite a newer correction. The text is stored in the database, taking it out of the file fails,
+    the same line is corrected again, and the app ends before any settings write succeeds. At the next start the old text
+    is an open draft. flushDraft walks every draft, also of recordings nobody opened (TranscriptController.kt:244-246),
+    and writes it over the newer text. "The line reads so already" does not catch it. Rare, but silent.
+  required_property: "A kept text is stored by itself only into a line that still reads what it read when the text was kept"
+  fix_hint: "Keep the line's text of that moment in the entry and compare before the flush"
+
+- plan: "03-24"
+  task: 2
+  dimension: requirement_coverage
+  severity: warning
+  description: >
+    Coordinator finding 13 is missing. Nothing checks that Plaud is connected before the key is typed (step 2, and step 7 on the Fold).
+    If it is not, connecting later makes the whole library "new": up to 36 hours, about US$11.
+  required_property: "The session checks the Plaud connection before a Deepgram key is typed"
+  fix_hint: "One line in session.sh and in step 2"
+
+- plan: "03-25"
+  task: 2
+  dimension: requirement_coverage
+  severity: warning
+  description: >
+    Coordinator finding 21 (critical) has no plan: no repair test, no count of how often it happens, no question to the operator.
+    proof-30h.md line 1 is NO-GO on three checks: longest_gap_over_speech_ms (16,670 ms), same_voice_pct and quiet_lines.
+    03-25 asks the operator only about the speaker clause (lines 26, 114, 142). The merge question would pass over missing speech.
+  required_property: "Before the merge the operator hears every failed check of the 30-hour run and chooses for missing speech: repair, mark or known limit"
+  fix_hint: "A question and a gate line in 03-25, and a small plan for the repair test"
+
+- plan: "03-25"
+  task: 2
+  dimension: requirement_coverage
+  severity: warning
+  description: >
+    Coordinator finding 14 says 03-25 puts the names gap of success criterion 5 before the operator. 03-25 does not.
+    ROADMAP criterion 5 still promises that re-transcribing keeps the speaker names.
+  required_property: "The operator decides on criterion 5 as the app really meets it"
+  fix_hint: "Add it beside the speaker clause"
+
+- plan: "03-44"
+  task: 1
+  dimension: gate_soundness
+  severity: info
+  description: >
+    A dropped draft can come back if flushDraft takes its snapshot, the user presses Escape, and the file is written after that.
+    No planned case covers it.
+  required_property: "The entry is written from the drafts as they are at that moment"
+  fix_hint: "Write and remove under one lock, from the current value of _drafts"
+
+- plan: "03-44"
+  task: 1
+  dimension: key_links_planned
+  severity: info
+  description: "The entry holds line id and text only. LineDraft.edited (TranscriptModels.kt:93) would be false after a restart, so an edited line loses its mark while the editor is open."
+  required_property: "A restored draft shows the line's true mark"
+  fix_hint: "Set it when the kept text is compared with the line"
+
+- plan: "03-44"
+  task: 3
+  dimension: verification_derivation
+  severity: info
+  description: >
+    The ladder starts too high: with and without corrections the work fits in the first step, 64 MB, so both numbers read 64.
+    Also, ManyAnswers numbers its words, so no word occurs in 5,000 lines; "internal" alone does not give that replacement.
+    The correction rows must be written one by one.
+  required_property: "The two heaps are measured, not capped by the first step"
+  fix_hint: "Begin at 32 MB; say how the 5,000 rows are made"
+
+- plan: "03-43"
+  task: null
+  dimension: scope_sanity
+  severity: info
+  description: "19 files, over the 15-file line; 03-44 has 15. Three small tasks each and no file shared with 03-42, so I would not split."
+  required_property: "The size is a known choice"
+  fix_hint: "None needed"
+
+- plan: "03-43"
+  task: null
+  dimension: source_grounding
+  severity: info
+  description: "The objective says 'The operator has decided each of them'. This is the same false sentence as known point (1) in 03-42."
+  required_property: "The plan names who ruled"
+  fix_hint: "Same correction as in 03-42"
+```
+
+Also from this return:
+
+- The settings file: only `LocalPrefs` reads it, Android's backup leaves it out (Phase 5 must too), the quit does not get slower.
+- The order of runs: no money rule reads the first row; `wasRefused` then looks at the same run as the row. 10,000 recordings with 30,000 jobs took 9 ms with the old order and 12 ms with the new one.
+- The guard: no way around it. `TOO_LONG` is given only while the run has no part, so nothing was sent.
+- The sentences: none is false in a state where it shows.
+- The memory case fits far below 192 MB: 320,739 stored words, 16,059 lines, 5,300 corrections, at every step from 256 down to 64 MB; without corrections in 32 MB too.
+- Findings marked "before the pull request leaves draft": 3, 19, 5/14, 12, 6 and 23 are covered; 13 and 21 were missing, 20 half covered (folding while a line is open).
+- About 40 premises read at source, 1 contradicted; 6 gates read, 1 passes in a broken world.
+- Not checked: a disk that is really full (it used a limit on the file size), the Fold's memory, CI's Linux.
+
+How each was closed:
+
+1. *A kept text can destroy settings (blocker).* Kept texts have two files of their own, written by the same class. The older weakness is closed as well, in a commit of its own: the settings stand in two files, each with a sum, and the good one is never written first. Tried in 11,862 places to stop: always the old or the new settings. `aStoppedWriteNeverTurnsSendingOn` is red today. The hint (last entry of the file) was not taken: a cut in the filter before it still ends the later settings.
+2. *Gate green without the wiring (blocker).* `theGraphKeepsTheDraft`, two real `AppGraph`s over one folder, named in the gate, which also sees that the case builds no controller.
+3. *MP3 with a listed length only (warning).* It counts as of unknown length, outside the hours and the price; contract, truth and `backlogLeavesOutWhatCannotGo` say so.
+4. *A too-long file and the guard (warning).* It goes past the division and is never held; the hours already queued are judged by the same function. `refusedFileTakesNothingOfTheGuard` has three passes without the lane.
+5. *A kept text over a newer one (warning).* The entry holds what the line read; anything else there wins. `aNewerTextWins`.
+6. *03-24, Plaud's connection (warning).* In steps 2 and 7, as `session.sh` has it, and the question about folding in step 7.
+7. *03-25, missing speech (warning).* Each failed check of the run has a question and a gate line; the gate reads the list of failed checks from the evidence. No plan for a trial: it has been made.
+8. *03-25, criterion 5 (warning).* A question, a gate line, and the sentence in ROADMAP.md follows the answer.
+9. *A dropped draft comes back (info).* The entry is made inside the lock from the drafts of that moment; `storedOrDroppedIsForgotten` has the case.
+10. *The line's mark (info).* Set when the kept text is compared with its line.
+11. *The ladder (info).* It begins at 32 MB, and the plan says how the word gets into 5,000 lines and how the rows are written.
+12. *The size of 03-43 (info).* Now 23 files with the banner; a known choice, with its reason in the objective.
+13. *Who ruled (info).* Corrected in 03-42 and 03-43.
+
+## Iteration 9 — 2027-01-01 (re-check of the gap round, and a second revision of the text)
+
+Checked: 03-42, 03-43, 03-44, 03-24, 03-25 and the changed shared files at `47184f4`. Two checkers; both returns are condensed here, the two issue lists are complete.
+
+**Together: 0 blockers, 3 warnings, 9 infos.** All 22 issues of iteration 8 are closed. The clause of step 3 about a shown word whose partner has other letters is accepted.
+
+### Checker 1 (03-42, C-09 step 3, 03-25)
+
+**0 blockers, 2 warnings, 6 infos.** Both warnings are wrong facts in the questions of 03-25.
+
+```yaml
+issues:
+  - plan: "03-25"
+    task: 2
+    dimension: source_grounding
+    severity: warning
+    description: >
+      "The long ones came back in a trial when the piece was sent once more" is not what was measured (execution log,
+      2027-01-01T05:08Z). Only two long places were tried. The talk at 1,298 s came back in the run's own setting
+      (38 words). The book at 3,705 s did not: 3 words as a short piece, 13 as a 60 s piece, and 23 only in plain English,
+      which the same log calls no general setting. The longest place (16.7 s) was not tried. The operator would choose
+      `mark and second request` on a promise that held for one of two.
+    required_property: "The operator hears how many places were tried, in which setting, and what came back."
+    fix_hint: >
+      "Two long places were tried. One came back when sent again as it was. The other came back in full only with the
+      language set to plain English. Two short ones did not clearly."
+
+  - plan: "03-25"
+    task: 2
+    dimension: source_grounding
+    severity: warning
+    description: >
+      "One of six lines that were 0 to 8 dB louder than the noise" is wrong. 0 to 8 dB belongs to the missed line alone
+      (03-22-SUMMARY, section 3). By the table in 03-20-SUMMARY the six reach from about 0 to 16 dB over the noise of -64.7 dB;
+      HI-1 lies 11 to 16 dB over it. The missed line is the quietest of the six.
+    required_property: "The level is said of the line it was measured on."
+    fix_hint: "Of six quiet lines, the quietest was not recognised; it was 0 to 8 dB louder than the noise."
+
+  - plan: "03-25"
+    task: 2
+    dimension: source_grounding
+    severity: info
+    description: >
+      The second model's numbers (15 with speech, 148 s; 43 without; 17 unsure) agree with the execution log, but no file
+      in the repository holds them. 03-22-SUMMARY, which this task tells the reader to open, says under "Not verified" that no second
+      model heard the 72 other gaps. Nobody has listened to the places either, and the question does not say so.
+    required_property: "The numbers can be found from the plan, and the older sentence does not contradict them unexplained."
+    fix_hint: "Name the source and date in the plan, and add: nobody has listened."
+
+  - plan: "03-25"
+    task: 2
+    dimension: context_compliance
+    severity: info
+    description: >
+      (a) The speaker question leaves out what a user sees first: 177 voices in all, 166 of them in the book, which has one reader
+      at a time. (b) After `accept` on criterion 5 only ROADMAP.md is changed and checked. REQUIREMENTS.md:24 (STT-06) makes the same
+      promise, "without losing speaker names". (c) The action also changes the table row in evidence/README.md, which
+      is not in the task's <files>.
+    required_property: "The operator hears the visible effect, and no other document keeps the promise that was given up."
+    fix_hint: "One sentence with 177; STT-06 and README.md beside ROADMAP.md."
+
+  - plan: "03-42"
+    task: 1
+    dimension: task_completeness
+    severity: info
+    description: >
+      "A shown word with the same letters" has two readings: only words of S, or also O's own shown words. The planner's model
+      takes S. Stored runs: no difference. Simulated with the words of real talk: 417 or 428 words stay hidden, none doubled either way.
+    required_property: "One reading."
+    fix_hint: "'a shown word of S'; what came in on the earlier side is then a word of S for the later side."
+
+  - plan: "03-42"
+    task: 1
+    dimension: gate_soundness
+    severity: info
+    description: >
+      "A word held back in the middle splits them into two entries" has no built case. A build that writes one entry over the
+      held word passes every built case I made from the plan, and `simulatedRetimedWords` under my settings. Only
+      `oneStrayWordHidesNothing` caught it (2 to 7 words twice in each of 10 blocks of 300).
+    required_property: "A built case has a held word between two real ones."
+    fix_hint: "In sameWordAtOtherTimes put one of the three real words before 'w', for instance at +400 ms, with 'w' at +900."
+
+  - plan: "03-42"
+    task: 1
+    dimension: gate_soundness
+    severity: info
+    description: >
+      The clause that `before` never leaves its side of the cut has a case that passes without it. In a pause across the cut, the word
+      that ends the pause is already the one at `prevEnd`. In all my simulations the clause never changed a place.
+    required_property: "Known as a safeguard without a failing case, or built so that it fails."
+    fix_hint: "None needed."
+
+  - plan: "03-42"
+    task: null
+    dimension: verification_derivation
+    severity: info
+    description: >
+      Two sentences about the stored runs can mislead. "2 have a shown word with the same letters beside them": both also stand in a pause
+      under 1 s, so at 1 s the letters hold back nothing there. And because of that, Task 3 gives 20/0/0 without the
+      letters too: only Task 1 proves them.
+    required_property: "The reader knows which proof carries the letters."
+    fix_hint: "One clause in the contract."
+```
+
+Also from this return:
+
+- Its own model again gives every exact number of the contract (20, 0 and 0 words; 12, 20 and 22 by the length of the pause; 116 hidden words; 204 of 11,802 pairs). The simulated numbers agree in size: with both real rates 4 words doubled in 4,000 overlaps, the contract has 10.
+- No attempt to break the rule added a word twice, except words that land more than 2 s away (11 in 1,000 overlaps with 2% of the words moved by up to 2 s), which the contract names.
+- Every clause that was taken away turns a named case red. The gate of 03-42 Task 3 refuses wrong seams, 17/1 for 18/0 and a missing `same_sound`.
+- Not checked: no Kotlin was built; the cases with three parts, with speakers and with sentences were judged by reading; nobody has listened to the 20 words.
+
+How each was closed:
+
+1. *Missing speech (warning).* The question says what was tried and what came back, that nobody has listened, and that sending a piece again is no cure.
+2. *The quiet line (warning).* The level is said of the quietest line alone.
+3. *Source of the numbers (info).* `evidence/raw/missing-speech.md`, in `read_first`; 03-22-SUMMARY.md points to it.
+4. *Visible effect, STT-06, README.md (info).* One sentence with 177 and 166. STT-06 is changed in the same commit as ROADMAP.md, the gate looks at both, and all files stand in the task.
+5. *Two readings of "a shown word" (info).* "A shown word of S"; what came in on the earlier side is one for the later side.
+6. *A held word between two real ones (info).* In `sameWordAtOtherTimesIsNotShownTwice`. In the model a build with one entry over the held word shows it twice there, and once in the older form of the case.
+7. *`before` stays on its side (info).* Named in the contract as a safeguard without a failing case.
+8. *Which proof carries the letters (info).* Said in the contract. Counted again: without the letters the stored runs still get 20, 0 and 0 words at 1 s.
+
+### Checker 2 (03-43, 03-44, 03-24, 03-25)
+
+**0 blockers, 1 warning, 3 infos.**
+
+```yaml
+issues:
+  - plan: "03-44"
+    task: 1
+    dimension: gate_soundness
+    severity: warning
+    required_property: >
+      The named settings cases are red for a build that writes prefs.properties first whatever
+      the state of the copy. A stop while the copy is torn or absent leaves the old or the new settings.
+    description: >
+      03-44-PLAN.md:115-117. aStoppedWriteNeverTurnsSendingOn has the other file always whole.
+      theOnlyWholeCopyIsNotWrittenFirst has only the mirror state (prefs.properties cut, copy good).
+      aFileOfAnOlderBuildIsRead stops no write. I built "always prefs.properties, then the copy":
+      it passes all three (1,232 stops, 0 bad; copy kept; older file read, two whole files after).
+      In use it breaks. From an older build's single file, which is every installed app at its first
+      change after the update, 119 of 631 stops give neither old nor new settings, 15 with sending on.
+      From a torn copy it is 137 of 614, 47 with sending on.
+      The contract's order is right (03-CONTRACTS.md:214), but no case holds it.
+    fix_hint: >
+      Run the same stops through the class's own write order from two more starts: one file of an
+      older build without a copy, and a good prefs.properties with a cut copy.
+
+  - plan: "03-44"
+    task: 1
+    dimension: source_grounding
+    severity: info
+    required_property: "An empty file, or one that ends inside its first line, does not count as whole while the other file is whole"
+    description: >
+      03-CONTRACTS.md:212 calls a file whole "when it has no such line". A file created and stopped
+      at 0 to 9 bytes has none, so an empty prefs.properties beats a good copy. For settings this
+      needs a first install on a full disk. For drafts.properties it is the case the files are
+      made for: the first refused draft, the copy written whole, no room left for the second file,
+      and the text is not offered after the restart. The act did say false, so nothing is promised wrongly.
+    fix_hint: "Count a file without one complete line as not whole"
+
+  - plan: "03-44"
+    task: 1
+    dimension: key_links_planned
+    severity: info
+    required_property: "A kept text is on the disk whenever the act says so, and an entry not yet decided is not overwritten or removed"
+    description: >
+      Three loose ends in 03-CONTRACTS.md:216-218.
+      (a) "Where the file says so already it writes nothing": a build that compares with its values
+      in memory skips the retry after a failed write; no case asks for that.
+      (b) The entries are compared "once". If the rows could not be read then, and the recording is
+      opened again in the same life and a line edited, the act replaces or removes the undecided entry.
+      (c) After a refused save, an undo changes `reads` in the draft but not in the entry. A kill
+      before the next flush makes the entry look older than its line, and the text is dropped.
+    fix_hint: "Compare with what was last written successfully; compare again at the next read if it failed; run the act when `change` sets `reads`"
+
+  - plan: "03-25"
+    task: 2
+    dimension: source_grounding
+    severity: info
+    required_property: "Every number told to the operator before the merge has a source in the repository"
+    description: >
+      The missing-speech question in 03-25 Task 2 says a second model heard speech at about 15 places
+      (148 s), none at 43, unsure at 17, and that a trial brought the long ones back. Only the notes
+      folder has this (coordinator-state.md:177). 03-22-SUMMARY.md:208, which the same task tells the
+      executor to read, still says "no second model heard them". 75 places and 367.6 s are in the evidence.
+    fix_hint: "An evidence block with the counts, or one sentence in 03-25 that names this later measurement"
+```
+
+Also from this return:
+
+- It built the contract's two files in a scratch copy and stopped writes from six start states: 3,731 stops of one change and 104,651 of two stops in a row, always the old or the new settings. The six older test classes stay green with it.
+- A stopped write of an older build, after a downgrade, is not caught: that is the older build's own fault.
+- No deadlock in the act inside the lock; the click of "Keep as it was" does up to two small file writes, as every setting does.
+- The gate of 03-25 refuses every missing answer and every wrong word by name.
+- Not checked: a disk that is really full, the act in real code, the Fold, the window suites, CI's Linux.
+
+How each was closed:
+
+1. *A build that always begins with `prefs.properties` (warning).* `aStoppedWriteNeverTurnsSendingOn` has the two starts, with the stops in the class's own order, which the case finds out from the class. In the planner's model that build is red at 680 of 1,474 stops from the file of an older build (63 with sending on) and at 429 of 1,484 from a cut copy (53). The contract's order has 0 of 8,970 from six starts.
+2. *An empty file (info).* A file without the sum is whole only with at least one complete line; `aRefusedDraftComesBackAfterARestart` has the case with 0 bytes. A first install keeps its defaults.
+3. *Three loose ends (info).* (a) Compared with what the files hold, so a failed write is tried again; `keptDraftsSurviveARestart`. (b) Every `read` and every flush begins with the entries that are not compared yet, and until then the act leaves them alone. (c) The act runs where `change` sets `reads`; `aNewerTextWins` has the case. Named beside them as an accepted limit: a draft dropped while the files cannot be written may be offered once more.
+4. *Source of the numbers (info).* As number 3 of the first list.
