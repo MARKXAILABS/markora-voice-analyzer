@@ -275,9 +275,11 @@ class SettingsControllerTest {
 
     /** An app as on the Mac without a key, whose providers answer a key's free test with [keyTest] and a recording as [FakeDeepgram] does. */
     private class Keys {
-        private val clock = TestClock()
+        val clock = TestClock()
         val deepgram = FakeDeepgram()
-        @Volatile var keyTest = HttpStatusCode.OK
+
+        /** Null: there is no connection. */
+        @Volatile var keyTest: HttpStatusCode? = HttpStatusCode.OK
 
         /** One key whose free test is answered with this instead, and only once it is there. */
         @Volatile var late: Pair<String, CompletableDeferred<HttpStatusCode>>? = null
@@ -288,7 +290,7 @@ class SettingsControllerTest {
         }
         private val engine = MockEngine { req ->
             if (req.url.encodedPath == "/v1/listen") deepgram.engine.config.requestHandlers.single()(req)
-            else respond("{}", late?.takeIf { (key, _) -> req.headers[HttpHeaders.Authorization] == "Token $key" }?.second?.await() ?: keyTest)
+            else respond("{}", late?.takeIf { (key, _) -> req.headers[HttpHeaders.Authorization] == "Token $key" }?.second?.await() ?: keyTest ?: throw IOException("no connection"))
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val graph = AppGraph(platform, engine, scope, clock)
@@ -350,6 +352,56 @@ class SettingsControllerTest {
             eventually("the saved key starts it") { job(run).first == "DONE" }
             assertEquals(1, deepgram.requests)
         }
+    }
+
+    /** MO-WR-03, D-06: a hold for the key ends when one is saved, also when its free test could not say whether it works. */
+    @Test
+    fun aSavedKeyThatCouldNotBeTestedStartsHeldRuns() {
+        for (answer in listOf(null, HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable)) keys {
+            val run = held()
+            keyTest = answer
+            graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+            awaitStatus(Provider.DEEPGRAM, KeyStatusKind.UNREACHABLE)
+            eventually("$answer: the saved key starts it, not ${job(run)}") { job(run).first == "DONE" }
+            assertEquals(1, deepgram.requests)
+        }
+    }
+
+    /** What Deepgram refused with the stored key is not sent again with it before a test says that it works. */
+    @Test
+    fun aTestWithoutAnAnswerFreesNothing() = keys {
+        graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+        awaitStatus(Provider.DEEPGRAM, KeyStatusKind.WORKS)
+        deepgram.next(FakeDeepgram.Act.Answer(401))
+        val run = assertIs<RequestResult.Queued>(graph.transcripts.request(import(), "multi")).transcriptId
+        eventually("it is held") { job(run) == "BLOCKED" to "AUTH" }
+        keyTest = null
+        graph.settings.testKey(Provider.DEEPGRAM)
+        awaitStatus(Provider.DEEPGRAM, KeyStatusKind.UNREACHABLE)
+        graph.wakeTranscribe()
+        assertEquals(("BLOCKED" to "AUTH") to 1, job(run) to deepgram.requests)
+    }
+
+    /** MO-WR-03: the 401 of an upload that began with the old key comes after the new one was tested. It is no word about that one. */
+    @Test
+    fun aRefusalOfTheOldKeyHoldsNothing() = keys {
+        graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+        awaitStatus(Provider.DEEPGRAM, KeyStatusKind.WORKS)
+        val answer = CompletableDeferred<Unit>()
+        deepgram.next(FakeDeepgram.Act.Answer(401) { answer.await() })
+        val run = assertIs<RequestResult.Queued>(graph.transcripts.request(import(), "multi")).transcriptId
+        eventually("the whole upload is out") { deepgram.requests == 1 }
+        graph.settings.saveKey(Provider.DEEPGRAM, other)
+        eventually("the new key works") {
+            graph.settings.state.value.keys.first { it.provider == Provider.DEEPGRAM }.let { it.last4 == other.takeLast(4) && it.status.kind == KeyStatusKind.WORKS }
+        }
+        answer.complete(Unit)
+        eventually("the pass is over") { job(run).first != "RUNNING" }
+        assertEquals("QUEUED" to "NETWORK", job(run), "it is not held")
+        clock.now += 30_000
+        graph.wakeTranscribe()
+        eventually("it went out with the new key") { job(run).first == "DONE" }
+        assertEquals(2, deepgram.requests)
     }
 
     private val other = SENTINEL_KEY.reversed()
