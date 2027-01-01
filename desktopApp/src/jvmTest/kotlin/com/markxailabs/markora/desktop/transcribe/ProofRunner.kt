@@ -4,6 +4,9 @@ import com.markxailabs.markora.AppConfig
 import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.audio.OggOpusReader
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.core.Hlc
+import com.markxailabs.markora.db.openVaultDatabase
 import com.markxailabs.markora.desktop.ConsentMarker
 import com.markxailabs.markora.desktop.DesktopPlatform
 import com.markxailabs.markora.desktop.KeychainSecretStore
@@ -19,6 +22,9 @@ import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.settings.SaveResult
 import com.markxailabs.markora.settings.statusKind
+import com.markxailabs.markora.transcribe.AssembleResult
+import com.markxailabs.markora.transcribe.Assembler
+import com.markxailabs.markora.transcribe.Ledger
 import com.markxailabs.markora.transcribe.PartGate
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.RunFacts
@@ -38,6 +44,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 
@@ -48,7 +57,8 @@ import kotlin.system.exitProcess
  *
  * Modes: `key` (the operator types the key; no agent runs this), `key-check`, `transcribe <file> [language]`, `real-short`, `status`,
  * `billing <file> [cut|dropped|stalled]` and `usage` (S-2: [billing], [usage]), `speed <file>` (S-4: [speed]), `golden <copy>` (D-21:
- * [golden]), `long <file> <layout>` (D-10: [long]).
+ * [golden]), `long <file> <layout>` (D-10: [long]), `report <judged run> <layout> [rebuilt run]` and `rebuild <other run>` (D-10: [report],
+ * [rebuild]).
  */
 fun main(args: Array<String>) {
     // Other log lines can hold a part of a recording's hash; these hold numbers and words (#c-15-privacy).
@@ -76,6 +86,8 @@ internal fun fits(mode: String?, rest: List<String>): Boolean = when (mode) {
     "billing" -> rest.size == 1 || rest.size == 2 && Break.entries.any { it.word == rest[1] }
     "speed", "golden" -> rest.size == 1
     "long" -> rest.size == 2
+    "report" -> rest.size in 2..3 && isRunName(rest[0]) && (rest.size == 2 || isRunName(rest[2]))
+    "rebuild" -> rest.size == 1 && isRunName(rest[0])
     else -> false
 }
 
@@ -86,7 +98,8 @@ private suspend fun proof(args: List<String>): Int {
     if (!isRunName(run) || !fits(mode, rest)) {
         System.err.println(
             "usage: tools/proof/run.sh <run> key|key-check|real-short|status|usage, or <run> transcribe <file> [language], " +
-                "or <run> billing <file> [cut|dropped|stalled], or <run> speed <file>, or <run> golden <copy>, or <run> long <file> <layout>",
+                "or <run> billing <file> [cut|dropped|stalled], or <run> speed <file>, or <run> golden <copy>, or <run> long <file> <layout>, " +
+                "or <run> report <judged run> <layout> [rebuilt run], or <run> rebuild <other run>",
         )
         return 2
     }
@@ -108,6 +121,16 @@ private suspend fun proof(args: List<String>): Int {
         "speed" -> speed(run!!) { measure(it, Paths.get(rest[0]), platformFor(it), ledger()) }
         "golden" -> golden(run!!, Paths.get(rest[0]), platformFor(run), ledger())
         "long" -> long(run!!, Paths.get(rest[0]), Paths.get(rest[1]), platformFor(run), ledger())
+        "report" -> {
+            val table = Files.readAllLines(Paths.get(rest[1]))
+            val again = rest.getOrNull(2)?.let { platformFor(it).dataDir }
+            withKey(run) { key ->
+                report(rest[0], platformFor(rest[0]).dataDir, table, again, ledger()) { rows, since ->
+                    countRequests(rows, since, key, UsageLookup(maxPages = LOG_PAGES))
+                }
+            }
+        }
+        "rebuild" -> rebuild(platformFor(rest[0]).dataDir, platformFor(run).dataDir)
         else -> status(platformFor(run).dataDir)
     }
 }
@@ -424,6 +447,160 @@ internal suspend fun long(run: String, file: Path, table: Path, platform: Deskto
     return transcribe(run, file, MULTI, platform, ledger) {
         while (!try { killOnce(platform.dataDir) } catch (_: IOException) { false }) delay(5_000) // a busy library is asked again
     }
+}
+
+// ---- D-10: what came of them (03-22)
+
+/** 5,000 entries of the key's log. On the day of the 30 hours it had more than the 500 that are enough for mode `usage`. */
+internal const val LOG_PAGES = 500
+
+/** The run that is done, as a part of a query. */
+internal const val FINISHED_RUN = "(SELECT id FROM transcript WHERE completedAtMs IS NOT NULL ORDER BY createdAtMs DESC, rowid DESC LIMIT 1)"
+
+private fun linesIn(folder: Path): List<SpokenLine> = readOnly(
+    folder.resolve("vault.db"), "SELECT startMs, endMs, COALESCE(speakerId, '') FROM transcript_segment WHERE transcriptId = $FINISHED_RUN ORDER BY idx",
+).map { row -> row.split('|').let { (from, to, who) -> SpokenLine(from.toLong(), to.toLong(), who.ifEmpty { null }) } }
+
+/**
+ * Mode `report`: the pass list ([ProofReport]) over the run [judged] in [folder], and what stands beside it. It runs under a name of its
+ * own, so the log of the judged run stays. A check that fails is an answer and no error. [again] is the folder of the same run after
+ * [rebuild]: the speaker clause is called not guaranteed only when that one has the same lines and voices.
+ */
+internal fun report(
+    judged: String, folder: Path, table: List<String>, again: Path?, ledger: SpendLedger, count: (List<LedgerRow>, LocalDate) -> ProofRequests,
+): Int {
+    val layout = proofLayout(table)
+    val db = folder.resolve("vault.db")
+    val about = readOnly(db, "SELECT completedAtMs - createdAtMs, language FROM transcript WHERE id = $FINISHED_RUN").firstOrNull()?.split('|')
+    if (layout == null || about == null) {
+        if (layout == null) say("layout", "unusable") else say("transcript", "none")
+        return 1
+    }
+    val ends = readOnly(
+        db,
+        """SELECT json_extract(s.value, '$.srcEndMs') FROM transcript_chunk c, json_each(c.spans) s
+           WHERE c.transcriptId = $FINISHED_RUN AND json_extract(s.value, '$.role') = 'CORE' ORDER BY c.idx""",
+    ).map { it.toLong() }
+    if (ends.last() !in layout.lengthMs - 1_000..layout.lengthMs + 1_000) {
+        say("layout", "of_another_recording")
+        return 1
+    }
+    val lines = linesIn(folder)
+    say("wall_s", seconds(about[0].toLong()))
+    sayGaps(gapsOverSpeech(lines, layout), table)
+    sayVoices(lines, layout.repeat, ends)
+    val clause = speakerClause(lines, again?.let(::linesIn), layout.repeat)
+    val rows = readOnly(db, "SELECT id, httpStatus IS NOT NULL, startedAtMs, uploadMs FROM provider_request ORDER BY rowid").map { it.split('|') }
+    saySpend(judged, rows.sumOf { SttPrice.microUsd(it[3].toLong(), about[1]) }, ledger) // every submission, as the ledger counts them
+    // Last, because Deepgram's log takes minutes to read.
+    val first = Instant.ofEpochMilli(rows.minOf { it[2].toLong() })
+    val requests = count(rows.map { LedgerRow(it[0], it[1] == "1") }, LocalDate.ofInstant(first, ZoneOffset.UTC))
+    val parts = readOnly(
+        db,
+        """SELECT r.id IS NOT NULL, COALESCE(r.endedAtMs - r.startedAtMs, 0) FROM transcript_chunk c
+           LEFT JOIN provider_request r ON r.payloadKey = c.payloadKey AND r.state = 'DONE' WHERE c.transcriptId = $FINISHED_RUN ORDER BY c.idx""",
+    ).map { row -> row.split('|').let { ProofPart(it[0] == "1", it[1].toLong()) } }
+    val total = readOnly(db, "SELECT COALESCE(progressTotal, 0) FROM job WHERE kind = 'TRANSCRIBE' ORDER BY createdAtMs DESC, rowid DESC LIMIT 1")
+    ProofReport(total.single().toInt(), parts, lines, layout, forcedKills(folder), requests).print()
+    say("speaker_clause", clause)
+    return 0
+}
+
+/** Each stretch of speech over [GAP_MS] without a line, from where to where, the longest first. As in the pass list, nothing after the last line. */
+internal fun gapsOverSpeech(lines: List<SpokenLine>, layout: ProofLayout): List<Pair<Long, Long>> {
+    val gaps = ArrayList<Pair<Long, Long>>()
+    var at = 0L
+    for (line in lines.sortedBy { it.startMs }) {
+        if (line.startMs > at + GAP_MS) for ((a, b) in layout.speech) {
+            val (from, to) = maxOf(a, at) to minOf(b, line.startMs)
+            if (to - from > GAP_MS) gaps += from to to
+        }
+        at = maxOf(at, line.endMs)
+    }
+    return gaps.sortedByDescending { it.second - it.first }
+}
+
+private const val GAP_MS = 2_000L
+
+/** How many [gaps], how long together, and where the first ones lie in their source, by the builder's [table]. */
+private fun sayGaps(gaps: List<Pair<Long, Long>>, table: List<String>) {
+    say("gaps_over_2s", "${gaps.size} total_ms: ${gaps.sumOf { it.second - it.first }}")
+    val pieces = table.map { it.split(' ') }.filter { it[0] == "LAYOUT" && it[1] != "quiet_line" }
+    for ((i, gap) in gaps.take(MOST_GAPS).withIndex()) {
+        val (from, to) = gap
+        val piece = pieces.first { from in it[2].toLong() until it[3].toLong() }
+        say("gap_${i + 1}", "at_ms=$from len_ms=${to - from} source=${piece[1]} source_s=${(from - piece[2].toLong() + piece[4].toLong()) / 1_000}")
+    }
+}
+
+private const val MOST_GAPS = 200
+
+/** [agreement], but for each piece of the [repeat] that lies in one part at both of its places. [partEnds]: where the parts end. */
+internal fun sayVoices(lines: List<SpokenLine>, repeat: Repeat, partEnds: List<Long>) {
+    val inside = partEnds.flatMap { listOf(it - repeat.originalMs, it - repeat.repeatMs) }.filter { it in 1 until repeat.lengthMs }
+    for ((from, to) in (inside + 0L + repeat.lengthMs).distinct().sorted().zipWithNext()) {
+        val (first, later) = listOf(repeat.originalMs, repeat.repeatMs).map { it + from }
+        fun part(at: Long) = partEnds.count { it <= at } + 1
+        fun voices(at: Long) = lines.filter { it.startMs < at + to - from && it.endMs > at }.mapNotNull { it.speaker }.distinct().size
+        val same = agreement(lines, Repeat(first, later, to - from))
+        say(
+            "voices_from_${from / 1_000}_s",
+            "part=${part(first)} repeat_part=${part(later)} same_pct=${same.percent ?: "none"} compared_s=${same.comparedMs / 1_000} " +
+                "voices=${voices(first)} repeat_voices=${voices(later)}",
+        )
+    }
+}
+
+/** `met`, `not_guaranteed`, or `open` while nothing shows that the code is not to blame. The bar is the pass list's. */
+private fun speakerClause(lines: List<SpokenLine>, again: List<SpokenLine>?, repeat: Repeat): String {
+    val same = agreement(lines, repeat).percent
+    val equal = again != null && alike(lines) == alike(again)
+    if (again != null) {
+        say("rebuilt_lines", if (equal) "equal" else "different")
+        say("rebuilt_same_voice_pct", agreement(again, repeat).percent ?: "none")
+    }
+    return if (same != null && same >= BigDecimal(95)) "met" else if (equal) "not_guaranteed" else "open"
+}
+
+/** The lines with their speakers numbered as they come, because each run gives its speakers new ids. */
+private fun alike(lines: List<SpokenLine>): List<Triple<Long, Long, Int>> {
+    val who = HashMap<String?, Int>()
+    return lines.map { Triple(it.startMs, it.endMs, who.getOrPut(it.speaker) { who.size }) }
+}
+
+/**
+ * Mode `rebuild`: copies the library of the run in [from] to [folder] and puts its stored answers together once more with the code of today.
+ * No network, no key, no cost. Nothing is removed from the copy: the run there is no longer the current one, and a second one is put beside it.
+ */
+internal suspend fun rebuild(from: Path, folder: Path): Int {
+    val db = folder.resolve("vault.db")
+    val old = from.resolve("vault.db")
+    val about = readOnly(old, "SELECT id, deviceId, completedAtMs FROM transcript WHERE id = $FINISHED_RUN").firstOrNull()?.split('|')
+    if (about == null || Files.exists(db)) {
+        if (about == null) say("transcript", "none") else say("rebuild", "there_already")
+        return 1
+    }
+    val (run, device, completedAt) = about
+    if (!Regex("[A-Za-z0-9-]+").matches(run)) throw IOException("unexpected row")
+    Files.createDirectories(folder)
+    readOnly(old, ".backup '$db'")
+    if (forcedKills(from) > 0) Files.copy(from.resolve("killed.txt"), folder.resolve("killed.txt"))
+    val made = ProcessBuilder(
+        "sqlite3", "-batch", "-bail", db.toString(),
+        """BEGIN;
+           UPDATE transcript SET completedAtMs = NULL, activeHlc = NULL;
+           INSERT INTO transcript(id, recordingId, audioSha256, deviceId, provider, model, language, params, createdAtMs)
+             SELECT 'again-' || id, recordingId, audioSha256, deviceId, provider, model, language, params, createdAtMs FROM transcript WHERE id = '$run';
+           INSERT INTO transcript_chunk(transcriptId, idx, spans, uploadMs, payloadKey)
+             SELECT 'again-' || transcriptId, idx, spans, uploadMs, payloadKey FROM transcript_chunk WHERE transcriptId = '$run';
+           COMMIT;""",
+    ).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+    if (made.waitFor() != 0) throw IOException("sqlite3")
+    val then = Clock { completedAt.toLong() } // the copy keeps the time at which the run was done
+    val library = openVaultDatabase(db)
+    val result = Assembler(library, Ledger(library, then, device), then) { Hlc.next(null, then.nowMs(), device) }.assemble("again-$run")
+    say("rebuild", result.name)
+    return if (result == AssembleResult.COMPLETED) 0 else 1
 }
 
 // ---- One short recording from the operator's vault, copied out

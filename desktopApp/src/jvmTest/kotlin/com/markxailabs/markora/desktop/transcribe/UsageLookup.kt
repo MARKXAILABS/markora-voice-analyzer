@@ -73,7 +73,7 @@ private val FIELD = Regex("[a-z_]{1,30}")
  * Reads the cost of requests from Deepgram's management API, with the key that is there and no stronger one (T-03-08-3). It only
  * ever asks with GET. Ids stay in here (T-03-08-1).
  */
-internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com")) {
+internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com"), private val maxPages: Int = 50) {
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(60)).build() // follows no redirect
 
     /** Every entry of the key's projects since [from]. */
@@ -96,7 +96,7 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
         val found = LinkedHashMap<String, LogEntry>()
         var page = 0
         while (true) {
-            if (page == MAX_PAGES) throw IOException("more pages than expected") // never a list that is cut short
+            if (page == maxPages) throw IOException("more pages than expected") // never a list that is cut short
             val answer = get("/v1/projects/$id/requests?start=$from&page=$page", key, "list", page++)
             val entries = logEntries(answer)
             entries.forEach { found.putIfAbsent(it.id, it) }
@@ -126,7 +126,6 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
     private companion object {
         val ID = Regex("[A-Za-z0-9-]+")
         const val DEFAULT_LIMIT = 10 // Deepgram's own. Asking for its documented most, 1000, is refused as out of range.
-        const val MAX_PAGES = 50
     }
 }
 
