@@ -1,12 +1,14 @@
 package com.markxailabs.markora.transcribe
 
 import androidx.room3.useReaderConnection
+import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.app.LocalPrefs
 import com.markxailabs.markora.app.PlatformServices
 import com.markxailabs.markora.app.WakeReason
 import com.markxailabs.markora.audio.mp3Frames
 import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.SourceAccountEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.openVaultDatabase
@@ -78,10 +80,13 @@ class AutoTranscribeTest {
             fun rule(request: suspend (String, String, Boolean) -> RequestResult) =
                 AutoTranscribe(db, clock, RunWorld.DEVICE, prefs, isMac, { key }, request)
 
-            /** A recording is listed. Its audio is not here yet. */
-            suspend fun list(id: String, at: Long = clock.now, kind: SourceKind = SourceKind.PLAUD, listedMs: Long? = null) {
+            /** A recording is listed [at] a time, and was made then, or at [recordedAt]. Its audio is not here yet. */
+            suspend fun list(
+                id: String, at: Long = clock.now, kind: SourceKind = SourceKind.PLAUD, listedMs: Long? = null, recordedAt: Long = at, account: String? = null,
+            ) {
                 db.recordingDao().insertIgnore(
-                    RunWorld.recording(id, sha = null).copy(sourceKind = kind.name, discoveredAtMs = at, durationMs = listedMs),
+                    RunWorld.recording(id, sha = null)
+                        .copy(sourceKind = kind.name, sourceAccountId = account, recordedAtMs = recordedAt, discoveredAtMs = at, durationMs = listedMs),
                 )
             }
 
@@ -210,6 +215,47 @@ class AutoTranscribeTest {
             auto.pass()
             assertSent(1)
             assertEquals(listOf("same"), auto.backlog())
+        }
+    }
+
+    /**
+     * MO-CR-02, D-05 as amended: what was recorded before the key was saved or the switch was on is old, however late a sync finds it.
+     * An import is judged by its arrival alone. The time of a Drive file is known when it lies before its arrival.
+     */
+    @Test
+    fun recordedBeforeBothMomentsWaits() = with(Rule(PRESENT)) {
+        launch {
+            prefs.transcribeNew = false
+            auto.pass() // the key
+            val key = clock.now
+            clock.now += HOUR
+            prefs.transcribeNew = true
+            auto.pass() // the switch
+            val on = clock.now
+            clock.now += 3 * DAY
+            db.sourceAccountDao().insertIgnore(SourceAccountEntity("second", "PLAUD", "ext", null, clock.now, null))
+            suspend fun found(id: String, kind: SourceKind, recordedAt: Long, account: String? = null) {
+                list(id, clock.now, kind, recordedAt = recordedAt, account = account)
+                download(id)
+                clock.now += 1_000
+            }
+            found("plaud, a year ago", SourceKind.PLAUD, key - 365 * DAY)
+            found("plaud, between the two", SourceKind.PLAUD, key + 1)
+            found("plaud, exactly then", SourceKind.PLAUD, on)
+            found("plaud, since", SourceKind.PLAUD, on + 1)
+            found("plaud 2, a year ago", SourceKind.PLAUD, key - 365 * DAY, account = "second")
+            found("plaud 2, since", SourceKind.PLAUD, on + 1, account = "second")
+            found("drive, a year ago", SourceKind.DRIVE, key - 365 * DAY)
+            found("drive, since", SourceKind.DRIVE, on + 1)
+            found("drive, nobody knows", SourceKind.DRIVE, clock.now)
+            found("import", SourceKind.IMPORT, key - 365 * DAY)
+            auto.pass()
+            assertEquals(listOf("plaud, since", "plaud 2, since", "drive, since", "import"), asked())
+            assertEquals(
+                listOf("plaud, a year ago", "plaud, between the two", "plaud, exactly then", "plaud 2, a year ago", "drive, a year ago", "drive, nobody knows"),
+                auto.backlog(),
+            )
+            assertSent(4)
         }
     }
 
@@ -759,11 +805,11 @@ class AutoTranscribeTest {
             db.close()
         }
 
-        /** Plaud lists one recording more, and a sync brings it. */
-        suspend fun sync() {
+        /** Plaud lists one recording more, made just now or at [recordedAt], and a sync brings it. */
+        suspend fun sync(recordedAt: Long = clock.now) {
             val id = "f${++seed}"
             s3.put("/audio/$id.ogg", file())
-            plaud.recordings += FakePlaud.Rec(id, "Fixture", 1_763_990_000_000L, 2_000L) // the length of [file]
+            plaud.recordings += FakePlaud.Rec(id, "Fixture", recordedAt, 2_000L) // the length of [file]
             graph.wakeAndWait(WakeReason.SYNC_NOW)
             assertEquals(1, graph.db.number("SELECT COUNT(*) FROM recording WHERE sourceKey = '$id' AND audioSha256 IS NOT NULL"), "control: it is safe")
         }
@@ -851,6 +897,27 @@ class AutoTranscribeTest {
             graph.settings.removeKey(Provider.DEEPGRAM)
             RunWorld.eventually("the key is gone for the rule too") { graph.prefs.keySinceMs == null }
         }
+    }
+
+    /** MO-CR-02: first the key, then Plaud with its old recordings. None of them goes, and the question names all of them with their hours. */
+    @Test
+    fun aKeyBeforePlaudSendsNothingOld() = app(key = false) {
+        start()
+        graph.wakeAndWait(WakeReason.APP_OPEN)
+        step {
+            graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+            RunWorld.eventually("the key works") { graph.settings.state.value.keys.any { it.status.kind == KeyStatusKind.WORKS } }
+        }
+        step { sync(recordedAt = clock.now - 365 * DAY) }
+        step { sync(recordedAt = clock.now - DAY) }
+        assertSent(0, "recorded before the key")
+        assertEquals(2, graph.autoTranscribe.backlog().size)
+        val asked = { graph.library.alerts.value.singleOrNull { it.kind == AlertKind.BACKLOG }?.backlog }
+        RunWorld.eventually("the question") { asked()?.ids?.size == 2 }
+        val ms = graph.db.number("SELECT SUM(durationMs) FROM audio_blob")
+        assertEquals(ms.toLong() to ms.toLong(), asked()!!.audioMs to asked()!!.uploadMs, "its hours and what would be charged")
+        step { sync() }
+        assertSent(1, "recorded after it")
     }
 
     @Test

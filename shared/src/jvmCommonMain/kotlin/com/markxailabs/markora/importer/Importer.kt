@@ -1,6 +1,7 @@
 package com.markxailabs.markora.importer
 
 import androidx.room3.withWriteTransaction
+import com.markxailabs.markora.audio.mp3LengthMs
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.Ids
@@ -9,6 +10,7 @@ import com.markxailabs.markora.db.RecordingEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobKind
+import com.markxailabs.markora.transcript.wholeFileLimit
 import com.markxailabs.markora.vault.CommitResult
 import com.markxailabs.markora.vault.CommitStep
 import com.markxailabs.markora.vault.Expectation
@@ -50,12 +52,13 @@ class ImportSource(
 /**
  * Where the bytes came from (C-11, 02-17). [Local]: a file the user handed over (share, SAF, drag-drop, Cmd+O).
  * [Drive]: a Drive file the inbox fetched; its [md5] (Drive's `md5Checksum`) and [sizeBytes] are checked in the
- * vault verify pass, and the recording is `sourceKind = DRIVE` with id `drive:<fileId>` (D-09).
+ * vault verify pass, and the recording is `sourceKind = DRIVE` with id `drive:<fileId>` (D-09). It was recorded at [createdAtMs],
+ * when it was created in Drive (D-05); null = Drive did not say.
  */
 sealed interface ImportOrigin {
     data object Local : ImportOrigin
 
-    data class Drive(val fileId: String, val md5: String?, val sizeBytes: Long?) : ImportOrigin {
+    data class Drive(val fileId: String, val md5: String?, val sizeBytes: Long?, val createdAtMs: Long?) : ImportOrigin {
         override fun toString() = "Drive(****)" // the id is user data (C-08)
     }
 }
@@ -275,6 +278,9 @@ class Importer(
                 // Drive's md5Checksum rides the ETag check (a plain 32-hex value must equal the MD5, C-04).
                 is ImportOrigin.Drive -> Expectation(origin.sizeBytes ?: bytes, origin.md5, null, SourceKind.DRIVE, digest)
             }
+            // The header of an MP3 may say anything, and a decoder repeats it, so its frames are counted (#c-04-spans). Not those of one that
+            // is too large ever to be sent. Before the commit, which moves the file.
+            val countedMs = if (audio.ext == "mp3" && wholeFileLimit(bytes, null) == null) mp3LengthMs(staging) else null
             val committed = when (val r = vault.commit(staging, expect)) {
                 is CommitResult.Rejected -> {
                     if (origin is ImportOrigin.Drive) vault.quarantine(staging, r.reason) // C-04: the bad copy is kept, not discarded
@@ -282,7 +288,7 @@ class Importer(
                 }
                 is CommitResult.Committed -> r
             }
-            val outcome = record(committed, playable.durationMs, sanitiseTitle(src.displayName), src)
+            val outcome = record(committed, countedMs ?: playable.durationMs, sanitiseTitle(src.displayName), src)
             AppLog.event("import", "outcome" to outcome::class.simpleName, "bytes" to bytes, "sha256" to committed.sha256.take(12))
             return outcome
         } catch (e: CancellationException) {
@@ -380,7 +386,7 @@ class Importer(
             title = title,
             userTitle = null,
             userTitleHlc = null,
-            recordedAtMs = now,
+            recordedAtMs = (src.origin as? ImportOrigin.Drive)?.createdAtMs ?: now,
             durationMs = decodedMs ?: c.durationMs,
             audioVariant = null,
             audioSha256 = c.sha256,

@@ -334,7 +334,7 @@ class PrivacyLogTest {
 
             // By itself, the answer is lost, and it goes out once more.
             s3.put("/audio/f1.ogg", file(1))
-            plaud.recordings += FakePlaud.Rec("f1", SENTINEL_TITLE, 1_763_990_000_000L, 2_000L)
+            plaud.recordings += FakePlaud.Rec("f1", SENTINEL_TITLE, clock.now, 2_000L)
             deepgram.next(Act.Drop, Act.Answer(body = spoken(SENTINEL_REQUEST_ID)))
             recorded { graph.wakeAndWait(WakeReason.SYNC_NOW) }
             val first = id(emptySet()).also { ids += it }

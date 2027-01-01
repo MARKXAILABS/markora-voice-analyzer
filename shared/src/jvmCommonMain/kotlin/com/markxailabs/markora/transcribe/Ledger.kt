@@ -62,7 +62,10 @@ class EndNotWritten(
 open class Ledger(private val db: VaultDatabase, private val clock: Clock, private val deviceId: String) {
     private val dao = db.providerRequestDao()
 
-    /** By request: the end that the disk refused so far. Without it the row would look alive, and its part would wait for ever. */
+    /**
+     * By request: the end that the disk refused so far, an answer with its bytes. Without it the row would look alive, and its part
+     * would wait for ever. It is gone with the process: then the row ends by [sweepAtStartup].
+     */
     private val kept = ConcurrentHashMap<String, suspend () -> Any>()
 
     /** Every write of a run goes through here, those of the job and of the assembler too. */
@@ -70,10 +73,9 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
 
     /** Throws [EndNotWritten] while a request that is over cannot be recorded, whichever part it belongs to. */
     suspend fun decide(payloadKey: String): SendDecision {
-        for ((id, end) in kept) {
-            tried(end) ?: throw EndNotWritten(stillNot = true)
-            kept.remove(id)
-        }
+        var refused = false // one that the disk refuses again does not hold up the others: each may be an answer that is paid
+        for ((id, end) in kept) if (tried(end) == null) refused = true else kept.remove(id)
+        if (refused) throw EndNotWritten(stillNot = true)
         return rule(payloadKey)
     }
 
@@ -166,11 +168,10 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
         check(dao.markSent(id, clock.nowMs(), costMicroUsd) == 1) { "the request is not uploading" }
     }
 
-    /** The answer, tried again while it is in memory. One that cannot be stored is a lost one: the ledger does not hold on to it. */
+    /** The answer. One that cannot be stored now is kept too: it is paid, and asking again would be paid again. */
     suspend fun markDone(id: String, responseGz: ByteArray, httpStatus: Int) {
         // The provider's own request id stays inside the answer: reading it out first would be parsing before storing.
-        val sql = suspend { write(RunWrite.DONE) { dao.markDone(id, responseGz, providerRequestId = null, httpStatus, clock.nowMs()) } }
-        end(id, sql, instead = { broken(id) })
+        end(id, { write(RunWrite.DONE) { dao.markDone(id, responseGz, providerRequestId = null, httpStatus, clock.nowMs()) } })
     }
 
     /** A lost row stays lost: an error that comes late does not say what was charged. */
@@ -190,10 +191,10 @@ open class Ledger(private val db: VaultDatabase, private val clock: Clock, priva
         return lost
     }
 
-    /** Runs [sql] or, when it fails for good, keeps [instead] for the next [decide] and throws [EndNotWritten]. */
-    private suspend fun <T : Any> end(id: String, sql: suspend () -> T, instead: suspend () -> Any = sql): T =
+    /** Runs [sql] or, when it fails for good, keeps it for the next [decide] and throws [EndNotWritten]. */
+    private suspend fun <T : Any> end(id: String, sql: suspend () -> T): T =
         tried(sql) ?: run {
-            kept[id] = instead
+            kept[id] = sql
             throw EndNotWritten(stillNot = false)
         }
 

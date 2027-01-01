@@ -17,9 +17,9 @@ import com.markxailabs.markora.transcript.EditedLine
 import com.markxailabs.markora.transcript.Line
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.PartWords
+import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.Stitch
 import com.markxailabs.markora.transcript.SttLanguages
-import com.markxailabs.markora.transcript.UNKNOWN_LENGTH_MS
 import com.markxailabs.markora.transcript.applyEdits
 import com.markxailabs.markora.transcript.joinParts
 import com.markxailabs.markora.transcript.linesOf
@@ -60,13 +60,17 @@ class Assembler(
     private val clock: Clock,
     private val nextHlc: suspend () -> String,
 ) {
-    suspend fun assemble(transcriptId: String): AssembleResult {
+    /**
+     * [wholeMs] is for a file that went up whole as it is, so that no span of the plan says how long it really is: its length where the
+     * app counted it, otherwise 0. Then no answer is too short, and its times stay as they are (#c-04-spans).
+     */
+    suspend fun assemble(transcriptId: String, wholeMs: Long? = null): AssembleResult {
         val runs = db.transcriptDao()
         val run = checkNotNull(runs.get(transcriptId)) { "no such run" }
         val parts = runs.parts(transcriptId)
         check(parts.isNotEmpty()) { "a run without a part" }
         val joined = try {
-            joinParts(parts.map { read(it) })
+            joinParts(parts.map { read(it, wholeMs) })
         } catch (e: IOException) {
             return unreadable(e)
         } catch (e: IllegalArgumentException) {
@@ -120,12 +124,13 @@ class Assembler(
         runs.writeLines(run, edits.filter { it.revokedHlc == null })
     }
 
-    private suspend fun read(part: TranscriptChunkEntity): PartWords {
+    private suspend fun read(part: TranscriptChunkEntity, wholeMs: Long?): PartWords {
         val stored = checkNotNull(ledger.answer(part.payloadKey)) { "the part has no answer" }
         val answer = DeepgramAnswer.parse(gunzip(stored, DeepgramClient.MAX_ANSWER_BYTES))
-        // A file of unknown length: how much was sent is not known, so nothing can be missing.
-        require(part.uploadMs == UNKNOWN_LENGTH_MS || answer.durationMs >= part.uploadMs - MAX_MISSING_MS) { "the answer covers less than was sent" }
-        return PartWords(Json.decodeFromString(part.spans), answer.utterances) // a time that fits no recording is refused here
+        require(answer.durationMs >= (wholeMs ?: part.uploadMs) - MAX_MISSING_MS) { "the answer covers less than was sent" }
+        val spans = Json.decodeFromString<List<Span>>(part.spans)
+        val heard = if (wholeMs == null) spans else spans.map { it.copy(srcEndMs = maxOf(it.srcEndMs, answer.durationMs)) } // there is one
+        return PartWords(heard, answer.utterances) // a time that fits no recording is refused here
     }
 
     /** For each of the [voices], the ms in which it talks while each speaker of [talk], the lines of another run, does (D-12). Both are in the order of their starts. */
