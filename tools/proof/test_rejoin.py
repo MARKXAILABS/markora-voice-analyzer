@@ -2,6 +2,7 @@
 Prints `ok <name>` per case and ends non-zero at the first failure."""
 import gzip
 import json
+import re
 import sqlite3
 import struct
 import subprocess
@@ -13,12 +14,13 @@ HERE = Path(__file__).resolve().parent
 SCHEMA = HERE.parent.parent / "shared" / "schemas" / "com.markxailabs.markora.db.VaultDatabase" / "2.json"
 
 MARK = "zorblax"
-# Two parts that both heard 40 s to 60 s, joined at 50 s. A word every 500 ms. The second part has a voice sample of 2 s in front.
+# Two parts that both heard 40 s to 60 s, joined at 50 s. A word every 500 ms. The second part has a voice sample of 2 s in front. Its
+# one word, at 44 s, lies on the unpaired word of `same_sound_is_counted` and is no partner of it: nothing of a sample is talk.
 OVERLAP, CUT, EARLIER_END, END = 40_000, 50_000, 60_000, 100_000
-SAMPLE = 2_000
+SAMPLE, SAMPLE_FROM = 2_000, 43_700
 EARLIER_SPANS = [{"role": "CORE", "srcStartMs": 0, "srcEndMs": EARLIER_END}]
-LATER_SPANS = [{"role": "SAMPLE", "srcStartMs": 0, "srcEndMs": SAMPLE}, {"role": "OVERLAP", "srcStartMs": OVERLAP, "srcEndMs": EARLIER_END},
-               {"role": "CORE", "srcStartMs": EARLIER_END, "srcEndMs": END}]
+LATER_SPANS = [{"role": "SAMPLE", "srcStartMs": SAMPLE_FROM, "srcEndMs": SAMPLE_FROM + SAMPLE},
+               {"role": "OVERLAP", "srcStartMs": OVERLAP, "srcEndMs": EARLIER_END}, {"role": "CORE", "srcStartMs": EARLIER_END, "srcEndMs": END}]
 
 
 def word(at, text=None, who=0, ms=300):
@@ -235,8 +237,7 @@ def no_text_on_error(tmp):
     for args in ((tmp / f"{MARK}.db",), (tmp / f"{MARK}-absent.db",), (tmp / "blob.db", f"{MARK} name"), *((tmp / f"{name}.db",) for name in broken)):
         code, out = rejoin(*args)
         assert code == 1, (code, out)
-        assert out.startswith("ERROR ") and len(out.splitlines()) == 1, out
-        assert MARK not in out and "Traceback" not in out and str(tmp) not in out, out
+        assert re.fullmatch(r"ERROR \w+\n", out), out  # the name of the error alone: what else it says could be text
 
 
 CASES = (finds_both_runs, counts_what_was_added, a_lost_word_is_counted, a_doubled_word_is_counted, a_changed_order_is_seen, same_sound_is_counted,
