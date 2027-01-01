@@ -12,13 +12,18 @@ Both write a recording in Plaud's shape and, beside it, the table that they prin
 
     LAYOUT <what> <start> <end> <where it starts in what it was cut from>
 
-Two rows with one name are the same sound again. Nothing is printed about where a file lies.
+Two rows with one name are the same sound again. Nothing is printed about where a file lies. In the table of the 30 hours follow, not
+printed, the stretches in which the book or the conversation is as loud as speech, in ms of the recording:
+
+    SPEECH <start> <end>
 """
 from __future__ import annotations
 
+import array
 import functools
 import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
@@ -38,6 +43,9 @@ MOST_BYTES = 100_000_000  # of one file; the item's have about 15 MB
 RATE = 16_000
 HOUR_MS, QUIET_MS, TOTAL_MS = 3_600_000, 600_000, 108_000_000
 LINES = 6
+# A second as loud as this counts as speech. In the book and the talk of 03-15 a second of speech has about -30 dB and a pause -60 or less.
+# ponytail: loudness only, so music, laughter or applause count as speech too. A detector of voices would tell them apart.
+SPEECH_DB = -45
 
 
 class Refused(Exception):
@@ -158,19 +166,38 @@ def own(file: Path) -> list[str]:
     return ["-protocol_whitelist", "file", "-format_whitelist", "mp3,wav,ogg,flac,mov", "-i", f"file:{os.path.abspath(file)}"]
 
 
-def join(pieces: list[tuple[str, Path, int, int]], out: Path, inside: dict[str, list[tuple[str, int, int]]] | None = None) -> None:
-    """Joins the pieces (what, file, start in its source, length) and encodes them once. [inside]: rows for what lies in a piece."""
+def loud_seconds(file: Path) -> list[tuple[int, int]]:
+    """Where a piece reaches [SPEECH_DB], measured second by second; neighbours are one stretch."""
+    floor, found, at = (32_768 * 10 ** (SPEECH_DB / 20)) ** 2, [], 0
+    with wave.open(str(file), "rb") as w:
+        while block := array.array("h", w.readframes(RATE)):
+            end = at + len(block) * 1000 // RATE
+            if math.sumprod(block, block) >= floor * len(block):
+                found.append((found.pop()[0] if found and found[-1][1] == at else at, end))
+            at = end
+    return found
+
+
+def join(pieces: list[tuple[str, Path, int, int]], out: Path, inside: dict[str, list[tuple[str, int, int]]] | None = None,
+         spoken: tuple[str, ...] = ()) -> None:
+    """Joins the pieces (what, file, start in its source, length) and encodes them once. [inside]: rows for what lies in a piece.
+    [spoken]: the pieces that are listened to for speech."""
     joined = pieces[0][1].with_name("joined.ffconcat")
     joined.write_text("ffconcat version 1.0\n" + "".join(f"file {p[1].name}\n" for p in pieces))
     if tool("plaud_shape").main([str(joined), str(out)]) != 0:
         raise Refused("the recording was not written")
-    rows, at = [], 0
-    for what, _, start, ms in pieces:
+    rows, speech, at = [], [], 0
+    heard = {file: loud_seconds(file) for what, file, _, _ in pieces if what in spoken}
+    for what, file, start, ms in pieces:
         rows.append(f"LAYOUT {what} {at} {at + ms} {start}\n")
         rows += [f"LAYOUT {name} {at + a} {at + b} 0\n" for name, a, b in (inside or {}).get(what, [])]
+        for a, b in heard.get(file, []):  # over the joint of two pieces it is one stretch as well
+            speech.append((speech.pop()[0] if speech and speech[-1][1] == at + a else at + a, at + b))
         at += ms
-    out.with_suffix(".layout").write_text("".join(rows))
+    out.with_suffix(".layout").write_text("".join(rows) + "".join(f"SPEECH {a} {b}\n" for a, b in speech))
     print("".join(rows), end="")
+    if spoken:
+        print(f"PROOF speech_s: {sum(b - a for a, b in speech) // 1000} in {len(speech)} stretches")
 
 
 def workshop(out: Path):
@@ -227,7 +254,7 @@ def build30h(folder: Path, talk: Path, lines: list[Path], out: Path,
             raise Refused("the pieces do not make up the length")
         turn = again_ms - hour_ms
         join([first, conversation, rest, piece(2, 0, turn), ("quiet", work / "quiet.wav", 0, quiet_ms), conversation, piece(3, turn, again_ms)],
-             out, {"quiet": quiet})
+             out, {"quiet": quiet}, ("book", "talk"))
 
 
 def main(args: list[str]) -> int:
