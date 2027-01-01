@@ -5,6 +5,7 @@ import com.markxailabs.markora.app.AppGraph
 import com.markxailabs.markora.app.LocalPrefs
 import com.markxailabs.markora.app.PlatformServices
 import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.audio.mp3Frames
 import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
@@ -44,6 +45,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
+import java.nio.file.Paths
 import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
 import kotlin.io.path.createTempDirectory
@@ -83,21 +85,37 @@ class AutoTranscribeTest {
                 )
             }
 
-            /** Its audio is safe: [lengthMs] and [sizeBytes] are what the vault's row says, the file is one part for Deepgram. */
-            suspend fun download(id: String, lengthMs: Long? = MINUTE, sizeBytes: Long? = null) {
-                val ogg = FakeDeepgram.plaudLike(++seed, bytes = 100_000)
-                val sha = MessageDigest.getInstance("SHA-256").digest(ogg).toHexString()
+            /**
+             * Its audio is safe: [lengthMs] and [sizeBytes] are what the vault's row says, the file is one part for Deepgram. An
+             * MP3 truly plays [mp3Ms]; no other file is measured.
+             */
+            suspend fun download(id: String, lengthMs: Long? = MINUTE, sizeBytes: Long? = null, ext: String = "ogg", mp3Ms: Long = MINUTE) {
+                val n = ++seed
+                val audio = when (ext) {
+                    "ogg" -> FakeDeepgram.plaudLike(n, bytes = 100_000)
+                    "mp3" -> mp3Frames((mp3Ms / 36).toInt() + n) // other bytes for each [n]
+                    else -> Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("s16.wav")) + n.toByte()
+                }
+                val sha = MessageDigest.getInstance("SHA-256").digest(audio).toHexString()
                 db.audioBlobDao().insertIgnore(
-                    AudioBlobEntity(sha, "md5", sizeBytes ?: ogg.size.toLong(), "ogg", "audio/ogg", lengthMs, "PLAYABLE", 1, "TEST", null, null, null),
+                    AudioBlobEntity(sha, "md5", sizeBytes ?: audio.size.toLong(), ext, "audio/$ext", lengthMs, "PLAYABLE", 1, "TEST", null, null, null),
                 )
-                val file = app.import(ogg) // brings the file into the vault; its own row is out of the way as a duplicate
+                val file = app.import(audio) // brings the file into the vault; its own row is out of the way as a duplicate
                 assertEquals(1, db.recordingDao().setDuplicateOf(file, id))
                 assertEquals(1, db.recordingDao().setAudio(id, sha))
+                assertEquals(ext, db.audioBlobDao().get(sha)?.ext, "control: the vault's row")
             }
 
-            suspend fun arrive(id: String, at: Long = clock.now, kind: SourceKind = SourceKind.PLAUD, lengthMs: Long? = MINUTE) {
+            suspend fun arrive(
+                id: String, at: Long = clock.now, kind: SourceKind = SourceKind.PLAUD, lengthMs: Long? = MINUTE, sizeBytes: Long? = null, ext: String = "ogg",
+            ) {
                 list(id, at, kind)
-                download(id, lengthMs)
+                download(id, lengthMs, sizeBytes, ext)
+            }
+
+            /** Which recordings have a run, in the order of their asking. */
+            suspend fun asked(): List<String> = db.useReaderConnection { c ->
+                c.usePrepared("SELECT recordingId FROM transcript ORDER BY rowid") { buildList { while (it.step()) add(it.getText(0)) } }
             }
 
             /** 21 recordings of an operator who has had the app for a while. */
@@ -494,6 +512,117 @@ class AutoTranscribeTest {
             auto.pass()
             assertSent(12, "a known length is used before the size")
         }
+    }
+
+    /** D-03, D-05: the question names only what a yes would send. */
+    @Test
+    fun whatCanNeverGoIsNotAsked() = with(Rule(PRESENT)) {
+        launch {
+            arrive("opus", at = clock.now - 5, lengthMs = 10 * HOUR, sizeBytes = 3_000_000_000)
+            arrive("90 minutes", at = clock.now - 4, lengthMs = 90 * MINUTE, ext = "wav")
+            arrive("too long", at = clock.now - 3, lengthMs = 90 * MINUTE + 1, ext = "wav")
+            arrive("too large", at = clock.now - 2, lengthMs = HOUR, sizeBytes = 2_000_000_001, ext = "wav")
+            list("not measured", at = clock.now - 1, listedMs = 100 * MINUTE)
+            download("not measured", lengthMs = null, ext = "mp3")
+            auto.pass()
+            val three = listOf("opus", "90 minutes", "not measured")
+            assertEquals(three, auto.backlog())
+            auto.send(auto.backlog())
+            repeat(3) {
+                auto.pass()
+                assertEquals(three, asked(), "pass $it")
+                assertEquals(emptyList(), auto.backlog(), "pass $it")
+                clock.now += DAY
+            }
+        }
+    }
+
+    /** What is never sent costs nothing: it takes no hour of the guard, and is not held behind it. Its card has to say why. */
+    @Test
+    fun refusedFileTakesNothingOfTheGuard() = ready { rule ->
+        for ((id, hours, ext) in listOf(Triple("wav1", 40, "wav"), Triple("opus", 36, "ogg"), Triple("wav2", 40, "wav"))) {
+            arrive(id, lengthMs = hours * HOUR, ext = ext)
+            auto.pass()
+            assertEquals(emptySet(), prefs.heldIds, "after $id")
+            rule.clock.now += 1_000
+        }
+        assertEquals(listOf("wav1", "opus", "wav2"), asked())
+        assertSent(1)
+        for (id in listOf("wav1", "wav2")) assertEquals("FAILED" to "TOO_LONG", app.rowsOfJob(id), id)
+        assertEquals("DONE" to null, app.rowsOfJob("opus"))
+
+        arrive("one hour more", lengthMs = HOUR)
+        auto.pass()
+        assertSent(1, "the 36 hours are used")
+        assertEquals(listOf("one hour more"), auto.backlog())
+
+        arrive("held by an older build", lengthMs = 40 * HOUR, ext = "wav")
+        prefs.hold(prefs.heldIds + "held by an older build")
+        auto.pass()
+        assertSent(1)
+        assertEquals("FAILED" to "TOO_LONG", app.rowsOfJob("held by an older build"))
+        assertEquals(listOf("one hour more"), auto.backlog())
+    }
+
+    /**
+     * The operator's limit for money: of everything that can be sent each hour counts as it always did, whatever its kind is and
+     * however its length is known. Without the files that can never go this is the sum of the builds before; with them it is the same.
+     */
+    @Test
+    fun guardCountsEveryKindAsBefore() {
+        for (refusedToo in listOf(false, true)) ready { rule ->
+            val t = rule.clock.now
+            arrive("opus, measured", at = t, lengthMs = HOUR)
+            arrive("opus over both limits", at = t + 1, lengthMs = 10 * HOUR, sizeBytes = 3_000_000_000)
+            list("opus, listed", at = t + 2, listedMs = 2 * HOUR)
+            download("opus, listed", lengthMs = null)
+            list("opus, by its size", at = t + 3)
+            download("opus, by its size", lengthMs = null, sizeBytes = 3 * HOUR)
+            arrive("wav at both limits", at = t + 4, lengthMs = 90 * MINUTE, sizeBytes = 2_000_000_000, ext = "wav")
+            list("mp3, listed", at = t + 5, listedMs = 2 * HOUR)
+            download("mp3, listed", lengthMs = null, ext = "mp3")
+            list("mp3, by its size", at = t + 6)
+            download("mp3, by its size", lengthMs = null, sizeBytes = HOUR, ext = "mp3")
+            if (refusedToo) {
+                arrive("wav, too long", at = t - 1, lengthMs = 30 * HOUR, ext = "wav")
+                arrive("wav, too large", at = t + 3, lengthMs = 80 * MINUTE, sizeBytes = 2_000_000_001, ext = "wav")
+                list("mp3, too large, listed", at = t + 7, listedMs = 20 * HOUR)
+                download("mp3, too large, listed", lengthMs = null, sizeBytes = 2_000_000_001, ext = "mp3")
+            }
+            // 20.5 hours are queued, so 15.5 are left: in the pass that queued them, and in the next one, which counts their rows.
+            arrive("1 ms too much", at = t + 8, lengthMs = 15 * HOUR + HALF_HOUR + 1)
+            auto.pass()
+            val why = "with files that can never go: $refusedToo"
+            assertEquals(if (refusedToo) 10 else 7, runs(), why)
+            assertEquals(listOf("1 ms too much"), auto.backlog(), why)
+            arrive("1 ms too much again", at = t + 9, lengthMs = 15 * HOUR + HALF_HOUR + 1)
+            auto.pass()
+            assertEquals(listOf("1 ms too much", "1 ms too much again"), auto.backlog(), why)
+            arrive("just enough", at = t + 10, lengthMs = 15 * HOUR + HALF_HOUR)
+            auto.pass()
+            assertEquals("just enough", asked().last(), why)
+            arrive("nothing is left", at = t + 11, lengthMs = 1)
+            auto.pass()
+            assertEquals(listOf("1 ms too much", "1 ms too much again", "nothing is left"), auto.backlog(), why)
+        }
+    }
+
+    /** A length that nobody knows counts until the lane has opened the file. Was it too long, its hours are free again. */
+    @Test
+    fun hoursOfAFileThatWasTooLongAreGivenBack() = ready { rule ->
+        list("mp3", listedMs = 30 * HOUR)
+        download("mp3", lengthMs = null, ext = "mp3", mp3Ms = 91 * MINUTE)
+        auto.pass()
+        rule.clock.now += 1_000
+        arrive("before", lengthMs = 36 * HOUR)
+        auto.pass()
+        assertEquals(listOf("before"), auto.backlog(), "nobody has opened it")
+        assertSent(0)
+        assertEquals("FAILED" to "TOO_LONG", app.rowsOfJob("mp3"))
+        arrive("after", at = rule.clock.now + 1, lengthMs = 36 * HOUR)
+        auto.pass()
+        assertSent(1)
+        assertEquals(listOf("before"), auto.backlog(), "what is held waits for the user as ever")
     }
 
     @Test
