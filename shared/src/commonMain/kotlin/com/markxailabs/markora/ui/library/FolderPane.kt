@@ -49,6 +49,7 @@ import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
 import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.ui.transcript.NOT_SAVED
 import kotlinx.coroutines.launch
 
 const val FOLDER_PANE_TAG = "folder-pane"
@@ -143,9 +144,10 @@ private fun FolderMenu(name: String, onRename: () -> Unit, onDelete: () -> Unit)
 }
 
 /**
- * The one name dialog (UI-SPEC "Folder and title dialogs"): New folder, Rename folder, Rename recording. An empty
- * or duplicate name keeps the dialog open with its inline line ("Enter a name." / "A folder with this name already
- * exists."), never a disabled button. [extra] sits under the field (Rename recording's "Use original title").
+ * The one name dialog (UI-SPEC "Folder and title dialogs"): New folder, Rename folder, Rename recording, Rename speaker. What
+ * [onConfirm] does not accept keeps the dialog open with an inline line ("Enter a name." / "A folder with this name already
+ * exists." / that it was not saved), never a disabled button. [extra] sits under the field (Rename recording's "Use original
+ * title"); [hint] is the line there while nothing is wrong, and says what an empty name does where one is accepted.
  */
 @Composable
 fun NameDialog(
@@ -156,6 +158,7 @@ fun NameDialog(
     dismissLabel: String,
     onDismiss: () -> Unit,
     extra: (@Composable () -> Unit)? = null,
+    hint: String? = null,
     onConfirm: suspend (String) -> FolderResult,
 ) {
     var text by remember { mutableStateOf(initial) }
@@ -177,7 +180,7 @@ fun NameDialog(
                     label = { Text(fieldLabel) },
                     singleLine = true,
                     isError = error != null,
-                    supportingText = error?.let { e -> { Text(e) } },
+                    supportingText = (error ?: hint)?.let { line -> { Text(line) } },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
                 extra?.invoke()
@@ -195,6 +198,7 @@ fun NameDialog(
                                 is FolderResult.Ok, FolderResult.NotEditable -> return@launch onDismiss() // stays saving: it is closing
                                 FolderResult.EmptyName -> "Enter a name."
                                 FolderResult.DuplicateName -> "A folder with this name already exists."
+                                FolderResult.NotSaved -> NOT_SAVED
                             }
                             saving = false
                         }

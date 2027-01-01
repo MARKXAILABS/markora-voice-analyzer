@@ -4,6 +4,7 @@ package com.markxailabs.markora.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -63,6 +65,7 @@ import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
@@ -89,6 +92,7 @@ import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.transcript.findAll
 import com.markxailabs.markora.ui.detail.DetailActions
 import com.markxailabs.markora.ui.detail.RecordingDetail
 import com.markxailabs.markora.ui.library.LocalDateText
@@ -101,6 +105,7 @@ import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptLine
+import com.markxailabs.markora.ui.transcript.TranscriptNotice
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.rememberFollowState
 import com.markxailabs.markora.vault.VaultState
@@ -110,7 +115,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -128,7 +135,7 @@ class TranscriptEditUiTest {
 
     private fun SemanticsNodeInteraction.box(): Rect = getUnclippedBoundsInRoot().let { Rect(it.left.value, it.top.value, it.right.value, it.bottom.value) }
 
-    private fun ComposeUiTest.count(of: String) = onAllNodesWithText(of, useUnmergedTree = true).fetchSemanticsNodes().size
+    internal fun ComposeUiTest.count(of: String) = onAllNodesWithText(of, useUnmergedTree = true).fetchSemanticsNodes().size
     private fun ComposeUiTest.words(of: String) = onNodeWithText(of, useUnmergedTree = true)
     private fun ComposeUiTest.menuOf(line: String) = onNode(hasContentDescription(OPTIONS) and hasAnyAncestor(hasText(line)))
 
@@ -136,7 +143,7 @@ class TranscriptEditUiTest {
     private fun ComposeUiTest.items() = onAllNodes(hasClickAction() and hasAnyAncestor(isPopup())).fetchSemanticsNodes()
         .sortedBy { it.positionInRoot.y }.mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.single()?.text }
 
-    private fun ComposeUiTest.choose(line: String, item: String) {
+    internal fun ComposeUiTest.choose(line: String, item: String) {
         menuOf(line).performClick()
         onNode(hasText(item) and hasAnyAncestor(isPopup())).performClick()
         waitForIdle()
@@ -148,6 +155,8 @@ class TranscriptEditUiTest {
     private inner class Stage(var lines: List<TranscriptLine>) {
         val acts = mutableListOf<String>()
         val drafts = MutableStateFlow(emptyMap<String, LineDraft>())
+        val notices = Channel<TranscriptNotice>(1)
+        var ink = Color.Unspecified
         lateinit var follow: FollowState
         var row by mutableStateOf(recording)
         var currentLine by mutableStateOf<Int?>(null)
@@ -169,6 +178,8 @@ class TranscriptEditUiTest {
             onPlayFrom = { acts += "play ${it.id}" },
             onUseMachineText = { acts += "machine ${it.id}" },
             onRenameSpeaker = { acts += "rename $it" },
+            onUndo = { acts += "undo $it" },
+            notices = notices.receiveAsFlow(),
         )
     }
 
@@ -189,6 +200,7 @@ class TranscriptEditUiTest {
             }
             setContent {
                 AppTheme(darkTheme = false) {
+                    s.ink = MaterialTheme.colorScheme.inverseOnSurface
                     CompositionLocalProvider(LocalDateText provides SystemDateText, LocalPlatformWindowInsets provides insets, LocalClipboardManager provides clipboard) {
                         Box(Modifier.requiredSize(width.dp, height.dp)) {
                             RecordingDetail(
@@ -340,7 +352,7 @@ class TranscriptEditUiTest {
     // ---- through the shell ---------------------------------------------------------------------------------
 
     /** Sends what the system's Back sends. [unheard] counts the ones that nobody took. */
-    private class Back : NavigationEventDispatcherOwner {
+    internal class Back : NavigationEventDispatcherOwner {
         var unheard = 0
         var sent = 0
         private val input = DirectNavigationEventInput()
@@ -351,17 +363,20 @@ class TranscriptEditUiTest {
         }
     }
 
-    private class App(val graph: AppGraph, val player: FakePlayer, val back: Back, val recording: String, val window: (Int) -> Unit) {
+    internal class App(val graph: AppGraph, val player: FakePlayer, val back: Back, val recording: String, val window: (Int) -> Unit) {
         fun stored() = runBlocking { graph.db.transcriptDao().lines("run").map { it.text } }
         fun edits() = runBlocking { graph.db.transcriptDao().edits(recording) }
         fun moves() = player.calls.filter { it.startsWith("seekTo") || it == "play" }
     }
 
-    private fun ComposeUiTest.until(what: String, check: () -> Boolean) = try {
+    internal fun ComposeUiTest.until(what: String, check: () -> Boolean) = try {
         waitUntil(timeoutMillis = 5_000) { check() }
     } catch (e: Exception) {
         throw AssertionError("waited for: $what", e)
     }
+
+    /** On the line, but on none of its words and not on its speaker, who is a target of its own. A finger reaches 12 dp beyond the words. */
+    private fun ComposeUiTest.tapBeside(line: String) = onNode(hasText(line) and hasClickAction() and inDetail).performTouchInput { click(Offset(width / 2f, 10f)) }
 
     private val field = hasSetTextAction() and inDetail
     /** Of the player bar. Not its Play button: that one shows its tooltip with the focus, and the first Escape is the tooltip's. */
@@ -370,7 +385,7 @@ class TranscriptEditUiTest {
     private fun ComposeUiTest.isOpen() = onAllNodes(field).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.closed() = until("the editor to close") { !isOpen() }
 
-    private fun ComposeUiTest.edit(line: String, text: String) {
+    internal fun ComposeUiTest.edit(line: String, text: String) {
         choose(line, "Edit")
         until("the editor") { isOpen() }
         onNode(field).assertTextContains(line)
@@ -447,7 +462,7 @@ class TranscriptEditUiTest {
         assertEquals("we met Anna", app.stored()[0])
 
         onNode(field).performTextReplacement("the next review")
-        words("Speaker 1").performTouchInput { click() } // a tap on another line leaves this one too
+        tapBeside("we met Anna") // a tap on another line leaves this one too
         closed()
         assertEquals(listOf("we met Anna", "the next review"), app.stored())
     }
@@ -577,7 +592,7 @@ class TranscriptEditUiTest {
     @Test
     fun tapStillNeverStarts() = shell { app ->
         words(SECOND).performTouchInput { click() }
-        words("Speaker 1").performTouchInput { click(Offset(2f, 2f)) } // a finger reaches 12 dp beyond the words, so not near them
+        tapBeside(FIRST)
         until("the taps") { app.moves().lastOrNull() == "seekTo(0)" }
         menuOf(SECOND).performClick()
         onNode(hasText("Edit") and hasAnyAncestor(isPopup())).performClick()
@@ -633,14 +648,241 @@ class TranscriptEditUiTest {
         assertEquals(listOf("play"), app.player.calls)
     }
 
+    // ---- Undo (E10) ----------------------------------------------------------------------------------------
+
+    private fun App.loaded() = graph.transcript.ui.value as TranscriptUi.Loaded
+
+    private fun ComposeUiTest.save() {
+        onNodeWithText("Save").performClick()
+        closed()
+    }
+
+    /** "Undo" of the snackbar that says [message]. */
+    private fun ComposeUiTest.undo(message: String) {
+        until("'$message'") { count(message) == 1 }
+        onNode(hasText("Undo") and hasClickAction()).performClick()
+        until("the end of '$message'") { count(message) == 0 }
+    }
+
+    private fun ComposeUiTest.undoLastChange() {
+        onNodeWithContentDescription("Recording options").performClick()
+        onNode(hasText(UNDO_LAST) and hasAnyAncestor(isPopup())).performClick()
+        waitForIdle()
+    }
+
+    /** E10-loading, D-16: the offer comes when the change is stored, and brings back what was there, the user's own words too. */
+    @Test
+    fun undoAfterEverySave() = shell { app ->
+        val disk = CompletableDeferred<Unit>()
+        app.graph.transcript.stampWith { disk.await(); app.graph.nextHlc() }
+        edit(FIRST, "we met Anna")
+        onNodeWithText("Save").performClick()
+        waitForIdle()
+        assertEquals(0, count(SAVED) + count("Undo"), "nothing is stored yet")
+        disk.complete(Unit)
+        undo(SAVED)
+        until("the words of before") { count(FIRST) == 1 }
+        assertEquals(listOf(FIRST, SECOND), app.stored())
+        assertEquals(0, count("Edited"))
+
+        edit(FIRST, "we met Anna")
+        save()
+        choose("we met Anna", "Use Deepgram's text")
+        undo("Deepgram's text is back.")
+        until("the user's words") { count("we met Anna") == 1 }
+        assertEquals(listOf("we met Anna", SECOND), app.stored())
+        assertEquals(1, count("Edited"))
+
+        edit(SECOND, SECOND)
+        save()
+        waitForIdle()
+        assertEquals(0, count(SAVED) + count("Undo"), "nothing was changed, so there is nothing to take back")
+    }
+
+    /** E10-empty, E10-partial: the second item, and only while there is a change. */
+    @Test
+    fun undoInOverflow() = shell { app ->
+        onNodeWithContentDescription("Recording options").performClick()
+        waitForIdle()
+        val before = items()
+        assertEquals("Transcribe again…", before.first())
+        assertTrue(UNDO_LAST !in before)
+        runBlocking { app.graph.transcript.saveLine(app.loaded().lines[0].id, "we met Anna") }
+        until("the item") { items() == listOf(UNDO_LAST) + before }
+        onNode(hasText(UNDO_LAST) and hasAnyAncestor(isPopup())).performClick()
+        until("the words of before") { count(FIRST) == 1 }
+        assertEquals(listOf(FIRST, SECOND), app.stored())
+
+        edit(FIRST, "we met Anna")
+        save()
+        until("the snackbar") { count(SAVED) == 1 }
+        undoLastChange()
+        mainClock.advanceTimeBy(500) // it fades, long before its own time is over
+        assertEquals(0, count(SAVED), "an offer that came too late")
+        until("the words of before") { count(FIRST) == 1 }
+
+        val lines = app.loaded().lines
+        runBlocking { app.graph.transcript.replace(lines, findAll(lines.map { it.text }, "e", wholeWords = false), "E") }
+        until("both lines") { count("wE mEt ana") == 1 && count("thE nExt budgEt rEviEw") == 1 }
+        undoLastChange()
+        until("both lines as before") { count(FIRST) == 1 && count(SECOND) == 1 }
+        assertEquals(listOf(FIRST, SECOND), app.stored(), "one step for all of it")
+    }
+
+    /** E10-error: whatever was refused, the text stays and the app says so. */
+    @Test
+    fun refusedUndoSaysSo() = shell { app ->
+        edit(FIRST, "we met Anna")
+        save()
+        app.graph.transcript.stampWith { error("a full disk") }
+        undo(SAVED)
+        for (act in listOf({}, { undoLastChange() }, { choose("we met Anna", "Use Deepgram's text") })) {
+            act()
+            until("the refusal") { count(REFUSED) == 1 }
+            assertEquals(1, count("we met Anna"))
+            assertEquals(listOf("we met Anna", SECOND), app.stored())
+            mainClock.advanceTimeBy(SNACKBAR_MS)
+            until("the end of the message") { count(REFUSED) == 0 }
+        }
+    }
+
+    /** D-12. An offer to undo is not cut short by it. How it fits is in `snackbarsAt280`. */
+    @Test
+    fun rerunMessage() = shell { app ->
+        runBlocking {
+            app.graph.transcript.saveLine(app.loaded().lines[0].id, "we met Anna")
+            app.graph.transcript.renameSpeaker("s1", "Ben")
+            app.graph.land("run-2", app.recording, listOf(FIRST to "s1", "the next review" to "s1"))
+        }
+        until("the news") { count("Transcript updated. 1 edit and 1 speaker name kept.") == 1 }
+        assertEquals(0, count("Undo"))
+        until("the new run") { count("the next review") == 1 }
+        mainClock.advanceTimeBy(SNACKBAR_MS)
+
+        edit("the next review", "the next meeting")
+        runBlocking { app.graph.land("run-3", app.recording, listOf(FIRST to null, "the next" to null, "review" to null)) }
+        save()
+        until("the offer") { count(SAVED) == 1 }
+        until("the lines of the new run") { count("review") == 1 }
+        mainClock.advanceTimeBy(SNACKBAR_MS / 2)
+        assertEquals(1, count(SAVED))
+        mainClock.advanceTimeBy(SNACKBAR_MS / 2) // the offer has ended, and the news, which stands 4 s, has not
+        until("the news, after the offer") { count("Transcript updated. 2 edits kept.") == 1 }
+        assertEquals(0, count(SAVED))
+    }
+
+    /** S-6: one look for both hosts. Comments do not count. */
+    @Test
+    fun twoSnackbarHosts() {
+        val root = Paths.get(System.getProperty("markora.fixtures")).parent.parent.toFile()
+        val comments = Regex("""/\*.*?\*/|(?<!:)//[^\n]*""", RegexOption.DOT_MATCHES_ALL)
+        val code = listOf("shared", "androidApp", "desktopApp").flatMap { root.resolve("$it/src").listFiles().orEmpty().toList() }
+            .filter { it.name.endsWith("Main") || it.name == "main" }
+            .flatMap { dir -> dir.walkTopDown().filter { it.extension == "kt" }.toList() }.associate { it.name to it.readText().replace(comments, "") }
+        fun users(call: String) = code.filterValues { Regex("""\b$call\s*\(""").containsMatchIn(it) }.keys
+        assertEquals(setOf("AppTheme.kt"), users("SnackbarHost") + users("Snackbar"))
+        assertEquals(setOf("LibraryScreen.kt", "RecordingDetail.kt"), users("QuietSnackbarHost") - "AppTheme.kt")
+
+        detail(line(1, "one")) { s ->
+            s.notices.trySend(TranscriptNotice(SAVED, "act 7"))
+            until("the snackbar") { count(SAVED) == 1 }
+            val style = mutableListOf<TextLayoutResult>().also { words("Undo").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(it) }.single().layoutInput.style
+            assertEquals(FontWeight.SemiBold to s.ink, style.fontWeight to style.color)
+            undo(SAVED)
+            assertEquals(listOf("undo act 7"), s.acts, "the act it was offered for")
+        }
+    }
+
+    /** "Edit" on the next line stores the one before, so the offer comes while the next editor opens: on the phone, right over the keyboard. */
+    @Test
+    fun snackbarNeverCoversTheEditor() = detail(*Array(30) { line(it + 1L, "Line $it") }, height = 840) { s ->
+        onNode(hasScrollToIndexAction()).performScrollToIndex(6)
+        s.open(s.lines[10])
+        waitForIdle()
+        s.keyboard = 330
+        waitForIdle()
+        s.notices.trySend(TranscriptNotice(SAVED, "act"))
+        until("the snackbar") { count(SAVED) == 1 }
+        waitForIdle()
+        val snackbar = words(SAVED).box()
+        assertTrue(snackbar.bottom <= 840 - 330, "over the keyboard: $snackbar")
+        for (button in listOf("Save", "Keep as it was")) assertTrue(onNodeWithText(button).box().bottom <= snackbar.top, "'$button' at ${onNodeWithText(button).box()}, the message at $snackbar")
+        editor().assertIsFocused()
+        assertTrue(editor().box().top >= onNode(hasScrollToIndexAction()).box().top)
+    }
+
+    /** The prohibition of the plan. Something newer has come by another way: then the offer is over, and nothing changes. */
+    @Test
+    fun undoTakesBackOnlyItsOwnAct() = shell { app ->
+        edit(FIRST, "we met Anna")
+        save()
+        until("the offer") { count(SAVED) == 1 }
+        runBlocking { app.graph.transcript.saveLine(app.loaded().lines[1].id, "the next review") }
+        undo(SAVED)
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        assertEquals(listOf("we met Anna", "the next review"), app.stored())
+        assertEquals(listOf(1, 1, 0), listOf(count("we met Anna"), count("the next review"), count(REFUSED)))
+    }
+
+    /** What is typed in an open editor is never lost by an undo, also of the very line that is edited. */
+    @Test
+    fun undoLeavesTheEditor() = shell { app ->
+        edit(FIRST, "we met Anna")
+        save()
+        edit(SECOND, "the next review")
+        undoLastChange()
+        until("the words of before") { count(FIRST) == 1 }
+        onNode(field).assertTextContains("the next review")
+        save()
+        assertEquals(listOf(FIRST, "the next review"), app.stored())
+
+        edit("the next review", "the next review today")
+        undo(SAVED)
+        until("the undo") { app.stored()[1] == SECOND }
+        onNode(field).assertTextContains("the next review today")
+        save()
+        assertEquals(listOf(FIRST, "the next review today"), app.stored())
+    }
+
+    /** An offer belongs to its recording: it is not made, and not left standing, over another one or over the list. */
+    @Test
+    fun snackbarStaysWithItsRecording() = shell { app ->
+        edit(FIRST, "we met Anna")
+        save()
+        until("the offer") { count(SAVED) == 1 }
+        edit(SECOND, "the next review")
+        onNodeWithContentDescription("Back").performClick()
+        until("the save") { app.stored()[1] == "the next review" }
+        openRecording()
+        until("the line") { count("the next review") == 1 }
+        waitForIdle()
+        assertEquals(0, count(SAVED))
+        undoLastChange()
+        until("the undo") { count(SECOND) == 1 }
+        assertEquals(listOf("we met Anna", SECOND), app.stored())
+
+        edit(SECOND, "the next meeting")
+        runOnUiThread { app.graph.transcript.open("another one") } // a tap in the other pane
+        until("the save") { app.stored()[1] == "the next meeting" }
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        assertEquals(0, count(SAVED))
+    }
+
     private fun ComposeUiTest.openRecording() {
         val row = hasClickAction() and hasContentDescription(TITLE, substring = true)
         until("the library") { onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
         onNode(row).performClick()
     }
 
-    /** The shell with one recording open that has the lines [FIRST] and [SECOND]. The Fold, or the [mac], whose window hands an Escape nobody took on as Back. */
-    private fun shell(mac: Boolean = false, width: Int = 360, block: ComposeUiTest.(App) -> Unit) = runSkikoComposeUiTest(Size(1400f, 1000f), Density(1f)) {
+    /**
+     * The shell with one recording open that has the [lines], each with the speaker it is said by. The Fold, or the [mac], whose
+     * window hands an Escape nobody took on as Back.
+     */
+    internal fun shell(
+        mac: Boolean = false, width: Int = 360, lines: List<Pair<String, String?>> = listOf(FIRST to "s1", SECOND to "s1"), block: ComposeUiTest.(App) -> Unit,
+    ) = runSkikoComposeUiTest(Size(1400f, 1000f), Density(1f)) {
         val clock = TestClock()
         val s3 = FakeS3().apply { put("/audio/f1.ogg", Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))) }
         val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
@@ -656,22 +898,8 @@ class TranscriptEditUiTest {
                 graph.wake(WakeReason.APP_OPEN)
                 val recording = graph.db.recordingDao().safeRecordingIds().single()
                 val runs = graph.db.transcriptDao()
-                runs.insertSpeakers(listOf(SpeakerEntity("s1", recording, 1)))
-                runs.insertRun(
-                    TranscriptEntity(
-                        id = "run", recordingId = recording, audioSha256 = "ab", deviceId = "device-1", provider = "deepgram", model = "nova-3",
-                        language = "multi", params = "p", createdAtMs = clock.now,
-                    ),
-                )
-                runs.insertLines(
-                    listOf(FIRST, SECOND).mapIndexed { i, text ->
-                        val start = i * LINE_MS
-                        TranscriptSegmentEntity(
-                            transcriptId = "run", idx = i, startMs = start, endMs = start + LINE_MS, speakerId = "s1", text = text, words = PackedWords.encode(borders(text, start)),
-                        )
-                    },
-                )
-                runs.complete("run", clock.now, graph.nextHlc())
+                runs.insertSpeakers(lines.mapNotNull { it.second }.distinct().mapIndexed { i, id -> SpeakerEntity(id, recording, i + 1) })
+                graph.land("run", recording, lines)
                 recording
             }
             setContent {
@@ -687,7 +915,7 @@ class TranscriptEditUiTest {
                 }
             }
             openRecording()
-            until("the lines") { count(SECOND) == 1 }
+            until("the lines") { count(lines[1].first) == 1 }
             block(App(graph, platform.players.single(), back, recording) { window = it })
         } finally {
             scope.cancel()
@@ -696,9 +924,32 @@ class TranscriptEditUiTest {
         }
     }
 
-    private companion object {
+    /** A run with these [lines] becomes the current one. */
+    private suspend fun AppGraph.land(run: String, recording: String, lines: List<Pair<String, String?>>) {
+        val runs = db.transcriptDao()
+        runs.insertRun(
+            TranscriptEntity(
+                id = run, recordingId = recording, audioSha256 = "ab", deviceId = "device-1", provider = "deepgram", model = "nova-3",
+                language = "multi", params = run, createdAtMs = 1,
+            ),
+        )
+        runs.insertLines(
+            lines.mapIndexed { i, (text, speaker) ->
+                val start = i * LINE_MS
+                TranscriptSegmentEntity(
+                    transcriptId = run, idx = i, startMs = start, endMs = start + LINE_MS, speakerId = speaker, text = text, words = PackedWords.encode(borders(text, start)),
+                )
+            },
+        )
+        runs.complete(run, 1, nextHlc())
+    }
+
+    internal companion object {
         const val OPTIONS = "Line options"
         const val REFUSED = "Couldn't save. Your text is still here; try again."
+        const val SAVED = "Line saved."
+        const val UNDO_LAST = "Undo last change"
+        const val SNACKBAR_MS = 10_500L // the long one
         const val TITLE = "Fixture recording one"
         const val FIRST = "we met ana"
         const val SECOND = "the next budget review"

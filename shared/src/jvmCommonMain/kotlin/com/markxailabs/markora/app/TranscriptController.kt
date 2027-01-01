@@ -5,6 +5,7 @@ import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.ProviderRequestState
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.SpeakerEntity
 import com.markxailabs.markora.db.TranscriptRunRow
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobErrorKind
@@ -27,10 +28,12 @@ import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.LineChange
 import com.markxailabs.markora.ui.transcript.LineDraft
+import com.markxailabs.markora.ui.transcript.NOT_SAVED
 import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
+import com.markxailabs.markora.ui.transcript.TranscriptNotice
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import kotlinx.coroutines.CancellationException
@@ -52,6 +55,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -122,10 +126,19 @@ class TranscriptController(
     private val _drafts = MutableStateFlow<Map<String, LineDraft>>(emptyMap())
     private val saving = Mutex()
 
+    /** What there is to say about an act in the open recording, beside [updates]. */
+    private val _notices = Channel<TranscriptNotice>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val _canUndo = MutableStateFlow(false)
+    private val _naming = MutableStateFlow<SpeakerEntity?>(null)
+
     val actions = TranscriptActions(
         onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid, onCardAct = ::act,
         drafts = _drafts.asStateFlow(), onEdit = ::editLine, onDraft = ::typed, onSaveDraft = { leaveDraft(openId) }, onDropDraft = { dropDraft(openId) },
         onBack = ::backFromDraft, onPlayFrom = ::playFrom, onUseMachineText = ::backToMachine,
+        onRenameSpeaker = ::askName, naming = _naming.asStateFlow(), onSaveName = ::renameSpeaker, onEndNaming = { _naming.value = null },
+        canUndo = _canUndo.asStateFlow(), onUndo = ::undo,
+        // The one reader of [updates]: a second one would take half of them.
+        notices = merge(_notices.receiveAsFlow(), updates.map { TranscriptNotice(it.message) }),
     )
 
     /** Shows the transcript of [recordingId]. Opening the same one again does nothing, unless it could not be read. */
@@ -136,9 +149,15 @@ class TranscriptController(
         reading?.cancel()
         _ui.value = if (recordingId == null) TranscriptUi.Empty else TranscriptUi.Loading
         _card.value = null
+        _naming.value = null
+        _canUndo.value = false
+        do { // what was not shown yet was about the recording that is left
+            val dropped = _notices.tryReceive().isSuccess || _updates.tryReceive().isSuccess
+        } while (dropped)
         reading = recordingId?.let { id ->
             scope.launch {
                 launch { watch(id) }
+                launch { watchUndo(id) }
                 read(id)
             }
         }
@@ -190,7 +209,9 @@ class TranscriptController(
             draftIn(of) { it.copy(saving = true, failed = false) }
             var stored: Boolean? = null
             try {
-                stored = saveLine(draft.lineId, draft.text).let { it is EditResult.Done || it == EditResult.Unchanged }
+                val result = saveLine(draft.lineId, draft.text)
+                stored = result is EditResult.Done || result == EditResult.Unchanged
+                if (result is EditResult.Done) say(of, TranscriptNotice("Line saved.", result.act)) // a refusal stands in the editor
             } finally {
                 draftIn(of) { if (stored == true && it.text == draft.text) null else it.copy(saving = false, failed = stored == false) }
             }
@@ -408,7 +429,47 @@ class TranscriptController(
     /** An open draft is stored first, whichever line it is of: so the user's words are in the transcript, where Undo finds them. */
     private fun backToMachine(line: TranscriptLine) {
         val of = openId ?: return
-        scope.launch { if (saveDraft(of)) useMachineText(line.id) }
+        scope.launch {
+            if (!saveDraft(of)) return@launch
+            when (val result = useMachineText(line.id)) {
+                is EditResult.Done -> say(of, TranscriptNotice("Deepgram's text is back.", result.act))
+                EditResult.Refused -> say(of, TranscriptNotice(NOT_SAVED))
+                else -> Unit
+            }
+        }
+    }
+
+    /** An open draft stays as it is: what is taken back is an act that was stored, and the draft is none yet. */
+    private fun undo(only: String?) {
+        val of = openId ?: return
+        scope.launch { if (change { it.undo(of, only) } == EditResult.Refused) say(of, TranscriptNotice(NOT_SAVED)) }
+    }
+
+    /** Nothing when [of] has been left: its "Undo" would stand over another text. */
+    private fun say(of: String, notice: TranscriptNotice) {
+        if (of == openId) _notices.trySend(notice)
+    }
+
+    private suspend fun watchUndo(recordingId: String) = try {
+        runs.observeChanged(recordingId).collect { _canUndo.value = it }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("transcript.undo", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
+    }
+
+    private fun askName(speakerId: String) {
+        val of = openId ?: return
+        scope.launch {
+            try {
+                val speaker = runs.speaker(speakerId)
+                if (of == openId) _naming.value = speaker
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.event("transcript.speaker", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
+            }
+        }
     }
 
     /** Null when the line has no readable words: its own start is the next best place. */

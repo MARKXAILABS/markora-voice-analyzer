@@ -1,8 +1,11 @@
 package com.markxailabs.markora.ui.transcript
 
 import androidx.compose.runtime.Stable
+import com.markxailabs.markora.db.SpeakerEntity
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** One line as the screen shows it, without its words. */
 data class TranscriptLine(
@@ -20,6 +23,9 @@ data class TranscriptLine(
 data class SpeakerLabel(val id: String, val name: String) {
     override fun toString() = "SpeakerLabel(id=$id)"
 }
+
+/** What a speaker is called without a name. */
+internal val SpeakerEntity.numbered: String get() = "Speaker $ordinal"
 
 /** The transcript of the open recording. The place being played is not in it: that index comes on its own (D-15). */
 sealed interface TranscriptUi {
@@ -47,6 +53,12 @@ data class TranscriptUpdated(val edits: Int, val names: Int) {
         return if (kept.isEmpty()) "Transcript updated." else "Transcript updated. $kept kept."
     }
 }
+
+/** A message for the snackbar. [undo] is the act its "Undo" takes back; null: there is no button. */
+data class TranscriptNotice(val message: String, val undo: String? = null)
+
+/** A write that was refused, wherever the user's text still stands. */
+internal const val NOT_SAVED = "Couldn't save. Your text is still here; try again."
 
 /** The line [lineId] showed [shown] when the user chose, and shall read [text]. */
 data class LineChange(val lineId: Long, val shown: String, val text: String) {
@@ -188,5 +200,18 @@ class TranscriptActions(
     val onPlayFrom: ((line: TranscriptLine) -> Unit)? = null,
     /** "Use Deepgram's text". */
     val onUseMachineText: ((line: TranscriptLine) -> Unit)? = null,
+    /** Asks for the name of a speaker: [naming] is that one then. */
     val onRenameSpeaker: ((speakerId: String) -> Unit)? = null,
+    /** The speaker whose name is asked for; null: nobody's. */
+    val naming: StateFlow<SpeakerEntity?> = MutableStateFlow(null),
+    /** "Save name". A blank one gives the speaker its number back. */
+    val onSaveName: suspend (speakerId: String, name: String) -> EditResult = { _, _ -> EditResult.Unchanged },
+    /** "Keep name", and the end of every rename. */
+    val onEndNaming: () -> Unit = {},
+    /** There is a change of the text to take back. */
+    val canUndo: StateFlow<Boolean> = MutableStateFlow(false),
+    /** Takes back the act [only] and no other one; null: the last one, whichever it is. */
+    val onUndo: (only: String?) -> Unit = {},
+    /** What the snackbar of the open recording says, each delivered once: so one screen reads it, and no other. */
+    val notices: Flow<TranscriptNotice> = emptyFlow(),
 )

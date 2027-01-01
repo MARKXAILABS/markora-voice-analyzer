@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -91,6 +93,7 @@ import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.player.formatTime
 import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.ui.transcript.CardState
+import com.markxailabs.markora.ui.transcript.FollowState
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.RunFault
@@ -99,11 +102,15 @@ import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
+import com.markxailabs.markora.ui.transcript.TranscriptNotice
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import com.markxailabs.markora.ui.transcript.transcriptCardCopy
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
@@ -661,6 +668,62 @@ class RenderBackstopTest {
                 if (keep.top == save.top) assertEquals(8f, save.left - keep.right, 0.5f, "$width $what: the gap between them")
                 else assertTrue(save.top >= keep.bottom, "$width $what: one under the other where they do not fit")
                 assertTrue(keep.top >= field.bottom, "$width $what: under the field")
+            }
+        }
+    }
+
+    /**
+     * E10 (M-05): every message of the detail is whole, the longest two also with an "Undo" beside them, which none of them has.
+     * The snackbar stands between the list, over which "Back to current line" floats, and the player. No line moves for it.
+     */
+    @Test
+    fun snackbarsAt280() = inBothLetters { wide ->
+        val lines = List(40) { TranscriptLine(it + 1L, it * 1_000L, it * 1_000L + 900, "s1", "Hello there", edited = false) }
+        val ui = TranscriptUi.Loaded("r", lines, listOf(SpeakerLabel("s1", SHORT_NAME)))
+        val updated = listOf(12 to 3, 1 to 1, 12 to 0, 0 to 3, 0 to 0).map { (edits, names) -> TranscriptUpdated(edits, names).message }
+        assertEquals("Transcript updated. 12 edits and 3 speaker names kept.", updated[0])
+        val refused = "Couldn't save. Your text is still here; try again."
+        val cases = (updated + refused).map { TranscriptNotice(it) } +
+            listOf("Line saved.", "Replaced 41 matches.", "Deepgram's text is back.", updated[0], refused).map { TranscriptNotice(it, "act") }
+        for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) for ((i, notice) in cases.withIndex()) {
+            val what = "'${notice.message}'${if (notice.undo != null) " + Undo" else ""} x$scale ${if (dark) "dark" else "light"}"
+            val notices = Channel<TranscriptNotice>(1)
+            renderAt(
+                "snackbarsAt280-$i-x$scale-${if (dark) "dark" else "light"}",
+                {
+                    val list = rememberLazyListState()
+                    RecordingDetail(
+                        row("r"), fixed(PlayerState(PlayerStatus.PAUSED, 0, 125_000, 1.0f, null)), DetailActions(), transcript = ui, currentLine = 30,
+                        transcriptActions = TranscriptActions(onGoTo = { _, _ -> }, notices = remember { notices.receiveAsFlow() }),
+                        follow = remember { FollowState(list, following = false) },
+                    )
+                },
+                widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, wide = wide,
+            ) { width ->
+                fun line() = onAllNodes(hasText("Hello there"), useUnmergedTree = true)[0].bounds()
+                fun list() = onNode(hasScrollToIndexAction()).bounds()
+                val (line, list) = line() to list()
+                notices.trySend(notice)
+                waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(notice.message), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                val message = onNode(hasText(notice.message), useUnmergedTree = true)
+                message.layout().whole("$width $what")
+                val back = onNode(hasText("Back to current line") and hasClickAction()).bounds()
+                assertTrue(message.bounds().top > back.bottom, "$width $what: the message from ${message.bounds().top}, the way back to ${back.bottom}")
+                assertTrue(list().bottom <= message.bounds().top && message.bounds().bottom < list.bottom, "$width $what: between the list and the player")
+                assertTrue(back.top >= list().top && back.bottom <= list().bottom, "$width $what: the way back floats over the list")
+                assertTrue(message.bounds().left >= 16 && message.bounds().right <= width - 16, "$width $what: inside the frame")
+                assertEquals(line to list.top, line() to list().top, "$width $what: no line moves")
+                val undo = onAllNodes(hasText("Undo"), useUnmergedTree = true)
+                assertEquals(if (notice.undo == null) 0 else 1, undo.fetchSemanticsNodes().size, "$width $what")
+                if (notice.undo != null) {
+                    undo[0].layout().whole("$width $what: 'Undo'")
+                    assertEquals(1, undo[0].layout().lineCount)
+                    val (text, button) = message.bounds() to undo[0].bounds()
+                    assertTrue(text.right <= button.left || text.bottom <= button.top, "$width $what: $text and $button")
+                    assertTrue(button.right <= width - 16 && button.bottom < list.bottom, "$width $what: 'Undo' at $button")
+                    val target = onNode(hasText("Undo") and hasClickAction()).fetchSemanticsNode().touchBoundsInRoot
+                    assertTrue(target.width >= 48 && target.height >= 48, "$width $what: the target is $target")
+                }
             }
         }
     }

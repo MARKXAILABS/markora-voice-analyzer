@@ -1,5 +1,6 @@
 package com.markxailabs.markora.ui.transcript
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -29,6 +30,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -56,7 +59,7 @@ private val MENU_WIDTH = 48.dp
  * One line (UI-SPEC "Anatomy of a line"). [speaker] is null where it is the same as on the line before, or not known.
  * A tap on the text goes to the word under it, a tap elsewhere to the line's start (T-15); neither waits for a second tap.
  * Without [onGoTo] it is text to read. The mark of the [current] line is drawn over padding that is always there: it moves nothing.
- * With [editing] it has its menu and, while it is the line being edited, a field in the place of its text. Then it is no target
+ * With [editing] its speaker's name asks for another one, and it has its menu and, while it is the line being edited, a field in the place of its text. Then it is no target
  * itself: a space typed in the field would press it.
  */
 @Composable
@@ -106,7 +109,8 @@ internal fun TranscriptLineItem(
     ) {
         Box(contentAlignment = Alignment.BottomEnd) {
             Box(Modifier.heightIn(min = 48.dp).padding(end = MENU_WIDTH), contentAlignment = Alignment.BottomStart) {
-                Header(speaker, formatTime(line.startMs), draft?.edited ?: line.edited)
+                val rename = editing?.actions?.onRenameSpeaker?.let { ask -> line.speakerId?.let { { ask(it) } } }
+                Header(speaker, rename, formatTime(line.startMs), draft?.edited ?: line.edited)
             }
             if (editing != null) LineMenu(line, draft?.text ?: line.text, editing, onPlayFrom, menu, { menu = it }, Modifier.size(MENU_WIDTH))
         }
@@ -129,9 +133,10 @@ private val WholeRows = TextStyle(lineHeightStyle = LineHeightStyle(LineHeightSt
 /**
  * Name, time and edited mark on one baseline. Where they do not fit, the name gives way, but never below 48 dp of it: from
  * there on the mark goes on below (an edited line hours into a recording, at a text size of 2.0). Time and mark are never cut.
+ * With [onName] the name is a target as high as the header, and looks as it does without.
  */
 @Composable
-private fun Header(speaker: String?, time: String, edited: Boolean) {
+private fun Header(speaker: String?, onName: (() -> Unit)?, time: String, edited: Boolean) {
     val c = MaterialTheme.colorScheme
     val caption = MaterialTheme.typography.bodySmall
     Layout({
@@ -145,27 +150,44 @@ private fun Header(speaker: String?, time: String, edited: Boolean) {
         }
         if (speaker != null) {
             Text(speaker, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (onName != null) {
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .activeLanguage(interaction)
+                        .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onName)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .semantics { contentDescription = "Rename $speaker" },
+                )
+            }
         }
     }) { parts, constraints ->
         val room = constraints.maxWidth
         val gap = Space.sm.roundToPx()
+        val finger = 48.dp.roundToPx()
         val timeBox = parts[0].measure(Constraints())
         val mark = parts[1].measure(Constraints())
         val markRoom = if (edited) gap + mark.width else 0
-        val least = parts.getOrNull(2)?.let { minOf(it.maxIntrinsicWidth(Constraints.Infinity), 48.dp.roundToPx()) + gap } ?: 0
+        val least = parts.getOrNull(2)?.let { (if (onName != null) finger else minOf(it.maxIntrinsicWidth(Constraints.Infinity), finger)) + gap } ?: 0
         val below = least + timeBox.width + markRoom > room
         val name = parts.getOrNull(2)?.measure(Constraints(maxWidth = (room - gap - timeBox.width - if (below) 0 else markRoom).coerceAtLeast(0)))
 
         val row = listOfNotNull(name, timeBox, mark.takeIf { edited && !below })
         val baseline = row.maxOf { it[FirstBaseline] }
-        val height = row.maxOf { baseline - it[FirstBaseline] + it.height }
-        layout(room, if (edited && below) height + mark.height else height) {
+        val first = row.maxOf { baseline - it[FirstBaseline] + it.height }
+        val rows = if (edited && below) first + mark.height else first
+        // The target is laid over the rows and not around the name: so it is high enough, and the header no higher than without it.
+        val target = parts.getOrNull(3)?.measure(Constraints.fixed(maxOf(name?.width ?: 0, finger), maxOf(rows, finger)))
+        val height = target?.height ?: rows
+        layout(room, height) {
+            val top = height - rows
             var x = 0
             for (part in row) {
-                part.placeRelative(x, baseline - part[FirstBaseline])
-                x += part.width + gap
+                part.placeRelative(x, top + baseline - part[FirstBaseline])
+                x += (if (part === name && target != null) target.width else part.width) + gap
             }
-            if (edited && below) mark.placeRelative(0, height)
+            if (edited && below) mark.placeRelative(0, top + first)
+            target?.placeRelative(0, 0)
         }
     }
 }

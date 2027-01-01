@@ -94,6 +94,8 @@ sealed interface FolderResult {
     data object DuplicateName : FolderResult
     /** A Plaud folder (sync owns it, UI-SPEC assumption 8) or one that no longer exists. */
     data object NotEditable : FolderResult
+    /** The write was refused. The name is free and still to be saved, so the dialog stays. */
+    data object NotSaved : FolderResult
 }
 
 /** The undo token of a folder delete: which folder, and how many recordings now show as Unfiled. */

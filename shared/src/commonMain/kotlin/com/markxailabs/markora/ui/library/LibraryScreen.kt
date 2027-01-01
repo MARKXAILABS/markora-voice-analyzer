@@ -27,9 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -68,6 +66,7 @@ import com.markxailabs.markora.ui.alerts.SyncStrip
 import com.markxailabs.markora.ui.alerts.backlogQuestion
 import com.markxailabs.markora.ui.ConfirmDialog
 import com.markxailabs.markora.ui.QuietButton
+import com.markxailabs.markora.ui.QuietSnackbarHost
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.vault.VaultState
@@ -303,12 +302,7 @@ fun LibraryScreen(
                 },
             )
         },
-        snackbarHost = {
-            SnackbarHost(snackbars) { data ->
-                // Snackbar actions use inverseOnSurface at weight 600, not inversePrimary (UI-SPEC Component Inventory).
-                Snackbar(data, actionColor = MaterialTheme.colorScheme.inverseOnSurface)
-            }
-        },
+        snackbarHost = { QuietSnackbarHost(snackbars) },
     ) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             // Everything above the list scrolls inside what the list leaves over, so the list never loses its room

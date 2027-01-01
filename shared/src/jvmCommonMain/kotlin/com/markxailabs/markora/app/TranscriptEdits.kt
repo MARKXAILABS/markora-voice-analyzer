@@ -15,6 +15,7 @@ import com.markxailabs.markora.transcript.tidy
 import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.LineChange
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
+import com.markxailabs.markora.ui.transcript.numbered
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -128,4 +129,4 @@ class TranscriptEdits(private val db: VaultDatabase, private val nextHlc: suspen
     }
 }
 
-internal fun labelOf(speaker: SpeakerEntity) = SpeakerLabel(speaker.id, speaker.name ?: "Speaker ${speaker.ordinal}")
+internal fun labelOf(speaker: SpeakerEntity) = SpeakerLabel(speaker.id, speaker.name ?: speaker.numbered)
