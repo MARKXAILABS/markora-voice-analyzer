@@ -49,8 +49,10 @@ import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.desktop.player.main as audioCheck
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.shell.AdaptiveShell
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -58,14 +60,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.Desktop
+import java.awt.EventQueue
 import java.awt.FileDialog
 import java.awt.desktop.AppReopenedListener
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** D-04: the background sync interval while the app runs, window shown or hidden in the tray. */
 private val SYNC_INTERVAL = 30.minutes
+
+/** D-16: how long a quit waits for an open correction to be stored. */
+private val QUIT_WAIT = 3.seconds
 
 fun main(args: Array<String>) {
     // D-21/D-32: the decode check through the packaged app's own launcher and runtime (jpackage strips bin/java).
@@ -83,6 +92,7 @@ fun main(args: Array<String>) {
     val accepted = ConsentMarker.isAccepted(dir) // decided before the first composition (C-03)
     if (!accepted) println("markora CONSENT_SHOWN v$CONSENT_VERSION")
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val quitting = AtomicBoolean()
 
     application(exitProcessOnExit = false) {
         var consentAccepted by remember { mutableStateOf(accepted) }
@@ -116,6 +126,12 @@ fun main(args: Array<String>) {
 
         if (host != null) {
             val (platform, g) = host
+            DisposableEffect(g) {
+                // Cmd+Q, the Dock's Quit and a logout ask AWT, never the tray. performQuit ends the process, as AWT does without a handler.
+                val desktop = if (Desktop.isDesktopSupported()) Desktop.getDesktop().takeIf { it.isSupported(Desktop.Action.APP_QUIT_HANDLER) } else null
+                desktop?.setQuitHandler { _, response -> quit(g.transcript::flushDraft, appScope, quitting, response::performQuit) }
+                onDispose { desktop?.setQuitHandler(null) }
+            }
             val kinds by remember(g) {
                 combine(g.library.alerts, platform.alertNotifier.kinds) { a, k -> a.mapTo(HashSet()) { it.kind } + k }
             }.collectAsState(emptySet())
@@ -129,10 +145,7 @@ fun main(args: Array<String>) {
                                 settingsRequests.tryEmit(Unit)
                             }
                             TrayAction.SyncNow -> g.library.syncNow()
-                            TrayAction.Quit -> {
-                                appScope.cancel() // stops the timer, the sync and the jobs; the vault resumes next launch (D-07)
-                                exitApplication()
-                            }
+                            TrayAction.Quit -> quit(g.transcript::flushDraft, appScope, quitting) { EventQueue.invokeLater { exitApplication() } }
                         }
                     }
                 }
@@ -141,8 +154,7 @@ fun main(args: Array<String>) {
 
         Window(
             visible = windowVisible,
-            // D-04: closing hides to the tray once the app runs; before consent there is nothing to keep running.
-            onCloseRequest = { if (graph == null) exitApplication() else windowVisible = false },
+            onCloseRequest = { closeWindow(graph?.let { it.transcript::flushDraft }, appScope, hide = { windowVisible = false }, exit = ::exitApplication) },
             title = AppConfig.APP_NAME,
         ) {
             LaunchedEffect(bringToFront) { if (bringToFront > 0) window.toFront() }
@@ -192,6 +204,42 @@ fun main(args: Array<String>) {
     }
     instance.close() // also keeps the lock reachable for the whole run
     exitProcess(0)
+}
+
+/**
+ * The only way out once a graph exists (D-16): an open correction is stored, for at most [QUIT_WAIT], then [scope] is cancelled,
+ * which stops the timer, the sync and the jobs (the vault resumes next launch, D-07), then [exit]. It returns at once, so the
+ * window never freezes. [once] belongs to the process: a second quit while the first still saves changes nothing.
+ */
+internal fun quit(flush: suspend () -> Unit, scope: CoroutineScope, once: AtomicBoolean, exit: () -> Unit) {
+    if (!once.compareAndSet(false, true)) return
+    val saving = scope.save(flush)
+    scope.launch {
+        withTimeoutOrNull(QUIT_WAIT) { saving.join() } // only the wait is cut short: a save that cannot be cancelled holds nothing up
+        scope.cancel()
+        exit()
+    }
+}
+
+/**
+ * The close button. D-04: it hides the window to the tray once the app runs, and a hidden editor is a left one, so its text is
+ * stored (D-16); the window does not wait for that. Before consent ([flush] is null) there is nothing to keep running or to save.
+ */
+internal fun closeWindow(flush: (suspend () -> Unit)?, scope: CoroutineScope, hide: () -> Unit, exit: () -> Unit) {
+    if (flush == null) return exit()
+    scope.save(flush)
+    hide()
+}
+
+/** A save that fails is logged by class name only, and never takes the app down or keeps it from ending. */
+private fun CoroutineScope.save(flush: suspend () -> Unit): Job = launch {
+    try {
+        flush()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("transcript.flush", "outcome" to "FAILED", "error" to e::class.simpleName)
+    }
 }
 
 /** Finder shows the folder; a folder that is gone (Drive for desktop not running) is logged by class name only. */

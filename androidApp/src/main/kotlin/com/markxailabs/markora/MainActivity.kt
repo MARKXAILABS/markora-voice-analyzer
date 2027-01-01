@@ -36,6 +36,7 @@ import com.markxailabs.markora.plaud.PlaudConnectResult
 import com.markxailabs.markora.plaud.PlaudConstants
 import com.markxailabs.markora.ui.shell.AdaptiveShell
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -156,6 +157,7 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
     override fun onPause() {
         super.onPause()
         pausedWhileSigningIn = CustomTabsAuthBrowser.isWaiting
+        saveDraftOnPause(accepted, app.appScope) { app.graph.transcript.flushDraft() } // not onStop: the process may end before it
     }
 
     override fun onResume() {
@@ -279,6 +281,14 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
         /** The same types the share filters take (AndroidManifest.xml); the importer sniffs the bytes anyway (D-16). */
         val PICK_TYPES = arrayOf("audio/*", "application/ogg")
     }
+}
+
+/**
+ * Leaving the app is leaving the line (D-16): an open correction is stored in the app's [scope], which outlives the activity.
+ * Before consent [flush], and the graph it would build, is never touched (D-26).
+ */
+internal fun saveDraftOnPause(accepted: Boolean, scope: CoroutineScope, flush: suspend () -> Unit) {
+    if (accepted) scope.launch { flush() }
 }
 
 /** A share waits here until consent, and is taken once; nothing is read from it before (LEGAL-01, D-17). */
