@@ -134,7 +134,7 @@ What ran beside these runs on this Mac was not looked at. All but the two privac
 
 ## After the first CI run
 
-Run 53098657469, job `build`, Linux, on `0507f42`: 1041 cases, 3 red, all in `TranscriptKeysUiTest`. One was a fault of the app, one of the set-up, and one case expected what no plan orders. **CI has yet to confirm all of this.**
+Run 53098657469, job `build`, Linux, on `0507f42`: 1041 cases, 3 red, all in `TranscriptKeysUiTest`. One was a fault of the app, one of the set-up, and one case expected what no plan orders. **Confirmed:** CI run 53102094405 on `6c37073` is green on all three jobs, and its log names all eight new cases as run and passed.
 
 I copied the cases into a scratch class that was never committed (headless, hidden). All three were red on this Mac too, with CI's messages, so Linux is not different. At the end the scratch class was a copy of all 14 cases, and all 14 were green; `TranscriptKeysUiTest` itself was not run here.
 
@@ -232,7 +232,6 @@ All but the first are in my own new cases.
 
 ## Not verified
 
-- The three mended shortcut cases, and the other eleven with their keys sent in the new way, until CI has run them.
 - Nothing was seen on the Fold or in the running Mac app. The pictures are from headless renders on this Mac.
 - M-07 asks for both platforms. The pixel test ran on the desktop only; Android's letters were not measured.
 - Ctrl+F and Ctrl+Z with a real keyboard on the Fold, and how the shell's own focus behaves there.
