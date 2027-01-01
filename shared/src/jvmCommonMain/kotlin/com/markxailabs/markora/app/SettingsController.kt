@@ -2,6 +2,7 @@ package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.db.DriveInboxCounts
 import com.markxailabs.markora.drive.DriveAuth
 import com.markxailabs.markora.drive.DriveAuthError
 import com.markxailabs.markora.drive.DriveAuthState
@@ -35,9 +36,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -107,7 +110,8 @@ class SettingsController(
         },
         driveRow,
         watched,
-        driveInbox?.counts ?: flowOf(null),
+        // Null first: with a database that does not open, the keys and the switch still have to show.
+        (if (driveInbox == null) emptyFlow<DriveInboxCounts?>() else library.surviving(driveInbox.counts)).onStart { emit(null) },
         transcribesNew,
     ) { s, drive, folder, files, new ->
         s.copy(

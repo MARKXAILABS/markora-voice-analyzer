@@ -74,7 +74,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 /** Which "Library states" copy an empty list shows (UI-SPEC Copywriting). 02-10/02-13 pick the last three. */
-enum class LibraryEmpty { NO_RECORDINGS, FIRST_SYNC, PLAUD_EMPTY, FOLDER_EMPTY, FILTERED_EMPTY }
+enum class LibraryEmpty { NO_RECORDINGS, FIRST_SYNC, PLAUD_EMPTY, FOLDER_EMPTY, FILTERED_EMPTY, UNREADABLE }
 
 data class LibraryUiState(
     /** The rows the list shows, already filtered and sorted (LibraryController.visible). */
@@ -118,6 +118,8 @@ class LibraryActions(
     /** "Reconnect Google Drive" on the DRIVE_ACCESS_REMOVED banner (02-15). */
     val onReconnectDrive: (() -> Unit)? = null,
     val onClearFilters: (() -> Unit)? = null,
+    /** "Try again" on a library that could not be opened. */
+    val onReadAgain: (() -> Unit)? = null,
     val onShowSyncDetails: (() -> Unit)? = null,
     /** Applies the Needs attention filter (02-13). */
     val onShowAffected: (() -> Unit)? = null,
@@ -451,6 +453,11 @@ private fun EmptyState(kind: LibraryEmpty, actions: LibraryActions) {
             actions.onClearFilters?.let { "Clear filters" to it },
         )
         LibraryEmpty.FOLDER_EMPTY -> Triple("This folder is empty", "Move recordings here from a recording's menu.", null)
+        LibraryEmpty.UNREADABLE -> Triple(
+            "Couldn't open your recordings",
+            "They are still on this device. If it is full, free some space, then try again.",
+            actions.onReadAgain?.let { "Try again" to it },
+        )
     }
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), contentAlignment = Alignment.TopCenter) {
         Column(

@@ -285,7 +285,10 @@ class LibraryControllerTest {
             soon("and the banners") { library.alerts.value.any { it.kind == AlertKind.NEEDS_RECONNECT } }
             assertTrue(lines.none { "Fixture" in it || file.toString() in it }, "a title or a path reached the log: $lines")
 
-            BundledSQLiteDriver().open(file.toString()).use { it.execSQL("DROP VIEW transcript") } // there is space again
+            BundledSQLiteDriver().open(file.toString()).use { c ->
+                c.execSQL("PRAGMA busy_timeout = 5000") // the app may be at its own attempt just now
+                c.execSQL("DROP VIEW transcript") // there is space again
+            }
             runBlocking { graph.wake(WakeReason.TIMER) }
             soon("the recording is there without a restart") { library.rows.value.map { it.id } == listOf("r1") }
             runBlocking { graph.db.recordingDao().setUserTitle("r1", "Mine", "1") }

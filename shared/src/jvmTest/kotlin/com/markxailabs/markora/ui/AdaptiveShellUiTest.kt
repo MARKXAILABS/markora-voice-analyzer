@@ -752,7 +752,10 @@ class AdaptiveShellUiTest {
     @Test
     fun aLibraryThatCannotBeOpenedSaysSo() = inBothLetters { wide ->
         for ((width, height) in listOf(360 to 840, 1280 to 800)) {
-            fun version(file: Path, n: Int) = BundledSQLiteDriver().open(file.toString()).use { it.execSQL("PRAGMA user_version = $n") }
+            fun version(file: Path, n: Int) = BundledSQLiteDriver().open(file.toString()).use {
+                it.execSQL("PRAGMA busy_timeout = 5000") // the app may be at its own attempt just now
+                it.execSQL("PRAGMA user_version = $n")
+            }
             fun library(file: Path) = openVaultDatabase(file).let { db ->
                 val row = RecordingEntity(
                     id = "r1", sourceKind = "IMPORT", sourceAccountId = null, sourceKey = "r1", title = TITLE, userTitle = null, userTitleHlc = null,

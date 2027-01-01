@@ -415,6 +415,7 @@ private fun LibraryPanes(
                             onNotNow = library::notNow,
                             onQuery = library::setQuery,
                             onClearFilters = { library.setQuery(query.cleared()) },
+                            onReadAgain = library::tryReading,
                             onToggleCalendar = library::toggleCalendar,
                             onCalendarMonth = { d -> month = if (d == 0) YearMonth.from(engine.today()) else month.plusMonths(d.toLong()) },
                             onFolders = if (column) null else ({ scope.launch { drawer.open() } }),
