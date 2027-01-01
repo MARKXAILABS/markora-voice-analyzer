@@ -24,13 +24,13 @@ const val MAX_LINE_WORDS = 60
  *
  * Deepgram's times are not clean, so line starts are a running maximum, and so are the word starts inside a line; no
  * end is before its start. Words are not moved behind an earlier line's words: two people may talk at once. The order
- * is Deepgram's, also between equal times. The text is joined with single spaces and never normalised, so a border
- * can never move.
+ * is Deepgram's, also between equal times. The text is joined with single spaces, or with nothing where the language has
+ * none ([SttLanguages.joinsWithSpace]), and never normalised, so a border can never move.
  */
-fun linesOf(utterances: List<Utterance>): List<Line> = linesOf(utterances.asSequence()).toList()
+fun linesOf(utterances: List<Utterance>, joinsWithSpace: Boolean = true): List<Line> = linesOf(utterances.asSequence(), joinsWithSpace).toList()
 
 /** The same, one line at a time: the words of a long recording are never all unpacked at once. */
-fun linesOf(utterances: Sequence<Utterance>): Sequence<Line> = sequence {
+fun linesOf(utterances: Sequence<Utterance>, joinsWithSpace: Boolean = true): Sequence<Line> = sequence {
     var latest = 0L
     for (utterance in utterances) {
         val words = utterance.words.filter { it.text.isNotBlank() }
@@ -41,7 +41,7 @@ fun linesOf(utterances: Sequence<Utterance>): Sequence<Line> = sequence {
             while (to < limit && words[to].speaker == words[from].speaker) to++
             val goesOn = to == limit && to < words.size && words[to].speaker == words[from].speaker
             if (goesOn) to = (limit downTo from + 1).firstOrNull { endsSentence(words[it - 1].text) } ?: limit
-            val line = lineOf(words.subList(from, to), latest)
+            val line = lineOf(words.subList(from, to), latest, if (joinsWithSpace) " " else "")
             yield(line)
             latest = line.startMs
             from = to
@@ -49,11 +49,11 @@ fun linesOf(utterances: Sequence<Utterance>): Sequence<Line> = sequence {
     }
 }
 
-private fun lineOf(words: List<Word>, notBefore: Long): Line {
+private fun lineOf(words: List<Word>, notBefore: Long, gap: String): Line {
     val text = StringBuilder()
     var start = notBefore
     val borders = words.map { word ->
-        if (text.isNotEmpty()) text.append(' ')
+        if (text.isNotEmpty()) text.append(gap)
         val at = text.length
         text.append(word.text)
         start = maxOf(start, word.startMs)

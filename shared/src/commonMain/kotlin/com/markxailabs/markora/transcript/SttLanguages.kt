@@ -8,6 +8,9 @@ data class SttLanguage(val code: String, val name: String)
  * Nova-2 offers does not belong here: `diarize_model=v2` is not proven with that model.
  */
 object SttLanguages {
+    /** False for Chinese, Japanese and Thai, which write their words without spaces. True for `multi`. */
+    fun joinsWithSpace(code: String): Boolean = code.substringBefore('-') !in setOf("zh", "ja", "th")
+
     val ALL: List<SttLanguage> = listOf(
         SttLanguage("ab", "Abkhazian"),
         SttLanguage("ady", "Adyghe"),

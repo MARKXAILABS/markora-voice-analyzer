@@ -120,11 +120,40 @@ interface TranscriptDao {
     @Query("SELECT * FROM speaker WHERE recordingId = :recordingId ORDER BY ordinal, id")
     suspend fun speakers(recordingId: String): List<SpeakerEntity>
 
+    @Query("SELECT * FROM speaker WHERE id = :id")
+    suspend fun speaker(id: String): SpeakerEntity?
+
+    /** 1, or 0 when nobody has this [id] or the name is this one already. Null: the speaker has only its number. */
+    @Query("UPDATE speaker SET name = :name, nameHlc = :hlc WHERE id = :id AND name IS NOT :name")
+    suspend fun rename(id: String, name: String?, hlc: String): Int
+
+    /**
+     * `edited` is whether the text is another one than the machine's (D-16). That a machine text is kept does not say so: it
+     * stays for good once a line was changed, also after the change was taken back.
+     */
     @Query(
-        """SELECT id, idx, startMs, endMs, speakerId, text, machineText IS NOT NULL AS edited
+        """SELECT id, idx, startMs, endMs, speakerId, text, machineText IS NOT NULL AND text IS NOT machineText AS edited
            FROM transcript_segment WHERE transcriptId = :transcriptId ORDER BY idx""",
     )
     suspend fun lines(transcriptId: String): List<TranscriptLineRow>
+
+    /** The lines of a run with everything in them. */
+    @Query("SELECT * FROM transcript_segment WHERE transcriptId = :transcriptId ORDER BY idx")
+    suspend fun segments(transcriptId: String): List<TranscriptSegmentEntity>
+
+    @Query("SELECT t.* FROM transcript t JOIN transcript_segment s ON s.transcriptId = t.id WHERE s.id = :lineId")
+    suspend fun runOfLine(lineId: Long): TranscriptEntity?
+
+    /** What a line shows. What the machine said is kept by the first change of each column, and by no later one (#c-03-triggers). */
+    @Query(
+        """UPDATE transcript_segment SET machineText = COALESCE(machineText, text), machineWords = COALESCE(machineWords, words),
+             text = :text, words = :words WHERE id = :id""",
+    )
+    suspend fun rewrite(id: Long, text: String, words: ByteArray): Int
+
+    /** Takes an edit out of force, once: 1, or 0 when it is so already. */
+    @Query("UPDATE transcript_edit SET revokedHlc = :hlc WHERE id = :id AND revokedHlc IS NULL")
+    suspend fun revoke(id: String, hlc: String): Int
 
     /** Who speaks when in a run, by start. No text: another run's voices are compared with it, by time alone. */
     @Query("SELECT speakerId, startMs, endMs FROM transcript_segment WHERE transcriptId = :transcriptId AND speakerId IS NOT NULL ORDER BY idx")
