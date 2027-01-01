@@ -266,7 +266,7 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
                 TranscribeNewRow(state.transcribesNew, actions.onTranscribeNew)
                 val noKey = state.keys.any { it.provider == Provider.DEEPGRAM && it.status.kind == KeyStatusKind.NO_KEY }
                 Text(
-                    TRANSCRIBE_NEW_HELPER + if (noKey) " Starts once a Deepgram key is saved." else "",
+                    transcribeNewHelper(watchesFolder = state.watchedFolder != null) + if (noKey) " Starts once a Deepgram key is saved." else "",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge,
                 )
@@ -339,9 +339,11 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
-private const val TRANSCRIBE_NEW_HELPER =
+/** [watchesFolder]: this device has a row for a watched folder, whose files go like those of Import. */
+private fun transcribeNewHelper(watchesFolder: Boolean) =
     "New recordings go to Deepgram as soon as their audio is safe. Older ones wait until you ask. Turn this on for one device only: " +
-        "each device pays for its own transcripts. Files you add with Import are sent to Deepgram, on your account, even when this is off."
+        "each device pays for its own transcripts. Files you add with Import ${if (watchesFolder) "or put in the watched folder " else ""}" +
+        "are sent to Deepgram, on your account, even when this is off."
 
 /**
  * UI-SPEC Surface 9: the whole row is the switch. On is a track filled with `onSurface` and a check in the thumb, off an empty
