@@ -68,6 +68,7 @@ import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
+import com.markxailabs.markora.ui.transcript.TranscriptNotice
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import com.markxailabs.markora.ui.transcript.transcriptCardCopy
@@ -1097,6 +1098,75 @@ class TranscriptControllerTest {
         counted(1)
         bar.onReplace(true)
         eventually("the replace") { lines() == listOf("Anna met anabel", "the bank") }
+    }
+
+    /** D-19: Hindi and Mixed have failed, and Hindi is asked for again. The card speaks of Hindi, and at no moment of Mixed. */
+    @Test
+    fun askedAgainAfterTwoFailures() = world {
+        val hindi = runBlocking { asked("r1", language = "hi").also { jobEnds(it, "FAILED", "HTTP_4XX") } }
+        clock.now += 1_000
+        val mixed = runBlocking {
+            assertIs<RequestResult.Queued>(TranscribeRequests(db, clock, DEVICE).request("r1", "multi")).transcriptId.also { jobEnds(it, "FAILED", "HTTP_4XX") }
+        }
+        eventually("the second failure") { transcript.card.value?.let { it.transcriptId == mixed && it.state is CardState.Failed } == true }
+
+        clock.now += 1_000
+        val cards = CopyOnWriteArrayList<TranscriptCardModel?>()
+        scope.launch { transcript.card.collect { cards += it } }
+        time.scheduler.runCurrent()
+        cards.clear()
+        assertNotNull(transcript.actions.onTranscribe)("r1", "hi")
+        eventually("Hindi is queued") { transcript.card.value.let { it?.transcriptId == hindi && it.state is CardState.Queued } }
+        runBlocking { db.jobDao().claim(checkNotNull(db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, hindi)).id, "me", clock.now, clock.now + 60_000) }
+        eventually("Hindi is being transcribed") { transcript.card.value.let { it?.transcriptId == hindi && it.state == CardState.Transcribing } }
+        assertEquals(listOf("Queued", "Transcribing"), cards.map { it?.state?.let { state -> state::class.simpleName } }.distinct())
+    }
+
+    /** UI-SPEC "Snackbars": "Your text is still here" is said where a text of the user's stands, and nowhere else. */
+    @Test
+    fun refusedActsSayWhatIsTrue() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana", "and then")
+        }
+        begin()
+        val said = CopyOnWriteArrayList<TranscriptNotice>()
+        scope.launch { transcript.actions.notices.collect { said += it } }
+        type(0, "we met Anna")
+        transcript.actions.onSaveDraft()
+        eventually("the edit") { said.size == 1 && draft() == null }
+        val act = assertNotNull(said.single().undo)
+        val bar = transcript.actions
+        assertNotNull(bar.onFind)()
+        bar.onFindText("then")
+        bar.onReplaceText("than")
+        time.scheduler.advanceTimeBy(201)
+        eventually("the count") { bar.find.value?.found?.matches?.size == 1 }
+
+        fullDisk()
+        val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0]
+        val undo = "Couldn't undo. Nothing was changed; try again."
+        for ((what, sentence) in listOf<Pair<() -> Unit, String>>(
+            { bar.onUndo(null) } to undo,
+            { bar.onUndo(act) } to undo,
+            { assertNotNull(bar.onUseMachineText)(line) } to "Couldn't bring back Deepgram's text. Your text is unchanged; try again.",
+            { bar.onReplace(true) } to "Couldn't save. Your text is still here; try again.",
+        )) {
+            said.clear()
+            what()
+            eventually("a word about it, not ${said.map { it.message }}") { said.isNotEmpty() }
+            assertEquals(listOf(sentence to null), said.map { it.message to it.undo })
+            assertEquals(listOf("we met Anna", "and then"), lines())
+            assertEquals(lines(), stored("run-1"))
+        }
+
+        // The draft that is stored first is refused: the editor says so, and no notice comes.
+        type(1, "and than")
+        said.clear()
+        assertNotNull(bar.onUseMachineText)(line)
+        eventually("the refusal") { draft()?.failed == true }
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertEquals(emptyList<TranscriptNotice>(), said)
     }
 
     // ---- a correction that could not be stored outlives the app (D-16, T-12) ------------------------------------
