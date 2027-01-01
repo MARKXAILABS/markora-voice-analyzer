@@ -55,6 +55,7 @@ import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.transcript.findAll
 import com.markxailabs.markora.transcript.planNext
 import com.markxailabs.markora.transcript.spansJson
 import com.markxailabs.markora.ui.AppTheme
@@ -65,6 +66,7 @@ import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.CardState
+import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
@@ -1169,6 +1171,41 @@ class TranscriptControllerTest {
         runBlocking { db.jobDao().claim(checkNotNull(db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, hindi)).id, "me", clock.now, clock.now + 60_000) }
         eventually("Hindi is being transcribed") { transcript.card.value.let { it?.transcriptId == hindi && it.state == CardState.Transcribing } }
         assertEquals(listOf("Queued", "Transcribing"), cards.map { it?.state?.let { state -> state::class.simpleName } }.distinct())
+    }
+
+    /**
+     * UI-SPEC "Undo.": the last change of the text may be far from the screen, or older than a speaker's new name, so "Undo last change"
+     * and Cmd+Z say what they did. The "Undo" of that message brings the change back and says nothing more.
+     */
+    @Test
+    fun undoSaysWhatItDid() = world {
+        val before = listOf("we met ana", "then ana left", "and so on")
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", *before.toTypedArray())
+        }
+        begin()
+        val said = CopyOnWriteArrayList<TranscriptNotice>()
+        scope.launch { transcript.actions.notices.collect { said += it } }
+        fun act(what: suspend () -> EditResult) = scope.launch { assertIs<EditResult.Done>(what()) }.also { eventually("the act") { it.isCompleted } }
+        fun undo(only: String?, lines: List<String>) {
+            said.clear()
+            transcript.actions.onUndo(only)
+            eventually("the undo") { lines() == lines }
+            repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        }
+        act { transcript.saveLine(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0].id, "we met Anna") }
+        act { transcript.renameSpeaker("r1-s1", "Ben") }
+        undo(null, before)
+        assertEquals(listOf("1 line changed back."), said.map { it.message })
+        undo(assertNotNull(said.single().undo), listOf("we met Anna") + before.drop(1))
+        assertEquals(emptyList<TranscriptNotice>(), said, "its own Undo says nothing more")
+
+        val now = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines
+        act { transcript.replace(now, findAll(now.map { it.text }, "a", wholeWords = false), "A") }
+        undo(null, now.map { it.text })
+        assertEquals(listOf("3 lines changed back."), said.map { it.message })
+        assertNotNull(said.single().undo)
     }
 
     /** UI-SPEC "Snackbars": "Your text is still here" is said where a text of the user's stands, and nowhere else. */
