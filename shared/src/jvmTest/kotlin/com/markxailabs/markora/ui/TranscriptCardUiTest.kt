@@ -50,7 +50,6 @@ import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
-import com.markxailabs.markora.ui.transcript.TooLong
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
@@ -303,7 +302,7 @@ class TranscriptCardUiTest {
     @Test
     fun tooLongCard() = inBothLetters { wide ->
         val limit = "Files in this format can be up to 90 minutes. Nothing was sent to Deepgram."
-        detail(TranscriptUi.Empty, run(TooLong, total = 0), wide) { s ->
+        detail(TranscriptUi.Empty, run(CardState.TooLong, total = 0), wide) { s ->
             waitForIdle()
             assertEquals(listOf("This file is too long to transcribe in this format", limit), said())
             assertEquals(0, buttons())
@@ -315,7 +314,7 @@ class TranscriptCardUiTest {
             )
             assertEquals(0, buttons())
         }
-        assertEquals(TranscriptState.FAILED.glyph, transcriptCardCopy(run(TooLong), again = false, SystemDateText::time).glyph)
+        assertEquals(TranscriptState.FAILED.glyph, transcriptCardCopy(run(CardState.TooLong), again = false, SystemDateText::time).glyph)
     }
 
     // ---- the notice -----------------------------------------------------------------------------------------
