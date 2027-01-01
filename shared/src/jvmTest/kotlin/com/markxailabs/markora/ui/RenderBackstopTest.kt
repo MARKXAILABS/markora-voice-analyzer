@@ -650,9 +650,9 @@ class RenderBackstopTest {
                 val field = onNode(hasSetTextAction()).bounds()
                 val rows = onNode(hasSetTextAction()).layout()
                 val error = texts.getValue(refused)
-                assertEquals(error.bottom, field.bottom, 0.5f, "$width $what: the field's box does not span its error, so the two boxes may not be left out")
                 val lastRow = field.top + 16f + rows.getLineBottom(rows.lineCount - 1) // 16: the padding of a field above its text
                 assertTrue(lastRow <= error.top, "$width $what: the text ends at $lastRow, the error starts at ${error.top}")
+                assertEquals(error.bottom, field.bottom, 0.5f, "$width $what: the field's box does not span its error, so the two boxes may not be left out")
                 assertEquals(listOf(16f, width - 16f), listOf(field.left, field.right), "$width $what: the editor is as wide as a line's text")
                 assertEquals(line.left, field.left, "$width $what: and starts where it does")
                 val keep = onNode(hasText("Keep as it was") and hasClickAction()).bounds()
