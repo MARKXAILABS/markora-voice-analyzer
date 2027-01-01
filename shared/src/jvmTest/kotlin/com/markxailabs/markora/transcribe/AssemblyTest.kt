@@ -13,8 +13,10 @@ import com.markxailabs.markora.fakes.SyntheticOgg
 import com.markxailabs.markora.transcript.CORE_MS
 import com.markxailabs.markora.transcript.OVERLAP_MS
 import com.markxailabs.markora.transcript.PackedWords
+import com.markxailabs.markora.transcript.PartWords
 import com.markxailabs.markora.transcript.Utterance
 import com.markxailabs.markora.transcript.Word
+import com.markxailabs.markora.transcript.joinParts
 import com.markxailabs.markora.transcript.linesOf
 import com.markxailabs.markora.transcript.planNext
 import com.markxailabs.markora.transcript.spansJson
@@ -233,6 +235,50 @@ class AssemblyTest {
             assertEquals(linesOf(listOf(Utterance(said.map { Word(it.startMs, it.endMs, it.text, 0) }))).map { it.text }, lines.map { it.text })
             val seam = Json.parseToJsonElement(assertNotNull(runs.parts(run).last().stitch)).jsonObject.getValue("seam").jsonObject.getValue("atMs").jsonPrimitive.long
             assertEquals(1, lines.count { it.startMs < seam - 1_000 && it.endMs > seam + 1_000 }, "one line goes over the seam")
+        }
+    }
+
+    /**
+     * The second part hears nothing for 5 s behind the cut of its first overlap, where the first one heard person 2. The lines have
+     * these words, and the part says where they stand and which they are. The second world puts the same answers together after a kill.
+     */
+    @Test
+    fun wordsOfOnePartInAPause() {
+        val pause = core - 25_000 until core - 20_000
+        val said = FakeDeepgram.talk(3 * core) { at, turn -> if (at in core - 32_000..core - 20_000) 1 else turn % 2 }
+        val alone = said.filter { it.startMs in pause && it.endMs in pause }
+        assertTrue(alone.size > 9 && alone.all { it.person == 1 }, "control: ${alone.size} words of person 2")
+        var expected = emptyList<List<Any?>>()
+        for (killed in listOf(false, true)) with(RunWorld()) {
+            deepgram.said = said
+            deepgram.next(Act.Answer(), Act.Answer(before = { deepgram.said = said - alone.toSet() }), Act.Answer(before = { deepgram.said = said }))
+            var run = ""
+            launch(onWrite = { step, _ -> if (killed && step == RunWrite.LINES) throw Killed("all paid, nothing assembled") }) {
+                run = request(import(audio(3 * core)))
+                if (killed) assertFailsWith<Killed> { pass() } else pass()
+                assertRequests(3)
+                assertEquals(!killed, runs.lines(run).isNotEmpty(), "control")
+            }
+            launch {
+                pass()
+                assertRequests(3, "put together from what is stored")
+                val shown = assertWhole(run, said)
+                assertEquals(mapOf(0 to setOf<Int?>(1), 1 to setOf<Int?>(2)), people(said, shown))
+                if (killed) assertEquals(expected, shown.map { it.facts }) else expected = shown.map { it.facts }
+
+                val answers = runs.parts(run).map { part ->
+                    PartWords(Json.decodeFromString(part.spans), DeepgramAnswer.parse(gunzip(assertNotNull(ledger.answer(part.payloadKey)), DeepgramClient.MAX_ANSWER_BYTES)).utterances)
+                }
+                val seam = assertNotNull(joinParts(answers).stitches[1].seam)
+                assertEquals(alone.map { it.text }, seam.alsoPrev.flatMap { answers[0].words().subList(it.from, it.until) }.map { it.text })
+                val kept = runs.parts(run).map { Json.parseToJsonElement(assertNotNull(it.stitch)).jsonObject["seam"] as? JsonObject }
+                assertEquals(setOf("prevEnd", "nextStart", "atMs", "alsoPrev"), assertNotNull(kept[1]).keys)
+                assertEquals(
+                    seam.alsoPrev.map { mapOf("before" to it.before, "from" to it.from, "until" to it.until) },
+                    kept[1]?.get("alsoPrev")?.jsonArray?.map { entry -> entry.jsonObject.mapValues { it.value.jsonPrimitive.int } },
+                )
+                assertEquals(setOf("prevEnd", "nextStart", "atMs"), assertNotNull(kept[2]).keys)
+            }
         }
     }
 
