@@ -1,0 +1,706 @@
+@file:Suppress("DEPRECATION") // LocalClipboardManager: the only clipboard with a plain-text call in common code
+
+package com.markxailabs.markora.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalPlatformWindowInsets
+import androidx.compose.ui.platform.PlatformInsets
+import androidx.compose.ui.platform.PlatformWindowInsets
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.OnBackCompletedFallback
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.PlatformServices
+import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.SpeakerEntity
+import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.TranscriptSegmentEntity
+import com.markxailabs.markora.fakes.FakeNet
+import com.markxailabs.markora.fakes.FakePlaud
+import com.markxailabs.markora.fakes.FakePlayer
+import com.markxailabs.markora.fakes.FakeS3
+import com.markxailabs.markora.fakes.JvmTestPlatform
+import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.adaptiveInfo
+import com.markxailabs.markora.fakes.fixed
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.transcript.PackedWords
+import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.ui.detail.DetailActions
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.library.RecordingRowModel
+import com.markxailabs.markora.ui.shell.AdaptiveShell
+import com.markxailabs.markora.ui.shell.DETAIL_PANE_TAG
+import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.ui.transcript.FollowState
+import com.markxailabs.markora.ui.transcript.LineDraft
+import com.markxailabs.markora.ui.transcript.SpeakerLabel
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptLine
+import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.rememberFollowState
+import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The menu of a line and its editor in place (D-16, UI-SPEC Surface 2): what they offer, and every way out of the editor. */
+@OptIn(ExperimentalTestApi::class)
+class TranscriptEditUiTest {
+    private val inDetail = hasAnyAncestor(hasTestTag(DETAIL_PANE_TAG))
+
+    private fun SemanticsNodeInteraction.box(): Rect = getUnclippedBoundsInRoot().let { Rect(it.left.value, it.top.value, it.right.value, it.bottom.value) }
+
+    private fun ComposeUiTest.count(of: String) = onAllNodesWithText(of, useUnmergedTree = true).fetchSemanticsNodes().size
+    private fun ComposeUiTest.words(of: String) = onNodeWithText(of, useUnmergedTree = true)
+    private fun ComposeUiTest.menuOf(line: String) = onNode(hasContentDescription(OPTIONS) and hasAnyAncestor(hasText(line)))
+
+    /** The items of the open menu, top to bottom. */
+    private fun ComposeUiTest.items() = onAllNodes(hasClickAction() and hasAnyAncestor(isPopup())).fetchSemanticsNodes()
+        .sortedBy { it.positionInRoot.y }.mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.single()?.text }
+
+    private fun ComposeUiTest.choose(line: String, item: String) {
+        menuOf(line).performClick()
+        onNode(hasText(item) and hasAnyAncestor(isPopup())).performClick()
+        waitForIdle()
+    }
+
+    // ---- the detail alone -----------------------------------------------------------------------------------
+
+    /** The detail over a small stand-in for the controller. Density 1: a dp is a pixel. */
+    private inner class Stage(var lines: List<TranscriptLine>) {
+        val acts = mutableListOf<String>()
+        val drafts = MutableStateFlow(emptyMap<String, LineDraft>())
+        lateinit var follow: FollowState
+        var row by mutableStateOf(recording)
+        var currentLine by mutableStateOf<Int?>(null)
+
+        /** How much of the window the phone's keyboard covers. */
+        var keyboard by mutableStateOf(0)
+        var copied: String? = null
+        fun open(line: TranscriptLine, offset: Int? = null) {
+            acts += "edit ${line.id} $offset"
+            drafts.value = mapOf("r" to LineDraft(line.id, line.text, offset ?: line.text.length, line.edited))
+        }
+        val actions = TranscriptActions(
+            onGoTo = { line, offset -> acts += "go ${line.id} $offset" },
+            drafts = drafts,
+            onEdit = ::open,
+            onDraft = { text, caret -> drafts.value = drafts.value.mapValues { it.value.copy(text = text, caret = caret) } },
+            onSaveDraft = { acts += "save" },
+            onDropDraft = { acts += "drop"; drafts.value = emptyMap() },
+            onPlayFrom = { acts += "play ${it.id}" },
+            onUseMachineText = { acts += "machine ${it.id}" },
+            onRenameSpeaker = { acts += "rename $it" },
+        )
+    }
+
+    private val recording = RecordingRowModel("r", "Site visit", 1_764_000_000_000L, 600_000L, SourceKind.PLAUD, VaultState.SAFE, null, remoteGone = false, folderId = null)
+
+    private fun line(id: Long, text: String, speaker: String? = "s1", edited: Boolean = false) = TranscriptLine(id, id * 1_000, id * 1_000 + 900, speaker, text, edited)
+
+    @OptIn(InternalComposeUiApi::class)
+    private fun detail(vararg lines: TranscriptLine, width: Int = 360, height: Int = 900, check: ComposeUiTest.(Stage) -> Unit) =
+        runSkikoComposeUiTest(Size(width.toFloat(), height.toFloat()), Density(1f)) {
+            val s = Stage(lines.toList())
+            val insets = object : PlatformWindowInsets {
+                override val ime: PlatformInsets get() = PlatformInsets(bottom = s.keyboard)
+            }
+            val clipboard = object : ClipboardManager {
+                override fun setText(annotatedString: AnnotatedString) { s.copied = annotatedString.text }
+                override fun getText(): AnnotatedString? = null
+            }
+            setContent {
+                AppTheme(darkTheme = false) {
+                    CompositionLocalProvider(LocalDateText provides SystemDateText, LocalPlatformWindowInsets provides insets, LocalClipboardManager provides clipboard) {
+                        Box(Modifier.requiredSize(width.dp, height.dp)) {
+                            RecordingDetail(
+                                s.row, fixed(PlayerState(PlayerStatus.PAUSED, 0, 600_000, 1.0f, null)), DetailActions(),
+                                transcript = TranscriptUi.Loaded("r", s.lines, listOf(SpeakerLabel("s1", "Speaker 1"))), currentLine = s.currentLine,
+                                transcriptActions = s.actions, follow = rememberFollowState("r").also { s.follow = it },
+                            )
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            check(s)
+        }
+
+    /** E6: the acts that apply, in their order; the others are absent. Three ways lead to the same menu at the same place. */
+    @Test
+    fun menuItemsPerLine() = detail(line(1, "plain"), line(2, "mended", edited = true), line(3, "nobody", speaker = null), line(4, "", edited = true)) { s ->
+        assertEquals(4, onAllNodes(hasContentDescription(OPTIONS)).fetchSemanticsNodes().size, "one button on each line")
+        menuOf("plain").box().let { assertEquals(48f to 48f, it.width to it.height) }
+        val all = listOf("Play from here", "Edit", "Copy text", "Rename speaker", "Use Deepgram's text")
+        fun offered(line: String): List<String> {
+            menuOf(line).performClick()
+            waitForIdle()
+            assertTrue(s.follow.menuOpen, "the list waits while a menu is open")
+            return items().also {
+                onNode(hasText("Edit") and hasAnyAncestor(isPopup())).performClick()
+                waitForIdle()
+                s.drafts.value = emptyMap()
+                waitForIdle()
+                assertTrue(!s.follow.menuOpen && items().isEmpty(), "an act closes the menu")
+            }
+        }
+        assertEquals(all - "Use Deepgram's text", offered("plain"))
+        assertEquals(all, offered("mended"))
+        assertEquals(all - "Rename speaker" - "Use Deepgram's text", offered("nobody"))
+        assertEquals(all - "Copy text", offered("Text removed"))
+
+        val places = listOf<() -> Unit>(
+            { menuOf("plain").performClick() },
+            { words("plain").performTouchInput { longClick() } },
+            { words("plain").performMouseInput { rightClick() } },
+            { onNode(hasText("plain") and hasClickAction()).requestFocus(); onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } } },
+        ).map { open ->
+            s.acts.clear()
+            open()
+            waitForIdle()
+            assertEquals(all - "Use Deepgram's text", items())
+            assertEquals(emptyList(), s.acts, "opening the menu is no tap on the line")
+            onNode(hasText("Play from here") and hasAnyAncestor(isPopup())).box().also {
+                onNode(hasText("Play from here") and hasAnyAncestor(isPopup())).performClick()
+                waitForIdle()
+                assertEquals(listOf("play 1"), s.acts)
+            }
+        }
+        assertEquals(1, places.distinct().size, "the same place: $places")
+
+        s.acts.clear()
+        choose("mended", "Use Deepgram's text")
+        choose("plain", "Rename speaker")
+        assertEquals(listOf("machine 2", "rename s1"), s.acts)
+        val said = onNode(hasText("nobody") and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Play from here"), said.map { it.label }, "a screen reader has it on the line itself")
+
+        s.row = s.row.copy(vaultState = VaultState.WAITING) // nothing to play yet
+        waitForIdle()
+        menuOf("plain").performClick()
+        waitForIdle()
+        assertEquals(listOf("Edit", "Copy text", "Rename speaker"), items())
+    }
+
+    @Test
+    fun copyTextCopiesTheLine() = detail(line(1, "one"), line(2, "नमस्ते and hello")) { s ->
+        choose("नमस्ते and hello", "Copy text")
+        assertEquals("नमस्ते and hello", s.copied)
+        assertEquals(emptyList(), s.acts)
+    }
+
+    /** D-15: nothing moves the list while a line is edited, and there is no way back to the voice on screen. */
+    @Test
+    fun followIsOffWhileEditing() = detail(*Array(60) { line(it + 1L, "Line $it") }) { s ->
+        s.currentLine = 0
+        waitForIdle()
+        choose("Line 1", "Edit")
+        assertTrue(s.follow.editing)
+        val before = s.follow.list.firstVisibleItemIndex to s.follow.list.firstVisibleItemScrollOffset
+        s.currentLine = 40
+        waitForIdle()
+        assertEquals(before, s.follow.list.firstVisibleItemIndex to s.follow.list.firstVisibleItemScrollOffset)
+        assertEquals(0, count("Back to current line"))
+        onNodeWithText("Keep as it was").performClick()
+        waitForIdle()
+        assertTrue(!s.follow.editing)
+        assertEquals(1, onAllNodes(hasText("Line 40") and hasClickAction()).fetchSemanticsNodes().size, "then it goes to the voice")
+    }
+
+    private fun ComposeUiTest.editor() = onNode(hasSetTextAction())
+
+    /** M-10: a line of 60 words on the cover screen with the keyboard open. Editor and buttons stand above it; the player stays under it. */
+    @Test
+    fun keyboardNeverCoversTheEditor() {
+        val long = List(60) { "word$it" }.joinToString(" ")
+        detail(*Array(30) { line(it + 1L, if (it == 12) long else "Line $it") }, height = 840) { s ->
+            onNode(hasScrollToIndexAction()).performScrollToIndex(6)
+            waitForIdle()
+            val play = onNodeWithContentDescription("Play").box()
+            s.open(s.lines[12])
+            waitForIdle()
+            for (px in listOf(100, 200, 330)) { // it slides in
+                s.keyboard = px
+                waitForIdle()
+            }
+            editor().assertIsFocused()
+            val list = onNode(hasScrollToIndexAction()).box()
+            assertEquals(840f - 330, list.bottom, "the list ends where the keyboard begins: no gap, nothing behind it")
+            assertTrue(onNodeWithText("Save").box().bottom <= list.bottom, "Save stands at ${onNodeWithText("Save").box()}, the keyboard from ${list.bottom}")
+            assertTrue(editor().box().top >= list.top, "its first row is on screen too: ${editor().box()} in $list")
+            assertEquals(play, onNodeWithContentDescription("Play").box(), "the player is not pushed up")
+
+            // It grows with its text, and the row that is typed in stays in sight.
+            val before = editor().box().height
+            editor().performTextInput(" and more".repeat(20))
+            waitForIdle()
+            assertTrue(editor().box().height > before + 48)
+            val typed = mutableListOf<TextLayoutResult>().also { editor().fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(it) }.single()
+            val caret = editor().box().top + 16 + typed.getLineBottom(typed.lineCount - 1)
+            assertTrue(caret <= list.bottom + 8, "the last row ends at $caret, the keyboard begins at ${list.bottom}")
+            s.keyboard = 0
+            waitForIdle()
+            assertTrue(onNode(hasScrollToIndexAction()).box().bottom > 600f, "the list has its room again")
+        }
+    }
+
+    /** 03-31: a click scrolls nothing. The editor it opens on a line that the edge cuts does come in. */
+    @Test
+    fun editorOnACutLineComesIn() = detail(*Array(60) { line(it + 1L, "Line $it") }) { s ->
+        val list = onNode(hasScrollToIndexAction()).box()
+        val cut = s.follow.list.layoutInfo.visibleItemsInfo.last().index - 1 // the title is before the lines
+        val line = onNode(hasText("Line $cut") and hasClickAction())
+        assertTrue(line.box().bottom > list.bottom && line.box().top + 20 < list.bottom, "the edge cuts it: ${line.box()} in $list")
+        line.performMouseInput { doubleClick(Offset(100f, 10f)) }
+        waitForIdle()
+        editor().assertIsFocused()
+        assertTrue(onNodeWithText("Save").box().bottom <= list.bottom, "${onNodeWithText("Save").box()} in $list")
+    }
+
+    // ---- through the shell ---------------------------------------------------------------------------------
+
+    /** Sends what the system's Back sends. [unheard] counts the ones that nobody took. */
+    private class Back : NavigationEventDispatcherOwner {
+        var unheard = 0
+        var sent = 0
+        private val input = DirectNavigationEventInput()
+        override val navigationEventDispatcher = NavigationEventDispatcher(OnBackCompletedFallback { unheard++ }).also { it.addInput(input) }
+        fun press() {
+            sent++
+            input.backCompleted()
+        }
+    }
+
+    private class App(val graph: AppGraph, val player: FakePlayer, val back: Back, val recording: String, val window: (Int) -> Unit) {
+        fun stored() = runBlocking { graph.db.transcriptDao().lines("run").map { it.text } }
+        fun edits() = runBlocking { graph.db.transcriptDao().edits(recording) }
+        fun refuseWrites() = graph.transcript.stampWith { error("a full disk") }
+        fun takeWrites() = graph.transcript.stampWith(graph::nextHlc)
+        fun moves() = player.calls.filter { it.startsWith("seekTo") || it == "play" }
+    }
+
+    private fun ComposeUiTest.until(what: String, check: () -> Boolean) = try {
+        waitUntil(timeoutMillis = 5_000) { check() }
+    } catch (e: Exception) {
+        throw AssertionError("waited for: $what", e)
+    }
+
+    private val field = hasSetTextAction() and inDetail
+    private fun ComposeUiTest.isOpen() = onAllNodes(field).fetchSemanticsNodes().isNotEmpty()
+    private fun ComposeUiTest.closed() = until("the editor to close") { !isOpen() }
+
+    private fun ComposeUiTest.edit(line: String, text: String) {
+        choose(line, "Edit")
+        until("the editor") { isOpen() }
+        onNode(field).assertTextContains(line)
+        onNode(field).performTextReplacement(text)
+        waitForIdle()
+    }
+
+    /** D-16: on the Mac two clicks on a word open the editor at that word. The first one has moved the position, and no sound begins. */
+    @Test
+    fun doubleClickOpensTheEditor() = shell(mac = true, width = 1000) { app ->
+        words(SECOND).performTouchInput { doubleClick() }
+        until("the taps") { app.moves().isNotEmpty() }
+        waitForIdle()
+        assertTrue(!isOpen(), "two taps of a finger are two taps")
+        app.player.calls.clear()
+
+        val layout = mutableListOf<TextLayoutResult>().also { words(SECOND).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(it) }.single()
+        val at = layout.getBoundingBox(SECOND.indexOf("budget") + 2).centerLeft + Offset(1f, 0f)
+        words(SECOND).performMouseInput { doubleClick(at) }
+        until("the editor") { isOpen() }
+        onNode(field).assertTextContains(SECOND)
+        onNode(field).assertIsFocused()
+        assertEquals(SECOND.indexOf("budget") + 2, onNode(field).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange].start, "the caret is where the click was")
+        until("the position") { app.moves().isNotEmpty() }
+        assertEquals(listOf("seekTo(${LINE_MS + 20})"), app.moves(), "the word's own time, once, and no sound")
+    }
+
+    /** D-16: Back stores and closes the editor; only the next one leaves the recording. */
+    @Test
+    fun backClosesTheEditorFirst() {
+        for (width in listOf(360, 752)) shell(width = width) { app ->
+            edit(FIRST, "we met Anna")
+            runOnUiThread { app.back.press() }
+            closed()
+            assertEquals("we met Anna", app.stored()[0], "$width: stored")
+            assertEquals(1, count("we met Anna"), "$width: and shown")
+            assertEquals(app.recording, app.graph.library.selected.value, "$width: the recording is still open")
+            assertEquals(0, app.back.unheard)
+
+            runOnUiThread { app.back.press() }
+            waitForIdle()
+            if (width == 360) {
+                assertNull(app.graph.library.selected.value, "then the list is back")
+                assertEquals(0, app.back.unheard)
+            } else {
+                assertEquals(app.recording, app.graph.library.selected.value)
+                assertEquals(1, app.back.unheard, "both panes show: nothing here takes it")
+            }
+        }
+    }
+
+    @Test
+    fun returnSaves() = shell(mac = true, width = 1000) { app ->
+        edit(FIRST, "we met\nAnna")
+        onNode(field).assertTextContains("we met Anna") // a pasted line break
+        onNode(field).performKeyInput { pressKey(Key.Enter) }
+        closed()
+        assertEquals("we met Anna", app.stored()[0])
+        assertEquals(0, app.back.sent)
+
+        edit(SECOND, "phone") // "Done" on the phone's keyboard
+        onNode(field).performImeAction()
+        closed()
+        assertEquals(listOf("we met Anna", "phone"), app.stored())
+        assertEquals(emptyList(), app.moves(), "typing and Return are nothing to the player")
+    }
+
+    @Test
+    fun leavingLineSaves() = shell { app ->
+        edit(FIRST, "we met Anna")
+        choose(SECOND, "Edit")
+        until("the other editor") { onAllNodes(field and hasText(SECOND)).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, onAllNodes(field).fetchSemanticsNodes().size, "one line at a time")
+        assertEquals("we met Anna", app.stored()[0])
+
+        onNode(field).performTextReplacement("the next review")
+        onNodeWithText("0:00", useUnmergedTree = true).performTouchInput { click() } // a tap on another line leaves this one too
+        closed()
+        assertEquals(listOf("we met Anna", "the next review"), app.stored())
+    }
+
+    @Test
+    fun leavingRecordingSaves() = shell { app ->
+        edit(FIRST, "we met Anna")
+        onNodeWithContentDescription("Back").performClick()
+        until("the save") { app.stored()[0] == "we met Anna" }
+        assertNull(app.graph.library.selected.value)
+        openRecording()
+        until("the line") { count("we met Anna") == 1 }
+        assertTrue(!isOpen())
+    }
+
+    /** D-16: Escape drops the draft wherever the focus is. Compose hands an Escape that no field took on as a back event. */
+    @Test
+    fun escapeDrops() = shell(mac = true, width = 1000) { app ->
+        edit(FIRST, "nonsense")
+        onNode(field).performKeyInput { pressKey(Key.Escape) }
+        closed()
+        assertEquals(0, app.back.sent, "the field took it: it is no Back for anyone else")
+        assertEquals(app.recording, app.graph.library.selected.value)
+
+        edit(FIRST, "nonsense")
+        onNodeWithContentDescription("Play").requestFocus()
+        onNodeWithContentDescription("Play").performKeyInput { pressKey(Key.Escape) }
+        closed()
+        assertEquals(1, app.back.sent)
+        assertEquals(app.recording, app.graph.library.selected.value, "the recording is still open")
+        assertEquals(listOf(FIRST, SECOND), app.stored())
+        assertEquals(emptyList(), app.edits())
+        assertEquals(1, count(FIRST))
+    }
+
+    @Test
+    fun keepAsItWasDrops() = shell { app ->
+        edit(FIRST, "nonsense")
+        onNodeWithText("Keep as it was").performClick()
+        closed()
+        assertEquals(1, count(FIRST))
+        assertEquals(emptyList(), app.edits())
+    }
+
+    /** E7-error, E8-error. */
+    @Test
+    fun refusedSaveKeepsEditorOpen() = shell { app ->
+        app.refuseWrites()
+        edit(FIRST, "we met Anna")
+        assertEquals(0, count(REFUSED))
+        onNodeWithText("Save").performClick()
+        until("the error") { count(REFUSED) == 1 }
+        onNode(field).assertTextContains("we met Anna")
+        assertEquals(0, count("Edited"), "nothing was saved, so nothing is marked")
+        runOnUiThread { app.back.press() } // refused again: the text is worth more than the way out
+        waitForIdle()
+        assertTrue(isOpen())
+
+        app.takeWrites()
+        onNodeWithText("Save").performClick()
+        closed()
+        assertEquals("we met Anna", app.stored()[0])
+        assertEquals(1, count("Edited"))
+    }
+
+    /** E7-loading, E8-loading: the draft stays until it is stored; the mark comes with the text, in the same frame. */
+    @Test
+    fun editedMarkAppearsWithTheText() = shell { app ->
+        val disk = CompletableDeferred<Unit>()
+        app.graph.transcript.stampWith { disk.await(); app.graph.nextHlc() }
+        edit(FIRST, "we met Anna")
+        assertEquals(0, count("Edited"), "an open draft is not marked")
+        onNodeWithText("Save").performClick()
+        waitForIdle()
+        onNode(field).assertTextContains("we met Anna")
+        assertEquals(0, count("Edited"))
+
+        mainClock.autoAdvance = false
+        disk.complete(Unit)
+        val seen = mutableListOf<List<Any>>()
+        until("the save") {
+            mainClock.advanceTimeByFrame()
+            val now = listOf(isOpen(), count("Edited"), count(FIRST))
+            if (seen.lastOrNull() != now) seen += now
+            !isOpen()
+        }
+        assertEquals(listOf(listOf<Any>(true, 0, 0), listOf<Any>(false, 1, 0)), seen, "editor open, mark, old text")
+    }
+
+    /** M-08: both taps come before the next frame can take the button away. */
+    @Test
+    fun doubleSaveIsOne() = shell { app ->
+        val asked = AtomicInteger()
+        app.graph.transcript.stampWith { asked.incrementAndGet(); app.graph.nextHlc() }
+        fun twice() {
+            val save = assertNotNull(onNodeWithText("Save").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            runOnUiThread { repeat(2) { save() } }
+        }
+        edit(FIRST, "we met Anna")
+        twice()
+        closed()
+        assertEquals(1, asked.get())
+        assertEquals(1, app.edits().map { it.batchId }.distinct().size)
+
+        app.graph.transcript.stampWith { asked.incrementAndGet(); error("a full disk") }
+        edit(SECOND, "the next review")
+        twice()
+        until("the error") { count(REFUSED) == 1 }
+        waitForIdle()
+        assertEquals(2, asked.get(), "the second tap does not try again either")
+    }
+
+    /** Only this act and Play start sound. */
+    @Test
+    fun playFromHereStarts() = shell { app ->
+        choose(SECOND, "Play from here")
+        until("the sound") { "play" in app.player.calls }
+        assertEquals(listOf("seekTo($LINE_MS)", "play"), app.moves())
+        assertEquals(1, app.player.loads.size)
+    }
+
+    @Test
+    fun tapStillNeverStarts() = shell { app ->
+        words(SECOND).performTouchInput { click() }
+        onNodeWithText("0:00", useUnmergedTree = true).performTouchInput { click() }
+        until("the taps") { app.moves().isNotEmpty() }
+        menuOf(SECOND).performClick()
+        onNode(hasText("Edit") and hasAnyAncestor(isPopup())).performClick()
+        until("the editor") { isOpen() }
+        assertTrue("play" !in app.player.calls, "${app.player.calls}")
+    }
+
+    /** E7-empty, E8-long-text. */
+    @Test
+    fun removedTextLine() = shell { app ->
+        edit(FIRST, "  ")
+        onNodeWithText("Save").performClick()
+        closed()
+        assertEquals(listOf(1, 1), listOf(count("Text removed"), count("Edited")))
+        assertEquals("", app.stored()[0])
+        choose("Text removed", "Edit")
+        until("the editor") { isOpen() }
+        onNode(field).performTextReplacement("back again")
+        onNodeWithText("Save").performClick()
+        closed()
+        assertEquals("back again", app.stored()[0])
+    }
+
+    /** M-10: the draft is not a part of the screen that folding builds anew. */
+    @Test
+    fun draftSurvivesFold() = shell { app ->
+        edit(FIRST, "we met Anna")
+        for (width in listOf(752, 360)) {
+            app.window(width)
+            waitForIdle()
+            onNode(field).assertTextContains("we met Anna")
+            onNode(field).performTextInput("!") // and it goes on where the user was
+        }
+        onNode(field).performImeAction()
+        closed()
+        assertEquals("we met Anna!!", app.stored()[0])
+    }
+
+    /** After Return the keys are the player's again: the user corrects a word and goes on listening. */
+    @Test
+    fun spacePlaysAfterTheEditor() = shell(mac = true, width = 1000) { app ->
+        app.player.state.value = PlayerState(PlayerStatus.PAUSED, 0, 6_000, 1.0f, null)
+        words(FIRST).performMouseInput { doubleClick() }
+        until("the editor") { isOpen() }
+        onNode(field).performTextReplacement("we met Anna")
+        onNode(field).performKeyInput { pressKey(Key.Enter) }
+        closed()
+        waitForIdle()
+        app.player.calls.clear()
+        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertEquals(listOf("play"), app.player.calls)
+    }
+
+    private fun ComposeUiTest.openRecording() {
+        val row = hasClickAction() and hasContentDescription(TITLE, substring = true)
+        until("the library") { onAllNodes(row).fetchSemanticsNodes().isNotEmpty() }
+        onNode(row).performClick()
+    }
+
+    /** The shell with one recording open that has the lines [FIRST] and [SECOND]. The Fold, or the [mac], whose window hands an Escape nobody took on as Back. */
+    private fun shell(mac: Boolean = false, width: Int = 360, block: ComposeUiTest.(App) -> Unit) = runSkikoComposeUiTest(Size(1400f, 1000f), Density(1f)) {
+        val clock = TestClock()
+        val s3 = FakeS3().apply { put("/audio/f1.ogg", Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))) }
+        val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
+        plaud.recordings += FakePlaud.Rec("f1", TITLE, 1_763_990_000_000L, 6_000L)
+        val net = FakeNet(plaud, s3)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val platform = JvmTestPlatform(net, TOKEN, clock.now)
+        val graph = AppGraph(object : PlatformServices by platform { override val isMac = mac }, net.engine, scope, clock)
+        val back = Back()
+        var window by mutableStateOf(width)
+        try {
+            val recording = runBlocking {
+                graph.wake(WakeReason.APP_OPEN)
+                val recording = graph.db.recordingDao().safeRecordingIds().single()
+                val runs = graph.db.transcriptDao()
+                runs.insertSpeakers(listOf(SpeakerEntity("s1", recording, 1)))
+                runs.insertRun(
+                    TranscriptEntity(
+                        id = "run", recordingId = recording, audioSha256 = "ab", deviceId = "device-1", provider = "deepgram", model = "nova-3",
+                        language = "multi", params = "p", createdAtMs = clock.now,
+                    ),
+                )
+                runs.insertLines(
+                    listOf(FIRST, SECOND).mapIndexed { i, text ->
+                        val start = i * LINE_MS
+                        TranscriptSegmentEntity(
+                            transcriptId = "run", idx = i, startMs = start, endMs = start + LINE_MS, speakerId = "s1", text = text, words = PackedWords.encode(borders(text, start)),
+                        )
+                    },
+                )
+                runs.complete("run", clock.now, "1")
+                recording
+            }
+            setContent {
+                AppTheme(darkTheme = false) {
+                    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides back) {
+                        val escape = Modifier.onKeyEvent {
+                            (mac && it.key == Key.Escape && it.type == KeyEventType.KeyDown).also { taken -> if (taken) back.press() }
+                        }
+                        Box(Modifier.requiredSize(window.dp, 840.dp).then(escape)) {
+                            AdaptiveShell(graph.library, graph.settings, platform::newPlayer, windowAdaptiveInfo = adaptiveInfo(window, 840))
+                        }
+                    }
+                }
+            }
+            openRecording()
+            until("the lines") { count(SECOND) == 1 }
+            block(App(graph, platform.players.single(), back, recording) { window = it })
+        } finally {
+            scope.cancel()
+            runBlocking { scope.coroutineContext[Job]?.join() } // a live query must not meet a closed database
+            graph.db.close()
+        }
+    }
+
+    private companion object {
+        const val OPTIONS = "Line options"
+        const val REFUSED = "Couldn't save. Your text is still here; try again."
+        const val TITLE = "Fixture recording one"
+        const val FIRST = "we met ana"
+        const val SECOND = "the next budget review"
+        const val LINE_MS = 3_000L
+        const val TOKEN = "at_edit_fixture_0001" // pragma: allowlist secret gitleaks:allow (synthetic test bearer)
+
+        /** One word per space-separated token, 10 ms apart. */
+        fun borders(text: String, startMs: Long): List<WordBorder> {
+            var at = 0
+            return text.split(' ').mapIndexed { i, w ->
+                WordBorder(at, at + w.length, startMs + i * 10, startMs + i * 10 + 9).also { at += w.length + 1 }
+            }
+        }
+    }
+}
