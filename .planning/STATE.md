@@ -5,10 +5,10 @@ milestone_name: Personal Tool
 current_phase: 03
 current_phase_name: Transcription
 status: executing
-stopped_at: "Phase 3, wave 24 done: 41 of 44 plans; partial: 03-22, 03-24"
-last_updated: "2026-12-29T20:23:01.385Z"
-last_activity: 2026-12-29
-last_activity_desc: Phase 03 execution started
+stopped_at: "Phase 3: 41 of 44 plans done. Left: 03-22 (the operator's choice), 03-24 Task 2 (the operator's session), 03-25 (the operator's answers and the merge)"
+last_updated: "2027-01-01T12:18:58.000Z"
+last_activity: 2027-01-01
+last_activity_desc: Gap plans 03-42, 03-43 and 03-44 merged, CI green; stopped before the operator session
 state_head: b0d58f036a41749e309b83106c8fee70ce43d182
 progress:
   total_phases: 8
@@ -30,8 +30,16 @@ See: .planning/PROJECT.md (updated 2026-12-01)
 
 Phase: 03 (Transcription) — EXECUTING
 Plan: 41 of 44
-Status: Ready to execute
-Last activity: 2026-12-29 — Phase 03 execution started
+Status: Waiting for the operator (03-22, 03-24 Task 2, 03-25)
+Last activity: 2027-01-01 — gap plans 03-42, 03-43 and 03-44 merged and green; stopped before the operator session
+
+What is left of Phase 3, each of it with the operator:
+
+- **03-22** is `partial`: the 30-hour run is a NO-GO on three checks (missing speech, one quiet line, the same voice much later). It closes with the operator's answers. If a visible mark for missing speech is chosen, it is one more plan, before the session.
+- **03-24, Task 2** is the one session with the Mac and the Fold (`tools/proof/session.sh --print`). Task 1 is done.
+- **03-25** asks the remaining questions and is the operator's merge, which freezes `2.json`.
+
+The phase's code review, verification, validation and security steps have not run yet.
 
 Progress: [█░░░░░░░░░] 13%
 
@@ -187,6 +195,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-29T20:23:01.207Z
-Stopped at: Wave 5: 03-05 Task 1 built; Tasks 2 and 3 wait for the operator's Deepgram key
+Last session: 2027-01-01T12:19:03.000Z
+Stopped at: Phase 3, before 03-24 Task 2 (the operator's session). See "Current Position".
 Resume file: None
