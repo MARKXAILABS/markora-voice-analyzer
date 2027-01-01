@@ -60,24 +60,30 @@ internal fun LineEditor(draft: LineDraft, editing: LineEditing) {
     LaunchedEffect(editing.follow) {
         focus.requestFocus()
         // Again when a row is added and when the phone's keyboard takes its part of the list.
-        val list = editing.follow.list
+        val follow = editing.follow
+        val list = follow.list
         var width = 0
         var settling = false
-        var stood: FollowState.Stand? = null
+        var stood: Pair<Int, Int>? = null
         snapshotFlow { height to list.layoutInfo.viewportSize }.collectLatest { (_, pane) ->
             // A fold takes the pane through widths where the list has next to no height, and every field with the focus is scrolled
             // into that. So the list goes back to where it stood once the pane is as wide as it is going to be (M-10).
-            val stand = stood ?: editing.follow.stand().also { stood = it }
+            val (item, offset) = stood ?: (list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset).also { stood = it }
             if (width != 0 && pane.width != width) settling = true
             if (settling) {
                 delay(PANE_SETTLES_MS)
-                editing.follow.backTo(stand)
+                if (!follow.touched) list.requestScrollToItem(item, offset)
                 withFrameNanos {}
                 settling = false
             }
             width = pane.width
-            while (editing.follow.aiming) withFrameNanos {} // the click that opened it scrolls nothing (03-31); this comes after it
-            place.bringIntoView()
+            while (follow.aiming) withFrameNanos {} // the click that opened it scrolls nothing (03-31); this comes after it
+            follow.showing = true
+            try {
+                place.bringIntoView()
+            } finally {
+                follow.showing = false
+            }
             stood = null
         }
     }
