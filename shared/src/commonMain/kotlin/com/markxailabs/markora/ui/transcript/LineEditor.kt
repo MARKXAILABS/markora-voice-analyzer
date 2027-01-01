@@ -38,7 +38,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+
+/** So long without another size, and the pane is as wide as it is going to be. Its animation reports the size on the way and the one at its end by turns. */
+private const val PANE_SETTLES_MS = 300L
 
 /**
  * The text of a line while it is edited (D-16, UI-SPEC Surface 2). Every letter goes to the controller at once, so nothing is
@@ -56,9 +60,25 @@ internal fun LineEditor(draft: LineDraft, editing: LineEditing) {
     LaunchedEffect(editing.follow) {
         focus.requestFocus()
         // Again when a row is added and when the phone's keyboard takes its part of the list.
-        snapshotFlow { height to editing.follow.list.layoutInfo.viewportSize.height }.collectLatest {
+        val list = editing.follow.list
+        var width = 0
+        var settling = false
+        var stood: FollowState.Stand? = null
+        snapshotFlow { height to list.layoutInfo.viewportSize }.collectLatest { (_, pane) ->
+            // A fold takes the pane through widths where the list has next to no height, and every field with the focus is scrolled
+            // into that. So the list goes back to where it stood once the pane is as wide as it is going to be (M-10).
+            val stand = stood ?: editing.follow.stand().also { stood = it }
+            if (width != 0 && pane.width != width) settling = true
+            if (settling) {
+                delay(PANE_SETTLES_MS)
+                editing.follow.backTo(stand)
+                withFrameNanos {}
+                settling = false
+            }
+            width = pane.width
             while (editing.follow.aiming) withFrameNanos {} // the click that opened it scrolls nothing (03-31); this comes after it
             place.bringIntoView()
+            stood = null
         }
     }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(place).onSizeChanged { height = it.height }) {

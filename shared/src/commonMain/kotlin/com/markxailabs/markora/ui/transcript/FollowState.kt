@@ -72,6 +72,18 @@ class FollowState(val list: LazyListState, following: Boolean = true) {
         following = false
     }
 
+    /** Where the list stands and whether it follows, for [backTo]. */
+    internal class Stand(val at: Pair<Int, Int>, val following: Boolean)
+
+    internal fun stand() = Stand(place(), following)
+
+    /** The pane changed its size, and on the way the list was scrolled by nobody who meant to: it is as it was before. */
+    internal fun backTo(stand: Stand) {
+        if (touched) return
+        list.requestScrollToItem(stand.at.first, stand.at.second) // no scroll, which would end the following like one of the user's
+        following = stand.following
+    }
+
     /** The user moved the position with the slider, a skip or a key. */
     fun moved() = resume(leaving = line)
 
