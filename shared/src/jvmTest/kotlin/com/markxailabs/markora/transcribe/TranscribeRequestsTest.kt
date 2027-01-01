@@ -42,6 +42,22 @@ class TranscribeRequestsTest {
 
     private suspend fun RunWorld.Launch.newest(recording: String): TranscriptRunRow = runs.observeRuns(recording).first().first()
 
+    /** T-03-17-2: the one statement that is not Room's reads an id as a value, never as SQL. */
+    @Test
+    fun anIdIsNeverSql() = with(RunWorld()) {
+        launch {
+            val recording = import(small())
+            val run = request(recording)
+            pass()
+            assertTrue(assertNotNull(requests.facts(run)).let { it.words > 0 && it.speakers > 0 }, "control: this run has words")
+            val odd = "x' OR '1'='1"
+            runs.insertRun(assertNotNull(runs.get(run)).copy(id = odd, completedAtMs = null, activeHlc = null))
+            db.jobDao().enqueueTranscript(odd, recording, clock.now)
+            val facts = assertNotNull(requests.facts(odd))
+            assertEquals(listOf<Any?>(0L, 0L, null), listOf(facts.words, facts.speakers, facts.httpStatus), "the words of the other run")
+        }
+    }
+
     @Test
     fun sameSettingsKeptResult() = with(RunWorld()) {
         launch {
