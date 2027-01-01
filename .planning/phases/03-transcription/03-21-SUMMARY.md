@@ -2,7 +2,7 @@
 phase: 03-transcription
 plan: 21
 subsystem: transcript
-status: partial # one shortcut case waits for a decision: "After the first CI run"
+status: complete
 tags: [find-and-replace, undo, shortcuts, hindi, compose]
 requires:
   - phase: 03-transcription
@@ -134,25 +134,37 @@ What ran beside these runs on this Mac was not looked at. All but the two privac
 
 ## After the first CI run
 
-Run 53098657469, job `build`, Linux, on `0507f42`: 1041 cases, 3 red, all in `TranscriptKeysUiTest`. Two are mended. **The third, `cmdZUndoesTranscript`, is still red, and needs a decision.** CI has yet to confirm all of this.
+Run 53098657469, job `build`, Linux, on `0507f42`: 1041 cases, 3 red, all in `TranscriptKeysUiTest`. One was a fault of the app, one of the set-up, and one case expected what no plan orders. **CI has yet to confirm all of this.**
 
-I copied the cases into a scratch class that was never committed (headless, hidden). All three were red on this Mac too, with CI's messages, so Linux is not different. At the end the scratch class was a copy of all 14 cases; `TranscriptKeysUiTest` itself was not run here.
+I copied the cases into a scratch class that was never committed (headless, hidden). All three were red on this Mac too, with CI's messages, so Linux is not different. At the end the scratch class was a copy of all 14 cases, and all 14 were green; `TranscriptKeysUiTest` itself was not run here.
 
 | Case | Cause, as measured | Whose fault | What changed |
 |---|---|---|---|
 | `returnOnAFocusedLineGoesThere` | Tab gives "Recording options" the focus, and that opens its tooltip. For a test the tooltip is a second root, and `stroke` asked for the only one. | the case's set-up | `f0361c7` |
 | `escapeClosesInnermost` | The second press was taken by the open editor, as it should be. But the app asked on another thread whether this is a Mac, and dropped the draft only after that: when the case looked, the draft was still there, and it was gone before the third press. Three presses, three things. Never two at once. | the app | `66b26f0` (red first), `c4a4c49` |
-| `cmdZUndoesTranscript` | It does not fail at the first Cmd+Z but at the second (line 337). CI's log has both undos as done. The second one brought back what the first had taken back. | the case asks for something the app is not meant to do | nothing yet |
+| `cmdZUndoesTranscript` | It does not fail at the first Cmd+Z but at the second (line 337). CI's log has both undos as done. The second one brought back what the first had taken back. | the case expected something no plan orders | its expectation, `3d402c9` |
 
 **Escape in the app.** The draft is now gone when the key returns, as it is after an Escape in the field. Before, the editor still took every Escape that came too soon: of two presses with one frame between them the second did nothing, 15 of 15 times; now it closes the bar, 15 of 15 times. If both come before the next frame, the second one still does nothing. Nothing is lost by that.
 
-**Who gets a key.** In the window Compose's scene decides (`CanvasLayersComposeSceneImpl.processKeyEvent` in ui-desktop 1.13.0): the focused layer, else the window's content. Only a layer that can take the focus becomes the focused one. A menu or a dialog can, a tooltip cannot. Measured: with a tooltip open, Cmd+Z and Escape sent to the scene reached the window's content every time. So `stroke` and `chord` now give their keys to the scene and choose no root themselves. In the scratch copy 13 of the 14 cases are green with that, twice.
+**Who gets a key.** In the window Compose's scene decides (`CanvasLayersComposeSceneImpl.processKeyEvent` in ui-desktop 1.13.0): the focused layer, else the window's content. Only a layer that can take the focus becomes the focused one. A menu or a dialog can, a tooltip cannot. Measured: with a tooltip open, Cmd+Z and Escape sent to the scene reached the window's content every time. So `stroke` and `chord` now give their keys to the scene and choose no root themselves.
 
 **Cmd+Z for a user.** After a save with the mouse, with Return, or with Tab and Return, and then with nothing more, with the mouse moved to a button, or with the focus on Play or "Line options" and its tooltip open: 12 of 12 times one Cmd+Z took the change back.
 
 **Escape for a user.** 12 orders of menu, editor, bar and tooltip, each in two runs: every press closed exactly one thing, and the recording stayed open. A tooltip opened by the focus goes first; the committed case shows that now. One opened by the mouse does not take the key.
 
-**The open decision.** An undo is an act too, so the next Cmd+Z takes the undo back. That is how 03-17 was planned ("after an undo and a restart, another undo brings the change back"), and `undoIsOnlyTheNewest` and `undoSurvivesRestart` hold it. The case asks for the other way: a second Cmd+Z takes back the change before, and then nothing is left. With both the app cannot be right. So after two corrections Cmd+Z reaches only the newer one.
+**An expectation that was changed before the case was ever green.** `cmdZUndoesTranscript` asked a second Cmd+Z to take back the change before the last one. But an undo is an act too, so the next Cmd+Z brings the change back: 03-17-PLAN.md, line 131, orders "after an undo and a restart, another undo brings the change back", and `undoSurvivesRestart` and `undoIsOnlyTheNewest`, older and green, hold it. They are untouched. 03-21-PLAN.md says only "the last transcript change". The coordinating session decided this, as an exception for this one case.
+
+What the case asks for now, with Cmd on the Mac and with Ctrl elsewhere:
+- Without any change Cmd+Z is taken by nobody, writes no edit, changes no line and says nothing.
+- After two edits the first Cmd+Z takes back the last one, and the offer on the screen ends with the key itself.
+- With Shift, and with the other system's keys, nobody takes it, and no line and no edit changes.
+- The second Cmd+Z brings the last change back. The first edit stays as it is throughout.
+
+Five planted faults made it red, each at its own line: a shell that also takes Shift; one that takes the other system's keys; one that takes Cmd+Z with nothing to undo; an offer that stays; an undo that steps back further.
+
+**For the user:** after two corrections Cmd+Z reaches only the newer one. Undo step by step would be another plan, and is the operator's choice.
+
+Task 2's block was run again after this change: exit code 0. The other gates are from the commit before; only this test file differs.
 
 | Gate, on `f0361c7` | Exit code | Result |
 |---|---|---|
@@ -220,7 +232,7 @@ All but the first are in my own new cases.
 
 ## Not verified
 
-- The mended shortcut cases, until CI has run them. `cmdZUndoesTranscript` stays red until its decision is made.
+- The three mended shortcut cases, and the other eleven with their keys sent in the new way, until CI has run them.
 - Nothing was seen on the Fold or in the running Mac app. The pictures are from headless renders on this Mac.
 - M-07 asks for both platforms. The pixel test ran on the desktop only; Android's letters were not measured.
 - Ctrl+F and Ctrl+Z with a real keyboard on the Fold, and how the shell's own focus behaves there.
@@ -230,6 +242,6 @@ All but the first are in my own new cases.
 
 None.
 
-## Self-Check: PASSED for the files and commits, one case open
+## Self-Check: PASSED
 
-After the first CI run: the three commits named there are on the branch, and the scratch class is gone. What follows is about the first seven commits. Both created files exist, the seven commits are on the branch, both plan gates were run on the same code as that of the last one, and the privacy scan of the whole history is clean.
+After the first CI run: the four commits named there are on the branch, and the scratch class is gone. What follows is about the first seven commits. Both created files exist, the seven commits are on the branch, both plan gates were run on the same code as that of the last one, and the privacy scan of the whole history is clean.
