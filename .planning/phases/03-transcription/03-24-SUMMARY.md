@@ -89,7 +89,7 @@ Device suites are read case by case, because `am instrument` ends with 0 when a 
 
 ## Found on the way
 
-1. **A library whose app was closed well cannot be opened read-only.** SQLite wants to make a side file and may not ("unable to open database file"). Every Mac step after a clean quit would have failed. The script reads such a file as it stands. `score_windows.py` (03-22) has the same limit; it was not changed, and `score` asks for the app to be open.
+1. **A library whose app was closed well cannot be opened read-only.** SQLite wants to make a side file and may not ("unable to open database file"). Every Mac step after a clean quit would have failed. The script reads such a file as it stands. *Corrected after CI (run 53110126655, red on Linux):* only Apple's own `sqlite3` command refuses. The scorer's Python and the `sqlite3` of Linux open such a file, and leave two side files beside it. `score` therefore asks for an open app by looking at the library, not by waiting for an error; the case in `test_session.py` is unchanged.
 2. **A full commit hash counts as a secret** in the gate of Task 2, because a Deepgram key has the same shape. The steps print the short hash. A test now asks the same question as the gate.
 3. **The real-shaped file of 03-20 is 3 ms too long for the device case**, which asks for exactly 30 hours. `fold-perf-file` times a copy whose head says so (one page changed, checked on the real 461 MB file on the Mac). Its time is `PROOF load_real_shape_ms`, beside the one of the 67 MB file.
 

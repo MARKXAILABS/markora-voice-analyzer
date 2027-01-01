@@ -168,7 +168,9 @@ do_quit_facts() {
 before_score() {
   [ "$#" -eq 2 ] && [[ "$1 $2" =~ ^[0-9]{1,4}\ [0-9]{1,4}$ ]] || stop "score needs the start minute of the first and of the second stretch"
   need_copy mac
-  sq -readonly "$VAULT" 'SELECT 1 FROM sqlite_master LIMIT 1' >/dev/null || stop "open the app and leave it open: the scorer cannot read a library that is closed"
+  # Apple's sqlite3 cannot open a library whose app has closed it well; others can, the scorer's too, and leave two side files beside it.
+  # So the state is asked, not the error: no side file, and a head that says the library works with one (2 in its 19th byte).
+  [ -e "$VAULT-wal" ] || [ "$(head -c 19 "$VAULT" | tail -c 1 | od -An -tu1 | tr -d ' \n')" != 2 ] || stop "open the app and leave it open: reading a library that is closed leaves files beside it"
 }
 do_score() { uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/score_windows.py "$VAULT" "$1" "$2"; }
 
