@@ -95,7 +95,7 @@ class ImporterTest {
         assertEquals(listOf(id), db.recordingDao().safeRecordingIds(), "derived-safe (T-03)")
         assertEquals("mp3", blob.ext)
         assertEquals("PLAYABLE", blob.decodeStatus)
-        assertEquals(5_040L to 5_040L, rec.durationMs to blob.durationMs, "counted from its 210 frames (#c-04-spans); the decode check says 5,000")
+        assertEquals(5_064L to 5_064L, rec.durationMs to blob.durationMs, "its 211 frames of 24 ms, the silent first one included (#c-04-spans); the decode check says 5,000")
         val stored = vault.pathFor(digest, "mp3")
         assertEquals(listOf(stored), audioFiles())
         assertContentEquals(before.bytes, Files.readAllBytes(stored))

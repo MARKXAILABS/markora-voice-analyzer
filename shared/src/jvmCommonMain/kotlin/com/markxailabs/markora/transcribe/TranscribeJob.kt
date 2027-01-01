@@ -106,7 +106,7 @@ class TranscribeJob(
             }
         }
         showProgress()
-        if (assembler.assemble(run.id) == AssembleResult.UNREADABLE) return JobOutcome.Failed(JobErrorKind.API_CHANGED)
+        if (assembler.assemble(run.id, openAudio().wholeMs) == AssembleResult.UNREADABLE) return JobOutcome.Failed(JobErrorKind.API_CHANGED)
         return JobOutcome.Done(run.id)
     }
 
@@ -137,8 +137,8 @@ class TranscribeJob(
     private suspend fun Pass.partAfter(parts: List<TranscriptChunkEntity>): TranscriptChunkEntity? {
         if (partsAfter(parts) == 0) return null
         val audio = openAudio()
-        val spans = if (audio.ogg == null) listOf(Span(SpanRole.CORE, 0, audio.lengthMs))
-        else planNext(parts.size, endOf(parts), audio.lengthMs, CORE_MS, emptyList())
+        if (audio.ogg == null) return part(run, 0, listOf(Span(SpanRole.CORE, 0, audio.lengthMs))).copy(uploadMs = audio.uploadMs)
+        val spans = planNext(parts.size, endOf(parts), audio.lengthMs, CORE_MS, emptyList())
         val planned = part(run, parts.size, spans)
         val core = spans.last()
         if (core.srcEndMs < audio.lengthMs) return planned
@@ -161,13 +161,26 @@ class TranscribeJob(
         showProgress()
     }
 
-    /** The vault file of a run. [ogg] is null when it is not Ogg/Opus. */
-    private class Audio(val path: Path, val type: ContentType, val ogg: OggOpusReader?, knownMs: Long?, sizeBytes: Long) : Closeable {
+    /**
+     * The vault file of a run. [ogg] is null when it is not Ogg/Opus. Then [storedMs] is the length in the vault's row, which a header
+     * or a decoder may have said, and [countedMs] the one that was counted in the file just now (#c-04-spans).
+     */
+    private class Audio(
+        val path: Path, val type: ContentType, val ogg: OggOpusReader?, storedMs: Long?, private val countedMs: Long?, sizeBytes: Long,
+    ) : Closeable {
         private val samples = ogg?.let { (it.lastGranule - it.startGranule - it.preSkip).coerceAtLeast(0) }
-        val lengthMs: Long = samples?.div(SAMPLES_PER_MS) ?: knownMs ?: UNKNOWN_LENGTH_MS
 
-        /** It can only go up whole, and it is more than that allows (D-03). */
-        val tooLong = ogg == null && wholeFileLimit(sizeBytes, lengthMs) != null
+        /** Where the plan ends. Of a whole file it is the stored length, right or wrong: another one would be another payload key. */
+        val lengthMs: Long = samples?.div(SAMPLES_PER_MS) ?: storedMs ?: countedMs ?: UNKNOWN_LENGTH_MS
+
+        /** How much goes up and is paid. */
+        val uploadMs: Long = if (ogg == null) countedMs ?: lengthMs else lengthMs
+
+        /** What [Assembler.assemble] asks of a file that goes up whole. */
+        val wholeMs: Long? = if (ogg == null) countedMs ?: 0 else null
+
+        /** It can only go up whole, and it is more than that allows (D-03), by its real length or by the one that the user was shown. */
+        val tooLong = ogg == null && wholeFileLimit(sizeBytes, maxOf(lengthMs, uploadMs)) != null
 
         /** [lengthMs] rounded up. */
         val endMs: Long = samples?.let { (it + SAMPLES_PER_MS - 1) / SAMPLES_PER_MS } ?: lengthMs
@@ -191,9 +204,8 @@ class TranscribeJob(
             null
         }
         // One that is over the size is not read through for a length that changes nothing.
-        val knownMs = blob.durationMs?.takeIf { it > 0 }
-            ?: if (blob.ext == "mp3" && wholeFileLimit(blob.sizeBytes, null) == null) mp3LengthMs(path) else null
-        Audio(path, ContentType.parse(blob.mime), ogg, knownMs, blob.sizeBytes)
+        val countedMs = if (blob.ext == "mp3" && wholeFileLimit(blob.sizeBytes, null) == null) mp3LengthMs(path) else null
+        Audio(path, ContentType.parse(blob.mime), ogg, blob.durationMs?.takeIf { it > 0 }, countedMs, blob.sizeBytes)
     }.also {
         audio = it
         if (it.almostEmpty) throw UnusableAudio(IOException("more than nine tenths of the audio are missing"))
