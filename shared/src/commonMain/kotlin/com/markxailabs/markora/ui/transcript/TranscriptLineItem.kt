@@ -1,5 +1,6 @@
 package com.markxailabs.markora.ui.transcript
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -56,7 +59,7 @@ private val MENU_WIDTH = 48.dp
  * One line (UI-SPEC "Anatomy of a line"). [speaker] is null where it is the same as on the line before, or not known.
  * A tap on the text goes to the word under it, a tap elsewhere to the line's start (T-15); neither waits for a second tap.
  * Without [onGoTo] it is text to read. The mark of the [current] line is drawn over padding that is always there: it moves nothing.
- * With [editing] it has its menu and, while it is the line being edited, a field in the place of its text. Then it is no target
+ * With [editing] its speaker's name asks for another one, and it has its menu and, while it is the line being edited, a field in the place of its text. Then it is no target
  * itself: a space typed in the field would press it.
  */
 @Composable
@@ -106,7 +109,8 @@ internal fun TranscriptLineItem(
     ) {
         Box(contentAlignment = Alignment.BottomEnd) {
             Box(Modifier.heightIn(min = 48.dp).padding(end = MENU_WIDTH), contentAlignment = Alignment.BottomStart) {
-                Header(speaker, formatTime(line.startMs), draft?.edited ?: line.edited)
+                val rename = editing?.actions?.onRenameSpeaker?.let { ask -> line.speakerId?.let { { ask(it) } } }
+                Header(speaker, rename, formatTime(line.startMs), draft?.edited ?: line.edited)
             }
             if (editing != null) LineMenu(line, draft?.text ?: line.text, editing, onPlayFrom, menu, { menu = it }, Modifier.size(MENU_WIDTH))
         }
@@ -129,9 +133,10 @@ private val WholeRows = TextStyle(lineHeightStyle = LineHeightStyle(LineHeightSt
 /**
  * Name, time and edited mark on one baseline. Where they do not fit, the name gives way, but never below 48 dp of it: from
  * there on the mark goes on below (an edited line hours into a recording, at a text size of 2.0). Time and mark are never cut.
+ * With [onName] the name is a target as high as the header, and looks as it does without.
  */
 @Composable
-private fun Header(speaker: String?, time: String, edited: Boolean) {
+private fun Header(speaker: String?, onName: (() -> Unit)?, time: String, edited: Boolean) {
     val c = MaterialTheme.colorScheme
     val caption = MaterialTheme.typography.bodySmall
     Layout({
@@ -144,7 +149,19 @@ private fun Header(speaker: String?, time: String, edited: Boolean) {
             }
         }
         if (speaker != null) {
-            Text(speaker, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val interaction = remember { MutableInteractionSource() }
+            val target = if (onName == null) {
+                Modifier
+            } else {
+                Modifier
+                    .activeLanguage(interaction)
+                    .clickable(interaction, LocalIndication.current, onClickLabel = "Rename speaker", role = Role.Button, onClick = onName)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            }
+            Box(target, contentAlignment = Alignment.BottomStart) {
+                Text(speaker, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }) { parts, constraints ->
         val room = constraints.maxWidth

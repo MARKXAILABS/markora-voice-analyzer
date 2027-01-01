@@ -24,6 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
@@ -303,6 +306,10 @@ fun QuietTextButton(
         colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) c.error else c.onSurface),
     ) { RoomFor(labels, alignment = Alignment.Center) { Text(label) } }
 }
+
+/** Every snackbar (UI-SPEC S-6): its act is in `inverseOnSurface`, not in `inversePrimary`, at the weight 600 of every button. */
+@Composable
+fun QuietSnackbarHost(state: SnackbarHostState) = SnackbarHost(state) { Snackbar(it, actionColor = MaterialTheme.colorScheme.inverseOnSurface) }
 
 /** [content] in a place that has room for each of [texts], so that nothing around it moves when its words or their weight change. */
 @Composable

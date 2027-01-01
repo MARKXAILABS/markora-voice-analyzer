@@ -181,6 +181,10 @@ interface TranscriptDao {
 
     @Query("SELECT COUNT(*) FROM transcript_edit WHERE recordingId = :recordingId AND revokedHlc IS NULL")
     suspend fun editsInForce(recordingId: String): Int
+
+    /** Whether there is an act on the text to take back. One that was taken back counts: taking it back is an act too. */
+    @Query("SELECT EXISTS (SELECT 1 FROM transcript_edit WHERE recordingId = :recordingId)")
+    fun observeChanged(recordingId: String): Flow<Boolean>
 }
 
 data class CurrentRun(val runId: String?, val onItsWay: Boolean)

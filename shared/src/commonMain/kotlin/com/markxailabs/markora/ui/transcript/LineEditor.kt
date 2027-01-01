@@ -80,7 +80,7 @@ internal fun LineEditor(draft: LineDraft, editing: LineEditing) {
             },
             textStyle = MaterialTheme.typography.bodyLarge,
             isError = draft.failed,
-            supportingText = if (draft.failed) ({ Text("Couldn't save. Your text is still here; try again.") }) else null,
+            supportingText = if (draft.failed) ({ Text(NOT_SAVED) }) else null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { actions.onSaveDraft() }),
         )

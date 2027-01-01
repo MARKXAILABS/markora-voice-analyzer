@@ -23,8 +23,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +42,7 @@ import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.library.FolderResult
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.library.NameDialog
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +100,7 @@ import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.player.SKIP_MS
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
+import com.markxailabs.markora.ui.QuietSnackbarHost
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
 import com.markxailabs.markora.ui.TranscriptStateBadge
@@ -112,6 +118,7 @@ import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.ui.transcript.BackToCurrentLine
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.ClicksScrollNothing
+import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.FollowState
 import com.markxailabs.markora.ui.transcript.TranscribeDialog
 import com.markxailabs.markora.ui.transcript.TranscriptActions
@@ -122,6 +129,7 @@ import com.markxailabs.markora.ui.transcript.backRoom
 import com.markxailabs.markora.ui.transcript.cardOf
 import com.markxailabs.markora.ui.transcript.cardToShow
 import com.markxailabs.markora.ui.transcript.clearOfKeyboard
+import com.markxailabs.markora.ui.transcript.numbered
 import com.markxailabs.markora.ui.transcript.rememberFollowState
 import com.markxailabs.markora.ui.transcript.rememberLineEditing
 import com.markxailabs.markora.ui.transcript.touchesOf
@@ -300,6 +308,23 @@ fun RecordingDetail(
     val plays = row != null && card == null
     // After a correction the keys are the player's again, without a click: nothing else has the focus then.
     val editing = rememberLineEditing(transcript, transcriptActions, follow) { if (plays) keys.requestFocus() }
+    val canUndo by transcriptActions.canUndo.collectAsState()
+    val snackbars = remember { SnackbarHostState() }
+    // The offer to undo that is made now. A newer change ends it, because it came too late; any other message waits for its end.
+    val offer = remember { mutableStateOf<Job?>(null) }
+    if (row != null) LaunchedEffect(transcriptActions.notices, row.id) { // another recording ends what is said about this one
+        transcriptActions.notices.collect { notice ->
+            if (notice.undo != null) offer.value?.cancel()
+            val said = launch {
+                val undo = notice.undo
+                val answer = snackbars.showSnackbar(
+                    notice.message, actionLabel = if (undo == null) null else "Undo", duration = if (undo == null) SnackbarDuration.Short else SnackbarDuration.Long,
+                )
+                if (answer == SnackbarResult.ActionPerformed) transcriptActions.onUndo(undo)
+            }
+            if (notice.undo != null) offer.value = said
+        }
+    }
     DetailPane(plays, actions.onPlayPause, onSkip, modifier, keys) {
         if (row == null) {
             Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
@@ -327,6 +352,12 @@ fun RecordingDetail(
                                 var menu by remember { mutableStateOf(false) }
                                 IconAction(Glyphs.MoreVert, "Recording options") { menu = true }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    if (canUndo && transcript is TranscriptUi.Loaded) {
+                                        DropdownMenuItem(
+                                            text = { Text("Undo last change") },
+                                            onClick = { menu = false; offer.value?.cancel(); transcriptActions.onUndo(null) },
+                                        )
+                                    }
                                     if (ask != null && transcript is TranscriptUi.Loaded) {
                                         DropdownMenuItem(text = { Text("Transcribe again…") }, onClick = { menu = false; ask() })
                                     }
@@ -347,44 +378,48 @@ fun RecordingDetail(
                 )
             }
             // One list for everything: 31,000 lines are never composed together. Another recording starts at the top.
-            Box(Modifier.weight(1f).fillMaxWidth().clearOfKeyboard(), contentAlignment = Alignment.BottomCenter) {
-                ClicksScrollNothing(follow) {
-                    LazyColumn(
-                        Modifier.fillMaxSize().touchesOf(follow),
-                        state = follow.list,
-                        // Every item brings its own sides and gaps: a line's rail and its target run to the edge of the column.
-                        contentPadding = PaddingValues(top = Space.lg, bottom = if (follows) backRoom() else Space.lg),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        item(key = "title") {
-                            Column(
-                                // Starts where the text of the lines does.
-                                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = Space.md, bottom = Space.md),
-                                verticalArrangement = Arrangement.spacedBy(Space.md),
-                            ) {
-                                Text(
-                                    row.title,
-                                    // The default family by name: without it Compose draws the same, but reports the layout of another font to a test.
-                                    style = MaterialTheme.typography.headlineSmall.let { it.copy(fontFamily = it.fontFamily ?: FontFamily.Default) },
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.endSideUnlessAWordNeedsIt().testTag(DETAIL_TITLE_TAG),
-                                )
-                                Box(Modifier.padding(end = Space.lg)) { Metadata(row, state, folders) }
+            Column(Modifier.weight(1f).fillMaxWidth().clearOfKeyboard(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    ClicksScrollNothing(follow) {
+                        LazyColumn(
+                            Modifier.fillMaxSize().touchesOf(follow),
+                            state = follow.list,
+                            // Every item brings its own sides and gaps: a line's rail and its target run to the edge of the column.
+                            contentPadding = PaddingValues(top = Space.lg, bottom = if (follows) backRoom() else Space.lg),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            item(key = "title") {
+                                Column(
+                                    // Starts where the text of the lines does.
+                                    Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = Space.md, bottom = Space.md),
+                                    verticalArrangement = Arrangement.spacedBy(Space.md),
+                                ) {
+                                    Text(
+                                        row.title,
+                                        // The default family by name: without it Compose draws the same, but reports the layout of another font to a test.
+                                        style = MaterialTheme.typography.headlineSmall.let { it.copy(fontFamily = it.fontFamily ?: FontFamily.Default) },
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.endSideUnlessAWordNeedsIt().testTag(DETAIL_TITLE_TAG),
+                                    )
+                                    Box(Modifier.padding(end = Space.lg)) { Metadata(row, state, folders) }
+                                }
                             }
+                            transcriptItems(
+                                transcript,
+                                currentLine,
+                                onTranscribe = ask,
+                                onGoTo = onGoTo,
+                                card = shown,
+                                onCardAct = { if (it.act == CardAct.OPEN_SETTINGS) actions.onOpenSettings() else transcriptActions.onCardAct?.invoke(it) },
+                                editing = editing,
+                            )
                         }
-                        transcriptItems(
-                            transcript,
-                            currentLine,
-                            onTranscribe = ask,
-                            onGoTo = onGoTo,
-                            card = shown,
-                            onCardAct = { if (it.act == CardAct.OPEN_SETTINGS) actions.onOpenSettings() else transcriptActions.onCardAct?.invoke(it) },
-                            editing = editing,
-                        )
                     }
+                    BackToCurrentLine(follow, Modifier)
                 }
-                BackToCurrentLine(follow, Modifier)
+                // It takes its room from the end of the list: "Edit" on the next line brings it while that editor opens, and it must not lie on it.
+                QuietSnackbarHost(snackbars)
             }
             if (card == null) {
                 PlayerBar(player, actions.onPlayPause, onSeek, onSkip, actions.onSpeed, actions.skipSilence, actions.onSkipSilence)
@@ -429,6 +464,13 @@ fun RecordingDetail(
             rename(it)
             FolderResult.Ok(row.id)
         }
+    }
+    val naming by transcriptActions.naming.collectAsState()
+    naming?.takeIf { row != null }?.let { speaker ->
+        NameDialog(
+            "Rename ${speaker.name ?: speaker.numbered}", "Name", speaker.name.orEmpty(), "Save name", "Keep name",
+            onDismiss = transcriptActions.onEndNaming, hint = "Leave empty to go back to ${speaker.numbered}.",
+        ) { if (transcriptActions.onSaveName(speaker.id, it) == EditResult.Refused) FolderResult.NotSaved else FolderResult.Ok(speaker.id) }
     }
     if (moving && row != null) {
         MoveDialog(row.folderId, folders, actions.onAddFolder, onDismiss = { moving = false }) { actions.onMove(it) }
