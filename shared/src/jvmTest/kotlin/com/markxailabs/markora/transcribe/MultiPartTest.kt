@@ -425,11 +425,11 @@ class MultiPartTest {
             with(RunWorld()) {
                 deepgram.next(Act.Answer(body = silence))
                 launch {
-                    val run = request(import(file)) // the importer's check gives every file a length of 5 s
+                    val run = request(import(file)) // the importer's check gives every file a length of 5 s; an MP3 is counted (#c-04-spans)
                     pass()
                     assertRequests(1, name)
                     assertEquals(sent, deepgram.uploads.single().let { it.sha256 to it.contentType }, name)
-                    assertEquals(listOf(Span(SpanRole.CORE, 0, 5_000)), runs.parts(run).single().spans(), name)
+                    assertEquals(listOf(Span(SpanRole.CORE, 0, if (name == "cbr.mp3") 5_040 else 5_000)), runs.parts(run).single().spans(), name)
                     assertEquals("DONE" to null, state(run), name)
                     assertEquals(1L to 1L, progress(run), name)
                 }

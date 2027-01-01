@@ -2,6 +2,7 @@ package com.markxailabs.markora.importer
 
 import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
+import com.markxailabs.markora.audio.mp3Frames
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.VaultDatabase
@@ -94,13 +95,31 @@ class ImporterTest {
         assertEquals(listOf(id), db.recordingDao().safeRecordingIds(), "derived-safe (T-03)")
         assertEquals("mp3", blob.ext)
         assertEquals("PLAYABLE", blob.decodeStatus)
-        assertEquals(5_000L, rec.durationMs, "duration from the decode check")
+        assertEquals(5_040L to 5_040L, rec.durationMs to blob.durationMs, "counted from its 210 frames (#c-04-spans); the decode check says 5,000")
         val stored = vault.pathFor(digest, "mp3")
         assertEquals(listOf(stored), audioFiles())
         assertContentEquals(before.bytes, Files.readAllBytes(stored))
         assertEquals(emptyList(), stagingFiles(), "no staging part left")
         assertEquals(listOf("mp3"), decode.calls)
         assertUntouched(src, before)
+    }
+
+    /**
+     * MO-WR-01: two MP3s one after the other, as recorders make them. The header of the first counts only its own half, and a decoder
+     * believes it. Every other format keeps what the decoder says.
+     */
+    @Test
+    fun anMp3IsAsLongAsItsFrames() = runBlocking {
+        val half = mp3Frames(3_334)
+        val decoder = FakeDecodeCheck(mapOf("mp3" to DecodeCheckResult.Playable(120_033), "wav" to DecodeCheckResult.Playable(120_033)))
+        val importer = Importer(vault, db, decoder, clock, appScope)
+        suspend fun lengths(src: ImportSource): Pair<Long?, Long?> {
+            val id = assertIs<ImportOutcome.Imported>(importer.import(listOf(src)).outcomes.single()).recordingId
+            val rec = requireNotNull(db.recordingDao().getById(id))
+            return rec.durationMs to requireNotNull(db.audioBlobDao().get(rec.audioSha256!!)).durationMs
+        }
+        assertEquals<Pair<Long?, Long?>>(240_048L to 240_048L, lengths(ImportSource({ (half + half).inputStream() }, "joined.mp3")))
+        assertEquals<Pair<Long?, Long?>>(120_033L to 120_033L, lengths(source(fixture("s16.wav"))))
     }
 
     @Test
