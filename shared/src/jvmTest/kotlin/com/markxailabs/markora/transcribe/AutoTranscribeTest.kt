@@ -26,6 +26,8 @@ import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.secrets.SecretStore
 import com.markxailabs.markora.settings.KeyPresence
+import com.markxailabs.markora.settings.Provider
+import com.markxailabs.markora.ui.settings.KeyStatusKind
 import com.markxailabs.markora.vault.VaultStore
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -681,6 +683,40 @@ class AutoTranscribeTest {
             graph.wakeAndWait(WakeReason.APP_OPEN)
         }
         assertSent(3, "the next start")
+    }
+
+    /** Key and switch are changed through Settings alone. The moments are the times of the acts, not of the next pass. */
+    @Test
+    fun settingsCallTheRule() = app(key = false) {
+        leaveBehind()
+        step {
+            start()
+            graph.wakeAndWait(WakeReason.APP_OPEN)
+        }
+        step {
+            graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+            RunWorld.eventually("the key works") { graph.settings.state.value.keys.any { it.status.kind == KeyStatusKind.WORKS } }
+        }
+        assertSent(0, "a key for what is here already")
+        step { import() }
+        assertSent(1, "a file after the key")
+
+        suspend fun switch(on: Boolean) {
+            graph.settings.actions.onTranscribeNew(on)
+            RunWorld.eventually("the switch is $on") { graph.settings.state.value.transcribesNew == on && (graph.prefs.switchOnSinceMs != null) == on }
+        }
+        step { switch(false) }
+        step { sync() }
+        assertSent(1, "the switch is off")
+        step { switch(true) }
+        assertSent(1, "on again")
+        step { sync() }
+        assertSent(2, "what comes after it")
+
+        step {
+            graph.settings.removeKey(Provider.DEEPGRAM)
+            RunWorld.eventually("the key is gone for the rule too") { graph.prefs.keySinceMs == null }
+        }
     }
 
     @Test
