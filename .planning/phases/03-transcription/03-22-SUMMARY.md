@@ -2,7 +2,7 @@
 phase: 03-transcription
 plan: 22
 subsystem: proof-tools
-status: halted # Task 1 was measured and failed; Tasks 2 and 3 are complete
+status: partial # Task 1 was measured and failed, and waits for the operator's choice; Tasks 2 and 3 are complete
 completed: 2027-01-01
 tags: [proof, deepgram, 30-hours, speakers, golden-set, scorer]
 requires:
