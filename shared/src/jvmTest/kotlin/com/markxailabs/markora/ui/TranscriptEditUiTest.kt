@@ -57,7 +57,9 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pan
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTrackpadInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
@@ -385,6 +387,22 @@ class TranscriptEditUiTest {
             repeat(3) { scroll(2f) }
         }
         fun ComposeUiTest.finger() = onNode(hasScrollToIndexAction()).performTouchInput { swipe(Offset(4f, 400f), Offset(4f, 200f), 400) }
+        fun ComposeUiTest.trackpad() = onNode(hasScrollToIndexAction()).performTrackpadInput {
+            moveTo(Offset(40f, 200f))
+            pan(Offset(0f, 200f))
+        }
+        fun ComposeUiTest.whileItComesUp(s: Stage, scroll: ComposeUiTest.() -> Unit) {
+            editAboveTheKeyboard(s)
+            s.keyboard = 0
+            waitForIdle()
+            val before = s.place()
+            mainClock.autoAdvance = false
+            s.keyboard = 400
+            repeat(4) { mainClock.advanceTimeByFrame() }
+            assertTrue(s.follow.list.isScrollInProgress && s.place() != before, "control: the editor is on its way")
+            scroll()
+            mainClock.autoAdvance = true
+        }
         val ways = mapOf<String, ComposeUiTest.(Stage) -> Unit>(
             "a finger" to { s -> editAboveTheKeyboard(s); finger() },
             "the wheel" to { s -> editAboveTheKeyboard(s); wheel() },
@@ -393,18 +411,13 @@ class TranscriptEditUiTest {
                 val by = assertNotNull(onNode(hasScrollToIndexAction()).fetchSemanticsNode().config[SemanticsActions.ScrollBy].action)
                 runOnIdle { by(0f, 200f) }
             },
-            "the wheel while the keyboard comes up" to { s ->
-                editAboveTheKeyboard(s)
-                s.keyboard = 0
-                waitForIdle()
-                mainClock.autoAdvance = false
-                s.keyboard = 400
-                repeat(3) { mainClock.advanceTimeByFrame() }
-                wheel()
-                mainClock.autoAdvance = true
-            },
+            "a trackpad" to { s -> editAboveTheKeyboard(s); trackpad() },
+            "the wheel while the keyboard comes up" to { s -> whileItComesUp(s) { wheel() } },
+            "a finger while the keyboard comes up" to { s -> whileItComesUp(s) { finger() } },
+            "a trackpad while the keyboard comes up" to { s -> whileItComesUp(s) { trackpad() } },
             "a finger before the editor" to { s -> finger(); waitForIdle(); editAboveTheKeyboard(s) },
         )
+        val wrong = mutableListOf<String>()
         for ((how, scroll) in ways) detail(*Array(60) { line(it + 1L, "Line $it") }, height = 840) { s ->
             s.currentLine = 0
             waitForIdle()
@@ -417,9 +430,10 @@ class TranscriptEditUiTest {
             val read = s.place()
             s.currentLine = 40
             waitForIdle()
-            assertEquals(read, s.place(), "$how: the list stays where the user is")
-            assertEquals(1, count("Back to current line"), how)
+            if (s.place() != read) wrong += "$how: the list leaves the place the user is at"
+            if (count("Back to current line") != 1) wrong += "$how: no way back to the voice"
         }
+        assertEquals(emptyList(), wrong)
     }
 
     /** 03-31: a click scrolls nothing. The editor it opens on a line that the edge cuts does come in. */
