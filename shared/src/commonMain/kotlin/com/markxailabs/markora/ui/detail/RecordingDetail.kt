@@ -42,7 +42,6 @@ import com.markxailabs.markora.db.FolderWithCount
 import com.markxailabs.markora.library.FolderResult
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.library.NameDialog
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -316,11 +315,10 @@ fun RecordingDetail(
     GoesToMatch(find, matchPlace, follow)
     val canUndo by transcriptActions.canUndo.collectAsState()
     val snackbars = remember { SnackbarHostState() }
-    // The offer to undo that is made now. A newer change ends it, because it came too late; any other message waits for its end.
-    val offer = remember { mutableStateOf<Job?>(null) }
+    // A newer change ends the offer to undo that stands, because that came too late; any other message waits for its end.
     if (row != null) LaunchedEffect(transcriptActions.notices, row.id) { // another recording ends what is said about this one
         transcriptActions.notices.collect { notice ->
-            if (notice.undo != null) offer.value?.cancel()
+            if (notice.undo != null) transcriptActions.offer?.cancel()
             val said = launch {
                 val undo = notice.undo
                 val answer = snackbars.showSnackbar(
@@ -328,7 +326,7 @@ fun RecordingDetail(
                 )
                 if (answer == SnackbarResult.ActionPerformed) transcriptActions.onUndo(undo)
             }
-            if (notice.undo != null) offer.value = said
+            if (notice.undo != null) transcriptActions.offer = said
         }
     }
     DetailPane(plays, actions.onPlayPause, onSkip, modifier, keys) {
@@ -367,7 +365,7 @@ fun RecordingDetail(
                                     if (canUndo && transcript is TranscriptUi.Loaded) {
                                         DropdownMenuItem(
                                             text = { Text("Undo last change") },
-                                            onClick = { menu = false; offer.value?.cancel(); transcriptActions.onUndo(null) },
+                                            onClick = { menu = false; transcriptActions.undoLast() },
                                         )
                                     }
                                     if (ask != null && transcript is TranscriptUi.Loaded) {

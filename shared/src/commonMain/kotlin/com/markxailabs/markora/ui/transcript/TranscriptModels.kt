@@ -3,6 +3,7 @@ package com.markxailabs.markora.ui.transcript
 import androidx.compose.runtime.Stable
 import com.markxailabs.markora.db.SpeakerEntity
 import com.markxailabs.markora.transcript.Match
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -256,4 +257,13 @@ class TranscriptActions(
     /** Changes the match the user is on, or every one that was counted. */
     val onReplace: (all: Boolean) -> Unit = {},
     val onCloseFind: () -> Unit = {},
-)
+) {
+    /** The snackbar's offer to undo that stands now. */
+    internal var offer: Job? = null
+
+    /** "Undo last change" and Cmd+Z. An offer that stands ends with it: it may be about the change that is gone now. */
+    fun undoLast() {
+        offer?.cancel()
+        onUndo(null)
+    }
+}

@@ -39,6 +39,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -174,6 +189,9 @@ fun AdaptiveShell(
                     label = { Text("Settings", fontWeight = if (onSettings) FontWeight.SemiBold else FontWeight.Normal) },
                 )
             },
+            modifier = Modifier.transcriptKeys(settings.state.collectAsState().value.isMac) {
+                library.transcript?.takeIf { !onSettings && it.ui.value is TranscriptUi.Loaded }?.actions
+            },
             layoutType = if (twoPane) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
         ) {
             NavHost(nav, startDestination = LibraryRoute) {
@@ -200,6 +218,36 @@ fun AdaptiveShell(
             }
         }
     }
+}
+
+/**
+ * UI-SPEC "Keyboard and pointer (Mac)": Cmd+F and Cmd+Z, with Ctrl where it is no Mac, for the transcript that is [open]. A text
+ * field that has the focus takes its own undo before. No act that spends may get a key here.
+ *
+ * Compose gives a key to what has the focus and to what is around that, so to nothing here while nothing has it, as after a field
+ * is gone. Then the shell takes it. Nobody sees or hears that, and it is no stop for Tab while something inside has the focus.
+ */
+@Composable
+private fun Modifier.transcriptKeys(isMac: Boolean, open: () -> TranscriptActions?): Modifier {
+    val self = remember { FocusRequester() }
+    var somewhere by remember { mutableStateOf(false) }
+    var inside by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(somewhere, window) { if (window && !somewhere) self.requestFocus() }
+    return onKeyEvent { e ->
+        val (command, other) = if (isMac) e.isMetaPressed to e.isCtrlPressed else e.isCtrlPressed to e.isMetaPressed
+        val actions = if (e.type == KeyEventType.KeyDown && command && !other && !e.isShiftPressed && !e.isAltPressed) open() else null
+        val act = when (e.key) {
+            Key.F -> actions?.onFind
+            Key.Z -> actions?.takeIf { it.canUndo.value }?.let { it::undoLast }
+            else -> null
+        }
+        act?.invoke()
+        act != null
+    }.focusRequester(self).onFocusChanged {
+        somewhere = it.hasFocus
+        inside = it.hasFocus && !it.isFocused
+    }.focusProperties { canFocus = !inside }.focusTarget()
 }
 
 @Composable
