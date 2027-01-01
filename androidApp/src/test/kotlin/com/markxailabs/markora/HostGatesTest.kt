@@ -2,6 +2,7 @@ package com.markxailabs.markora
 
 import com.markxailabs.markora.work.WakeWorker
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -48,6 +49,19 @@ class HostGatesTest {
         assertEquals("second", share.take(accepted = true))
         assertTrue(share.isEmpty)
         assertNull("never imported twice", share.take(accepted = true))
+    }
+
+    /** D-16: leaving the app is leaving the line. [coroutineScope] stands for the app's scope and waits for what was handed to it. */
+    @Test
+    fun aPauseSavesTheDraft() = runBlocking {
+        var flushed = 0
+        coroutineScope { saveDraftOnPause(accepted = false, this) { flushed++ } }
+        assertEquals("before consent the graph is not asked for", 0, flushed)
+        coroutineScope {
+            saveDraftOnPause(accepted = true, this) { flushed++ }
+            assertEquals("the pause does not wait for the disk", 0, flushed)
+        }
+        assertEquals(1, flushed)
     }
 
     @Test
