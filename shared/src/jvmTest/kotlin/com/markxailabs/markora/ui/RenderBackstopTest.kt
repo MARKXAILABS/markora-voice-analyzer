@@ -41,6 +41,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -1049,6 +1050,18 @@ class RenderBackstopTest {
             until("the audio") { app.player.loads.size == 1 }
             app.player.state.value = PlayerState(PlayerStatus.PLAYING, 1_000, 180_000, 1f, null)
             waitForIdle()
+            // An editor that was open through a fold and is closed again: the list goes on following.
+            choose("the next review, number 1", "Edit")
+            for (width in listOf(752, 360)) {
+                app.window(width)
+                waitForIdle()
+            }
+            onNodeWithText("Keep as it was").performClick()
+            waitForIdle()
+            app.player.state.value = PlayerState(PlayerStatus.PLAYING, 91_000, 180_000, 1f, null)
+            until("line 30, which is played") { inSight().any { it.first.endsWith(" 30") } }
+            app.player.state.value = PlayerState(PlayerStatus.PLAYING, 1_000, 180_000, 1f, null)
+            until("line 0 again") { inSight().any { it.first.endsWith(" 0") } }
             onNode(list).performTouchInput { repeat(3) { swipeUp() } }
             until("the way back") { count("Back to current line") == 1 }
             waitForIdle()
