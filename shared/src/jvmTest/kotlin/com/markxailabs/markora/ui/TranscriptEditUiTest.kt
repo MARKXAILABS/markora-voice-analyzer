@@ -636,7 +636,7 @@ class TranscriptEditUiTest {
         assertTrue(!isOpen())
     }
 
-    /** D-16: Escape drops the draft wherever the focus is. Compose hands an Escape that no field took on as a back event. */
+    /** D-16: Escape in the editor's own field drops the draft. Anywhere else it saves: Compose hands an Escape that no field took on as a back event. */
     @Test
     fun escapeDrops() = shell(mac = true, width = 1000) { app ->
         edit(FIRST, "nonsense")
@@ -644,8 +644,11 @@ class TranscriptEditUiTest {
         closed()
         assertEquals(0, app.back.sent, "the field took it: it is no Back for anyone else")
         assertEquals(app.recording, app.graph.library.selected.value)
+        assertEquals(listOf(FIRST, SECOND), app.stored())
+        assertEquals(emptyList(), app.edits())
+        assertEquals(1, count(FIRST))
 
-        edit(FIRST, "nonsense")
+        edit(FIRST, "we met Anna")
         slider().requestFocus()
         slider().assertIsFocused()
         assertTrue(isOpen(), "looking elsewhere is not leaving the line")
@@ -653,9 +656,8 @@ class TranscriptEditUiTest {
         closed()
         assertEquals(1, app.back.sent)
         assertEquals(app.recording, app.graph.library.selected.value, "the recording is still open")
-        assertEquals(listOf(FIRST, SECOND), app.stored())
-        assertEquals(emptyList(), app.edits())
-        assertEquals(1, count(FIRST))
+        assertEquals(listOf("we met Anna", SECOND), app.stored(), "Escape beside the editor's field saves")
+        assertEquals(1, count("we met Anna"))
     }
 
     @Test

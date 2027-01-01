@@ -1000,19 +1000,23 @@ class TranscriptControllerTest {
         assertEquals(1, edits().size, "a dropped draft writes nothing")
     }
 
-    /** An Escape that no field took has done its work when it comes back, as one in the field has. So the next one is never the same one again. */
+    /** Back on the phone, and on the Mac an Escape that the editor's own field did not take: both save the draft (UI-SPEC "Keyboard (Mac)"). */
     @Test
-    fun escapeDropsTheDraftAtOnce() = world {
+    fun backSavesOnBoth() = world {
         runBlocking {
             recording("r1")
             run("run-1", "r1", "1", "we met ana")
         }
+        transcript.stampWith(stamps())
         transcript.open("r1")
         eventually("the lines") { lines()?.size == 1 }
-        type(0, "nonsense")
-        transcript.actions.onBack()
-        assertNull(draft(), "the editor is still open after the key")
-        assertEquals(emptyList(), edits())
+        for ((mac, text) in listOf(true to "we met Anna", false to "we met Hanna")) {
+            setup.value = CardSetup(isMac = mac)
+            type(0, text)
+            transcript.actions.onBack()
+            eventually("the end of the editor") { draft() == null }
+            assertEquals(listOf(text), stored("run-1"), "mac=$mac")
+        }
     }
 
     /** Leaving a recording cannot be refused. So a draft that could not be stored waits there, and another recording can be edited meanwhile. */

@@ -589,6 +589,30 @@ class FindReplaceUiTest {
         assertEquals(0, app.back.unheard)
     }
 
+    /** UI-SPEC Surface 3: Escape in a field of the bar closes the bar and nothing else. The editor of a line stays as it is, with its text. */
+    @Test
+    fun escapeInTheBarLeavesTheEditor() = app.shell(mac = true, width = 1000) { app ->
+        for (inTheBar in listOf("Find", "Replace with (empty removes the word)")) {
+            openFind()
+            if (app.graph.transcript.actions.drafts.value.isEmpty()) {
+                openEditor(1, "the next budget review")
+                onNode(hasSetTextAction() and hasText("the next budget review")).performTextReplacement("the next review")
+            }
+            val field = onNode(hasSetTextAction() and hasText(inTheBar))
+            field.requestFocus()
+            field.performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            assertEquals(null to listOf("the next review"), app.graph.transcript.actions.let { a -> a.find.value to a.drafts.value.values.map { it.text } }, "Escape in '$inTheBar'")
+            onNode(hasSetTextAction()).assertTextContains("the next review")
+        }
+        assertEquals(0, app.back.sent, "the field took it: it is no Back for anyone else")
+        assertEquals(emptyList(), app.edits(), "nothing is stored yet")
+
+        onRoot().performKeyInput { pressKey(Key.Escape) } // no field has the keyboard now
+        waitFor("the editor to close") { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        assertEquals("the next review", app.stored()[1], "the next one saves")
+    }
+
     /** A bar that is open over another recording would count in the wrong one. */
     @Test
     fun anotherRecordingHasNoBar() = app.shell { app ->

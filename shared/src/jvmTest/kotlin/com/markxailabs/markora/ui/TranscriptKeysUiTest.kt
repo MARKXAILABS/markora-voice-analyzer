@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -378,7 +379,27 @@ class TranscriptKeysUiTest {
         assertEquals("we met Anna", app.stored()[0], "the editor of a line")
     }
 
-    /** One thing at a time, from the inside: the menu, the editor with its draft, the bar. */
+    /** In a field Escape is for what that field belongs to: the bar closes, and the open editor stays with its text. The next one is nobody's, and saves. */
+    @Test
+    fun escapeInTheBarIsTheBars() = whole.shell(mac = true, width = 1000) { app ->
+        chord(Key.F)
+        with(whole) { choose("the next budget review", "Edit") }
+        until("the editor") { fields() == 3 }
+        onNode(hasSetTextAction() and hasText("the next budget review")).performTextReplacement("the next review")
+        chord(Key.F)
+        findField().assertIsFocused()
+        chord(Key.Escape, command = false)
+        assertEquals(listOf("the next review"), app.graph.transcript.actions.drafts.value.values.map { it.text })
+        assertEquals(1, fields(), "the editor, and no bar")
+        assertEquals(emptyList(), app.edits())
+
+        chord(Key.Escape, command = false)
+        until("the editor to close") { fields() == 0 }
+        assertEquals("the next review", app.stored()[1])
+        assertEquals(app.recording, app.graph.library.selected.value, "the recording is still open")
+    }
+
+    /** One thing at a time, from the inside: the menu, the editor, which saves its draft, the bar. */
     @Test
     fun escapeClosesInnermost() = whole.shell(mac = true, width = 1000) { app ->
         fun open() = Triple(onAllNodes(isPopup() and hasAnyDescendant(hasText("Edit"))).fetchSemanticsNodes().size, app.graph.transcript.actions.drafts.value.size, fields())
@@ -391,6 +412,7 @@ class TranscriptKeysUiTest {
         repeat(3) { i ->
             // The window makes every Escape that nobody took a back event; the harness does so only for its own layer, which a menu is not in.
             if (i == 0) runOnUiThread { app.back.press() } else chord(Key.Escape, command = false)
+            if (i == 1) until("the editor to close") { fields() < 3 }
             waitForIdle()
             seen += open()
         }
@@ -402,17 +424,19 @@ class TranscriptKeysUiTest {
         chord(Key.F)
         with(whole) { choose("the next budget review", "Edit") }
         until("the editor") { fields() == 3 }
+        onNode(hasSetTextAction() and hasText("the next budget review")).performTextReplacement("the next review")
         stroke(Key.Tab) // the keyboard is in use, so a button can have the focus
         onNode(hasContentDescription("Line options") and hasAnyAncestor(hasText("we met ana"))).requestFocus()
         waitForIdle()
         fun hinted() = open().copy(first = count("Line options"))
-        val left = listOf(hinted()) + List(3) {
+        val left = listOf(hinted()) + List(3) { i ->
             chord(Key.Escape, command = false)
+            if (i == 1) until("the editor to close") { fields() < 3 }
             hinted()
         }
         assertEquals(listOf(Triple(1, 1, 3), Triple(0, 1, 3), Triple(0, 0, 2), Triple(0, 0, 0)), left, "the tooltip, the editor, the bar")
         assertEquals(app.recording, app.graph.library.selected.value)
-        assertEquals(emptyList(), app.edits())
+        assertEquals(listOf("we met ana", "the next review"), app.stored(), "beside the editor's field Escape saves")
     }
 
     /** In both fields of the bar. Return in "Replace with" replaces nothing. */
