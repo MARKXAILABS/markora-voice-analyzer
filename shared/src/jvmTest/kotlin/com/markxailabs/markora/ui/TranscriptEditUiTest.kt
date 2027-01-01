@@ -61,6 +61,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.text.AnnotatedString
@@ -333,6 +334,91 @@ class TranscriptEditUiTest {
             s.keyboard = 0
             waitForIdle()
             assertTrue(onNode(hasScrollToIndexAction()).box().bottom > 600f, "the list has its room again")
+        }
+    }
+
+    private fun Stage.place() = follow.list.firstVisibleItemIndex to follow.list.firstVisibleItemScrollOffset
+
+    /** "Edit" on the lowest line that is whole on screen, and the phone's keyboard slides in under it: the list must move for that. */
+    private fun ComposeUiTest.editAboveTheKeyboard(s: Stage) {
+        val edge = onNode(hasScrollToIndexAction()).box().bottom
+        val low = s.lines.last { l -> onAllNodesWithText(l.text).fetchSemanticsNodes().any { it.layoutInfo.isPlaced && it.boundsInRoot.bottom < edge } }
+        choose(low.text, "Edit")
+        val before = s.place()
+        for (px in listOf(100, 200, 330)) {
+            s.keyboard = px
+            waitForIdle()
+        }
+        assertTrue(s.place() != before, "control: the keyboard moves the list, from $before")
+    }
+
+    /** D-15, M-10: the app scrolls the edited line over the keyboard, and not the user. So the list goes after the voice again. */
+    @Test
+    fun keyboardDoesNotEndTheFollowing() {
+        for (way in listOf("Save", "Keep as it was")) detail(*Array(60) { line(it + 1L, "Line $it") }, height = 840) { s ->
+            s.currentLine = 0
+            waitForIdle()
+            editAboveTheKeyboard(s)
+            val up = s.place()
+            editor().performTextInput(" and more".repeat(20))
+            waitForIdle()
+            assertTrue(s.place() != up, "control: another row moves the list")
+            s.keyboard = 0
+            waitForIdle()
+            onNodeWithText(way).performClick()
+            s.drafts.value = emptyMap() // stored, or dropped
+            waitForIdle()
+            for (i in listOf(40, 3)) {
+                s.currentLine = i
+                waitForIdle()
+                assertEquals(1, onAllNodes(hasText("Line $i") and hasClickAction()).fetchSemanticsNodes().count { it.layoutInfo.isPlaced }, "$way: it goes to line $i")
+                assertEquals(0, count("Back to current line"), way)
+            }
+        }
+    }
+
+    /** UI-SPEC "Follow": off as soon as the user scrolls, also over an open editor, and a keyboard does not turn it on again. */
+    @Test
+    fun userScrollEndsTheFollowingOverAnEditor() {
+        fun ComposeUiTest.wheel() = onNode(hasScrollToIndexAction()).performMouseInput {
+            moveTo(Offset(40f, 200f))
+            repeat(3) { scroll(2f) }
+        }
+        fun ComposeUiTest.finger() = onNode(hasScrollToIndexAction()).performTouchInput { swipe(Offset(4f, 400f), Offset(4f, 200f), 400) }
+        val ways = mapOf<String, ComposeUiTest.(Stage) -> Unit>(
+            "a finger" to { s -> editAboveTheKeyboard(s); finger() },
+            "the wheel" to { s -> editAboveTheKeyboard(s); wheel() },
+            "a screen reader" to { s ->
+                editAboveTheKeyboard(s)
+                val by = assertNotNull(onNode(hasScrollToIndexAction()).fetchSemanticsNode().config[SemanticsActions.ScrollBy].action)
+                runOnIdle { by(0f, 200f) }
+            },
+            "the wheel while the keyboard comes up" to { s ->
+                editAboveTheKeyboard(s)
+                s.keyboard = 0
+                waitForIdle()
+                mainClock.autoAdvance = false
+                s.keyboard = 400
+                repeat(3) { mainClock.advanceTimeByFrame() }
+                wheel()
+                mainClock.autoAdvance = true
+            },
+            "a finger before the editor" to { s -> finger(); waitForIdle(); editAboveTheKeyboard(s) },
+        )
+        for ((how, scroll) in ways) detail(*Array(60) { line(it + 1L, "Line $it") }, height = 840) { s ->
+            s.currentLine = 0
+            waitForIdle()
+            scroll(s)
+            waitForIdle()
+            s.keyboard = 0
+            waitForIdle()
+            s.drafts.value = emptyMap()
+            waitForIdle()
+            val read = s.place()
+            s.currentLine = 40
+            waitForIdle()
+            assertEquals(read, s.place(), "$how: the list stays where the user is")
+            assertEquals(1, count("Back to current line"), how)
         }
     }
 
