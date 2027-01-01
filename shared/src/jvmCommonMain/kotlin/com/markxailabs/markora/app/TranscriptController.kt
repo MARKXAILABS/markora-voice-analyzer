@@ -148,6 +148,9 @@ class TranscriptController(
     private val waiting: MutableMap<String, KeptDraft> = ConcurrentHashMap(kept?.keptDrafts().orEmpty())
     private val comparing = Mutex()
 
+    /** Recordings with a draft of an earlier life that has not been on the screen in this one. The user may have dropped it, so nothing stores it before. */
+    private val unseen: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** What there is to say about an act in the open recording, beside [updates]. */
     private val _notices = Channel<TranscriptNotice>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val _canUndo = MutableStateFlow(false)
@@ -242,6 +245,7 @@ class TranscriptController(
                 val run = runs.runOfLine(draft.lineId)?.takeIf { it.recordingId == of }
                 val line = run?.let { linesOf(it) }?.firstOrNull { it.id == draft.lineId }
                 if (line != null && line.text == draft.reads && tidy(line.text) != tidy(draft.text)) {
+                    unseen += of
                     _drafts.update { if (of in it) it else it + (of to LineDraft(line.id, draft.text, edited = line.edited, failed = true, reads = draft.reads)) }
                 }
                 waiting.remove(of)
@@ -252,7 +256,7 @@ class TranscriptController(
 
     /** Leaves the editor and does not wait. While it is being left already there is nothing to do, so a second tap is none. */
     private fun leaveDraft(of: String?) {
-        if (_drafts.value[of ?: return]?.saving != false) return
+        if (_drafts.value[of ?: return]?.saving != false || of in unseen) return
         draftIn(of) { it.copy(saving = true, failed = false) }
         scope.launch { saveDraft(of) }
     }
@@ -281,7 +285,8 @@ class TranscriptController(
 
     /**
      * Stores what is typed anywhere, and comes back when that is done or refused: for the pause of the app and its end. A refused
-     * draft stays. Every text is [kept] before the database is asked for anything: a quit waits 3 seconds and no longer (03-40).
+     * draft stays, and so does one that is [unseen]. Every text is [kept] before the database is asked for anything: a quit waits
+     * 3 seconds and no longer (03-40).
      */
     suspend fun flushDraft() {
         for (of in _drafts.value.keys) keep(of)
@@ -292,7 +297,7 @@ class TranscriptController(
         } catch (e: Exception) {
             AppLog.event("transcript.kept", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
         }
-        for (of in _drafts.value.keys) saveDraft(of)
+        for (of in _drafts.value.keys) if (of !in unseen) saveDraft(of)
     }
 
     /** The player whose place [currentLine] follows, and which recording it has loaded. */
@@ -324,6 +329,7 @@ class TranscriptController(
                         onItsWay -> TranscriptUi.Waiting
                         else -> TranscriptUi.Empty
                     }
+                    unseen -= recordingId
                     shown = run
                     update?.let(_updates::trySend)
                     edited
