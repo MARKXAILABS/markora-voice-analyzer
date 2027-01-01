@@ -888,6 +888,10 @@ class TranscriptEditUiTest {
         undoLastChange()
         until("both lines as before") { count(FIRST) == 1 && count(SECOND) == 1 }
         assertEquals(listOf(FIRST, SECOND), app.stored(), "one step for all of it")
+        undo("2 lines changed back.")
+        until("both lines again") { count("wE mEt ana") == 1 && count("thE nExt budgEt rEviEw") == 1 }
+        waitForIdle()
+        assertEquals(0, count("Undo") + count("2 lines changed back."), "its own Undo says nothing more")
     }
 
     /** E10-error: whatever was refused, the text stays and the app says so. */

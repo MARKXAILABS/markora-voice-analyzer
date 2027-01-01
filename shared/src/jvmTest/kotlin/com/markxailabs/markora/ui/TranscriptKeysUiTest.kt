@@ -344,7 +344,7 @@ class TranscriptKeysUiTest {
             assertTrue(chord(Key.Z, mac))
             assertFalse(offer.isActive, "mac=$mac: the offer is about a change that is gone")
             until("the last change taken back") { app.stored() == listOf("we met Anna", before[1]) }
-            until("the end of the offer") { count("Undo") == 0 }
+            until("the end of the offer, and what was done") { count(TranscriptEditUiTest.SAVED) == 0 && count("1 line changed back.") == 1 }
 
             val edits = app.edits()
             assertFalse(chord(Key.Z, mac, shift = true), "mac=$mac: with Shift")

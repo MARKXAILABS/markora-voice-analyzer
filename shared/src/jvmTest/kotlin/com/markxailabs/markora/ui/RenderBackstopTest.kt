@@ -704,7 +704,7 @@ class RenderBackstopTest {
         val refused = "Couldn't save. Your text is still here; try again."
         val refusals = listOf(refused, "Couldn't undo. Nothing was changed; try again.", "Couldn't bring back Deepgram's text. Your text is unchanged; try again.")
         val cases = (updated + refusals).map { TranscriptNotice(it) } +
-            listOf("Line saved.", "Replaced 41 matches.", "Deepgram's text is back.", updated[0], refused).map { TranscriptNotice(it, "act") }
+            listOf("Line saved.", "Replaced 41 matches.", "41 lines changed back.", "Deepgram's text is back.", updated[0], refused).map { TranscriptNotice(it, "act") }
         for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) for ((i, notice) in cases.withIndex()) {
             val what = "'${notice.message}'${if (notice.undo != null) " + Undo" else ""} x$scale ${if (dark) "dark" else "light"}"
             val notices = Channel<TranscriptNotice>(1)
