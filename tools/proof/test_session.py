@@ -533,6 +533,10 @@ def old_perf_result_refused(b):
                       (good + f"PROOF {MARK}\n{MARK}\n", "seven"), ("", "older")):
         (b.data / "cache" / "perf-result.txt").write_text(bad)
         b.no(word, "fold-facts")
+    (b.data / "cache" / "perf-result.txt").write_text(good)
+    with contextlib.closing(sqlite3.connect(b.data / "files" / "vault.db")) as con, con:
+        con.execute("UPDATE transcript SET completedAtMs = NULL WHERE id = 'run1'")
+    b.no("runs_unfinished", "fold-facts")  # the app was left in the middle of it, and it never ended
     (b.data / "cache" / "perf-result.txt").unlink()
     b.no("older", "fold-facts")
 
@@ -767,6 +771,8 @@ def dry_run_shows_every_step(b):
     assert "connect it first" in plaud and "US$" not in plaud, plaud
     # Which minute is which is said where it is noted, and where the two are typed.
     assert any("minute" in line and "language" in line for line in told["Mac"]), told["Mac"]
+    # Only the phone can show that a part outlives the app's screen; the recording has to be longer than one part of 55 minutes.
+    assert any("longer than an hour" in line and "Home" in line for line in told["Fold"]), told["Fold"]
     [score] = [line for line in out.splitlines() if line.startswith("score: ")]
     assert re.search("minute.*Mixed.*minute.*Hindi", score), score
     # Each step shows, at its start, what the operator has done by then.

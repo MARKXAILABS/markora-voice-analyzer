@@ -49,6 +49,8 @@ OPERATOR Fold: Keep the Fold awake and unlocked, and do not touch it for ten min
 fold-suites: adb shell am instrument -w -r -e class com.markxailabs.markora.<suite> com.markxailabs.markora.test/androidx.test.runner.AndroidJUnitRunner, for player.SkipSilenceTest, player.PlaybackServiceTest, perf.TranscriptPerfTest and work.WakeScheduleTest
 OPERATOR Fold: Open the app. Is the library as before? Settings: does Plaud still say Connected? If not, stop here, as on the Mac. Type the Deepgram key, leave the switch off.
 OPERATOR Fold: The recordings of the Mac say "Not transcribed here". Transcribe one short recording, tap words, scroll, play with Skip silence.
+OPERATOR Fold: Transcribe one longer than an hour and press Home as soon as it says "Transcribing". After a minute open the app, press Home again, wait ten minutes, open it: is the transcript there?
+OPERATOR Fold: Swipe the app away, open it and transcribe another short one: does it say "Transcribing" within seconds, not after half a minute?
 OPERATOR Fold: Are the marks of Hindi letters whole, also on a line with a find mark? With TalkBack on: does Find say how many it found?
 OPERATOR Fold: Play, tap Edit on a low line, add a row of words: is the line above the keyboard? Save: the list goes on with the voice and shows no "Back to current line".
 OPERATOR Fold: The same again, but scroll with a finger while the line is open. After Save the list stays and shows "Back to current line".
@@ -447,6 +449,7 @@ do_fold_facts() {
   facts "$dir/one.db" "$before/one.db"
   need_recordings
   need runs_done -ge 1 "one finished run is needed"
+  need runs_unfinished -eq 0 "a run has not finished: open the app, wait for it, run the step again; if it stays so, leaving the app stopped it"
   perf=$(perf_result)
   fresh "${perf%%$'\n'*}" || stop "perf-result.txt is not there or older than the last fold-suites"
   echo "PROOF perf_result_started: ${perf%%$'\n'*}"
