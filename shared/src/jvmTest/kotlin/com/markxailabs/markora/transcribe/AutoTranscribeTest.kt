@@ -1,0 +1,737 @@
+package com.markxailabs.markora.transcribe
+
+import androidx.room3.useReaderConnection
+import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.app.LocalPrefs
+import com.markxailabs.markora.app.PlatformServices
+import com.markxailabs.markora.app.WakeReason
+import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.VaultDatabase
+import com.markxailabs.markora.db.openVaultDatabase
+import com.markxailabs.markora.fakes.FakeDecodeCheck
+import com.markxailabs.markora.fakes.FakeDeepgram
+import com.markxailabs.markora.fakes.FakeDeepgram.Act
+import com.markxailabs.markora.fakes.FakeNet
+import com.markxailabs.markora.fakes.FakePlaud
+import com.markxailabs.markora.fakes.FakeS3
+import com.markxailabs.markora.fakes.JvmTestPlatform
+import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.importer.ImportOutcome
+import com.markxailabs.markora.importer.ImportSource
+import com.markxailabs.markora.importer.Importer
+import com.markxailabs.markora.privacy.SENTINEL_KEY
+import com.markxailabs.markora.secrets.SecretKey
+import com.markxailabs.markora.secrets.SecretRead
+import com.markxailabs.markora.secrets.SecretStore
+import com.markxailabs.markora.settings.KeyPresence
+import com.markxailabs.markora.vault.VaultStore
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.Files
+import java.nio.file.attribute.FileTime
+import java.security.MessageDigest
+import kotlin.io.path.createTempDirectory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+/**
+ * D-04, D-05, T-13: only what arrived after the switch was on and a key was saved goes to Deepgram by itself. Every number is
+ * counted at the fake, against the ledger's rows ([RunWorld.Launch.assertRequests]).
+ */
+class AutoTranscribeTest {
+    /** The rule alone, over several lives of an app: [RunWorld] with the preferences and the two conditions in the test's hands. */
+    private class Rule(var key: KeyPresence = KeyPresence.None, private val isMac: Boolean = true) {
+        val world = RunWorld()
+        val clock = world.clock
+        val prefsFolder = createTempDirectory("auto-prefs")
+        private var seed = 0
+
+        fun launch(check: suspend Launch.() -> Unit) = world.launch { Launch(this).check() }
+
+        inner class Launch(val app: RunWorld.Launch) {
+            val db = app.db
+            val prefs = LocalPrefs(prefsFolder)
+            val auto = rule(app.requests::request)
+
+            fun rule(request: suspend (String, String, Boolean) -> RequestResult) =
+                AutoTranscribe(db, clock, RunWorld.DEVICE, prefs, isMac, { key }, request)
+
+            /** A recording is listed. Its audio is not here yet. */
+            suspend fun list(id: String, at: Long = clock.now, kind: SourceKind = SourceKind.PLAUD, listedMs: Long? = null) {
+                db.recordingDao().insertIgnore(
+                    RunWorld.recording(id, sha = null).copy(sourceKind = kind.name, discoveredAtMs = at, durationMs = listedMs),
+                )
+            }
+
+            /** Its audio is safe: [lengthMs] and [sizeBytes] are what the vault's row says, the file is one part for Deepgram. */
+            suspend fun download(id: String, lengthMs: Long? = MINUTE, sizeBytes: Long? = null) {
+                val ogg = FakeDeepgram.plaudLike(++seed, bytes = 100_000)
+                val sha = MessageDigest.getInstance("SHA-256").digest(ogg).toHexString()
+                db.audioBlobDao().insertIgnore(
+                    AudioBlobEntity(sha, "md5", sizeBytes ?: ogg.size.toLong(), "ogg", "audio/ogg", lengthMs, "PLAYABLE", 1, "TEST", null, null, null),
+                )
+                val file = app.import(ogg) // brings the file into the vault; its own row is out of the way as a duplicate
+                assertEquals(1, db.recordingDao().setDuplicateOf(file, id))
+                assertEquals(1, db.recordingDao().setAudio(id, sha))
+            }
+
+            suspend fun arrive(id: String, at: Long = clock.now, kind: SourceKind = SourceKind.PLAUD, lengthMs: Long? = MINUTE) {
+                list(id, at, kind)
+                download(id, lengthMs)
+            }
+
+            /** 21 recordings of an operator who has had the app for a while. */
+            suspend fun oldLibrary() = repeat(21) { arrive("old$it") }
+
+            /** The transcription lane works off all that is due; then exactly [n] requests have reached Deepgram since the test began. */
+            suspend fun assertSent(n: Int, why: String = "") {
+                app.runner.runDue()
+                app.assertRequests(n, why)
+            }
+
+            suspend fun runs(): Int = number("SELECT COUNT(*) FROM transcript")
+            suspend fun number(sql: String): Int = db.number(sql)
+        }
+    }
+
+    /** Both conditions hold since a second, and nothing has arrived. */
+    private fun ready(isMac: Boolean = true, check: suspend Rule.Launch.(Rule) -> Unit) = with(Rule(PRESENT, isMac)) {
+        launch {
+            auto.pass()
+            clock.now += 1_000
+            check(this@with)
+        }
+    }
+
+    @Test
+    fun oldOnesWait() = with(Rule()) {
+        launch {
+            oldLibrary()
+            auto.pass()
+            clock.now += 1_000
+            key = PRESENT
+            prefs.transcribeNew = true
+            repeat(3) {
+                auto.pass()
+                assertSent(0, "pass $it")
+                clock.now += DAY
+            }
+            assertEquals((0..20).map { "old$it" }.toSet(), auto.backlog().toSet())
+        }
+    }
+
+    @Test
+    fun oneYesSendsAll() = with(Rule(PRESENT)) {
+        launch {
+            oldLibrary()
+            auto.pass()
+            val asked = auto.backlog()
+            assertEquals(21, asked.size)
+            repeat(2) {
+                auto.send(asked)
+                assertSent(21, "call $it")
+            }
+            assertEquals(21 to 21, runs() to number("SELECT COUNT(DISTINCT recordingId) FROM transcript"), "one run for each")
+            assertEquals(emptyList(), auto.backlog())
+            auto.pass()
+            assertSent(21)
+        }
+    }
+
+    /** The banner of 03-34 may offer a part of the backlog: what it did not name stays. */
+    @Test
+    fun aYesSendsOnlyWhatItNames() = with(Rule(PRESENT)) {
+        launch {
+            oldLibrary()
+            auto.pass()
+            auto.send(listOf("old3", "old7", "gone"))
+            assertSent(2)
+            assertEquals(19, auto.backlog().size)
+        }
+    }
+
+    @Test
+    fun newOneGoes() = ready {
+        list("new")
+        auto.pass()
+        assertSent(0, "its audio is not here yet")
+        download("new")
+        repeat(2) { auto.pass() }
+        assertSent(1)
+        assertEquals(1, runs())
+        assertEquals(1, number("SELECT COUNT(*) FROM job WHERE state = 'DONE' AND resultRef = 'auto'"), "a finished run keeps its mark")
+    }
+
+    @Test
+    fun discoveredExactlyThen() = with(Rule(PRESENT)) {
+        launch {
+            auto.pass()
+            arrive("same")
+            clock.now += 1
+            arrive("later")
+            auto.pass()
+            assertSent(1)
+            assertEquals(listOf("same"), auto.backlog())
+        }
+    }
+
+    /** What was here before stays old, also when it was found under a clock that ran ahead and was put right since. */
+    @Test
+    fun aClockThatRanAheadMakesNothingNew() = with(Rule(PRESENT)) {
+        launch {
+            repeat(3) { arrive("ahead$it", at = clock.now + 2 * HOUR) }
+            repeat(3) {
+                auto.pass()
+                assertSent(0, "pass $it")
+                clock.now += HOUR
+            }
+            assertEquals(3, auto.backlog().size)
+            arrive("new")
+            auto.pass()
+            assertSent(1)
+        }
+    }
+
+    @Test
+    fun duplicateNever() = ready { rule ->
+        arrive("first")
+        val sha = assertNotNull(db.recordingDao().getById("first")).audioSha256
+        db.recordingDao().insertIgnore(RunWorld.recording("copy", sha, duplicateOf = "first").copy(discoveredAtMs = rule.clock.now))
+        auto.pass()
+        assertSent(1)
+        assertEquals(1 to emptyList<String>(), runs() to auto.backlog()) // hidden in the library, so it is not in the question either
+    }
+
+    @Test
+    fun foldDefaultSendsNothing() = ready(isMac = false) { rule ->
+        arrive("plaud")
+        arrive("drive", kind = SourceKind.DRIVE)
+        repeat(2) {
+            auto.pass()
+            assertSent(0)
+            rule.clock.now += DAY
+        }
+        assertEquals(listOf("drive", "plaud"), auto.backlog().sorted())
+    }
+
+    @Test
+    fun importAlwaysHere() = ready(isMac = false) {
+        prefs.transcribeNew = false
+        arrive("plaud")
+        arrive("file", kind = SourceKind.IMPORT)
+        auto.pass()
+        assertSent(1)
+        assertEquals(listOf("plaud"), auto.backlog())
+    }
+
+    @Test
+    fun momentIsKept() = ready { rule ->
+        suspend fun step() {
+            auto.pass()
+            rule.clock.now += 1_000
+        }
+        prefs.transcribeNew = false
+        step()
+        arrive("switch was off")
+        rule.clock.now += 1_000
+        prefs.transcribeNew = true
+        step()
+        assertSent(0)
+        arrive("a")
+        step()
+        assertSent(1)
+
+        rule.key = KeyPresence.None
+        step()
+        arrive("no key")
+        arrive("no key, a file", kind = SourceKind.IMPORT)
+        rule.clock.now += 1_000
+        rule.key = PRESENT
+        step()
+        assertSent(1)
+        arrive("b")
+        step()
+        assertSent(2)
+        assertEquals(listOf("no key", "no key, a file", "switch was off"), auto.backlog().sorted())
+    }
+
+    @Test
+    fun oldImportWaits() {
+        for (on in listOf(true, false)) with(Rule()) {
+            launch {
+                prefs.transcribeNew = on
+                auto.pass()
+                arrive("file", kind = SourceKind.IMPORT)
+                clock.now += 1_000
+                key = PRESENT
+                repeat(2) {
+                    auto.pass()
+                    assertSent(0, "switch $on")
+                    clock.now += DAY
+                }
+                assertEquals(listOf("file"), auto.backlog())
+                auto.send(listOf("file"))
+                assertSent(1, "a tap")
+            }
+        }
+    }
+
+    @Test
+    fun guardAt36Hours() {
+        ready { rule ->
+            arrive("a", lengthMs = 30 * HOUR)
+            auto.pass()
+            assertSent(1, "a single long one goes")
+            arrive("b", lengthMs = 6 * HOUR)
+            auto.pass()
+            assertSent(2, "36 hours exactly")
+            arrive("c")
+            auto.pass()
+            assertSent(2, "one minute more")
+            assertEquals(listOf("c"), auto.backlog())
+
+            rule.clock.now += DAY - 1
+            arrive("d")
+            auto.pass()
+            assertSent(2, "a moment before the day is over")
+            rule.clock.now += 1
+            arrive("e")
+            auto.pass()
+            assertSent(3, "24 hours later what arrives then goes")
+            assertEquals(listOf("c", "d"), auto.backlog().sorted())
+        }
+        ready { rule ->
+            arrive("a", lengthMs = 36 * HOUR)
+            auto.pass()
+            assertSent(1)
+            val then = rule.clock.now
+            rule.clock.now -= 2 * DAY
+            arrive("b", at = then + 1)
+            auto.pass()
+            assertSent(1, "a clock set back does not open it")
+            assertEquals(listOf("b"), auto.backlog())
+        }
+        ready {
+            arrive("mine", lengthMs = 36 * HOUR)
+            app.requests.request("mine", "multi")
+            arrive("a", lengthMs = 36 * HOUR)
+            auto.pass()
+            assertSent(2, "what the user started does not count")
+        }
+    }
+
+    /** The rest is looked at too: a long one that does not fit does not hold back a short one behind it. */
+    @Test
+    fun aShortOneBehindALongOneGoes() = ready {
+        arrive("a", at = 2_000_000_000_001, lengthMs = 20 * HOUR)
+        arrive("b", at = 2_000_000_000_002, lengthMs = 20 * HOUR)
+        arrive("c", at = 2_000_000_000_003, lengthMs = 16 * HOUR)
+        auto.pass()
+        assertSent(2)
+        assertEquals(listOf("b"), auto.backlog())
+    }
+
+    @Test
+    fun heldStaysHeld() = with(Rule(PRESENT)) {
+        launch {
+            auto.pass()
+            clock.now += 1_000
+            repeat(80) { arrive("n$it", lengthMs = HALF_HOUR) }
+            auto.pass()
+            assertSent(72)
+            assertEquals(8, auto.backlog().size)
+            clock.now += 25 * HOUR
+            auto.pass()
+            assertSent(72, "a day later")
+        }
+        launch {
+            auto.pass()
+            assertSent(72, "after a restart")
+            arrive("next", lengthMs = HALF_HOUR)
+            auto.pass()
+            assertSent(73)
+            val held = auto.backlog()
+            assertEquals(8, held.size)
+            auto.send(held)
+            assertSent(81)
+            assertEquals(emptyList(), auto.backlog())
+        }
+    }
+
+    /** The app dies while it queues the first one: what does not fit is on the disk already, and the rest goes at the next start. */
+    @Test
+    fun heldBeforeAnythingIsQueued() = with(Rule(PRESENT)) {
+        launch {
+            auto.pass()
+            clock.now += 1_000
+            repeat(3) { arrive("n$it", at = clock.now + it, lengthMs = 18 * HOUR) }
+            assertFailsWith<IllegalStateException> { rule { _, _, _ -> error("the app dies") }.pass() }
+            assertSent(0)
+            clock.now += 25 * HOUR
+        }
+        launch {
+            auto.pass()
+            assertSent(2)
+            assertEquals(listOf("n2"), auto.backlog())
+        }
+    }
+
+    /** A hold that is not on the disk would be gone after a restart, and what it held would go: so nothing goes before it is. */
+    @Test
+    fun noPlaceToHoldNothingGoes() = ready { rule ->
+        val file = rule.prefsFolder.resolve("prefs.properties").toFile()
+        arrive("a", lengthMs = 36 * HOUR)
+        arrive("b", at = rule.clock.now + 1)
+        file.setReadOnly()
+        repeat(2) {
+            auto.pass()
+            assertSent(0, "pass $it")
+        }
+        file.setWritable(true)
+        auto.pass()
+        assertSent(1)
+        assertEquals(setOf("b"), LocalPrefs(rule.prefsFolder).heldIds)
+    }
+
+    @Test
+    fun anyRunIsLeftAlone() = with(Rule(PRESENT)) {
+        val four = setOf("rejected", "charged?", "complete", "by hand")
+        launch {
+            auto.pass()
+            clock.now += 1_000
+            suspend fun ended(id: String, state: String, error: String?) = assertEquals(
+                state to error,
+                assertNotNull(app.rowsOfJob(id)),
+                id,
+            )
+            world.deepgram.next(Act.Answer(400))
+            arrive("rejected")
+            auto.pass()
+            assertSent(1)
+            ended("rejected", "FAILED", "REJECTED_AUDIO")
+
+            world.deepgram.next(Act.Drop, Act.Drop)
+            arrive("charged?")
+            auto.pass()
+            repeat(3) { app.pass() }
+            assertSent(3)
+            ended("charged?", "BLOCKED", "MAYBE_CHARGED")
+
+            arrive("complete")
+            auto.pass()
+            assertSent(4)
+            ended("complete", "DONE", null)
+
+            world.deepgram.next(Act.Answer(400))
+            arrive("by hand")
+            app.requests.request("by hand", "hi")
+            assertSent(5)
+            ended("by hand", "FAILED", "REJECTED_AUDIO")
+        }
+        launch {
+            clock.now += 1_000
+            auto.pass()
+            app.pass()
+            assertSent(5, "a second start")
+            arrive("a download")
+            auto.pass()
+            app.pass()
+            assertSent(6, "one more, and it is not one of the four")
+            arrive("an import", kind = SourceKind.IMPORT)
+            auto.pass()
+            app.pass()
+            assertSent(7)
+            assertEquals(emptyList(), auto.backlog())
+            assertEquals(4, number("SELECT COUNT(*) FROM transcript WHERE recordingId IN (${four.joinToString { "'$it'" }})"))
+        }
+    }
+
+    private suspend fun RunWorld.Launch.rowsOfJob(recording: String): Pair<String, String?>? = db.useReaderConnection { c ->
+        c.usePrepared("SELECT state, errorKind FROM job WHERE kind = 'TRANSCRIBE' AND recordingId = '$recording'") {
+            if (it.step()) it.getText(0) to (if (it.isNull(1)) null else it.getText(1)) else null
+        }
+    }
+
+    @Test
+    fun unknownLengthIsBounded() {
+        ready {
+            repeat(100) {
+                list("n$it")
+                download("n$it", lengthMs = null, sizeBytes = 13_200_000)
+            }
+            auto.pass()
+            assertSent(9)
+            assertEquals(91, auto.backlog().size)
+        }
+        ready {
+            repeat(6) {
+                list("vault$it")
+                download("vault$it", lengthMs = HOUR, sizeBytes = 13_200_000)
+                list("list$it", listedMs = HOUR)
+                download("list$it", lengthMs = null, sizeBytes = 13_200_000)
+            }
+            auto.pass()
+            assertSent(12, "a known length is used before the size")
+        }
+    }
+
+    @Test
+    fun firstStartObservesBoth() = with(Rule(PRESENT)) {
+        launch {
+            oldLibrary()
+            auto.pass()
+            assertSent(0, "the first start")
+            clock.now += 1_000
+            arrive("new")
+            auto.pass()
+            assertSent(1)
+        }
+    }
+
+    @Test
+    fun keptAnswerIsUsed() = ready {
+        arrive("a", lengthMs = 30 * HOUR)
+        app.requests.request("a", "multi")
+        assertSent(1)
+        list("same audio") // not marked as a duplicate, so it is a recording of its own
+        assertEquals(1, db.recordingDao().setAudio("same audio", assertNotNull(db.recordingDao().getById("a")?.audioSha256)))
+        auto.pass()
+        assertSent(1, "the paid answer is used")
+        assertNotNull(app.runs.currentRun("same audio"), "it has its transcript")
+        arrive("b", lengthMs = 36 * HOUR)
+        auto.pass()
+        assertSent(2, "a free one does not count for the guard")
+    }
+
+    @Test
+    fun twoPassesAtOnce() = ready { rule ->
+        arrive("before", lengthMs = 35 * HOUR + HALF_HOUR)
+        auto.pass()
+        assertSent(1)
+        list("first", at = rule.clock.now)
+        list("second", at = rule.clock.now + 1)
+        val asking = CompletableDeferred<Unit>()
+        val goOn = CompletableDeferred<Unit>()
+        val slow = rule { id, language, auto ->
+            asking.complete(Unit)
+            goOn.await()
+            app.requests.request(id, language, auto)
+        }
+        coroutineScope {
+            download("second", HALF_HOUR)
+            val one = launch(Dispatchers.Default) { slow.pass() }
+            withTimeout(5_000) { asking.await() }
+            download("first", HALF_HOUR)
+            val two = launch(Dispatchers.Default) { slow.pass() }
+            withTimeoutOrNull(500) { two.join() } // without a lock it would now have judged, too, and wait in its own request
+            goOn.complete(Unit)
+            one.join()
+            two.join()
+        }
+        assertSent(2)
+        assertEquals(setOf("first") to listOf("first"), prefs.heldIds to auto.backlog())
+    }
+
+    // ---- The same through the app
+
+    /** Reads answer Unavailable while [locked], as a Keychain does before the first unlock. */
+    private class LockingStore(private val inner: SecretStore) : SecretStore by inner {
+        @Volatile var locked = false
+        override suspend fun get(key: SecretKey): SecretRead = if (locked) SecretRead.Unavailable else inner.get(key)
+    }
+
+    /** An app as on the Mac, with Plaud, S3 and Deepgram behind one engine. The clock moves a second in each [step]. */
+    private class App {
+        val clock = TestClock()
+        val deepgram = FakeDeepgram()
+        private val s3 = FakeS3()
+        private val plaud = FakePlaud(bearer = TOKEN, s3Host = s3.host)
+        private val net = FakeNet(plaud, s3)
+        private val base = JvmTestPlatform(net, TOKEN, clock.now)
+        val store = LockingStore(base.secretStore)
+        private val platform = object : PlatformServices by base {
+            override val isMac = true
+            override val secretStore = store
+        }
+        private val engine = MockEngine { req ->
+            when {
+                req.url.host != "api.deepgram.com" -> net.engine.config.requestHandlers.single()(req)
+                req.url.encodedPath == "/v1/projects" -> respond("{}") // the free test of a key
+                else -> deepgram.engine.config.requestHandlers.single()(req)
+            }
+        }
+        private var seed = 0
+        private var scope: CoroutineScope? = null
+        private var running: AppGraph? = null
+        val graph: AppGraph get() = checkNotNull(running) { "the app is not running" }
+        val folder = platform.dataDir
+
+        fun start() {
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            running = AppGraph(platform, engine, scope!!, clock)
+        }
+
+        suspend fun stop() {
+            val graph = running ?: return
+            scope!!.coroutineContext[Job]!!.cancelAndJoin() // a live query must not meet a closed database
+            graph.db.close()
+            running = null
+        }
+
+        fun file(): ByteArray = FakeDeepgram.plaudLike(++seed, bytes = 100_000)
+
+        /** A safe recording that nobody looked at: what an earlier build, or a life of the app that ended just then, leaves. */
+        suspend fun leaveBehind() {
+            check(running == null)
+            val db = openVaultDatabase(folder.resolve("vault.db"))
+            val ogg = file()
+            coroutineScope {
+                val importer = Importer(VaultStore(folder, clock), db, FakeDecodeCheck(), clock, this)
+                assertIs<ImportOutcome.Imported>(importer.import(listOf(ImportSource({ ogg.inputStream() }, "Fixture"))).outcomes.single())
+            }
+            db.close()
+        }
+
+        /** Plaud lists one recording more, and a sync brings it. */
+        suspend fun sync() {
+            val id = "f${++seed}"
+            s3.put("/audio/$id.ogg", file())
+            plaud.recordings += FakePlaud.Rec(id, "Fixture", 1_763_990_000_000L, 5_000L)
+            graph.wakeAndWait(WakeReason.SYNC_NOW)
+            assertEquals(1, graph.db.number("SELECT COUNT(*) FROM recording WHERE sourceKey = '$id' AND audioSha256 IS NOT NULL"), "control: it is safe")
+        }
+
+        /** The library's own Import. The notice comes when all is done, and nothing wakes the app. */
+        suspend fun import() {
+            val ogg = file()
+            graph.library.import(listOf(ImportSource({ ogg.inputStream() }, "Fixture")))
+            withTimeout(5_000) { graph.library.importResults.first() }
+        }
+
+        /** [n] runs are there at once, and each becomes one request. */
+        suspend fun assertSent(n: Int, why: String = "") {
+            assertEquals(n, graph.db.number("SELECT COUNT(*) FROM transcript"), "runs. $why")
+            RunWorld.eventually("the lane's end. $why") { graph.db.number("SELECT COUNT(*) FROM transcript WHERE completedAtMs IS NULL") == 0 }
+            assertEquals(n, deepgram.requests, "requests at Deepgram. $why")
+        }
+
+        suspend fun step(act: suspend () -> Unit) {
+            clock.now += 1_000
+            act()
+        }
+    }
+
+    private fun app(key: Boolean = true, check: suspend App.() -> Unit) = runBlocking(Dispatchers.Default) {
+        val app = App()
+        try {
+            if (key) app.store.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY)
+            app.check()
+        } finally {
+            app.stop()
+        }
+    }
+
+    @Test
+    fun theGraphCallsTheRule() = app {
+        leaveBehind()
+        step {
+            start()
+            graph.wakeAndWait(WakeReason.APP_OPEN)
+        }
+        assertSent(0, "the start")
+        step { sync() }
+        assertSent(1, "a download")
+        step { import() }
+        assertSent(2, "an import")
+        stop()
+        step { leaveBehind() }
+        step {
+            start()
+            graph.wakeAndWait(WakeReason.APP_OPEN)
+        }
+        assertSent(3, "the next start")
+    }
+
+    @Test
+    fun lockedStoreChangesNothing() {
+        app {
+            start()
+            graph.wakeAndWait(WakeReason.APP_OPEN)
+            stop()
+            store.locked = true
+            step {
+                start()
+                graph.wakeAndWait(WakeReason.APP_OPEN)
+            }
+            step { import() }
+            assertEquals(1 to 0, graph.db.number("SELECT COUNT(*) FROM transcript") to deepgram.requests, "it waits for the store")
+            store.locked = false
+            step { graph.wakeAndWait(WakeReason.APP_OPEN) }
+            assertSent(1)
+        }
+        app {
+            store.locked = true
+            start()
+            graph.wakeAndWait(WakeReason.APP_OPEN)
+            step { import() }
+            assertNull(graph.prefs.keySinceMs, "no answer is no key")
+            assertSent(0)
+            store.locked = false
+            step { import() } // now the store has answered
+            assertSent(0)
+            step { import() }
+            assertSent(1)
+        }
+    }
+
+    /**
+     * The files of Phase 1 are taken over at a start, in batches that a crash may cut short. They have been here all the time,
+     * so none of them is new, however late that happens.
+     */
+    @Test
+    fun filesOfPhase1AreOld() = app {
+        start()
+        graph.wakeAndWait(WakeReason.APP_OPEN)
+        stop()
+        val import = Files.createDirectories(folder.resolve("import"))
+        repeat(3) {
+            val left = Files.write(import.resolve("phase1-$it.ogg"), file())
+            Files.setLastModifiedTime(left, FileTime.fromMillis(clock.now - DAY))
+        }
+        step {
+            start()
+            graph.wakeAndWait(WakeReason.APP_OPEN)
+        }
+        step { import() }
+        assertEquals(4, graph.db.number("SELECT COUNT(*) FROM recording"), "control: they are in the library")
+        assertSent(1, "the import only")
+    }
+
+    private companion object {
+        val PRESENT = KeyPresence.Present("")
+        const val TOKEN = "fixture-token"
+        const val MINUTE = 60_000L
+        const val HALF_HOUR = 30 * MINUTE
+        const val HOUR = 60 * MINUTE
+        const val DAY = 24 * HOUR
+
+        suspend fun VaultDatabase.number(sql: String): Int = useReaderConnection { c -> c.usePrepared(sql) { it.step(); it.getInt(0) } }
+    }
+}
