@@ -1560,13 +1560,42 @@ class TranscriptControllerTest {
             runBlocking { sql("ALTER TABLE gone RENAME TO transcript_segment") }
             if (next == "flushed") {
                 flush()
-                assertEquals("we met Anna", stored("run-1")[0])
-                noEditor(next)
-            } else {
-                begin()
-                assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed })
+                assertEquals("we met ana" to mapOf("r1" to "we met Anna"), stored("run-1")[0] to onDisk(), "nobody has seen it yet")
             }
+            begin()
+            assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed }, next)
         }
+    }
+
+    /**
+     * A text that was dropped while its files could not be written is offered once more (C-10), and nothing more than that: as long as
+     * its recording has not been opened in this life, neither a pause nor a quit stores it. It is not lost either. Once seen, it is a draft like any other.
+     */
+    @Test
+    fun anUnseenTextIsNotStored() = kept {
+        runBlocking {
+            recording("r2")
+            run("run-b", "r2", "1", "another one")
+        }
+        refused(0, "we met Anna")
+        for (way in listOf("before anything is opened", "with another one open", "left before its lines were there")) {
+            restart()
+            transcript.stampWith(stamps())
+            if ("another" in way) begin("r2")
+            flush()
+            if ("left" in way) {
+                transcript.open("r1")
+                transcript.open("r2")
+                eventually("the other lines") { lines() == listOf("another one") }
+            }
+            repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+            assertEquals("we met ana" to mapOf("r1" to "we met Anna"), stored("run-1")[0] to onDisk(), way)
+        }
+        begin()
+        assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed }, "it is offered")
+        flush()
+        assertEquals("we met Anna", stored("run-1")[0], "the user has seen it and has let it stand")
+        noEditor("stored at last")
     }
 
     private suspend fun World.sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }
