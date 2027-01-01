@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.Backlog
 import com.markxailabs.markora.library.DayGroup
 import com.markxailabs.markora.library.FolderDeleted
 import com.markxailabs.markora.library.folderDeletedMessage
@@ -64,6 +65,8 @@ import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.alerts.AlertAction
 import com.markxailabs.markora.ui.alerts.AlertBanners
 import com.markxailabs.markora.ui.alerts.SyncStrip
+import com.markxailabs.markora.ui.alerts.backlogQuestion
+import com.markxailabs.markora.ui.ConfirmDialog
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.Space
@@ -119,6 +122,16 @@ class LibraryActions(
     val onShowSyncDetails: (() -> Unit)? = null,
     /** Applies the Needs attention filter (02-13). */
     val onShowAffected: (() -> Unit)? = null,
+    /** Applies the "Transcript failed" filter: the same words on another banner, so another act. */
+    val onShowFailed: (() -> Unit)? = null,
+    /** From the banners about the Deepgram key. */
+    val onOpenSettings: (() -> Unit)? = null,
+    /** The user says there is Deepgram credit again. */
+    val onTryNow: (() -> Unit)? = null,
+    /** The yes to a question that named count, hours and cost: for these recordings and no others. It spends money. */
+    val onTranscribeAll: ((Backlog) -> Unit)? = null,
+    /** "Not now", said of these recordings. */
+    val onNotNow: ((Backlog) -> Unit)? = null,
     /** Applies a sort/filter choice (D-24); non-null shows the Filters button and the active-filter chips act. */
     val onQuery: ((LibraryQuery) -> Unit)? = null,
     /** Expands or collapses the inline calendar (medium/expanded). */
@@ -130,13 +143,21 @@ class LibraryActions(
     /** The folder-delete snackbar's "Undo". */
     val onUndoFolderDelete: (FolderDeleted) -> Unit = {},
 ) {
-    /** The act behind a banner button; null hides the button. */
-    fun forAlert(a: AlertAction): (() -> Unit)? = when (a) {
+    /**
+     * The act behind a banner button; null hides the button. [backlog] is what the question on the screen counts: "Transcribe
+     * all…" only hands it to [ask], which shows the cost first.
+     */
+    fun forAlert(a: AlertAction, backlog: Backlog?, ask: (Backlog) -> Unit): (() -> Unit)? = when (a) {
         AlertAction.RECONNECT_PLAUD -> onReconnectPlaud
         AlertAction.SYNC_NOW -> onSyncNow
         AlertAction.SHOW_SYNC_DETAILS -> onShowSyncDetails
         AlertAction.SHOW_AFFECTED -> onShowAffected
         AlertAction.RECONNECT_DRIVE -> onReconnectDrive
+        AlertAction.OPEN_SETTINGS -> onOpenSettings
+        AlertAction.TRY_NOW -> onTryNow
+        AlertAction.SHOW_FAILED -> onShowFailed
+        AlertAction.TRANSCRIBE_ALL -> if (backlog != null && onTranscribeAll != null) ({ ask(backlog) }) else null
+        AlertAction.NOT_NOW -> if (backlog != null && onNotNow != null) ({ onNotNow(backlog) }) else null
     }
 }
 
@@ -199,13 +220,13 @@ fun LibraryScreen(
     importNotices: Flow<ImportNotice> = emptyFlow(),
     folderNotices: Flow<FolderDeleted> = emptyFlow(),
     listState: LazyListState = rememberLazyListState(),
-    banners: @Composable () -> Unit = { AlertBanners(state.alerts, actions::forAlert, compact = compact) },
     syncStrip: @Composable () -> Unit = {
         SyncStrip(state.syncing, state.lastSyncedAtMs, state.nowMs, state.totalCount, state.safeCount, actions.onSyncNow)
     },
 ) {
     val snackbars = remember { SnackbarHostState() }
     var refused by remember { mutableStateOf<List<RefusedFile>?>(null) }
+    var asked by remember { mutableStateOf<Backlog?>(null) } // as it was when the question was opened
     var filtersOpen by remember { mutableStateOf(false) }
     var calendarSheet by remember { mutableStateOf(false) }
     var revealCalendar by remember { mutableStateOf(false) }
@@ -296,7 +317,8 @@ fun LibraryScreen(
             val header = rememberScrollState()
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.heightIn(max = headerMax).verticalScroll(header)) {
-                    banners()
+                    val backlog = state.alerts.firstNotNullOfOrNull { it.backlog }
+                    AlertBanners(state.alerts, { a -> actions.forAlert(a, backlog) { asked = it } }, compact = compact)
                     syncStrip()
                     if (!compact && state.calendarOpen) {
                         state.calendar?.let {
@@ -333,6 +355,29 @@ fun LibraryScreen(
     if (compact && calendarSheet) {
         state.calendar?.let { grid ->
             ModalBottomSheet(onDismissRequest = { calendarSheet = false }) { CalendarMonth(grid, pickDay, actions.onCalendarMonth) }
+        }
+    }
+
+    asked?.let { b ->
+        val question = backlogQuestion(b)
+        ConfirmDialog(
+            title = question.title,
+            body = null, // it is in the part that can scroll
+            safeLabel = "Don't transcribe",
+            confirmLabel = question.confirm,
+            onSafe = { asked = null },
+            onConfirm = {
+                // A second tap can come before the dialog has gone: it finds nothing to say yes to (M-08).
+                if (asked != null) {
+                    asked = null
+                    actions.onTranscribeAll?.invoke(b)
+                }
+            },
+            destructive = false,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                for (paragraph in question.body) Text(paragraph)
+            }
         }
     }
 

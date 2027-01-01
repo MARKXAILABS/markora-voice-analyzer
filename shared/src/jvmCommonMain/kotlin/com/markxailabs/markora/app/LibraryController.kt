@@ -22,12 +22,15 @@ import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.LibraryView
 import com.markxailabs.markora.library.StateFilter
+import com.markxailabs.markora.library.TranscriptFilter
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.settings.KeyPresence
 import com.markxailabs.markora.sync.SyncEngine
 import com.markxailabs.markora.sync.SyncFailure
 import com.markxailabs.markora.sync.SyncOutcome
+import com.markxailabs.markora.transcribe.AutoTranscribe
 import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.transcript.deriveTranscriptState
 import com.markxailabs.markora.transcript.transcriptPct
@@ -102,6 +105,10 @@ class LibraryController(
     driveState: StateFlow<DriveAuthState>? = null,
     /** The transcript of the selected recording (#c-10-screen); it comes this way, so no host has to hand it to the shell. */
     val transcript: TranscriptController? = null,
+    /** What waits for the user's yes, and the way to send it (D-05); null: nothing is asked. */
+    private val autoTranscribe: AutoTranscribe? = null,
+    /** The runs held for missing credit go on (`TranscribeRequests.tryNow`). */
+    private val tryHeldAgain: suspend () -> Unit = {},
 ) {
     init {
         transcript?.stampWith(hlc)
@@ -182,16 +189,73 @@ class LibraryController(
         if (paused > 0 || refusing) AppAlert(AlertKind.STORAGE_FULL, paused) else null
     }
 
+    /** The two things that the rows do not say. No `data` class: each [judged] counts as news, also with the same values. */
+    private class KeyAndSwitch(val key: KeyPresence, val transcribesNew: Boolean)
+
+    /** Null until [AppGraph] has looked for the key: until then nothing is said about it. */
+    private val keyAndSwitch = MutableStateFlow<KeyAndSwitch?>(null)
+
+    /** What the user put off with "Not now" (D-05), by id: the recordings of one sync share their time of discovery. */
+    private val putOff = MutableStateFlow(prefs.putOffIds)
+
+    /** What the user said yes to and is being queued. */
+    private val sending = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * The recordings that the question is about: on a device that transcribes new ones, once it has a key (D-05, D-20). Asked of
+     * the rule at every change, because its own list changes with a held recording too, which no row shows.
+     */
+    private val backlog = combine(stored, keyAndSwitch, putOff, sending) { raw, now, off, going ->
+        if (autoTranscribe == null || now == null || !now.transcribesNew || now.key !is KeyPresence.Present) return@combine null
+        val known = raw.associateBy { it.id }
+        autoTranscribe.backlog().filter { it !in off && it !in going }.mapNotNull(known::get)
+            .takeIf { it.isNotEmpty() }?.let { old -> backlogOf(old.map { it.id to (it.blobDurationMs ?: it.durationMs) }) }
+    }
+
+    /** The five about transcripts (03 UI-SPEC Surface 7), from the rows of the list: what one cause holds or fails is one banner. */
+    private val transcriptAlerts = combine(stored, keyAndSwitch, backlog) { raw, now, old ->
+        fun held(cause: String) = raw.filter { it.transcriptJobState == "BLOCKED" && it.transcriptErrorKind == cause }
+        buildList {
+            if (now != null) keyAlert(now, held("AUTH"), raw)?.let(::add)
+            if (held("NO_CREDIT").isNotEmpty()) add(AppAlert(AlertKind.NO_CREDIT))
+            val failed = raw.filter { transcriptStateOf(it) == TranscriptState.FAILED }
+            // One that waits for a new version of the app has nothing to tap, so those alone are no reason for a banner.
+            if (failed.any { it.transcriptErrorKind != "API_CHANGED" }) add(AppAlert(AlertKind.TRANSCRIPTS_FAILED, failed.size))
+            if (old != null) add(AppAlert(AlertKind.BACKLOG, old.ids.size, backlog = old))
+        }
+    }
+
+    /** What is said about the Deepgram key: that it was refused or that it is missing, never both. */
+    private suspend fun keyAlert(now: KeyAndSwitch, waiting: List<LibraryRow>, raw: List<LibraryRow>): AppAlert? {
+        if (now.key == KeyPresence.StorageUnavailable) return null // no answer (D-26); a locked Mac keychain has its own banner
+        // As on the card: refused only with Deepgram's own answer. A key that is saved and not proved yet has not been refused.
+        if (now.key is KeyPresence.Present && waiting.any { wasRefused(it.id) }) return AppAlert(AlertKind.KEY_REFUSED)
+        val note = when {
+            waiting.isNotEmpty() -> NoKeyNote.ON_HOLD
+            now.key is KeyPresence.Present -> null
+            now.transcribesNew -> if (prefs.hadKey) NoKeyNote.NEW_ONES_WAIT else NoKeyNote.NEW_ONES_GO
+            prefs.hadKey -> null
+            else -> NoKeyNote.IMPORTS_GO.takeIf { raw.any { it.sourceKind == SourceKind.IMPORT.name && transcriptStateOf(it) == TranscriptState.NOT_TRANSCRIBED } }
+        }
+        return note?.let { AppAlert(AlertKind.NO_KEY, noKey = it) }
+    }
+
+    // ponytail: one read for each held recording, and only with a key saved; a query over all of them if hundreds are ever held.
+    private suspend fun wasRefused(recordingId: String): Boolean =
+        db.transcriptDao().observeRuns(recordingId).first().firstOrNull()?.requestHttpStatus in setOf(401, 403)
+
     /**
      * Every lasting alert (C-13), at most one per [AlertKind], in the UI-SPEC order: account/auth (Plaud, a locked
      * Mac keychain, Drive access removed) → API changed →
-     * zero/drop → mismatch/incomplete → storage → needs attention. NEEDS_RECONNECT is only ever the one Settings
-     * raises (02-20), never derived a second time here; the sync ones come from `sync_state`; storage and needs
-     * attention from the same row Flow the list shows.
+     * zero/drop → mismatch/incomplete → storage → needs attention → transcripts. NEEDS_RECONNECT is only ever the one Settings
+     * raises (02-20), never derived a second time here; the sync ones come from `sync_state`; storage, needs
+     * attention and the transcripts from the same row Flow the list shows.
      */
-    val alerts: StateFlow<List<AppAlert>> = combine(raised, syncAlerts, storageAlert, rows, platformAlerts) { up, sync, storage, list, platform ->
+    val alerts: StateFlow<List<AppAlert>> = combine(
+        raised, syncAlerts, storageAlert, rows, combine(platformAlerts, transcriptAlerts) { platform, transcripts -> platform + transcripts },
+    ) { up, sync, storage, list, others ->
         val derived = buildList {
-            addAll(platform)
+            addAll(others)
             addAll(sync)
             storage?.let(::add)
             val n = list.count { it.vaultState in ATTENTION }
@@ -253,6 +317,38 @@ class LibraryController(
 
     /** The DOWNLOADS_NEED_ATTENTION banner's "Show affected": every recording that needs attention, nothing else hiding them. */
     fun showAffected() = setQuery(_query.value.cleared().copy(states = setOf(StateFilter.NEEDS_ATTENTION), folder = FolderFilter.All))
+
+    /** The same words on the TRANSCRIPTS_FAILED banner: every recording that says "Transcript failed". */
+    fun showFailed() = setQuery(_query.value.cleared().copy(transcripts = setOf(TranscriptFilter.FAILED), folder = FolderFilter.All))
+
+    /** The user's yes to the question [asked], which named count, hours and cost: these recordings are queued and no others. It spends money. */
+    fun transcribeAll(asked: Backlog) {
+        val rule = autoTranscribe ?: return
+        val ids = asked.ids.toSet()
+        sending.update { it + ids }
+        scope.launch {
+            saving(Unit) { rule.send(asked.ids) }
+            sending.update { it - ids } // what was refused is asked about again
+        }
+    }
+
+    /** "Not now": an answer for the recordings that were [asked] about, kept over a restart. Any other one asks again. */
+    fun notNow(asked: Backlog) {
+        putOff.update { it + asked.ids }
+        prefs.putOffIds = putOff.value
+    }
+
+    private var trying: Job? = null
+
+    /** "Try now" on the NO_CREDIT banner. A tap while the first one is at work starts nothing more. */
+    fun tryNow() {
+        if (trying?.isActive != true) trying = scope.launch { saving(Unit, tryHeldAgain) }
+    }
+
+    /** [AppGraph] says what it found out about the key and the switch, and that the rule may have held something back. */
+    internal fun judged(key: KeyPresence, transcribesNew: Boolean) {
+        keyAndSwitch.value = KeyAndSwitch(key, transcribesNew)
+    }
 
     private val _folderDeletes = MutableSharedFlow<FolderDeleted>(extraBufferCapacity = 8)
 
@@ -513,16 +609,22 @@ class LibraryController(
         )
     }
 
+    private fun vaultStateOf(r: LibraryRow) = deriveVaultState(r.audioSha256, r.localLostAtMs, r.decodeStatus, r.jobState, r.jobPhase, r.jobErrorKind)
+
+    /** The word of the row, for its badge, its filter and the banner that counts the same rows. */
+    private fun transcriptStateOf(r: LibraryRow): TranscriptState? =
+        deriveTranscriptState(vaultStateOf(r) in HERE, r.hasCurrentRun, r.currentRunHasWords, r.transcriptJobState, r.transcriptErrorKind)
+
     private fun toModel(r: LibraryRow): RecordingRowModel {
-        val state = deriveVaultState(r.audioSha256, r.localLostAtMs, r.decodeStatus, r.jobState, r.jobPhase, r.jobErrorKind)
+        val state = vaultStateOf(r)
         val total = r.progressTotal
         val pct = if (state == VaultState.DOWNLOADING && total != null && total > 0) {
             ((r.progressDone ?: 0L) * 100 / total).toInt().coerceIn(0, 100)
         } else {
             null
         }
-        val safe = state == VaultState.SAFE || state == VaultState.CANT_PLAY_HERE
-        val transcript = deriveTranscriptState(safe, r.hasCurrentRun, r.currentRunHasWords, r.transcriptJobState, r.transcriptErrorKind)
+        val safe = state in HERE
+        val transcript = transcriptStateOf(r)
         return RecordingRowModel(
             id = r.id,
             title = r.userTitle ?: r.title,
@@ -548,12 +650,16 @@ class LibraryController(
 
         val ATTENTION = setOf(VaultState.NEEDS_ATTENTION, VaultState.DAMAGED, VaultState.MISSING)
 
-        /** UI-SPEC Library list pane › Alert banners order; a kind not listed sorts last. */
+        /** The verified audio is in this device's vault. */
+        private val HERE = setOf(VaultState.SAFE, VaultState.CANT_PLAY_HERE)
+
+        /** UI-SPEC Library list pane › Alert banners order, then 03's Surface 7; a kind not listed sorts last. */
         val ALERT_ORDER = listOf(
             AlertKind.NEEDS_RECONNECT, AlertKind.DIFFERENT_ACCOUNT, AlertKind.KEYCHAIN_LOCKED, AlertKind.DRIVE_ACCESS_REMOVED,
             AlertKind.API_CHANGED, AlertKind.TOOL_MISSING,
             AlertKind.ZERO_LIST, AlertKind.DROP_LIST, AlertKind.MISMATCH, AlertKind.INCOMPLETE,
             AlertKind.STORAGE_FULL, AlertKind.DOWNLOADS_NEED_ATTENTION,
+            AlertKind.KEY_REFUSED, AlertKind.NO_CREDIT, AlertKind.NO_KEY, AlertKind.TRANSCRIPTS_FAILED, AlertKind.BACKLOG,
         )
 
         /** Kinds whose own banner already explains a stopped list; INCOMPLETE stays quiet beside them. */

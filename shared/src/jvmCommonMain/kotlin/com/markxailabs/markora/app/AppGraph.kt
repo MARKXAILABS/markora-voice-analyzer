@@ -48,10 +48,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -147,8 +150,12 @@ class AppGraph(
         db, clock, prefs.deviceId, prefs, platform.isMac, { providerKeys.last4(Provider.DEEPGRAM) }, transcripts::request,
     )
 
+    /** How many passes of the rule have ended: each may have held a recording back, which no row of the database says. */
+    private val judged = MutableStateFlow(0)
+
     /** One pass of the rule. It fails alone: a download, an import or a key that is saved ends as it would without it. */
-    private suspend fun judge(reason: String): Boolean = step(reason, "autoTranscribe") { autoTranscribe.pass(); true } ?: false
+    private suspend fun judge(reason: String): Boolean =
+        (step(reason, "autoTranscribe") { autoTranscribe.pass(); true } ?: false).also { judged.update { it + 1 } }
 
     /** The transcript of the open recording. [library] is built after it, so the way back to the player is a lambda. */
     val transcript: TranscriptController = TranscriptController(db, scope, transcripts, clock, flow { emitAll(cardSetup()) }) { id, player, atMs ->
@@ -170,6 +177,8 @@ class AppGraph(
         secretsUnavailable = secretsUnavailable,
         driveState = platform.driveAuth?.state,
         transcript = transcript,
+        autoTranscribe = autoTranscribe,
+        tryHeldAgain = transcripts::tryNow,
     )
     val settings = SettingsController(
         providerKeys, keyTester, plaudOAuth, plaudAuth, library, platform.alertNotifier, scope, clock,
@@ -183,6 +192,16 @@ class AppGraph(
         deepgramKeyWorks = { step("SETTINGS", "keyChanged") { transcripts.keyChanged() } },
         judge = { judge("SETTINGS") },
     )
+
+    init {
+        // For the library's banners about the key and the old recordings. Every save, removal and switch ends in a pass; before the
+        // first one nothing is known. A store that is unlocked later answers then (D-26).
+        scope.launch {
+            combine(settings.state.map { it.transcribesNew }.distinctUntilChanged(), secretsUnavailable, judged) { on, _, passes -> on.takeIf { passes > 0 } }
+                .filterNotNull()
+                .collect { on -> step("BANNERS", "key") { library.judged(providerKeys.last4(Provider.DEEPGRAM), on) } }
+        }
+    }
 
     /**
      * One lane (D-01, #c-07-lane): the jobs of its own [runner], one pass at a time, and a timer for them. The two lanes share
