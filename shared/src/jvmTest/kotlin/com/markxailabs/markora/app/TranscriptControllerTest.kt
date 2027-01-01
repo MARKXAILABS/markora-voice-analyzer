@@ -1019,6 +1019,42 @@ class TranscriptControllerTest {
         }
     }
 
+    /** The line of an open editor is undone. Where nothing was typed the editor has nothing to store, so the undo stays; a typed text is the user's, whatever it reads. */
+    @Test
+    fun anUntouchedEditorStoresNothing() {
+        for (way in listOf("saved", "left", "flushed", "killed in the flush", "typed and typed back")) kept {
+            type(0, "we met Anna")
+            flush()
+            val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0]
+            assertNotNull(transcript.actions.onEdit)(line, null)
+            eventually("the editor") { draft() != null }
+            transcript.actions.onDraft(line.text, 2) // a click into the field moves the caret
+            if (way == "typed and typed back") for (text in listOf("we met Anna B", "we met Anna")) transcript.actions.onDraft(text, text.length)
+            scope.launch { transcript.undoLast() }
+            eventually("the undo") { lines()?.first() == "we met ana" }
+            val before = edits()
+            when (way) {
+                "left" -> transcript.open(null)
+                "flushed" -> flush()
+                "killed in the flush" -> {
+                    transcript.stampWith { awaitCancellation() }
+                    scope.launch { transcript.flushDraft() }
+                    repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+                    restart()
+                    begin()
+                    flush()
+                }
+                else -> transcript.actions.onSaveDraft()
+            }
+            eventually("$way: the end of the editor") { draft() == null }
+            if (way == "typed and typed back") {
+                assertEquals("we met Anna", stored("run-1")[0], way)
+            } else {
+                assertEquals("we met ana" to before, stored("run-1")[0] to edits(), "$way: the undo is undone by an editor in which nothing was typed")
+            }
+        }
+    }
+
     /** Leaving a recording cannot be refused. So a draft that could not be stored waits there, and another recording can be edited meanwhile. */
     @Test
     fun aRefusedDraftWaitsInItsRecording() = world {
