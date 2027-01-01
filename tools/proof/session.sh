@@ -34,9 +34,9 @@ OPERATOR Mac: Switch on "Transcribe new recordings on this device" and answer "N
 OPERATOR Mac: Take two recordings: one in Hinglish, one with two or more speakers. Transcribe the first as Mixed, and press Cmd+Q while it is transcribing. Leave it closed.
 quit-facts: sqlite3 -readonly <library>: runs without an end, and how many of their parts are done
 OPERATOR Mac: Open the app; the first goes on by itself. Transcribe the second as Mixed. Then "Transcribe again" as Hindi for both.
-OPERATOR Mac: Show Mixed for the first and Hindi for the second. Correct five minutes of each by ear: Edit, Find and replace, Undo once, name one speaker. Note both start minutes.
+OPERATOR Mac: Show Mixed for the first and Hindi for the second. Correct five minutes of each by ear: Edit, Find and replace, Undo once, name one speaker. Note each start minute and its language.
 OPERATOR Mac: Type a word into a line outside those minutes and press Cmd+Q with the line open. Open the app: is the word there? Undo it.
-score: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/score_windows.py <library> <first minute> <second minute>
+score: uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/score_windows.py <library> <minute of the one that shows Mixed> <minute of the one that shows Hindi>
 OPERATOR Mac: "Transcribe again" the shorter one as English: are the names and corrections still there? Then choose its first setting again and press "Use kept transcript".
 OPERATOR Mac: Play it at 1.5x with Skip silence and click some words: is the sound where you click?
 OPERATOR Mac: Type into a line and leave by the Dock, the tray, the close button and a logout, once each: the words are still there. Escape twice: the line closes without them, nothing else does.
@@ -59,7 +59,7 @@ OPERATOR Fold: Unfolded, with the list beside it: is the transcript wide enough 
 fold-facts: adb shell am force-stop com.markxailabs.markora; adb exec-out run-as com.markxailabs.markora cat files/... and cache/perf-result.txt: recordings against the copy, runs, and the seven numbers of the last fold-suites
 EOF
 
-usage() { echo "usage: tools/proof/session.sh --print | <step> | score <first minute> <second minute>" >&2; exit 2; }
+usage() { echo "usage: tools/proof/session.sh --print | <step> | score <minute of the one that shows Mixed> <minute of the one that shows Hindi>" >&2; exit 2; }
 stop() { echo "STOP: $*" >&2; exit 1; }
 
 # ---- SQLite, read only. A library whose app has closed it well has no side file, and SQLite then refuses to open it read-only, because it
@@ -166,7 +166,7 @@ do_quit_facts() {
 }
 
 before_score() {
-  [ "$#" -eq 2 ] && [[ "$1 $2" =~ ^[0-9]{1,4}\ [0-9]{1,4}$ ]] || stop "score needs the start minute of the first and of the second stretch"
+  [ "$#" -eq 2 ] && [[ "$1 $2" =~ ^[0-9]{1,4}\ [0-9]{1,4}$ ]] || stop "score needs two start minutes: first that of the recording that shows Mixed, then that of the one that shows Hindi"
   need_copy mac
   # Apple's sqlite3 cannot open a library whose app has closed it well; others can, the scorer's too, and leave two side files beside it.
   # So the state is asked, not the error: no side file, and a head that says the library works with one (2 in its 19th byte).
