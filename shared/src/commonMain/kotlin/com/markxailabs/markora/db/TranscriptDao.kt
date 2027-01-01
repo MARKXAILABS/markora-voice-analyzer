@@ -155,9 +155,21 @@ interface TranscriptDao {
     @Query("UPDATE transcript_edit SET revokedHlc = :hlc WHERE id = :id AND revokedHlc IS NULL")
     suspend fun revoke(id: String, hlc: String): Int
 
-    /** Who speaks when in a run, by start. No text: another run's voices are compared with it, by time alone. */
-    @Query("SELECT speakerId, startMs, endMs FROM transcript_segment WHERE transcriptId = :transcriptId AND speakerId IS NOT NULL ORDER BY idx")
-    suspend fun talk(transcriptId: String): List<TalkRow>
+    /**
+     * Who speaks when in the current run, by start, or in the last one before it that heard anybody: a run without a voice must
+     * not cost the recording its names. No text: the voices of a new run are compared with it, by time alone.
+     */
+    @Query(
+        """SELECT speakerId, startMs, endMs FROM transcript_segment WHERE speakerId IS NOT NULL AND transcriptId = (
+             SELECT id FROM transcript t WHERE recordingId = :recordingId
+               AND EXISTS (SELECT 1 FROM transcript_segment s WHERE s.transcriptId = t.id AND s.speakerId IS NOT NULL) AND $CURRENT_RUN)
+           ORDER BY idx""",
+    )
+    suspend fun talk(recordingId: String): List<TalkRow>
+
+    /** How many of the user's speaker names a run shows. */
+    @Query("SELECT COUNT(*) FROM speaker WHERE name IS NOT NULL AND id IN (SELECT speakerId FROM transcript_segment WHERE transcriptId = :transcriptId)")
+    suspend fun namesIn(transcriptId: String): Int
 
     /** The packed words of one line. */
     @Query("SELECT words FROM transcript_segment WHERE id = :lineId")
@@ -166,6 +178,9 @@ interface TranscriptDao {
     /** Every edit of a recording, revoked ones too, in the order they apply. */
     @Query("SELECT * FROM transcript_edit WHERE recordingId = :recordingId ORDER BY hlc, startMs, id")
     suspend fun edits(recordingId: String): List<TranscriptEditEntity>
+
+    @Query("SELECT COUNT(*) FROM transcript_edit WHERE recordingId = :recordingId AND revokedHlc IS NULL")
+    suspend fun editsInForce(recordingId: String): Int
 }
 
 data class CurrentRun(val runId: String?, val onItsWay: Boolean)

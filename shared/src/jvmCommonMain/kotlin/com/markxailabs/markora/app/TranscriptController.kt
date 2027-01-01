@@ -31,11 +31,14 @@ import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,6 +50,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -99,6 +103,11 @@ class TranscriptController(
     /** What the newest run says while it is not complete, or that there is none (D-06, D-19); null: nothing. */
     val card: StateFlow<TranscriptCardModel?> = _card.asStateFlow()
 
+    private val _updates = Channel<TranscriptUpdated>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** One for each time another run takes the place of the one on screen, delivered once. It waits while nobody reads, as `importResults` does. */
+    val updates: Flow<TranscriptUpdated> = _updates.receiveAsFlow()
+
     /** The index of the line being played; null before the first one, and while another recording is loaded. */
     val currentLine: StateFlow<Int?> = source
         .flatMapLatest { s -> if (s == null) flowOf(null) else combine(_ui, s.loadedId, s.player.state, ::lineAt) }
@@ -132,15 +141,20 @@ class TranscriptController(
     }
 
     private suspend fun read(recordingId: String) = try {
+        var shown: String? = null
         // With a run on screen a newer one on its way changes nothing, so its lines are read once.
         runs.observeCurrentRun(recordingId).map { it.runId to (it.runId == null && it.onItsWay) }.distinctUntilChanged().collectLatest { (run, onItsWay) ->
             changing.withLock {
+                // Its lines hold the edits already: the transaction that made it the current one wrote them.
+                val update = if (run == null || shown == null || run == shown) null else TranscriptUpdated(runs.editsInForce(recordingId), runs.namesIn(run))
                 _ui.value = when {
                     // The lines and the news that they are coming never stand together.
                     run != null -> loaded(recordingId, run).also { _card.update { it?.takeIf { card -> card.transcriptId != run } } }
                     onItsWay -> TranscriptUi.Waiting
                     else -> TranscriptUi.Empty
                 }
+                shown = run
+                update?.let(_updates::trySend)
             }
         }
     } catch (e: CancellationException) {
@@ -187,7 +201,11 @@ class TranscriptController(
             if (result is EditResult.Done) {
                 val lines = result.lines.associateBy { it.id }
                 val speakers = result.speakers.associateBy { it.id }
+                val open = _ui.value as? TranscriptUi.Loaded
+                // A line that is not in the list: it is new, or a newer run has landed. The list is read again.
+                val again = if (open == null || open.lines.mapTo(HashSet()) { it.id }.containsAll(lines.keys)) null else reread(open.recordingId)
                 _ui.update { ui ->
+                    if (again != null) return@update again
                     if (ui !is TranscriptUi.Loaded) return@update ui
                     ui.copy(
                         lines = if (lines.isEmpty()) ui.lines else ui.lines.map { lines[it.id] ?: it },
@@ -198,6 +216,16 @@ class TranscriptController(
             result
         }
     }.await()
+
+    /** Null when it cannot be read: the act is stored all the same. */
+    private suspend fun reread(recordingId: String): TranscriptUi.Loaded? = try {
+        runs.currentRun(recordingId)?.let { loaded(recordingId, it.id) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("transcript.open", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
+        null
+    }
 
     /**
      * Keeps [card] true. While an act of this card runs, the card stays as the tap left it: an act has several writes, and between
