@@ -293,12 +293,12 @@ class HeardByOneTest {
         val short = Span(SpanRole.OVERLAP, START, START + 1_600)
         for ((ms, times) in listOf(999L to 0, 1_000L to 1)) {
             val end = 1_600 - ms
-            val prev = talk(-5_000, end) + word(1_900, 2_100, "behind the end of its sound")
-            val next = talk(0, end, "n") + word(620, 700, "x") + talk(1_010, 9_000)
+            val prev = talk(-5_000, 0) + talk(0, end) + word(1_900, 2_100, "behind the end of its sound")
+            val next = talk(0, end) + word(620, 700, "x") + talk(1_010, 9_000)
             assertEquals(times, heard(prev, next, short).alsoNext.words(next).count { it.text == "x" }, "$ms ms to the end of the overlap")
 
             val later = listOf(word(-400, -300, "before the start of its sound")) + talk(ms, 9_000)
-            val earlier = talk(-5_000, 590) + word(900, 980, "x") + talk(ms, 1_600, "p")
+            val earlier = talk(-5_000, 590) + word(900, 980, "x") + later.filter { it.startMs >= START && it.endMs < START + 1_600 }
             assertEquals(times, heard(earlier, later, short).alsoPrev.words(earlier).count { it.text == "x" }, "$ms ms from the start of the overlap")
         }
 
