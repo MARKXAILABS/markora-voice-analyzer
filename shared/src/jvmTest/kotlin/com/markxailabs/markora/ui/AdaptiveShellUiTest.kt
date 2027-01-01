@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.room3.useReaderConnection
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import com.markxailabs.markora.app.AppGraph
@@ -45,9 +47,23 @@ import com.markxailabs.markora.jobs.JobRunner
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.performScrollTo
 import androidx.room3.useWriterConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.RecordingEntity
+import com.markxailabs.markora.db.openVaultDatabase
+import java.nio.file.Path
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.db.TranscriptSegmentEntity
+import com.markxailabs.markora.transcript.PackedWords
+import com.markxailabs.markora.transcript.WordBorder
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryEngine
 import com.markxailabs.markora.library.LibraryQuery
@@ -101,7 +117,7 @@ class AdaptiveShellUiTest {
     private class World(val graph: AppGraph, val scope: CoroutineScope, val platform: JvmTestPlatform, val clock: TestClock)
 
     /** With [deepgram] a key is saved before the app starts, and Deepgram's address answers as that double says. */
-    private fun world(grant: Boolean = true, second: Boolean = false, deepgram: FakeDeepgram? = null): World {
+    private fun world(grant: Boolean = true, second: Boolean = false, deepgram: FakeDeepgram? = null, before: (Path) -> Unit = {}): World {
         val clock = TestClock()
         val bytes = Files.readAllBytes(Paths.get(System.getProperty("markora.fixtures")).resolve("opus.ogg"))
         val s3 = FakeS3().apply { put("/audio/f1.ogg", bytes) }
@@ -118,6 +134,7 @@ class AdaptiveShellUiTest {
             (if (req.url.host == "api.deepgram.com") deepgram.engine else net.engine).config.requestHandlers.single()(req)
         }
         if (deepgram != null) runBlocking { platform.secretStore.put(SecretKey.DEEPGRAM_KEY, SENTINEL_KEY) }
+        before(platform.dataDir.resolve("vault.db"))
         val graph = AppGraph(platform, engine, scope, clock)
         if (grant) runBlocking { graph.wake(WakeReason.APP_OPEN) }
         return World(graph, scope, platform, clock)
@@ -132,18 +149,25 @@ class AdaptiveShellUiTest {
         second: Boolean = false,
         open: State<Boolean> = mutableStateOf(true),
         deepgram: FakeDeepgram? = null,
+        wide: Boolean = false,
+        /** The window's width as the user drags it; [width] is only the first one. */
+        dragged: State<Int> = mutableStateOf(width),
+        /** What the library's file is before the app starts. */
+        before: (Path) -> Unit = {},
         block: ComposeUiTest.(World) -> Unit,
     ) =
         runSkikoComposeUiTest(window, Density(1f)) {
-            val w = world(grant, second, deepgram)
+            val w = world(grant, second, deepgram, before)
             try {
                 setContent {
                     AppTheme(darkTheme = false) {
-                        Box(Modifier.requiredSize(width.dp, height.dp)) {
-                            if (open.value) AdaptiveShell(
-                                w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
-                                windowAdaptiveInfo = adaptiveInfo(width, height), openSettings = openSettings, openRecording = openRecording,
-                            )
+                        WideLetters(wide) {
+                            Box(Modifier.requiredSize(dragged.value.dp, height.dp)) {
+                                if (open.value) AdaptiveShell(
+                                    w.graph.library, w.graph.settings, w.graph.platform::newPlayer,
+                                    windowAdaptiveInfo = adaptiveInfo(dragged.value, height), openSettings = openSettings, openRecording = openRecording,
+                                )
+                            }
                         }
                     }
                 }
@@ -331,6 +355,129 @@ class AdaptiveShellUiTest {
             becomes(listOf("false", "true"), listOf("true", "false"))
             reopen()
             becomes(listOf("false", "true"), listOf("true", "false"), listOf("false"))
+        }
+    }
+
+    /** The one recording gets a transcript of [count] lines, "Line 0" and on, each [lineMs] long. */
+    private fun World.lines(count: Int, lineMs: Long) = runBlocking {
+        val runs = graph.db.transcriptDao()
+        runs.insertRun(
+            TranscriptEntity("run", graph.library.rows.value.single().id, "ab", graph.prefs.deviceId, "deepgram", "nova-3", "multi", "p", createdAtMs = clock.now),
+        )
+        runs.insertLines(List(count) { i ->
+            TranscriptSegmentEntity(
+                transcriptId = "run", idx = i, startMs = i * lineMs, endMs = (i + 1) * lineMs, speakerId = null, text = "Line $i",
+                words = PackedWords.encode(listOf(WordBorder(0, "Line $i".length, i * lineMs, (i + 1) * lineMs))),
+            )
+        })
+        runs.complete("run", nowMs = clock.now, activeHlc = "")
+    }
+
+    /**
+     * PL-CR-02: Android's service plays on while there is no screen (a fold, a rotation, Back). The next screen has a player of
+     * its own on that service: it shows and steers what plays, and loads nothing. The Mac's next player has nothing loaded, so
+     * there Play is a new load, as before. Two screens in a row, the first gone before its player was connected, change nothing.
+     */
+    @Test
+    fun aNewShellJoinsWhatIsPlaying() = inBothLetters { wide ->
+        for (playsOn in listOf(true, false)) {
+            val open = mutableStateOf(true)
+            shellTest(1000, 800, open = open, wide = wide) { w ->
+                fun playing(atMs: Long) = PlayerState(PlayerStatus.PLAYING, atMs, 90_000, 1.0f, null)
+                fun marked(line: Int) = onAllNodes(hasStateDescription("Current line") and hasText("Line $line")).fetchSemanticsNodes().size
+                w.lines(count = 3, lineMs = 30_000)
+                onNode(rowMatcher).performClick()
+                onNodeWithContentDescription("Play").performClick()
+                val first = w.platform.players.single()
+                waitUntil(timeoutMillis = 5_000) { first.loads.size == 1 }
+                first.state.value = playing(31_000)
+                waitUntil("control: line 1 is marked", 5_000) { marked(1) == 1 }
+
+                repeat(2) {
+                    open.value = false
+                    waitForIdle()
+                    open.value = true
+                    waitForIdle()
+                }
+                assertEquals(3, w.platform.players.size)
+                val last = w.platform.players.last()
+                if (playsOn) {
+                    last.state.value = playing(65_000)
+                    waitUntil("the button of what plays is \"Pause\"", 5_000) { onAllNodes(hasContentDescription("Pause")).fetchSemanticsNodes().size == 1 }
+                    assertEquals(1, onAllNodes(hasText("1:05")).fetchSemanticsNodes().size, "its time")
+                    waitUntil("line 2 is marked", 5_000) { marked(2) == 1 }
+                    onNodeWithContentDescription("Pause").performClick()
+                    assertEquals("pause", last.calls.last())
+                    assertEquals(emptyList(), last.loads, "it was loaded again")
+                } else {
+                    assertEquals(0, marked(1) + marked(2), "nothing plays")
+                    onNodeWithContentDescription("Play").performClick()
+                    waitUntil("Play loads it into the new player", 5_000) { last.loads.size == 1 }
+                }
+            }
+        }
+    }
+
+    /**
+     * SC-WR-03: the folder column comes and goes at 1200 dp while the user drags the window's edge. That takes nothing away: the
+     * place in the text, whether it follows, and the name that is being typed in either dialog stay.
+     */
+    @Test
+    fun aDraggedEdgeKeepsPlaceAndDialogs() = inBothLetters { wide ->
+        val width = mutableStateOf(1100)
+        shellTest(1100, 900, wide = wide, dragged = width) { w ->
+            fun across(check: (Int) -> Unit) = listOf(1300, 1100).forEach { to ->
+                width.value = to
+                waitForIdle()
+                assertEquals(to >= 1200, onAllNodes(hasTestTag(FOLDER_COLUMN_TAG)).fetchSemanticsNodes().isNotEmpty(), "control: the column at $to")
+                check(to)
+            }
+            val player = w.platform.players.single()
+            fun at(line: Int) {
+                player.state.value = PlayerState(PlayerStatus.PLAYING, line * 1_000L, 500_000, 1.0f, null)
+                waitUntil("line $line is marked", 5_000) { onAllNodes(hasStateDescription("Current line") and hasText("Line $line")).fetchSemanticsNodes().size == 1 }
+                waitForIdle()
+            }
+            val list = hasScrollToIndexAction() and hasAnyAncestor(hasTestTag(DETAIL_PANE_TAG))
+            fun places() = onNode(list).fetchSemanticsNode().positionInRoot.y.let { top ->
+                (250..360).mapNotNull { i -> onAllNodes(hasText("Line $i") and hasClickAction()).fetchSemanticsNodes().singleOrNull()?.let { i to it.positionInRoot.y - top } }
+            }.take(4) // what is below the lower edge is made ready at the list's own pace
+            fun back() = onAllNodes(hasText("Back to current line") and hasClickAction()).fetchSemanticsNodes().size
+
+            w.lines(count = 500, lineMs = 1_000)
+            onNode(rowMatcher).performClick()
+            onNodeWithContentDescription("Play").performClick()
+            waitUntil(timeoutMillis = 5_000) { player.loads.size == 1 }
+            at(300)
+            val following = places()
+            assertTrue(following.size > 3 && back() == 0, "control: it follows at line 300: $following")
+            across { assertEquals(following to 0, places() to back(), "$it: the place while it follows") }
+            at(340)
+            assertTrue(places().any { it.first == 340 }, "it still follows")
+
+            onNode(list).performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.9f) }
+            waitForIdle()
+            onNode(list).performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.9f) }
+            waitForIdle()
+            val reading = places()
+            assertTrue(reading.size > 3 && back() == 1, "control: the user reads elsewhere: $reading")
+            across { assertEquals(reading to 1, places() to back(), "$it: the place while the user reads") }
+
+            onNodeWithContentDescription("Recording options").performClick()
+            onNodeWithText("Rename").performClick()
+            onNode(hasSetTextAction()).performTextReplacement("Half a name")
+            across { assertEquals(1, onAllNodes(hasSetTextAction() and hasText("Half a name")).fetchSemanticsNodes().size, "$it: the title being typed") }
+            onNodeWithText("Keep title").performClick()
+
+            onNodeWithContentDescription("Folders").performClick()
+            onNodeWithText("Add folder").performClick()
+            onNode(hasSetTextAction()).performTextReplacement("Half a folder")
+            across { assertEquals(1, onAllNodes(hasSetTextAction() and hasText("Half a folder")).fetchSemanticsNodes().size, "$it: the folder's name being typed") }
+            onNodeWithText("Don't create folder").performClick()
+            onNodeWithText("Add folder").assertIsDisplayed() // the drawer is open, as it was before the edge moved
+            onNode(hasText("Unfiled") and hasClickAction()).performClick()
+            waitForIdle()
+            onNodeWithText("Add folder").assertIsNotDisplayed() // and it still closes
         }
     }
 
@@ -586,6 +733,41 @@ class AdaptiveShellUiTest {
         }
     }
 
+    /**
+     * ED-WR-02, UI-SPEC "The switch of Surface 9, when it could not be stored": it says what the next start would do, for as long as
+     * that is something else than what the switch shows, and the helper is back once the files have it.
+     */
+    @Test
+    fun aSwitchThatCouldNotBeStoredSaysSo() = inBothLetters { wide ->
+        for ((width, height) in listOf(360 to 840, 1280 to 800)) shellTest(width, height, wide = wide) { w ->
+            fun says(what: String, text: String) = waitUntil("$width, $what: $text", 5_000) { onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            fun tap() = onNode(hasText("Transcribe new recordings on this device") and hasClickAction()).performScrollTo().performClick()
+            fun writable(yes: Boolean) = listOf("prefs.properties", "prefs.copy.properties").forEach { assertTrue(w.platform.dataDir.resolve(it).toFile().setWritable(yes)) }
+            val helper = "New recordings go to Deepgram as soon as their audio is safe."
+            val refused = "Couldn't save this yet. If the app closes now, it turns"
+            navItem("Settings").performClick()
+            says("as it is", helper)
+
+            writable(false)
+            tap()
+            says("a yes that is not stored", "$refused off again.")
+            assertTrue(onAllNodes(hasText(helper, substring = true)).fetchSemanticsNodes().isEmpty(), "$width: in place of the helper")
+            tap()
+            says("the next start has it off, too", helper)
+
+            writable(true)
+            tap()
+            says("stored", helper)
+            writable(false)
+            tap()
+            says("a no that is not stored", "$refused on again.")
+            writable(true)
+            w.graph.prefs.calendarOpen = true // any setting that is stored takes this one with it
+            says("stored with another one", helper)
+            assertEquals(false, LocalPrefs(w.platform.dataDir).transcribeNew)
+        }
+    }
+
     /** E8-loading: the shell draws at once, before any sync; the pane shows its own empty state. */
     @Test
     fun shellRendersBeforeAnyData() {
@@ -596,6 +778,48 @@ class AdaptiveShellUiTest {
         navItem("Library").assertExists()
         onNodeWithText("No recordings yet").assertExists()
         onNodeWithText("Import").assertExists()
+    }
+
+    /**
+     * ST-WR-03, UI-SPEC "Library that cannot be opened": the screen says that, never "No recordings yet", and "Try again" brings
+     * the rows once the library opens. The one here is of a version this app does not know; it must not be replaced by an empty one.
+     */
+    @Test
+    fun aLibraryThatCannotBeOpenedSaysSo() = inBothLetters { wide ->
+        for ((width, height) in listOf(360 to 840, 1280 to 800)) {
+            fun version(file: Path, n: Int) = BundledSQLiteDriver().open(file.toString()).use {
+                it.execSQL("PRAGMA busy_timeout = 5000") // the app may be at its own attempt just now
+                it.execSQL("PRAGMA user_version = $n")
+            }
+            fun library(file: Path) = openVaultDatabase(file).let { db ->
+                val row = RecordingEntity(
+                    id = "r1", sourceKind = "IMPORT", sourceAccountId = null, sourceKey = "r1", title = TITLE, userTitle = null, userTitleHlc = null,
+                    recordedAtMs = 1, durationMs = 5_006, audioVariant = "AUDIO", audioSha256 = null, duplicateOfId = null, folderId = null, folderHlc = null,
+                    sourceUpdatedAtMs = null, sourceSchemaVersion = null, sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0,
+                    remoteGoneAtMs = null, discoveredAtMs = 1,
+                )
+                runBlocking { db.recordingDao().insertIgnore(row) }
+                db.close()
+                version(file, 99)
+            }
+            shellTest(width, height, grant = false, wide = wide, before = ::library) { w ->
+                fun says(text: String) = onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+                waitUntil("the screen says it", 5_000) { says("Couldn't open your recordings") }
+                assertTrue(says("They are still on this device. If it is full, free some space, then try again."))
+                assertTrue(!says("No recordings yet"))
+
+                onNodeWithText("Try again").performClick() // not yet
+                waitForIdle()
+                Thread.sleep(200)
+                waitForIdle()
+                assertTrue(says("Couldn't open your recordings") && !says("No recordings yet"), "after a try that failed")
+
+                version(w.platform.dataDir.resolve("vault.db"), 2)
+                onNodeWithText("Try again").performClick()
+                waitUntil("the recording is there", 5_000) { onAllNodes(rowMatcher).fetchSemanticsNodes().isNotEmpty() }
+                assertTrue(!says("Couldn't open your recordings"))
+            }
+        }
     }
 
     /** E8-overflow: on the cover screen Filters collapses to glyph + count, Import keeps its word, the title ellipsizes. */

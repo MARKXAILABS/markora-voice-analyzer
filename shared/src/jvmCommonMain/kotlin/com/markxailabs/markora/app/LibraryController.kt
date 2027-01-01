@@ -62,14 +62,19 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
@@ -114,8 +119,32 @@ class LibraryController(
         transcript?.stampWith(hlc)
     }
 
+    /** Goes up with each wake and each "Try again": what could not be read is read once more. */
+    private val readAgain = MutableStateFlow(0)
+
+    /**
+     * A flow from the database that starts with the app (C-07). One that fails, as when a full disk refuses the upgrade of the
+     * file, would end the phone app, and stay silent for ever on the Mac. So it waits here, with what it read before still shown.
+     */
+    internal fun <T> surviving(reads: Flow<T>, failed: () -> Unit = {}): Flow<T> = flow {
+        var turn = 0
+        emitAll(
+            reads.onStart { turn = readAgain.value }.retryWhen { e, _ ->
+                if (e !is Exception || e is CancellationException) return@retryWhen false
+                AppLog.event("library.read", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
+                failed()
+                readAgain.first { it != turn }
+                true
+            },
+        )
+    }
+
+    /** The library could not be read. Until it is, nobody knows whether it is empty. */
+    private val unread = MutableStateFlow(false)
+
     private val stored: StateFlow<List<LibraryRow>> =
-        db.recordingDao().observeLibraryRows().stateIn(scope, SharingStarted.Eagerly, emptyList())
+        surviving(db.recordingDao().observeLibraryRows().onEach { unread.value = false }) { unread.value = true }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Every library row, newest first then id: the alerts, the sync strip and the calendar counts read all of them. */
     val rows: StateFlow<List<RecordingRowModel>> = stored
@@ -128,10 +157,10 @@ class LibraryController(
     val query: StateFlow<LibraryQuery> = _query.asStateFlow()
 
     /** Live folders with their counts (D-23), for the drawer, the detail and Move to folder. */
-    val folders: StateFlow<List<FolderWithCount>> = db.folderDao().observeFolders().stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val folders: StateFlow<List<FolderWithCount>> = surviving(db.folderDao().observeFolders()).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Soft-deleted folder ids: their recordings show as Unfiled (D-23). */
-    private val deletedFolderIds = db.folderDao().observeDeletedIds().map { it.toSet() }
+    private val deletedFolderIds = surviving(db.folderDao().observeDeletedIds()).map { it.toSet() }
 
     /** Today and the zone it is in, looked up every minute: midnight or a flight changes the groups with no row changed. */
     val day: StateFlow<Pair<LocalDate, ZoneId>> = flow {
@@ -154,14 +183,14 @@ class LibraryController(
         .distinctUntilChanged()
 
     /** That account's `sync_state` row, live (C-07 writes it after every attempt). */
-    internal val syncState: StateFlow<SyncStateEntity?> = plaudAccountId
-        .flatMapLatest { id -> if (id == null) flowOf(null) else db.syncStateDao().observe(id) }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    internal val syncState: StateFlow<SyncStateEntity?> =
+        surviving(plaudAccountId.flatMapLatest { id -> if (id == null) flowOf(null) else db.syncStateDao().observe(id) })
+            .stateIn(scope, SharingStarted.Eagerly, null)
 
     /** That account's Sync details row counts, live (all DB queries, D-06). */
-    internal val plaudCounts: StateFlow<PlaudCounts?> = plaudAccountId
-        .flatMapLatest { id -> if (id == null) flowOf(null) else db.recordingDao().observePlaudCounts(id) }
-        .stateIn(scope, SharingStarted.Eagerly, null)
+    internal val plaudCounts: StateFlow<PlaudCounts?> =
+        surviving(plaudAccountId.flatMapLatest { id -> if (id == null) flowOf(null) else db.recordingDao().observePlaudCounts(id) })
+            .stateIn(scope, SharingStarted.Eagerly, null)
 
     private val syncAlerts = combine(syncState, syncFailure, plaudCounts) { state, failure, counts ->
         syncAlerts(state, failure, counts?.inLibrary ?: 0)
@@ -209,7 +238,7 @@ class LibraryController(
     private val backlog = combine(stored, keyAndSwitch, putOff, sending) { raw, now, off, going ->
         if (autoTranscribe == null || now == null || !now.transcribesNew || now.key !is KeyPresence.Present) return@combine null
         val known = raw.associateBy { it.id }
-        autoTranscribe.backlog().filter { it !in off && it !in going }.mapNotNull(known::get)
+        reading(emptyList()) { autoTranscribe.backlog() }.filter { it !in off && it !in going }.mapNotNull(known::get)
             .takeIf { it.isNotEmpty() }?.let { old -> backlogOf(old.map { it.id to (it.blobDurationMs ?: it.durationMs.takeIf { _ -> it.ext == "ogg" }) }) }
     }
 
@@ -243,7 +272,17 @@ class LibraryController(
 
     // ponytail: one read for each held recording, and only with a key saved; a query over all of them if hundreds are ever held.
     private suspend fun wasRefused(recordingId: String): Boolean =
-        db.transcriptDao().observeRuns(recordingId).first().firstOrNull()?.requestHttpStatus in setOf(401, 403)
+        reading(null) { db.transcriptDao().observeRuns(recordingId).first().firstOrNull()?.requestHttpStatus } in setOf(401, 403)
+
+    /** One read beside the rows, for a banner. When it fails the banner is not there ([otherwise]), and the next change reads again. */
+    private suspend fun <T> reading(otherwise: T, read: suspend () -> T): T = try {
+        read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        AppLog.event("library.read", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
+        otherwise
+    }
 
     /**
      * Every lasting alert (C-13), at most one per [AlertKind], in the UI-SPEC order: account/auth (Plaud, a locked
@@ -266,7 +305,7 @@ class LibraryController(
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** The connected Plaud account's region (display only, D-01): Settings' account row reads it. */
-    internal val plaudRegion: StateFlow<String?> = db.sourceAccountDao().observeActiveByKind(SourceKind.PLAUD.name)
+    internal val plaudRegion: StateFlow<String?> = surviving(db.sourceAccountDao().observeActiveByKind(SourceKind.PLAUD.name))
         .map { it.firstOrNull()?.region }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -282,10 +321,11 @@ class LibraryController(
 
     /**
      * What an empty list says: "Bringing in your recordings" while the first sync runs; "No recordings in your Plaud
-     * account" after a complete empty list with nothing known (EMPTY_UNCONFIRMED).
+     * account" after a complete empty list with nothing known (EMPTY_UNCONFIRMED). One that could not be read is not called empty.
      */
-    val empty: StateFlow<LibraryEmpty> = combine(rows, syncing, syncState, visible) { r, s, st, v ->
+    val empty: StateFlow<LibraryEmpty> = combine(rows, syncing, syncState, visible, unread) { r, s, st, v, unread ->
         when {
+            unread && r.isEmpty() -> LibraryEmpty.UNREADABLE
             v.isFolderEmpty -> LibraryEmpty.FOLDER_EMPTY
             v.isFilteredEmpty -> LibraryEmpty.FILTERED_EMPTY
             r.isNotEmpty() -> LibraryEmpty.NO_RECORDINGS
@@ -346,9 +386,24 @@ class LibraryController(
         if (trying?.isActive != true) trying = scope.launch { saving(Unit, tryHeldAgain) }
     }
 
-    /** [AppGraph] says what it found out about the key and the switch, and that the rule may have held something back. */
+    /**
+     * [AppGraph] says what it found out about the key and the switch, and that the rule may have held something back. With a
+     * database that does not open it says so after every wake, so this is also where the library is read again.
+     */
     internal fun judged(key: KeyPresence, transcribesNew: Boolean) {
         keyAndSwitch.value = KeyAndSwitch(key, transcribesNew)
+        woken()
+    }
+
+    /** A wake: what could not be read is read again (C-07). */
+    internal fun woken() {
+        readAgain.update { it + 1 }
+    }
+
+    /** "Try again" on a library that could not be opened. The wake is for the steps of the start, which failed with it. */
+    fun tryReading() {
+        woken()
+        syncNow()
     }
 
     private val _folderDeletes = MutableSharedFlow<FolderDeleted>(extraBufferCapacity = 8)
@@ -513,13 +568,29 @@ class LibraryController(
         }
     }
 
-    /** The shell's player, once per shell: a new engine has nothing loaded, whatever the one before it had. */
+    /**
+     * The shell's player, once per shell. A new engine has nothing loaded, whatever the one before it had. Android's service
+     * plays on without a screen though, and its next player says so once it is connected: then it has what was loaded before.
+     */
     @Synchronized
     fun attach(player: Player) {
+        val before = loaded
         _loadedId.value = null
-        loaded = null
         transcript?.attach(player, loadedId)
+        joining?.cancel()
+        // A load that was cut off says nothing about what the service holds, so it is loaded again.
+        if (before == null || !before.ready.isCompleted || before.ready.isCancelled || !before.ready.getCompleted()) return
+        joining = scope.launch {
+            player.state.first { it.status != PlayerStatus.IDLE }
+            synchronized(this@LibraryController) {
+                if (!isActive || loaded !== before) return@launch // a newer screen, or the user has started something else
+                loaded = Load(before.id, player, before.fact, before.ready)
+                _loadedId.value = before.id
+            }
+        }
     }
+
+    private var joining: Job? = null
 
     /** What a player was last asked to load; [ready] says true when the engine can play it, false when its file is gone. */
     private class Load(val id: String, val player: Player, val fact: String, val ready: Deferred<Boolean>)

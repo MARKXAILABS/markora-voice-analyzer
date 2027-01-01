@@ -239,6 +239,40 @@ class LibraryScreenUiTest {
         assertEquals(1, clear)
     }
 
+    /**
+     * UI-SPEC "Library that cannot be opened" (ST-WR-03), in the list pane of the cover and of the Fold's inner screen: both
+     * texts are whole, the one act is there under its own words, and nothing on the screen says that there are no recordings.
+     */
+    @Test
+    fun libraryThatCannotBeOpened() = inBothLetters { wide ->
+        for (width in listOf(334, 360)) for (scale in listOf(1f, 1.3f, 2f)) for (dark in themesFor(wide)) runSkikoComposeUiTest(WINDOW, Density(1f, scale)) {
+            val what = "$width x$scale dark=$dark"
+            var again = 0
+            setContent {
+                AppTheme(darkTheme = dark) {
+                    WideLetters(wide) {
+                        CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                            Box(Modifier.requiredSize(width.dp, 760.dp)) {
+                                LibraryScreen(LibraryUiState(emptyList(), empty = LibraryEmpty.UNREADABLE), LibraryActions(onConnectPlaud = {}, onReadAgain = { again++ }), compact = true)
+                            }
+                        }
+                    }
+                }
+            }
+            for (text in listOf("Couldn't open your recordings", "They are still on this device. If it is full, free some space, then try again.")) {
+                val layout = onNodeWithText(text).performScrollTo().assertIsDisplayed().layout()
+                assertTrue(!layout.hasVisualOverflow && (0 until layout.lineCount).none { layout.isLineEllipsized(it) }, "$what: '$text' is cut")
+            }
+            val button = onNodeWithText("Try again").performScrollTo().assertIsDisplayed()
+            val box = button.getUnclippedBoundsInRoot()
+            val target = button.fetchSemanticsNode().touchBoundsInRoot
+            assertTrue(target.height >= 48 && box.left >= 0.dp && box.right <= width.dp, "$what: the button is $box, its target $target")
+            button.performClick()
+            assertEquals(1, again, what)
+            assertTrue("recordings yet" !in allText() && "0 recordings" !in allText() && "Connect Plaud" !in allText(), "$what: it says that the library is empty")
+        }
+    }
+
     // ---- E1 loading -----------------------------------------------------------------------------------------
 
     @Test

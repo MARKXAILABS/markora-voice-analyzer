@@ -6,6 +6,10 @@ import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryQuery
 import com.markxailabs.markora.library.SortDir
 import com.markxailabs.markora.library.SortKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -57,6 +61,9 @@ private class TwoFiles(private val own: Path, private val copy: Path, needed: Bo
         }
     }
 
+    /** What the next start would read. */
+    fun onDisk(): Properties = TwoFiles(own, copy, needed = false).values
+
     /** False when the values are not in both files now. It is logged by its class alone. */
     fun write(): Boolean = put().also { failed = !it }
 
@@ -107,11 +114,16 @@ data class KeptDraft(val lineId: Long, val text: String, val reads: String) {
  * Per-device settings outside the DB (C-02): `prefs.properties` in `dataDir` and its copy, see [TwoFiles]. Not synced.
  * [deviceId] (UUIDv7) is created once; it feeds HLCs. A write that stops or fails changes no setting on the disk but to its new
  * value (T-13). One that fails is logged and never thrown (the setters run in click handlers): the value lasts for this run,
- * and the next write that succeeds stores it too (P3-WR-19).
+ * and the next write that succeeds stores it too (P3-WR-19). Until then [refused] says so, and [storeAgain] is such a write.
  */
 // ponytail: one synchronized rewrite of both files per change; fine for a handful of keys written on user action.
 class LocalPrefs(dataDir: Path) {
     private val settings = TwoFiles(dataDir.resolve("prefs.properties"), dataDir.resolve("prefs.copy.properties"), needed = true)
+
+    private val _refused = MutableStateFlow(0)
+
+    /** How many writes of the settings were refused since the last one that was not; 0: the files hold what is in force. */
+    val refused: StateFlow<Int> = _refused.asStateFlow()
 
     /** By recording, as JSON, in files of their own (T-12): no byte of a text can touch a setting. Also the lock for them. */
     private val drafts = TwoFiles(dataDir.resolve("drafts.properties"), dataDir.resolve("drafts.copy.properties"), needed = false)
@@ -127,8 +139,12 @@ class LocalPrefs(dataDir: Path) {
     @Synchronized
     private fun store(key: PrefKey, value: String?): Boolean {
         if (value == null) settings.values.remove(key.name) else settings.values.setProperty(key.name, value)
-        return settings.write()
+        return storeAgain()
     }
+
+    /** Writes every setting as it is now, and so also those that were [refused]. False when the files refuse once more. */
+    @Synchronized
+    fun storeAgain(): Boolean = settings.write().also { stored -> _refused.update { if (stored) 0 else it + 1 } }
 
     val deviceId: String = synchronized(this) { get(PrefKey.DEVICE_ID) ?: Ids.newV7().also { set(PrefKey.DEVICE_ID, it) } }
 
@@ -180,6 +196,10 @@ class LocalPrefs(dataDir: Path) {
 
     /** On on the Mac and off on Android until the user chooses, so two devices do not both pay for one recording. */
     fun transcribesNew(isMac: Boolean): Boolean = transcribeNew ?: isMac
+
+    /** What [transcribesNew] would say after a restart: not the same while the user's choice is [refused]. */
+    @Synchronized
+    fun nextStartTranscribesNew(isMac: Boolean): Boolean = settings.onDisk().getProperty(PrefKey.TRANSCRIBE_NEW.name)?.toBooleanStrictOrNull() ?: isMac
 
     /** Since when a Deepgram key is saved, and since when [transcribesNew] says yes; null while it is not so (D-05, `AutoTranscribe`). */
     var keySinceMs: Long?

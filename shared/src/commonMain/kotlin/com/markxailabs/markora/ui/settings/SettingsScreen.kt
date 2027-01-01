@@ -131,6 +131,8 @@ data class SettingsUiState(
     val driveWaiting: Int = 0,
     /** "Transcribe new recordings on this device" (D-04). */
     val transcribesNew: Boolean = false,
+    /** That could not be stored yet, and the next start would find the other one (03 UI-SPEC). */
+    val transcribesNewUnsaved: Boolean = false,
 )
 
 /** Every act the hosts wire (02-08 SettingsController). [onSaveKey] gets the pasted text; it never enters state. */
@@ -265,11 +267,18 @@ fun SettingsScreen(state: SettingsUiState, actions: SettingsActions, modifier: M
             Section("Transcription") {
                 TranscribeNewRow(state.transcribesNew, actions.onTranscribeNew)
                 val noKey = state.keys.any { it.provider == Provider.DEEPGRAM && it.status.kind == KeyStatusKind.NO_KEY }
-                Text(
-                    transcribeNewHelper(watchesFolder = state.watchedFolder != null) + if (noKey) " Starts once a Deepgram key is saved." else "",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                if (state.transcribesNewUnsaved) {
+                    Text(
+                        "Couldn't save this yet. If the app closes now, it turns ${if (state.transcribesNew) "off" else "on"} again.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                } else {
+                    Text(
+                        transcribeNewHelper(watchesFolder = state.watchedFolder != null) + if (noKey) " Starts once a Deepgram key is saved." else "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
             }
             Section("Background") {
                 Text(

@@ -482,6 +482,28 @@ class SettingsUiTest {
         }
     }
 
+    /** ED-WR-02, UI-SPEC: a switch that could not be stored has this sentence in place of the helper, whatever the key is, and in full ink. */
+    @Test
+    fun unsavedSwitch() {
+        val withKey = state(keyRow(Provider.DEEPGRAM, KeyStatusKind.WORKS))
+        val without = state(keyRow(Provider.DEEPGRAM, KeyStatusKind.NO_KEY, null))
+        transcription(withKey) { change, dark ->
+            for (on in listOf(true, false)) for (ui in listOf(withKey, without)) {
+                change(ui.copy(transcribesNew = on, transcribesNewUnsaved = true))
+                val node = onNodeWithText("Couldn't save this yet. If the app closes now, it turns ${if (on) "off" else "on"} again.")
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+                assertFalse(layouts.single().hasVisualOverflow, "every line is there")
+                assertEquals((if (dark) DarkColors else LightColors).onSurface, layouts.single().layoutInput.style.color)
+                val row = onNode(isToggleable()).getUnclippedBoundsInRoot()
+                val box = node.getUnclippedBoundsInRoot()
+                assertTrue(box.top >= row.bottom && box.left == row.left && box.right <= row.right, "under the row, at its width")
+                onNodeWithText("New recordings go to Deepgram", substring = true).assertDoesNotExist()
+                onNodeWithText("Starts once a Deepgram key is saved.", substring = true).assertDoesNotExist()
+            }
+        }
+    }
+
     /** D-04: the files of a watched folder go like those of Import, also with the switch off, so the text names them where there is such a row. */
     @Test
     fun helperNamesTheWatchedFolder() {
