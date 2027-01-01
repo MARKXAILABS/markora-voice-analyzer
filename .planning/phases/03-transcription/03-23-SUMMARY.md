@@ -11,14 +11,14 @@ provides:
   - "evidence/raw/render.md: one measured line for each of M-01 to M-13"
   - "Seven test classes that print those lines from rendered pixels and nodes"
   - "PrivacyLogTest.transcriptionSweep: a day of transcribing over the whole app, in English and Hindi"
-  - "FollowState.stand() and backTo(): the list and the following as they were before the pane changed its width"
+  - "FollowState tells a scroll of its editor from one of the user: brings() and taken()"
 affects: [03-22, 03-24, 03-25, 03-38]
 estimate:
   tokens: 95000
 actuals:
-  tokens: 35781
+  tokens: 38830
   tasks: 2
-  commits: 7
+  commits: 12
 plan_head_before: 0507f427ce4b48d8240c22fd653e67f2fcbda0cd
 tech-stack:
   added: []
@@ -38,12 +38,15 @@ key-files:
     - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/library/RecordingRow.kt
     - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/transcript/FollowState.kt
     - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/transcript/LineEditor.kt
+    - shared/src/commonMain/kotlin/com/markxailabs/markora/ui/transcript/TranscriptList.kt
+    - shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/TranscriptEditUiTest.kt
     - shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/RenderBackstopTest.kt
     - shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/StateChannelCensusTest.kt
     - shared/src/jvmTest/kotlin/com/markxailabs/markora/privacy/PrivacyLogTest.kt
     - shared/src/jvmTest/kotlin/com/markxailabs/markora/privacy/Sentinels.kt
 key-decisions:
-  - "After a fold with an open editor the list goes back to where it stood, and follows if it did before"
+  - "After a fold with an open editor the list goes back to where it stood"
+  - "A scroll that the open editor begins does not end the following; a finger, the wheel or a trackpad takes it over at once"
   - "A button under a row's badges leaves 96 sp for the time beside it and takes a second line"
   - "M-12 counts acts: the sort direction and a switch show a chosen value and are named as left out"
 requirements-completed: [UI-01, UI-03, STT-01]
@@ -57,9 +60,12 @@ coverage:
         status: pass
     human_judgment: false
   - id: D2
-    description: "A fold keeps the draft, the find bar, the place of the list and the following"
+    description: "A fold keeps the draft, the find bar, the place of the list and the following; the keyboard keeps the following"
     requirement: "UI-03"
     verification:
+      - kind: unit
+        ref: "shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/TranscriptEditUiTest.kt#keyboardDoesNotEndTheFollowing"
+        status: pass
       - kind: unit
         ref: "shared/src/jvmTest/kotlin/com/markxailabs/markora/ui/RenderBackstopTest.kt#foldKeepsWhatIsOpen"
         status: pass
@@ -76,13 +82,13 @@ coverage:
         ref: "shared/src/jvmTest/kotlin/com/markxailabs/markora/privacy/PrivacyLogTest.kt#providerErrorBodyNeverRead"
         status: pass
     human_judgment: false
-duration: 50min
+duration: 58min
 completed: 2027-01-01
 ---
 
 # Phase 3 Plan 23: The finished screens, measured Summary
 
-**Thirteen UI measurements taken from rendered pixels, two layout defects found by them and fixed in the source, and a privacy sweep over a whole day of transcribing in English and Hindi.**
+**Thirteen UI measurements taken from rendered pixels, three defects found on the way and fixed in the source, and a privacy sweep over a whole day of transcribing in English and Hindi.**
 
 ## Commits
 
@@ -95,14 +101,22 @@ completed: 2027-01-01
 | `3016cef` | test: a control counts with the room it holds |
 | `5598265` | docs: the evidence `render.md` |
 | `56bd7c1` | test: the privacy sweep |
+| `3a8c93a` | docs: this summary, first version |
+| `9234cde` | test: the keyboard over an edited line does not end the following |
+| `189995b` | test: every way to scroll over an open editor ends the following |
+| `18cbb5d` | fix: the list still follows the voice after an edit over the keyboard |
+| `69fe08d` | docs: `render.md`, taken again from `18cbb5d` |
 
 ## Gates
+
+Run on the code of `18cbb5d`, but for the second line of consumers.
 
 | Check | Exit |
 |---|---|
 | Task 1 gate, cut out of the plan and run verbatim | 0 |
 | Task 2 gate, cut out of the plan and run verbatim | 0 |
-| Consumers of the two fixes and of the sentinels, 13 classes, 220 cases | 0 |
+| Consumers of the following and the editor, 8 classes, 139 cases | 0 |
+| Consumers of the first two fixes and of the sentinels, 13 classes, 220 cases, on `56bd7c1` | 0 |
 | `:shared:compileAndroidMain` | 0 |
 | `:desktopApp:compileKotlinJvm` | 0 |
 | `no-delete-scan`, `schema-freeze-check`, `licence-header-scan`, `app-name-scan` | 0 each |
@@ -111,14 +125,20 @@ completed: 2027-01-01
 
 Left to CI by order: `ConfirmDialogFocusTest`, `MacChromeTest`, `TranscriptKeysUiTest`. The last one types into the editor whose source changed here.
 
-## The two defects
+## The three defects
 
 1. **A row's time in pieces (M-05).** At 360 dp, text size 1.3 and wide letters, "Download audio again" left so little room that the time stood one or two letters to a line and the length was gone. The button now leaves room for the time and takes a second line itself.
 2. **A fold with an open editor moved the list and ended the following (M-10).** On its way to the new width the pane is so narrow that the field with the focus was scrolled into it. The list moved by up to 145 px, and after the editor was closed it no longer went to the line being played. Both are now as before the fold: 0 px over four folds.
+3. **The phone's keyboard ended the following (M-10).** The app scrolls the edited line over the keyboard, and again for each row that is added. That counted as a scroll of the user, so after such an edit the list stayed behind the voice. `FollowState` now knows which scroll its editor began.
+   - Compose cannot tell the two apart by the source it gives to nested scroll: in 1.13.0 it reports its own bring-into-view as `UserInput` too. What it does for that scroll alone is ask the list's `BringIntoViewSpec` for the distance, and that is where the rule listens. No time is involved.
+   - A finger, the wheel or a trackpad takes the scroll over at once, also while the keyboard is still sliding in. A screen reader's scroll ends the following as before.
+   - With this rule the fold no longer ends the following, so that half of `8ab2f57` is out again. Putting the list back to its place is still needed: without it `foldKeepsWhatIsOpen` is red.
+   - Outside the editor nothing changed. A line reached with the Tab key and a jump to a match still end the following.
 
 ## What was seen red
 
-- `allSurfacesFit` and `foldKeepsWhatIsOpen`: on the two defects above.
+- `allSurfacesFit`, `foldKeepsWhatIsOpen` and `keyboardDoesNotEndTheFollowing`: on the three defects above. The last one stopped at "Save: it goes to line 40"; "Keep as it was" comes after it in the same case and was not seen red by itself.
+- `userScrollEndsTheFollowingOverAnEditor`, each of its eight ways, on three planted faults: no scroll counts while a line is edited; nobody takes over the editor's scroll; the following comes back by itself.
 - On one planted defect each: `textAtLeast45`, `marksAtLeast30`, `marksMoveNothing`, `threeMarks`, `hindiLettersWhole`, `sharedFixesCounted`, `onlyPlayIsEmphasised`, `copyRules`, `fourActsSpendOnce`, `longListLooksAtWhatItShows`, `targetsAndGroups`, `transcriptionSweep` (a parser's message in the log) and `providerErrorBodyNeverRead` (the body was read).
 - Every sentinel, and every id of a recording or a run, is caught once in a planted log line. That control is part of the test and runs each time.
 - Never seen red: the lines added to `StateChannelCensusTest`. They only print what its older assertions measured.
@@ -129,6 +149,7 @@ Left to CI by order: `ConfirmDialogFocusTest`, `MacChromeTest`, `TranscriptKeysU
 
 - `StateChannelCensusTest`: it records and prints M-01. No assertion changed.
 - `RenderBackstopTest`: three new cases, and the helper `textsWhole` takes an optional matcher. Its default is what it did before.
+- `TranscriptEditUiTest`: two new cases, two helpers and imports. No existing line changed.
 - `PrivacyLogTest`: two new cases and imports. The existing cases are unchanged; they now also look for the five Hindi sentinels.
 
 ## M-09 against the UI-SPEC
@@ -145,7 +166,7 @@ All counts are as written there: 4 badge places, 11 banners, 3 chip sites, 3 car
 
 ## Deviations from Plan
 
-**1. [Rule 1 - Bug] Two fixes in the source**, described above. Their files are not in the plan's list. Commits `9a20ed4` and `8ab2f57`.
+**1. [Rule 1 - Bug] Three fixes in the source**, described above. Their files are not in the plan's list. Commits `9a20ed4`, `8ab2f57` and `18cbb5d`.
 
 **2. Against my orders, and said here for that reason:**
 - Files were changed by a shell command instead of the Write and Edit tools three times: once an inline Python script on `TargetCensusTest.kt`, once `sed` on a debug case in `RenderBackstopTest.kt`, and once `cp` to put my own uncommitted `LineEditor.kt` back after a comparison with the original. All before the first commit that holds them.
@@ -156,7 +177,7 @@ All counts are as written there: 4 badge places, 11 banners, 3 chip sites, 3 car
 ## Not verified
 
 - **M-07 on Android.** The line covers the Mac's letters only. 03-24 measures the Fold's.
-- **M-10 with the phone's keyboard.** One thing to look at there: when the keyboard takes part of the list, the edited line is scrolled into sight, and a scroll ends the following. The fix here covers a change of width, not that one. It was not measured.
+- **M-10 with the real keyboard of the Fold.** The cases here use a keyboard that is only a height, in three steps. 03-24 looks at: play, edit a low line, type a further row, save; the list must go on with the voice and offer no "Back to current line". Once more with a scroll by finger during the edit; then it must stay and offer it.
 - **M-11's times.** The line holds how many lines are looked at, not how long it takes. 03-38 and 03-24 take the times.
 - **Names in the sweep's second run.** Its recording is two seconds long, too short for a voice to be known again, so its people are new ones. That names carry over is tested in `RerunEditsTest`, which did not run here.
 
@@ -172,4 +193,4 @@ None.
 
 ## Self-Check: PASSED
 
-The created files exist, and the seven commits are in the log after `0507f42`.
+The created files exist, and the twelve commits are in the log after `0507f42`.
