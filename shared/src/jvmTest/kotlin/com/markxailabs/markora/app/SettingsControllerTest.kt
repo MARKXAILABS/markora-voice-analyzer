@@ -44,6 +44,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Paths
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -222,6 +224,46 @@ class SettingsControllerTest {
             }
         } while (++last <= held.size)
         assertEquals(emptyList<String>(), wrong)
+    }
+
+    /**
+     * ED-WR-02: a full disk refuses the user's no to sending. It holds in this run, and is on the disk by itself once there is room.
+     * So is everything else that was refused: the old time would make recordings new ones, and the old folder would be watched.
+     */
+    @Test
+    fun aRefusedNoIsStoredByItself() = world {
+        val dir = Files.createTempDirectory("markora-prefs")
+        val files = listOf("prefs.properties", "prefs.copy.properties").map { dir.resolve(it).toFile() }
+        LocalPrefs(dir).apply {
+            transcribeNew = true
+            switchOnSinceMs = 1_764_000_000_000
+            watchedFolder = Paths.get("/Volumes/Recorder/Old")
+        }
+        fun restarted() = LocalPrefs(dir).let { listOf(it.transcribesNew(isMac = true), it.switchOnSinceMs, it.watchedFolder?.fileName?.toString()) }
+        val before = listOf<Any?>(true, 1_764_000_000_000, "Old")
+        val prefs = LocalPrefs(dir)
+        val time = StandardTestDispatcher()
+        val virtual = CoroutineScope(SupervisorJob() + time)
+        try {
+            val settings = SettingsController(
+                graph.providerKeys, graph.keyTester, graph.plaudOAuth, graph.plaudAuth, graph.library, graph.platform.alertNotifier,
+                virtual, graph.clock, isMac = true, prefs = prefs, folderChooser = { Paths.get("/Volumes/Recorder/New") },
+                judge = { if (!prefs.transcribesNew(isMac = true)) prefs.switchOnSinceMs = null },
+            )
+            time.scheduler.runCurrent()
+            assertTrue(files.all { it.setWritable(false) })
+            settings.setTranscribeNew(false)
+            settings.chooseWatchedFolder()
+            time.scheduler.advanceTimeBy(10 * 60_000)
+            assertEquals(false, settings.state.value.transcribesNew, "it holds in this run")
+            assertEquals(before, restarted(), "control: nothing could be written")
+
+            assertTrue(files.all { it.setWritable(true) })
+            time.scheduler.advanceTimeBy(60_000)
+            assertEquals(listOf<Any?>(false, null, "New"), restarted(), "a minute after there is room again")
+        } finally {
+            virtual.cancel()
+        }
     }
 
     private fun World.settingsOn(scope: CoroutineScope, keys: ProviderKeys) =

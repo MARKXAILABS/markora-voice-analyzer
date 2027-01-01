@@ -733,6 +733,41 @@ class AdaptiveShellUiTest {
         }
     }
 
+    /**
+     * ED-WR-02, UI-SPEC "The switch of Surface 9, when it could not be stored": it says what the next start would do, for as long as
+     * that is something else than what the switch shows, and the helper is back once the files have it.
+     */
+    @Test
+    fun aSwitchThatCouldNotBeStoredSaysSo() = inBothLetters { wide ->
+        for ((width, height) in listOf(360 to 840, 1280 to 800)) shellTest(width, height, wide = wide) { w ->
+            fun says(what: String, text: String) = waitUntil("$width, $what: $text", 5_000) { onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            fun tap() = onNode(hasText("Transcribe new recordings on this device") and hasClickAction()).performScrollTo().performClick()
+            fun writable(yes: Boolean) = listOf("prefs.properties", "prefs.copy.properties").forEach { assertTrue(w.platform.dataDir.resolve(it).toFile().setWritable(yes)) }
+            val helper = "New recordings go to Deepgram as soon as their audio is safe."
+            val refused = "Couldn't save this yet. If the app closes now, it turns"
+            navItem("Settings").performClick()
+            says("as it is", helper)
+
+            writable(false)
+            tap()
+            says("a yes that is not stored", "$refused off again.")
+            assertTrue(onAllNodes(hasText(helper, substring = true)).fetchSemanticsNodes().isEmpty(), "$width: in place of the helper")
+            tap()
+            says("the next start has it off, too", helper)
+
+            writable(true)
+            tap()
+            says("stored", helper)
+            writable(false)
+            tap()
+            says("a no that is not stored", "$refused on again.")
+            writable(true)
+            w.graph.prefs.calendarOpen = true // any setting that is stored takes this one with it
+            says("stored with another one", helper)
+            assertEquals(false, LocalPrefs(w.platform.dataDir).transcribeNew)
+        }
+    }
+
     /** E8-loading: the shell draws at once, before any sync; the pane shows its own empty state. */
     @Test
     fun shellRendersBeforeAnyData() {
