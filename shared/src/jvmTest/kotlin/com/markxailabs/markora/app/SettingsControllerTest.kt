@@ -239,6 +239,17 @@ class SettingsControllerTest {
         graph.wakeTranscribe()
         assertEquals(("BLOCKED" to "AUTH") to 0, job(run) to deepgram.requests)
         assertEquals(null, graph.prefs.keySinceMs, "it is no key of Deepgram's")
+
+        // Nor does it speak for a Deepgram key that is stored and was refused: with one there, a lifted hold would be a request.
+        keyTest = HttpStatusCode.Unauthorized
+        graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+        graph.settings.testKey(Provider.ANTHROPIC)
+        for (p in listOf(Provider.DEEPGRAM, Provider.ANTHROPIC)) awaitStatus(p, KeyStatusKind.REJECTED)
+        keyTest = HttpStatusCode.OK
+        graph.settings.testKey(Provider.ANTHROPIC)
+        awaitStatus(Provider.ANTHROPIC, KeyStatusKind.WORKS)
+        graph.wakeTranscribe()
+        assertEquals(("BLOCKED" to "AUTH") to 0, job(run) to deepgram.requests)
     }
 
     /** The switch says what begins by itself. What is on its way goes on, and what is there stays. */
