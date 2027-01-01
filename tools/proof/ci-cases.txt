@@ -4,3 +4,4 @@ com.markxailabs.markora.ui.TranscriptKeysUiTest arrowsMoveTheCaret
 com.markxailabs.markora.ui.TranscriptKeysUiTest mousePressKeepsFieldFocus
 com.markxailabs.markora.ui.TranscriptKeysUiTest keysWorkAgainAfterTheField
 com.markxailabs.markora.ui.TranscriptKeysUiTest buttonsKeepSpace
+com.markxailabs.markora.ui.TranscriptKeysUiTest realEditorKeepsItsKeys

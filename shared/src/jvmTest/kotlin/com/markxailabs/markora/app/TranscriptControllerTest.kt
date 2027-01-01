@@ -21,6 +21,7 @@ import androidx.room3.useReaderConnection
 import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.core.HlcStamps
 import com.markxailabs.markora.core.Ids
 import com.markxailabs.markora.db.AudioBlobEntity
 import com.markxailabs.markora.db.NoDeleteTriggers
@@ -64,8 +65,10 @@ import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import com.markxailabs.markora.ui.transcript.transcriptCardCopy
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -828,6 +831,174 @@ class TranscriptControllerTest {
         go(lines[1], null)
         eventually("beside the words: the line's start") { went.size == 3 }
         assertEquals(listOf("r1@${FIRST_LINE_MS + 100}", "r1@${FIRST_LINE_MS + 2_200}", "r1@${FIRST_LINE_MS + 2_000}"), went)
+    }
+
+    // ---- the draft of a line (D-16) ---------------------------------------------------------------------------
+
+    /** The runs here have "1" and "2" in the place of a stamp, so this counts from the clock alone. */
+    private fun World.stamps() = HlcStamps(clock, DEVICE) { null }::next
+    private fun World.draft(of: String = "r1") = transcript.actions.drafts.value[of]
+    private fun World.edits(of: String = "r1") = runBlocking { db.transcriptDao().edits(of) }
+    private fun World.stored(run: String) = runBlocking { db.transcriptDao().lines(run).map { it.text } }
+
+    /** Opens the editor of line [i] of the open recording and types [text] into it. */
+    private fun World.type(i: Int, text: String, of: String = "r1") {
+        val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[i]
+        assertNotNull(transcript.actions.onEdit, "no editor")(line, null)
+        eventually("the editor of line $i") { draft(of)?.lineId == line.id }
+        transcript.actions.onDraft(text, text.length)
+        assertEquals(text, draft(of)?.text)
+    }
+
+    private fun World.flush() = scope.launch { transcript.flushDraft() }.also { eventually("the end of the flush") { it.isCompleted } }
+
+    /** What the end of the app and the pause of the activity wait for (03-40). */
+    @Test
+    fun flushSavesTheDraft() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana", "and then")
+        }
+        transcript.stampWith(stamps())
+        transcript.open("r1")
+        eventually("the lines") { lines()?.size == 2 }
+        flush()
+        assertEquals(emptyList(), edits(), "without a draft nothing is written")
+
+        type(0, "we met Anna")
+        val disk = CompletableDeferred<Unit>()
+        val next = stamps()
+        transcript.stampWith { disk.await(); next() }
+        val flush = scope.launch { transcript.flushDraft() }
+        eventually("the save") { draft()?.saving == true }
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertTrue(flush.isActive, "it came back before the text was stored")
+        assertEquals("we met Anna", draft()?.text, "the draft is there until then")
+        disk.complete(Unit)
+        eventually("the end of the flush") { flush.isCompleted }
+        assertEquals(listOf("we met Anna", "and then"), stored("run-1"))
+        assertEquals(listOf("we met Anna", "and then"), lines())
+        assertNull(draft(), "and the editor is closed")
+
+        transcript.stampWith { error("a full disk") }
+        type(1, "and than")
+        flush()
+        assertEquals("and than" to true, draft()?.let { it.text to it.failed }, "a refused write keeps the draft")
+        assertEquals(listOf("we met Anna", "and then"), stored("run-1"))
+        transcript.stampWith(next)
+        flush()
+        assertEquals(listOf("we met Anna", "and than"), stored("run-1"))
+        assertNull(draft())
+    }
+
+    /** What is typed while the save is under way is no less the user's than what was typed before it. */
+    @Test
+    fun typingDuringTheSaveIsSavedToo() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana")
+        }
+        transcript.open("r1")
+        eventually("the lines") { lines()?.size == 1 }
+        type(0, "we met Anna")
+        val disk = CompletableDeferred<Unit>()
+        val next = stamps()
+        transcript.stampWith { disk.await(); next() }
+        transcript.actions.onSaveDraft()
+        eventually("the save") { draft()?.saving == true }
+        transcript.actions.onDraft("we met Anna today", 17)
+        transcript.actions.onDropDraft()
+        assertEquals("we met Anna today", draft()?.text, "what is being stored cannot be dropped any more")
+        disk.complete(Unit)
+        eventually("the end of the save") { draft() == null }
+        assertEquals(listOf("we met Anna today"), stored("run-1"))
+    }
+
+    /** D-12 beside D-16: the lines stay as they are under the user's hands; what was typed goes to the same words in the new run. */
+    @Test
+    fun aDraftKeepsItsLineThroughANewRun() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana", "and then")
+        }
+        transcript.stampWith(stamps())
+        transcript.open("r1")
+        eventually("the lines") { lines()?.size == 2 }
+        val news = CopyOnWriteArrayList<TranscriptUpdated>()
+        scope.launch { transcript.updates.collect { news += it } }
+
+        fun land(run: String, hlc: String, vararg texts: String) {
+            runBlocking { run(run, "r1", hlc, *texts) }
+            repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) } // longer than a new run needs when nothing holds it
+        }
+        type(0, "we met Anna")
+        land("run-2", "2", "we met ana", "and then what")
+        assertEquals(listOf("we met ana", "and then"), lines(), "the line went away under the user's hands")
+        assertEquals("we met Anna", draft()?.text)
+        assertEquals(emptyList(), news)
+
+        transcript.actions.onSaveDraft()
+        eventually("the new run") { news.size == 1 }
+        assertNull(draft())
+        assertEquals(listOf("we met Anna", "and then what"), lines())
+        assertEquals(listOf("we met ana", "and then"), stored("run-1"), "the old run stays as it was")
+        assertEquals(1, news.single().edits)
+
+        type(1, "never mind")
+        land("run-3", "3", "we met ana", "and then what now")
+        assertEquals("and then what", lines()?.last())
+        transcript.actions.onDropDraft()
+        eventually("the third run") { news.size == 2 }
+        assertEquals("and then what now", lines()?.last())
+        assertEquals(1, edits().size, "a dropped draft writes nothing")
+    }
+
+    /** Leaving a recording cannot be refused. So a draft that could not be stored waits there, and another recording can be edited meanwhile. */
+    @Test
+    fun aRefusedDraftWaitsInItsRecording() = world {
+        runBlocking {
+            for (r in listOf("r1", "r2")) recording(r)
+            run("run-1", "r1", "1", "we met ana")
+            run("run-b", "r2", "1", "another one")
+        }
+        transcript.stampWith { error("a full disk") }
+        transcript.open("r1")
+        eventually("the lines") { lines()?.size == 1 }
+        type(0, "we met Anna")
+        transcript.open("r2")
+        eventually("the refusal") { draft()?.failed == true }
+        runBlocking { run("run-2", "r1", "2", "we met ana") }
+        eventually("the other lines") { lines() == listOf("another one") }
+        type(0, "another two", of = "r2")
+
+        transcript.open("r1")
+        eventually("the line it belongs to") { (transcript.ui.value as? TranscriptUi.Loaded)?.lines?.single()?.id == draft()?.lineId }
+        assertEquals("we met Anna", draft()?.text)
+
+        transcript.stampWith(stamps())
+        flush()
+        assertEquals(emptyMap(), transcript.actions.drafts.value, "each of them is stored")
+        assertEquals(listOf("we met Anna"), stored("run-2"))
+        assertEquals(listOf("another two"), stored("run-b"))
+        eventually("the new run") { lines() == listOf("we met Anna") }
+    }
+
+    /** "Use Deepgram's text" beside an open draft: what was typed is stored first, so Undo can bring it back. */
+    @Test
+    fun machineTextAfterTheDraft() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana")
+        }
+        transcript.stampWith(stamps())
+        transcript.open("r1")
+        eventually("the lines") { lines()?.size == 1 }
+        type(0, "we met Anna")
+        assertNotNull(transcript.actions.onUseMachineText)(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0])
+        eventually("both acts") { edits().singleOrNull()?.revokedHlc != null }
+        eventually("the machine's text") { lines() == listOf("we met ana") && draft() == null }
+        scope.launch { transcript.undoLast() }
+        eventually("the user's words") { lines() == listOf("we met Anna") }
     }
 
     private suspend fun World.sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }

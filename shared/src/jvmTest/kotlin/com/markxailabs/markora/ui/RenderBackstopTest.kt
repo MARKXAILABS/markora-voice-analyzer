@@ -28,8 +28,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -89,6 +92,7 @@ import com.markxailabs.markora.ui.player.formatTime
 import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.Hold
+import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
@@ -99,6 +103,7 @@ import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.transcriptCardCopy
 import com.markxailabs.markora.vault.VaultState
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
@@ -446,8 +451,8 @@ class RenderBackstopTest {
 
     // ---- E12, E13: the transcript badge ---------------------------------------------------------------------
 
-    /** Every text on the frame but [except] is whole, inside the frame, and touches no other text. */
-    private fun ComposeUiTest.textsWhole(what: String, width: Int, except: Set<String> = emptySet()): Map<String, Rect> {
+    /** Every text on the frame but [except] is whole, inside the frame, and touches no other text; [nested] are the two of which one is a part of the other. */
+    private fun ComposeUiTest.textsWhole(what: String, width: Int, except: Set<String> = emptySet(), nested: Set<String> = emptySet()): Map<String, Rect> {
         val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
         val boxes = List(texts.fetchSemanticsNodes().size) { i ->
             val layout = texts[i].layout()
@@ -461,7 +466,7 @@ class RenderBackstopTest {
             text to texts[i].bounds().also { assertTrue(it.left >= 0f && it.right <= width + 0.5f, "$what: '$text' leaves the frame: $it") }
         }
         for (a in boxes.indices) for (b in a + 1 until boxes.size) {
-            assertFalse(boxes[a].second.overlaps(boxes[b].second), "$what: '${boxes[a].first}' lies on '${boxes[b].first}'")
+            if (setOf(boxes[a].first, boxes[b].first) != nested) assertFalse(boxes[a].second.overlaps(boxes[b].second), "$what: '${boxes[a].first}' lies on '${boxes[b].first}'")
         }
         return boxes.toMap()
     }
@@ -580,6 +585,82 @@ class RenderBackstopTest {
                     }
                 }
                 if (width <= 360) assertTrue(shown(LONG_NAME)[2].layout().isLineEllipsized(0), "$width $what: the name is what gives way")
+            }
+        }
+    }
+
+    /**
+     * E2, E6, E7, E8 (M-05): an edited line of a voice with a long name hours into a recording. Its menu, opened on the lowest
+     * line, is whole and on screen; the editor with its error and both buttons is whole too, and in both the name alone gives way.
+     */
+    @Test
+    fun menuAndEditorAt280() = inBothLetters { wide ->
+        val lines = List(12) { TranscriptLine(it + 1L, 36_000_000L + it * 1_000L, 36_000_900L + it * 1_000L, "s$it", "Hello there", edited = true) }
+        val ui = TranscriptUi.Loaded("r", lines, List(12) { SpeakerLabel("s$it", LONG_NAME) })
+        val drafts = MutableStateFlow(emptyMap<String, LineDraft>())
+        val actions = TranscriptActions(onGoTo = { _, _ -> }, drafts = drafts, onEdit = { _, _ -> }, onPlayFrom = {}, onUseMachineText = {}, onRenameSpeaker = {})
+        val player = fixed(PlayerState(PlayerStatus.PAUSED, 0, 108_000_000L, 1.0f, null))
+        fun content(ui: TranscriptUi): @Composable (Int) -> Unit = { RecordingDetail(row("r"), player, DetailActions(), transcript = ui, currentLine = 1, transcriptActions = actions) }
+        fun ComposeUiTest.headers(what: String) {
+            val buttons = onAllNodes(hasContentDescription("Line options"))
+            val n = buttons.fetchSemanticsNodes().size
+            assertTrue(n > 1, "$what: lines are on screen")
+            repeat(n) { i ->
+                val button = buttons[i].bounds()
+                assertEquals(48f to 48f, button.width to button.height, "$what: the menu button of line $i")
+                val name = onAllNodes(hasText(LONG_NAME), useUnmergedTree = true)[i]
+                val time = onAllNodes(hasText("10:00:", substring = true), useUnmergedTree = true)[i]
+                val mark = onAllNodes(hasText("Edited"), useUnmergedTree = true)[i]
+                time.layout().whole("$what: the time of line $i")
+                mark.layout().whole("$what: the mark of line $i")
+                for (part in listOf(name, time, mark)) assertTrue(part.bounds().right <= button.left, "$what: line $i runs under its menu button")
+            }
+        }
+        for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) {
+            val what = "x$scale-${if (dark) "dark" else "light"}"
+            drafts.value = emptyMap()
+            renderAt("menuAndEditorAt280-menu-$what", content(ui), { isPopup() }, listOf(280, 312, 360, 720), scale, dark, wide = wide) { width ->
+                headers("$width $what")
+                val floor = onNode(hasScrollToIndexAction()).bounds().bottom
+                val buttons = onAllNodes(hasContentDescription("Line options"))
+                val lowest = (0 until buttons.fetchSemanticsNodes().size).last { buttons[it].bounds().bottom <= floor }
+                buttons[lowest].performClick()
+                waitForIdle()
+                val menu = onNode(isPopup()).bounds()
+                assertTrue(menu.left >= 0 && menu.top >= 0 && menu.right <= width && menu.bottom <= HEIGHT, "$width $what: the menu is at $menu")
+                for (item in listOf("Play from here", "Edit", "Copy text", "Rename speaker", "Use Deepgram's text")) {
+                    val text = onNode(hasText(item), useUnmergedTree = true)
+                    text.layout().whole("$width $what: '$item'")
+                    assertEquals(1, text.layout().lineCount, "$width $what: '$item' on one row")
+                    val target = onNode(hasText(item) and hasClickAction()).bounds()
+                    assertTrue(target.height >= 48 && target.top >= menu.top && target.bottom <= menu.bottom + 0.5f, "$width $what: '$item' at $target in $menu")
+                }
+            }
+
+            val refused = "Couldn't save. Your text is still here; try again."
+            val typed = List(20) { "word$it" }.joinToString(" ")
+            drafts.value = mapOf("r" to LineDraft(2, typed, edited = true, failed = true))
+            // The line being edited is the last: one below it would go on under the player, where nobody sees that it meets other texts.
+            renderAt("menuAndEditorAt280-editor-$what", content(ui.copy(lines = lines.take(2))), widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, wide = wide) { width ->
+                headers("$width $what")
+                // The node of a field spans all it draws, its error too: these two boxes lie on each other however it is laid out.
+                // Where the letters are is asked below.
+                val texts = textsWhole("$width $what", width, except = setOf(LONG_NAME, typed), nested = setOf(typed, refused))
+                val line = onAllNodes(hasText("Hello there"), useUnmergedTree = true)[0].bounds()
+                val field = onNode(hasSetTextAction()).bounds()
+                val rows = onNode(hasSetTextAction()).layout()
+                val error = texts.getValue(refused)
+                val lastRow = field.top + 16f + rows.getLineBottom(rows.lineCount - 1) // 16: the padding of a field above its text
+                assertTrue(lastRow <= error.top, "$width $what: the text ends at $lastRow, the error starts at ${error.top}")
+                assertEquals(error.bottom, field.bottom, 0.5f, "$width $what: the field's box does not span its error, so the two boxes may not be left out")
+                assertEquals(listOf(16f, width - 16f), listOf(field.left, field.right), "$width $what: the editor is as wide as a line's text")
+                assertEquals(line.left, field.left, "$width $what: and starts where it does")
+                val keep = onNode(hasText("Keep as it was") and hasClickAction()).bounds()
+                val save = onNode(hasText("Save") and hasClickAction()).bounds()
+                assertEquals(width - 16f, save.right, 0.5f, "$width $what: the buttons stand at the end")
+                if (keep.top == save.top) assertEquals(8f, save.left - keep.right, 0.5f, "$width $what: the gap between them")
+                else assertTrue(save.top >= keep.bottom, "$width $what: one under the other where they do not fit")
+                assertTrue(keep.top >= field.bottom, "$width $what: under the field")
             }
         }
     }

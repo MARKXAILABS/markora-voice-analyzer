@@ -26,6 +26,7 @@ import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.Hold
 import com.markxailabs.markora.ui.transcript.LineChange
+import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.RunFault
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -74,6 +76,9 @@ class TranscriptController(
     private val clock: Clock = SystemClock,
     /** Again after each change in Settings. */
     private val setup: Flow<CardSetup> = flowOf(CardSetup()),
+    /** Goes there and starts the sound. */
+    private val playFrom: (recordingId: String, player: Player, atMs: Long) -> Unit = { _, _, _ -> },
+    /** Goes there and never starts it. */
     private val goTo: (recordingId: String, player: Player, atMs: Long) -> Unit,
 ) {
     private class Source(val player: Player, val loadedId: StateFlow<String?>)
@@ -113,11 +118,20 @@ class TranscriptController(
         .flatMapLatest { s -> if (s == null) flowOf(null) else combine(_ui, s.loadedId, s.player.state, ::lineAt) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val actions = TranscriptActions(onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid, onCardAct = ::act)
+    /** What is typed in the open editor, by recording. One whose save was refused when the user left stays here until its recording is opened again. */
+    private val _drafts = MutableStateFlow<Map<String, LineDraft>>(emptyMap())
+    private val saving = Mutex()
+
+    val actions = TranscriptActions(
+        onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid, onCardAct = ::act,
+        drafts = _drafts.asStateFlow(), onEdit = ::editLine, onDraft = ::typed, onSaveDraft = { leaveDraft(openId) }, onDropDraft = { dropDraft(openId) },
+        onBack = ::backFromDraft, onPlayFrom = ::playFrom, onUseMachineText = ::backToMachine,
+    )
 
     /** Shows the transcript of [recordingId]. Opening the same one again does nothing, unless it could not be read. */
     fun open(recordingId: String?) {
         if (recordingId == openId && _ui.value != TranscriptUi.Unreadable) return
+        leaveDraft(openId)
         openId = recordingId
         reading?.cancel()
         _ui.value = if (recordingId == null) TranscriptUi.Empty else TranscriptUi.Loading
@@ -128,6 +142,66 @@ class TranscriptController(
                 read(id)
             }
         }
+    }
+
+    private fun editLine(line: TranscriptLine, offset: Int?) {
+        val of = openId ?: return
+        scope.launch {
+            if (_drafts.value[of]?.lineId == line.id || !saveDraft(of)) return@launch
+            // No list is being read meanwhile, so an editor only ever opens on a line that is there and stays (see [read]).
+            changing.withLock {
+                val now = (_ui.value as? TranscriptUi.Loaded)?.takeIf { it.recordingId == of }?.lines?.firstOrNull { it.id == line.id } ?: return@withLock
+                val caret = offset?.coerceIn(0, now.text.length) ?: now.text.length
+                _drafts.update { if (of in it) it else it + (of to LineDraft(now.id, now.text, caret, now.edited)) }
+            }
+        }
+    }
+
+    private fun typed(text: String, caret: Int) = draftIn(openId) { it.copy(text = text, caret = caret, failed = false) }
+
+    private fun dropDraft(of: String?) = draftIn(of) { it.takeIf { draft -> draft.saving } } // what is being stored cannot be taken back here any more
+
+    /** Changes the draft of a recording, if there is one; null takes it away. */
+    private fun draftIn(of: String?, change: (LineDraft) -> LineDraft?) = _drafts.update { all ->
+        val draft = all[of ?: return@update all] ?: return@update all
+        change(draft)?.let { all + (of to it) } ?: (all - of)
+    }
+
+    /** Leaves the editor and does not wait. While it is being left already there is nothing to do, so a second tap is none. */
+    private fun leaveDraft(of: String?) {
+        if (_drafts.value[of ?: return]?.saving != false) return
+        draftIn(of) { it.copy(saving = true, failed = false) }
+        scope.launch { saveDraft(of) }
+    }
+
+    /** On the Mac a back event is an Escape that no field took: Compose has no other source of one there. On the phone it is Back. */
+    private fun backFromDraft() {
+        val of = openId ?: return
+        scope.launch { if (setup.first().isMac) dropDraft(of) else saveDraft(of) }
+    }
+
+    /**
+     * Stores the draft of a recording and closes its editor; every way out of a line but the two that drop it comes here (D-16).
+     * False: it was refused, and the editor stays with its text. Whoever comes second waits, and finds nothing left to do.
+     */
+    private suspend fun saveDraft(of: String): Boolean = saving.withLock {
+        while (true) { // once more for what was typed during the save
+            val draft = _drafts.value[of] ?: break
+            draftIn(of) { it.copy(saving = true, failed = false) }
+            var stored: Boolean? = null
+            try {
+                stored = saveLine(draft.lineId, draft.text).let { it is EditResult.Done || it == EditResult.Unchanged }
+            } finally {
+                draftIn(of) { if (stored == true && it.text == draft.text) null else it.copy(saving = false, failed = stored == false) }
+            }
+            if (stored == false) return@withLock false
+        }
+        true
+    }
+
+    /** Stores what is typed anywhere, and comes back when that is done or refused: for the pause of the app and its end. A refused draft stays. */
+    suspend fun flushDraft() {
+        for (of in _drafts.value.keys) saveDraft(of)
     }
 
     /** The player whose place [currentLine] follows, and which recording it has loaded. */
@@ -143,19 +217,27 @@ class TranscriptController(
     private suspend fun read(recordingId: String) = try {
         var shown: String? = null
         // With a run on screen a newer one on its way changes nothing, so its lines are read once.
-        runs.observeCurrentRun(recordingId).map { it.runId to (it.runId == null && it.onItsWay) }.distinctUntilChanged().collectLatest { (run, onItsWay) ->
-            changing.withLock {
-                // Its lines hold the edits already: the transaction that made it the current one wrote them.
-                val update = if (run == null || shown == null || run == shown) null else TranscriptUpdated(runs.editsInForce(recordingId), runs.namesIn(run))
-                _ui.value = when {
-                    // The lines and the news that they are coming never stand together.
-                    run != null -> loaded(recordingId, run).also { _card.update { it?.takeIf { card -> card.transcriptId != run } } }
-                    onItsWay -> TranscriptUi.Waiting
-                    else -> TranscriptUi.Empty
+        runs.observeCurrentRun(recordingId).map { it.runId to (it.runId == null && it.onItsWay) }.distinctUntilChanged().collectLatest { (current, onItsWay) ->
+            do {
+                // The rows of another run are other lines. While one of this run is edited they stay as they are, and the new run is shown after it.
+                val edited = changing.withLock {
+                    val edited = runOf(_drafts.value[recordingId])?.takeIf { it != current }
+                    val run = edited ?: current
+                    if (edited != null && edited == shown) return@withLock edited
+                    // Its lines hold the edits already: the transaction that made it the current one wrote them.
+                    val update = if (run == null || shown == null || run == shown) null else TranscriptUpdated(runs.editsInForce(recordingId), runs.namesIn(run))
+                    _ui.value = when {
+                        // The lines and the news that they are coming never stand together.
+                        run != null -> loaded(recordingId, run).also { _card.update { it?.takeIf { card -> card.transcriptId != run } } }
+                        onItsWay -> TranscriptUi.Waiting
+                        else -> TranscriptUi.Empty
+                    }
+                    shown = run
+                    update?.let(_updates::trySend)
+                    edited
                 }
-                shown = run
-                update?.let(_updates::trySend)
-            }
+                if (edited != null) _drafts.first { recordingId !in it }
+            } while (edited != null)
         }
     } catch (e: CancellationException) {
         throw e
@@ -163,6 +245,8 @@ class TranscriptController(
         AppLog.event("transcript.open", "outcome" to "UNREADABLE", "error" to e::class.simpleName)
         _ui.value = TranscriptUi.Unreadable
     }
+
+    private suspend fun runOf(draft: LineDraft?): String? = draft?.let { runs.runOfLine(it.lineId) }?.id
 
     private suspend fun loaded(recordingId: String, run: String) = TranscriptUi.Loaded(
         recordingId = recordingId,
@@ -217,9 +301,9 @@ class TranscriptController(
         }
     }.await()
 
-    /** Null when it cannot be read: the act is stored all the same. */
+    /** Null when it cannot be read: the act is stored all the same. An open draft keeps the run of its line here too, unless this is the act that stores it. */
     private suspend fun reread(recordingId: String): TranscriptUi.Loaded? = try {
-        runs.currentRun(recordingId)?.let { loaded(recordingId, it.id) }
+        (runOf(_drafts.value[recordingId]?.takeIf { !it.saving }) ?: runs.currentRun(recordingId)?.id)?.let { loaded(recordingId, it) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -307,9 +391,24 @@ class TranscriptController(
 
     private fun goToWord(line: TranscriptLine, offset: Int?) {
         val shown = _ui.value as? TranscriptUi.Loaded ?: return
+        if (_drafts.value[shown.recordingId]?.lineId != line.id) leaveDraft(shown.recordingId)
         val player = source.value?.player ?: return
         going?.cancel()
         going = scope.launch { goTo(shown.recordingId, player, offset?.let { wordStart(line.id, it) } ?: line.startMs) }
+    }
+
+    private fun playFrom(line: TranscriptLine) {
+        val shown = _ui.value as? TranscriptUi.Loaded ?: return
+        if (_drafts.value[shown.recordingId]?.lineId != line.id) leaveDraft(shown.recordingId)
+        val player = source.value?.player ?: return
+        going?.cancel()
+        playFrom(shown.recordingId, player, line.startMs)
+    }
+
+    /** An open draft is stored first, whichever line it is of: so the user's words are in the transcript, where Undo finds them. */
+    private fun backToMachine(line: TranscriptLine) {
+        val of = openId ?: return
+        scope.launch { if (saveDraft(of)) useMachineText(line.id) }
     }
 
     /** Null when the line has no readable words: its own start is the next best place. */

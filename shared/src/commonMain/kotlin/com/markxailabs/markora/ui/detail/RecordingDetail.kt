@@ -121,7 +121,9 @@ import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.backRoom
 import com.markxailabs.markora.ui.transcript.cardOf
 import com.markxailabs.markora.ui.transcript.cardToShow
+import com.markxailabs.markora.ui.transcript.clearOfKeyboard
 import com.markxailabs.markora.ui.transcript.rememberFollowState
+import com.markxailabs.markora.ui.transcript.rememberLineEditing
 import com.markxailabs.markora.ui.transcript.touchesOf
 import com.markxailabs.markora.ui.transcript.transcriptItems
 import com.markxailabs.markora.ui.vaultStateWord
@@ -294,7 +296,11 @@ fun RecordingDetail(
     })
     val follows = goTo != null && lines.isNotEmpty()
     SideEffect { follow.line = currentLine.takeIf { follows } }
-    DetailPane(plays = row != null && card == null, actions.onPlayPause, onSkip, modifier) {
+    val keys = remember { FocusRequester() }
+    val plays = row != null && card == null
+    // After a correction the keys are the player's again, without a click: nothing else has the focus then.
+    val editing = rememberLineEditing(transcript, transcriptActions, follow) { if (plays) keys.requestFocus() }
+    DetailPane(plays, actions.onPlayPause, onSkip, modifier, keys) {
         if (row == null) {
             Box(Modifier.fillMaxSize().padding(Space.lg), contentAlignment = Alignment.Center) {
                 Text("Select a recording to play it.", style = MaterialTheme.typography.bodyLarge)
@@ -313,7 +319,7 @@ fun RecordingDetail(
                 TopAppBar(
                     title = {},
                     navigationIcon = {
-                        if (onBack != null) IconAction(Glyphs.ArrowBack, "Back", onBack)
+                        if (onBack != null) IconAction(Glyphs.ArrowBack, "Back", onClick = onBack)
                     },
                     actions = {
                         if (actions.onRename != null) {
@@ -341,7 +347,7 @@ fun RecordingDetail(
                 )
             }
             // One list for everything: 31,000 lines are never composed together. Another recording starts at the top.
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.weight(1f).fillMaxWidth().clearOfKeyboard(), contentAlignment = Alignment.BottomCenter) {
                 ClicksScrollNothing(follow) {
                     LazyColumn(
                         Modifier.fillMaxSize().touchesOf(follow),
@@ -374,6 +380,7 @@ fun RecordingDetail(
                             onGoTo = onGoTo,
                             card = shown,
                             onCardAct = { if (it.act == CardAct.OPEN_SETTINGS) actions.onOpenSettings() else transcriptActions.onCardAct?.invoke(it) },
+                            editing = editing,
                         )
                     }
                 }
@@ -453,9 +460,14 @@ private class Typing : PlatformTextInputInterceptor {
 /** The ground of the detail, and the player's keys on it while there is something to play. While a text field in [content] has the focus they are off. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun DetailPane(plays: Boolean, onPlayPause: () -> Unit, onSkip: (Long) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun DetailPane(
+    plays: Boolean, onPlayPause: () -> Unit, onSkip: (Long) -> Unit, modifier: Modifier = Modifier,
+    /** Gives the pane the focus, and with it the player's keys; of use only while it [plays]. */
+    focus: FocusRequester = remember { FocusRequester() },
+    content: @Composable () -> Unit,
+) {
     val typing = remember { Typing() }
-    val keys = if (plays) Modifier.playerKeys(typing, onPlayPause, onSkip) else Modifier
+    val keys = if (plays) Modifier.playerKeys(typing, focus, onPlayPause, onSkip) else Modifier
     Surface(modifier.fillMaxSize().then(keys), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         InterceptPlatformTextInput(typing, content)
     }
@@ -471,8 +483,7 @@ private class Press(val onGround: Boolean)
  * same nodes as before.
  */
 @Composable
-private fun Modifier.playerKeys(typing: Typing, onPlayPause: () -> Unit, onSkip: (Long) -> Unit): Modifier {
-    val focus = remember { FocusRequester() }
+private fun Modifier.playerKeys(typing: Typing, focus: FocusRequester, onPlayPause: () -> Unit, onSkip: (Long) -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     var press by remember { mutableStateOf<Press?>(null) } // the last one (Compose calls the input mode Touch after one)
@@ -613,13 +624,13 @@ private fun MoveDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IconAction(glyph: ImageVector, label: String, onClick: () -> Unit) {
+internal fun IconAction(glyph: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState(),
     ) {
-        IconButton(onClick = onClick) { Icon(glyph, contentDescription = label) }
+        IconButton(onClick = onClick, modifier = modifier) { Icon(glyph, contentDescription = label) }
     }
 }
 

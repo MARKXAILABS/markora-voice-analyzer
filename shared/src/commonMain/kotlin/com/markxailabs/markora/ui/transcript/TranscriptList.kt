@@ -6,8 +6,10 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -20,7 +22,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -33,13 +39,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.Space
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
  * The transcript's part of the detail list. [onTranscribe] and [onGoTo] are null where the act is not possible. The list
@@ -54,6 +68,8 @@ fun LazyListScope.transcriptItems(
     card: TranscriptCardModel? = null,
     /** Every act of the card but "Transcribe…", which is [onTranscribe]. */
     onCardAct: (TranscriptCardModel) -> Unit = {},
+    /** From [rememberLineEditing]; without it a line has no menu. */
+    editing: LineEditing? = null,
 ) {
     if (ui == TranscriptUi.Loading) item(key = "transcript-loading") { Loading() }
     val loaded = ui as? TranscriptUi.Loaded
@@ -65,8 +81,60 @@ fun LazyListScope.transcriptItems(
     itemsIndexed(lines, key = { _, line -> line.id }, contentType = { _, _ -> TranscriptLine::class }) { i, line ->
         val speaker = names[line.speakerId].takeIf { i == 0 || lines[i - 1].speakerId != line.speakerId }
         // No line is "current" where nothing can be played.
-        TranscriptLineItem(line, speaker, current = i == currentLine && onGoTo != null, onGoTo)
+        val playFrom: (() -> Unit)? = editing?.actions?.onPlayFrom?.takeIf { onGoTo != null }?.let { play ->
+            {
+                editing.follow.tapped(i)
+                play(line)
+            }
+        }
+        TranscriptLineItem(line, speaker, current = i == currentLine && onGoTo != null, onGoTo, editing, playFrom)
     }
+}
+
+/** What a line needs for its menu and its editor. [draft] is the open one of the recording on screen. */
+@Stable
+class LineEditing internal constructor(internal val actions: TranscriptActions, internal val follow: FollowState, internal val draft: State<LineDraft?>) {
+    /** The field has the keyboard. */
+    internal var typing = false
+}
+
+/**
+ * The editing of the transcript [ui]. While a line is edited the list follows nothing, and Back is the editor's before it is the
+ * shell's. Both are here and not with the line: a line that is scrolled away is gone, its draft is not. [onKeysFree] is called
+ * when an editor closes that had the keyboard.
+ */
+@Composable
+internal fun rememberLineEditing(ui: TranscriptUi, actions: TranscriptActions, follow: FollowState, onKeysFree: () -> Unit): LineEditing {
+    val drafts = actions.drafts.collectAsState()
+    val recordingId = (ui as? TranscriptUi.Loaded)?.recordingId
+    val draft = remember(drafts, recordingId) { derivedStateOf { drafts.value[recordingId] } }
+    val open by remember(draft) { derivedStateOf { draft.value != null } } // once for all the letters
+    if (open) DisposableEffect(follow) {
+        follow.editing = true
+        onDispose { follow.editing = false }
+    }
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), isBackEnabled = open, onBackCompleted = actions.onBack)
+    val editing = remember(actions, follow, draft) { LineEditing(actions, follow, draft) }
+    val typed = remember(editing, open) { editing.typing } // read before the field goes, which takes the focus with it
+    LaunchedEffect(editing, open) { if (!open && typed) onKeysFree() }
+    return editing
+}
+
+/**
+ * Ends where the phone's keyboard begins (M-10). What is below it, the player and the bottom bar, stays where it is and lies
+ * under the keyboard, so this gives up only the part that the keyboard takes of it.
+ */
+@Composable
+internal fun Modifier.clearOfKeyboard(): Modifier {
+    val keyboard = WindowInsets.ime
+    var below by remember { mutableStateOf(0) } // from its lower edge to the window's
+    return this
+        .onPlaced { below = it.findRootCoordinates().size.height - (it.positionInRoot().y.roundToInt() + it.size.height) }
+        .layout { content, constraints ->
+            val covered = (keyboard.getBottom(this) - below).coerceIn(0, constraints.maxHeight)
+            val placed = content.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - covered))
+            layout(placed.width, constraints.maxHeight) { placed.place(0, 0) }
+        }
 }
 
 /** The list's place and what moves it, for the recording [of]: kept through a fold and a look at Settings, new for another one. */

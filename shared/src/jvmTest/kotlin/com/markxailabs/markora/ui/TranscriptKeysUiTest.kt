@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,14 +30,29 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.fixed
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.ui.detail.DetailActions
 import com.markxailabs.markora.ui.detail.DetailPane
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.library.RecordingRowModel
+import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.ui.transcript.LineDraft
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptLine
+import com.markxailabs.markora.ui.transcript.TranscriptUi
+import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.awt.Component
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import java.awt.event.KeyEvent as AwtKeyEvent
 
 /**
- * T-15: keys that type never reach the player. The field here stands in for the editor and the find bar; like them it tells
+ * T-15: keys that type never reach the player. The field in [pane] stands in for the editor and the find bar; like them it tells
  * the pane nothing about itself. Run by CI only; `tools/proof/ci-cases.txt` names every case, so none can be left out unseen.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -152,6 +168,44 @@ class TranscriptKeysUiTest {
         stroke(Key.DirectionLeft)
         stroke(Key.DirectionRight)
         assertEquals(" " to listOf("playPause", "skip(-15000)", "skip(15000)"), typed.text to calls.toList())
+    }
+
+    /** The editor of a line itself, in the whole detail with a recording that plays. Nothing in it says a word to the pane about its keys. */
+    @Test
+    fun realEditorKeepsItsKeys() = runComposeUiTest {
+        val drafts = MutableStateFlow(mapOf("r" to LineDraft(1, "")))
+        val actions = TranscriptActions(
+            onGoTo = { _, _ -> calls += "goTo" }, drafts = drafts, onPlayFrom = { calls += "playFrom" },
+            onEdit = { _, _ -> }, onDraft = { text, caret -> drafts.value = mapOf("r" to LineDraft(1, text, caret)) },
+            onSaveDraft = { saves++ },
+        )
+        setContent {
+            AppTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                    Box(Modifier.requiredSize(600.dp, 700.dp)) {
+                        RecordingDetail(
+                            RecordingRowModel("r", "Standup", 1_764_000_000_000L, 9_000L, SourceKind.PLAUD, VaultState.SAFE, null, remoteGone = false, folderId = null),
+                            fixed(PlayerState(PlayerStatus.PLAYING, 500, 9_000, 1.0f, null)),
+                            DetailActions(onPlayPause = { calls += "playPause" }, onSeek = { calls += "seek($it)" }, onSkip = { calls += "skip($it)" }),
+                            transcript = TranscriptUi.Loaded("r", listOf(TranscriptLine(1, 0, 900, null, "one", edited = false)), emptyList()),
+                            currentLine = 0, transcriptActions = actions,
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        field().assertIsFocused() // it is ready to type in when it opens
+        stroke(Key.A, 'a')
+        space()
+        stroke(Key.B, 'b')
+        stroke(Key.DirectionLeft)
+        stroke(Key.C, 'c')
+        assertEquals("a cb", drafts.value.getValue("r").text)
+        assertEquals(emptyList(), calls)
+        stroke(Key.Enter, '\n')
+        assertEquals("a cb" to 1, drafts.value.getValue("r").text to saves, "Return saves, and is no line break")
+        assertEquals(emptyList(), calls)
     }
 
     /** The rule is about text fields alone: Space presses the button that has the focus, and there the arrows are the player's. */
