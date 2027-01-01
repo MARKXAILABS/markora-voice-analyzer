@@ -537,12 +537,12 @@ def old_perf_result_refused(b):
     b.no("older", "fold-facts")
 
 
-def scored(b, moved=False):
-    """The Mac's library after the corrections of two windows."""
+def scored(b, chosen=None):
+    """The Mac's library after the corrections of two windows. [chosen]: the run of the first one that was put on the screen after them."""
     right = [windows.token(i) for i in range(20)]
     first = windows.window(1, right, 4, 2, at=9)
-    if moved:
-        first["runs"]["C3"]["hlc"] = windows.stamp(21)
+    if chosen:
+        first["runs"][chosen]["hlc"] = windows.stamp(21)
     for n in SIDES:
         (b.vault / n).unlink(missing_ok=True)
     windows.write(b.vault / "vault.db", [first, windows.window(2, right, 4, 2, shown="C3", at=1)])
@@ -564,10 +564,11 @@ def score_uses_the_harness_python(b):
         con.execute("PRAGMA journal_mode = WAL").fetchall()
     b.no("open the app", "score", "1", "2")  # the library of an app that is closed
     for bad in (("1",), ("1", "x"), ("1", "-2"), ("1", "2", "3")):
-        b.no("minute", "score", *bad)
-    scored(b, moved=True)
-    b.no("REFERENCE_MOVED", "score", "1", "2")
-    assert b.block(D21, "D-21 two real windows")[-1] == "EXIT=2"
+        assert re.search("minute.*Mixed.*Hindi", b.no("minute", "score", *bad)), "it does not say which minute is which"
+    for chosen, word in (("C2", "REFERENCE_MOVED"), ("C3", "SAME_SETTING")):
+        scored(b, chosen)
+        b.no(word, "score", "1", "2")
+        assert b.block(D21, "D-21 two real windows")[-1] == "EXIT=2"
 
 
 def quit_facts_need_an_open_run(b):
@@ -732,6 +733,10 @@ def dry_run_shows_every_step(b):
     assert b.log() == [] and not b.private.exists() and not b.evidence(MAC), "the dry run did something"
     told = {d: [line for line in out.splitlines() if line.startswith(f"OPERATOR {d}: ")] for d in ("Mac", "Fold")}
     assert all(0 < len(lines) <= 20 and max(map(len, lines)) <= 200 for lines in told.values()), {d: (len(x), max(map(len, x))) for d, x in told.items()}
+    # Which minute is which is said where it is noted, and where the two are typed.
+    assert any("minute" in line and "language" in line for line in told["Mac"]), told["Mac"]
+    [score] = [line for line in out.splitlines() if line.startswith("score: ")]
+    assert re.search("minute.*Mixed.*minute.*Hindi", score), score
     # Each step shows, at its start, what the operator has done by then.
     start = b.ok("backup-fold")
     lines = out.splitlines()

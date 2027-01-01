@@ -123,6 +123,30 @@ def finds_both_runs(tmp):
     assert (f["c2_wer_skel_pct"], f["c3_wer_skel_pct"]) == ("30.0000", "30.0000"), f
 
 
+def minutes_follow_the_setting(tmp):
+    """The first minute is that of the recording that shows C2, whether that one is the newer or the older."""
+    right, other = [token(i) for i in range(20)], [token(i) for i in range(20, 40)]
+
+    def replaced(rec, minute):
+        """One word was replaced in the other recording's minutes too ("Replace all"), so the wrong order would be scored as well."""
+        for one in rec["runs"].values():
+            one["machine"].append(timed(["vovo", *other[1:]], minute * MINUTE))
+            if one["shown"]:
+                one["shown"].append(timed(other, minute * MINUTE))
+        rec["edits"].append((minute * MINUTE, stamp(20), None))
+        return rec
+
+    for name, mixed_at, hindi_at in (("newer", 9, 1), ("older", 1, 9)):
+        write(tmp / f"{name}.db", [replaced(window(1, right, 8, 1, at=mixed_at), 20), replaced(window(20, right, 8, 1, shown="C3", at=hindi_at), 1)])
+        f = facts(tmp / f"{name}.db", 1, 20)
+        assert (f["w1_reference_run"], f["w2_reference_run"]) == ("C2", "C3"), (name, f)
+        assert (f["c2_wer_skel_pct"], f["c3_wer_skel_pct"], f["c3_windows_won"], f["c3_beats_default"]) == ("40.0000", "5.0000", "2", "yes"), (name, f)
+    # Nothing says which minute belongs to which.
+    for config in ("C2", "C3"):
+        write(tmp / f"{config}.db", [window(1, right, 8, 1, shown=config, at=9), window(20, right, 8, 1, shown=config, at=1)])
+        refuses(tmp / f"{config}.db", (1, 20), f"SAME_SETTING shown={config}")
+
+
 def scores_a_corrected_window(tmp):
     at = 2 * MINUTE
     # A sign that takes two units in UTF-16, a word that C2 wrote in the other script, and two words that were heard wrong.
@@ -135,7 +159,7 @@ def scores_a_corrected_window(tmp):
                   [[(before, "nana")], timed(shown, at), [(last, "kumu"), (after, "nini")]], stamp(10), voices=("a", "b")),
         "C3": run([[(before, "tata")], timed(["कल", "number", "bodo", "gili", "kumu"], at + STEP_MS) + [(after, "titi")]], hlc=stamp(5)),
     }}
-    write(tmp / "v.db", [rec, window(0, [token(i) for i in range(5)], 0, 0)])
+    write(tmp / "v.db", [rec, window(0, [token(i) for i in range(5)], 0, 0, shown="C3")])
     f = facts(tmp / "v.db", 2, 0)
     assert f["reference"] == "corrected_run" and f["w1_reference_words"] == "5", f
     # Without script two of five and one of five are wrong. Letter for letter C2 has the word in the other script as well.
@@ -150,7 +174,7 @@ def scores_a_corrected_window(tmp):
 
 def reference_is_the_corrected_run(tmp):
     right = [token(i) for i in range(20)]
-    other = window(0, right, 1, 1, at=1)
+    other = window(0, right, 1, 1, shown="C3", at=1)
 
     rec = window(1, right, 4, 0, at=9)
     write(tmp / "a.db", [rec, other])
@@ -158,8 +182,8 @@ def reference_is_the_corrected_run(tmp):
     assert (f["w1_reference_run"], f["w1_c2_wer_skel_pct"], f["w1_c3_wer_skel_pct"]) == ("C2", "20.0000", "0.0000"), f
 
     # The other run was made current after the correction: its text with the carried edit is on screen now.
-    rec = window(1, right, 4, 0, at=9)
-    rec["runs"]["C3"]["hlc"] = stamp(21)
+    rec = window(1, right, 4, 0, shown="C3", at=9)
+    rec["runs"]["C2"]["hlc"] = stamp(21)
     write(tmp / "b.db", [rec, other])
     refuses(tmp / "b.db", (1, 0), "REFERENCE_MOVED window=1")
 
@@ -183,13 +207,13 @@ def reference_is_the_corrected_run(tmp):
 
 def window_without_correction_refused(tmp):
     right = [token(i) for i in range(20)]
-    write(tmp / "a.db", [window(1, right, 4, 0, at=9), window(2, right, 4, 0, at=1)])
+    write(tmp / "a.db", [window(1, right, 4, 0, at=9), window(2, right, 4, 0, shown="C3", at=1)])
     refuses(tmp / "a.db", (1, 9), "WINDOW_NOT_CORRECTED window=2")
     refuses(tmp / "a.db", (8, 2), "WINDOW_NOT_CORRECTED window=1")
     # The window is five minutes long and the edit is at its first moment.
     refuses(tmp / "a.db", (1, 3), "WINDOW_NOT_CORRECTED window=2")
     # Taken back: nothing is corrected.
-    taken_back = window(2, right, 4, 0, at=1)
+    taken_back = window(2, right, 4, 0, shown="C3", at=1)
     taken_back["edits"] = [(2 * MINUTE, stamp(20), stamp(22))]
     write(tmp / "b.db", [window(1, right, 4, 0, at=9), taken_back])
     refuses(tmp / "b.db", (1, 2), "WINDOW_NOT_CORRECTED window=2")
@@ -225,20 +249,20 @@ def verdict_follows_the_harness(tmp):
 
 def no_text_in_output(tmp):
     right = [MARK] + [token(i) for i in range(20)]
-    write(tmp / "v.db", [window(1, right, 4, 2, at=9), window(2, right, 4, 2, at=1)])
+    write(tmp / "v.db", [window(1, right, 4, 2, at=9), window(2, right, 4, 2, shown="C3", at=1)])
     code, out = score(tmp / "v.db", 1, 2)
     assert code == 0 and "PROOF windows: 2" in out, out
     assert MARK not in out and token(7) not in out and "vovo" not in out and str(tmp) not in out, out
     moved = window(1, right, 4, 2, at=9)
-    moved["runs"]["C3"]["hlc"] = stamp(21)
-    write(tmp / "m.db", [moved, window(2, right, 4, 2, at=1)])
+    moved["runs"]["C2"]["hlc"] = stamp(21)
+    write(tmp / "m.db", [moved, window(2, right, 4, 2, shown="C3", at=1)])
     code, out = score(tmp / "m.db", 1, 2)
     assert code == 2 and MARK not in out, out
 
 
 def no_text_on_error(tmp):
     right = [MARK] + [token(i) for i in range(20)]
-    write(tmp / "v.db", [window(1, right, 4, 2, at=9), window(2, right, 4, 2, at=1)])
+    write(tmp / "v.db", [window(1, right, 4, 2, at=9), window(2, right, 4, 2, shown="C3", at=1)])
     (tmp / f"{MARK}.db").write_text(f"{MARK} is no database, and it is longer than a header of one hundred signs" * 3)
     broken = sqlite3.connect(tmp / "v.db")
     (tmp / "blob.db").write_bytes((tmp / "v.db").read_bytes())
@@ -254,7 +278,7 @@ def no_text_on_error(tmp):
     assert not (tmp / f"{MARK}-absent.db").exists(), "the tool made a database"
 
 
-CASES = (finds_both_runs, scores_a_corrected_window, reference_is_the_corrected_run, window_without_correction_refused, single_run_refused,
+CASES = (finds_both_runs, minutes_follow_the_setting, scores_a_corrected_window, reference_is_the_corrected_run, window_without_correction_refused, single_run_refused,
          verdict_follows_the_harness, no_text_in_output, no_text_on_error)
 
 if __name__ == "__main__":
