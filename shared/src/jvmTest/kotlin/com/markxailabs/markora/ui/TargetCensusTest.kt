@@ -267,8 +267,12 @@ class TargetCensusTest {
             val whole = t.node.reach().let { if (t.name == "Seek") Rect(it.left, it.center.y - 24, it.right, it.center.y + 24) else it }
             // A target that is cut by the edge of the list is measured at another position, where it is whole.
             if (t.inList && (whole.top < list.top || whole.bottom > list.bottom)) continue
-            assertTrue(whole.width >= 48 && whole.height >= 48, "$what: '${t.name}' is ${whole.width} x ${whole.height}")
-            into.smallest = minOf(into.smallest, whole.width, whole.height)
+            // Compose lets every control reach 48 dp, so that alone could never fail. What counts is the room it holds for itself,
+            // its collar included: where that is less, its reach lies on what stands next to it.
+            val held = t.node.layoutInfo.let { if (t.name == "Seek") whole.size else Size(it.width.toFloat(), it.height.toFloat()) }
+            val (across, down) = minOf(whole.width, held.width) to minOf(whole.height, held.height)
+            assertTrue(across >= 48 && down >= 48, "$what: '${t.name}' is $across x $down")
+            into.smallest = minOf(into.smallest, across, down)
             into.seen += t.name
         }
         for (i in all.indices) for (j in i + 1 until all.size) {
