@@ -63,7 +63,13 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.unit.Density
 import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.NoKeyNote
+import com.markxailabs.markora.app.backlogOf
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.ui.alerts.AlertBanners
@@ -209,6 +215,24 @@ class SyncBannerUiTest {
         Expect(AppAlert(AlertKind.DOWNLOADS_NEED_ATTENTION, 2), "2 recordings need attention", "They aren't safe on this device yet.", listOf("Show affected recordings"), true),
         Expect(AppAlert(AlertKind.KEYCHAIN_LOCKED), "Keychain locked", "Unlock your Mac's keychain to sync and to test keys.", emptyList(), true),
         Expect(AppAlert(AlertKind.DRIVE_ACCESS_REMOVED), "Google Drive access removed", "Drive imports are paused. Reconnect Google Drive to resume.", listOf("Reconnect Google Drive"), true),
+        Expect(AppAlert(AlertKind.KEY_REFUSED), "Deepgram refused your key", "Transcripts are on hold. Check the key in Settings, or add a new one.", listOf("Open Settings"), true),
+        Expect(AppAlert(AlertKind.NO_CREDIT), "Your Deepgram credit is used up", "Transcripts are on hold. Add credit at Deepgram, then try again.", listOf("Try now"), true),
+        Expect(AppAlert(AlertKind.NO_KEY, noKey = NoKeyNote.NEW_ONES_GO), "Add your Deepgram key to transcribe", "new ones are transcribed by themselves", listOf("Open Settings"), false),
+        Expect(AppAlert(AlertKind.TRANSCRIPTS_FAILED, 4), "4 transcripts failed", "The recordings themselves are safe. Open one to see why.", listOf("Show affected recordings"), true),
+        Expect(backlog(List(20) { 35L } + 140L), "21 recordings aren't transcribed.", "About 14 hours, about US$4.40", listOf("Transcribe all…", "Not now"), false),
+    )
+
+    /** The question about recordings of these lengths in minutes; null: not known. */
+    private fun backlog(minutes: List<Long?>): AppAlert {
+        val b = backlogOf(minutes.mapIndexed { i, m -> "r$i" to m?.let { it * 60_000 } })
+        return AppAlert(AlertKind.BACKLOG, b.ids.size, backlog = b)
+    }
+
+    private val noKeyBodies = mapOf(
+        NoKeyNote.NEW_ONES_GO to "Recordings are kept safe. After you save a key, new ones are transcribed by themselves, and the app asks first about any already here.",
+        NoKeyNote.IMPORTS_GO to "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. The ones already here wait until you ask.",
+        NoKeyNote.ON_HOLD to "Transcripts are on hold. They continue when a key is saved.",
+        NoKeyNote.NEW_ONES_WAIT to "New recordings are kept safe and are transcribed after a key is saved.",
     )
 
     private fun ComposeUiTest.banner(alerts: List<AppAlert>, widthDp: Int = 1000, wired: Boolean = true, alertState: MutableState<List<AppAlert>>? = null, compact: Boolean = widthDp < 600, wide: Boolean = false) {
@@ -243,6 +267,102 @@ class SyncBannerUiTest {
             assertEquals(e.actions, buttons, "${e.alert.kind}: actions")
         }
     }
+
+    /** E25: what the banner says without a key follows what will happen, and the rest of it never changes. */
+    @Test
+    fun noKeyBodies() = runComposeUiTest {
+        assertEquals(NoKeyNote.entries.toSet(), noKeyBodies.keys)
+        val current = mutableStateOf(emptyList<AppAlert>())
+        banner(emptyList(), alertState = current)
+        for ((note, body) in noKeyBodies) {
+            current.value = listOf(AppAlert(AlertKind.NO_KEY, noKey = note))
+            waitForIdle()
+            onNode(hasText(body) and inBanner).assertExists("$note")
+            onNode(hasText("Add your Deepgram key to transcribe") and inBanner).assertExists("$note")
+            onNode(hasTestTag(glyphTag(Glyphs.Info)) and inBanner, useUnmergedTree = true).assertExists("$note: nothing has failed")
+        }
+    }
+
+    /** E23, E27: one and many, lengths under an hour, and a length that is not known. Nothing is guessed. */
+    @Test
+    fun countsAndLengths() = runComposeUiTest {
+        val current = mutableStateOf(emptyList<AppAlert>())
+        banner(emptyList(), alertState = current)
+        val said = listOf(
+            AppAlert(AlertKind.TRANSCRIPTS_FAILED, 1) to listOf("1 transcript failed", "The recordings themselves are safe. Open one to see why."),
+            backlog(listOf(42)) to listOf("1 recording isn't transcribed.", "About 42 minutes, about US$0.22"),
+            backlog(listOf(1)) to listOf("1 recording isn't transcribed.", "About 1 minute, about US$0.01"),
+            backlog(listOf(30, 30)) to listOf("2 recordings aren't transcribed.", "About 1 hour, about US$0.31"),
+            backlog(listOf(30, null)) to listOf("2 recordings aren't transcribed.", "About 30 minutes, about US$0.16"),
+            backlog(listOf(null)) to listOf("1 recording isn't transcribed.", "Its length isn't known, so the cost can't be estimated."),
+            backlog(listOf(null, null)) to listOf("2 recordings aren't transcribed.", "Their lengths aren't known, so the cost can't be estimated."),
+        )
+        for ((alert, texts) in said) {
+            current.value = listOf(alert)
+            waitForIdle()
+            for (t in texts) onNode(hasText(t) and inBanner).assertExists(t)
+        }
+    }
+
+    /** E23 to E27, overflow: the new kinds stand behind Phase 2's and under the same cap. */
+    @Test
+    fun twoAtMost() = runComposeUiTest {
+        fun of(kind: AlertKind) = contract.single { it.alert.kind == kind }
+        val alerts = listOf(of(AlertKind.DOWNLOADS_NEED_ATTENTION), of(AlertKind.NO_CREDIT), of(AlertKind.TRANSCRIPTS_FAILED), of(AlertKind.BACKLOG))
+        banner(alerts.map { it.alert })
+        assertEquals(2, banners().fetchSemanticsNodes().size)
+        for ((i, e) in alerts.withIndex()) onNode(hasText(e.headline) and inBanner).run { if (i < 2) assertExists() else assertDoesNotExist() }
+        onNodeWithTag(MORE_ALERTS_TAG).assertTextEquals("2 more alerts").performClick()
+        assertEquals(4, banners().fetchSemanticsNodes().size)
+    }
+
+    /**
+     * M-05 (E23, E25, E26, E27, long text): on the Fold's cover, and in the list pane of its inner screen, which is narrower,
+     * every text of the new banners is laid out whole, wraps between words only and lies inside the banner, buttons included.
+     */
+    @Test
+    fun bannersAt360() = inBothLetters { wide -> runComposeUiTest {
+        val kinds = setOf(AlertKind.KEY_REFUSED, AlertKind.NO_CREDIT, AlertKind.TRANSCRIPTS_FAILED, AlertKind.BACKLOG)
+        val alerts = contract.map { it.alert }.filter { it.kind in kinds } + backlog(listOf(null, null)) + noKeyBodies.keys.map { AppAlert(AlertKind.NO_KEY, noKey = it) }
+        val current = mutableStateOf(alerts.first())
+        val width = mutableStateOf(360)
+        val scale = mutableStateOf(1f)
+        setContent {
+            AppTheme(darkTheme = false) {
+                WideLetters(wide) {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, scale.value)) {
+                        Box(Modifier.requiredSize(width.value.dp, 700.dp)) { AlertBanners(listOf(current.value), { {} }, compact = true) }
+                    }
+                }
+            }
+        }
+        for (w in listOf(360, 334)) for (s in listOf(1f, 1.3f)) for (a in alerts) {
+            width.value = w
+            scale.value = s
+            current.value = a
+            waitForIdle()
+            val what = "$w dp, scale $s, ${a.kind} ${a.noKey ?: ""}"
+            val copy = alertCopy(a)
+            val banner = banners().onFirst().fetchSemanticsNode().boundsInRoot
+            assertTrue(banner.width <= w, "$what: the banner is ${banner.width} wide")
+            val body = onNode(hasText(copy.body) and inBanner).fetchSemanticsNode().boundsInRoot
+            for (text in listOf(copy.headline, copy.body) + copy.actions.map { it.label }) {
+                val node = onNode(hasText(text) and inBanner and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+                val box = node.fetchSemanticsNode().boundsInRoot
+                assertTrue(box.left >= banner.left && box.right <= banner.right && box.top >= banner.top && box.bottom <= banner.bottom, "$what: '$text' leaves the banner")
+                val layout = mutableListOf<TextLayoutResult>()
+                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+                val l = layout.single()
+                assertFalse(l.didOverflowHeight, "$what: '$text' is cut")
+                assertEquals(text.length, l.getLineEnd(l.lineCount - 1, visibleEnd = true), "$what: '$text' is cut")
+                for (i in 0 until l.lineCount) assertTrue(l.getLineRight(i) <= l.size.width + 0.5f, "$what: '$text' is wider than its place")
+                for (i in 0 until l.lineCount - 1) assertTrue(text[l.getLineEnd(i) - 1] == ' ', "$what: '$text' breaks inside a word")
+            }
+            val buttons = copy.actions.map { onNode(hasText(it.label) and hasClickAction() and inBanner).fetchSemanticsNode().boundsInRoot }
+            for (b in buttons) assertTrue(b.top >= body.bottom && b.left >= banner.left && b.right <= banner.right && b.bottom <= banner.bottom, "$what: a button is not whole under the body")
+            for ((i, b) in buttons.withIndex()) for (c in buttons.drop(i + 1)) assertFalse(b.overlaps(c), "$what: two buttons overlap")
+        }
+    } }
 
     /**
      * UI-SPEC S-4: a button's border is its resting sign that it can be pressed, so it must stand out from the banner it

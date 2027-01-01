@@ -28,6 +28,7 @@ import com.markxailabs.markora.ui.settings.SyncDetails
 import com.markxailabs.markora.ui.settings.WatchedFolderRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -142,10 +143,13 @@ class SettingsController(
     @Volatile private var connectingDrive: Job? = null
     @Volatile private var importingDrive: Job? = null
 
+    /** The first look at the store. A key act waits for it: what it read before the act must not be written over the act's outcome. */
+    private val firstRead = scope.launch { Provider.entries.forEach { refresh(it) } }
+
     init {
-        scope.launch { Provider.entries.forEach { refresh(it) } }
-        // A locked row offers no act, so it must leave that state by itself once the store answers again.
-        scope.launch { secretsUnavailable.collect { locked -> if (!locked) Provider.entries.forEach { recheckLocked(it) } } }
+        // A locked row offers no act, so it must leave that state by itself once the store answers again. It watches from here on:
+        // the value of the start, taken after a refused act, would pass for such an answer.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { secretsUnavailable.collect { locked -> if (!locked) Provider.entries.forEach { recheckLocked(it) } } }
         scope.launch { driveAuth?.restore() }
         scope.launch {
             var lost = false
@@ -322,6 +326,7 @@ class SettingsController(
      */
     private fun keyAct(p: Provider, act: suspend () -> Unit) {
         scope.launch {
+            firstRead.join()
             try {
                 act()
             } catch (e: CancellationException) {

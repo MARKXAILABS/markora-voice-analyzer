@@ -19,16 +19,27 @@ import com.markxailabs.markora.importer.ImportSource
 import com.markxailabs.markora.importer.Importer
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.library.FolderDeleted
+import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.FolderResult
+import com.markxailabs.markora.library.LibraryQuery
+import com.markxailabs.markora.library.SortKey
+import com.markxailabs.markora.library.TranscriptFilter
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.TranscriptChunkEntity
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.privacy.SENTINEL_KEY
+import com.markxailabs.markora.settings.KeyPresence
+import com.markxailabs.markora.settings.Provider
+import com.markxailabs.markora.transcribe.AutoTranscribe
 import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.ui.library.ImportNotice
 import com.markxailabs.markora.ui.library.rowSummary
 import com.markxailabs.markora.ui.shell.SystemDateText
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.vault.VaultState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +64,7 @@ class LibraryControllerTest {
         val clock = TestClock()
         private val s3 = FakeS3()
         private val net = FakeNet(FakePlaud(s3Host = s3.host), s3)
-        private val platform = JvmTestPlatform(net, "unused", clock.now, grant = false)
+        val platform = JvmTestPlatform(net, "unused", clock.now, grant = false)
         private val real = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val graph = AppGraph(platform, net.engine, real, clock)
         val db = graph.db
@@ -77,6 +88,65 @@ class LibraryControllerTest {
         }
 
         suspend fun sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }
+
+        /**
+         * The library with the question about old recordings, as [AppGraph] builds it: what is asked for is queued, and no lane is
+         * there to send it. A second one on the same folder is the app after a restart.
+         */
+        fun asking(tryHeldAgain: suspend () -> Unit = {}): LibraryController {
+            val prefs = LocalPrefs(platform.dataDir)
+            val rule = AutoTranscribe(db, clock, prefs.deviceId, prefs, isMac = true, { KEY }, TranscribeRequests(db, clock, prefs.deviceId)::request)
+            return LibraryController(
+                db, graph.vault, importer, scope, clock, {}, prefs = prefs, hlc = { "" }, autoTranscribe = rule, tryHeldAgain = tryHeldAgain,
+            )
+        }
+
+        /** A recording that was listed [at]; [minutes] null: its length is not known. Its audio is not here yet. */
+        suspend fun listed(id: String, minutes: Long? = 35, at: Long = clock.now, kind: SourceKind = SourceKind.PLAUD) {
+            val r = RecordingEntity(
+                id = id, sourceKind = kind.name, sourceAccountId = null, sourceKey = id, title = "Fixture", userTitle = null,
+                userTitleHlc = null, recordedAtMs = at, durationMs = minutes?.let { it * 60_000 }, audioVariant = "AUDIO", audioSha256 = null,
+                duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
+                sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = at,
+            )
+            db.recordingDao().insertIgnore(r)
+        }
+
+        /** The audio of a listed recording is safe here; the file's own length is not known, so the listed one counts. */
+        suspend fun becomesSafe(id: String) {
+            val sha = id.padStart(64, '0')
+            db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, sha.takeLast(32), 9, "ogg", "audio/ogg", null, "PLAYABLE", clock.now, "SHA", null, id, null))
+            db.recordingDao().setAudio(id, sha)
+        }
+
+        /** A safe recording whose transcript was asked for here; its job has come to [state], and Deepgram has answered [httpStatus]. */
+        suspend fun transcript(id: String, state: String, error: String?, httpStatus: Int? = null, finishedBefore: Boolean = false) {
+            listed(id)
+            becomesSafe(id)
+            val device = graph.prefs.deviceId
+            fun run(name: String, params: String) = TranscriptEntity(
+                id = name, recordingId = id, audioSha256 = id.padStart(64, '0'), deviceId = device, provider = "deepgram",
+                model = "nova-3", language = "multi", params = params, createdAtMs = clock.now,
+            )
+            if (finishedBefore) {
+                db.transcriptDao().insertRun(run("before-$id", "language=en"))
+                db.transcriptDao().complete("before-$id", clock.now, activeHlc = "1")
+            }
+            db.transcriptDao().insertRun(run("run-$id", "language=multi"))
+            db.jobDao().enqueueTranscript("run-$id", id, clock.now)
+            if (httpStatus != null) {
+                db.transcriptDao().insertPart(TranscriptChunkEntity("run-$id", 0, "[]", 1, "part-$id"))
+                db.providerRequestDao().open("request-$id", id, device, "deepgram", "part-$id", 1, null, clock.now)
+                db.providerRequestDao().markSent("request-$id", clock.now)
+                db.providerRequestDao().markFailed("request-$id", httpStatus, "AUTH", clock.now)
+            }
+            sql("UPDATE job SET state = '$state', errorKind = ${error?.let { "'$it'" }} WHERE dedupeKey = 'run-$id'")
+        }
+
+        /** The ids of the recordings that have a run, in the order of their asking. */
+        fun asked(): List<String> = runBlocking {
+            db.useWriterConnection { c -> c.usePrepared("SELECT recordingId FROM transcript ORDER BY rowid") { st -> buildList { while (st.step()) add(st.getText(0)) } } }
+        }
 
         fun close() {
             scope.cancel()
@@ -423,10 +493,299 @@ class LibraryControllerTest {
         assertEquals(graph.transcript, graph.library.transcript, "the app hands its own to its library")
     }
 
+    private fun LibraryController.kinds() = alerts.value.map { it.kind }
+    private fun LibraryController.alert(kind: AlertKind) = alerts.value.singleOrNull { it.kind == kind }
+    private fun LibraryController.noKey() = alert(AlertKind.NO_KEY)?.noKey
+
+    /** Surface 7: behind every banner of Phase 2, in the order of the UI-SPEC, and one banner for one cause. */
+    @Test
+    fun orderAfterPhaseTwo() = world {
+        val library = asking()
+        runBlocking {
+            listed("waiting")
+            db.jobDao().enqueue(JobKind.DOWNLOAD_AUDIO.name, "waiting", clock.now)
+            sql("UPDATE job SET state = 'FAILED', errorKind = 'NETWORK'")
+            listed("old")
+            becomesSafe("old")
+            transcript("failed", "FAILED", "HTTP_5XX")
+            repeat(2) { transcript("credit$it", "BLOCKED", "NO_CREDIT") }
+            transcript("refused0", "BLOCKED", "AUTH", httpStatus = 401)
+            transcript("refused1", "BLOCKED", "AUTH")
+        }
+        library.raiseAlert(AppAlert(AlertKind.NEEDS_RECONNECT))
+        val before = listOf(AlertKind.NEEDS_RECONNECT, AlertKind.DOWNLOADS_NEED_ATTENTION)
+
+        library.judged(KEY, transcribesNew = true)
+        val withKey = before + listOf(AlertKind.KEY_REFUSED, AlertKind.NO_CREDIT, AlertKind.TRANSCRIPTS_FAILED, AlertKind.BACKLOG)
+        eventually("with a key: $withKey") { library.kinds() == withKey }
+
+        library.judged(KeyPresence.None, transcribesNew = true)
+        val without = before + listOf(AlertKind.NO_CREDIT, AlertKind.NO_KEY, AlertKind.TRANSCRIPTS_FAILED)
+        eventually("without one: $without") { library.kinds() == without }
+
+        // D-26: a locked store is no answer, so nothing is said about the key and nothing is asked that needs one.
+        library.judged(KeyPresence.StorageUnavailable, transcribesNew = true)
+        eventually("locked") { library.kinds() == before + listOf(AlertKind.NO_CREDIT, AlertKind.TRANSCRIPTS_FAILED) }
+    }
+
+    /** D-19: Android's notification ids are the ordinals, and a notification of an older version may still be on the screen. */
+    @Test
+    fun ordinalsUnchanged() {
+        val old = mapOf(
+            AlertKind.ZERO_LIST to 0, AlertKind.DROP_LIST to 1, AlertKind.MISMATCH to 2, AlertKind.INCOMPLETE to 3,
+            AlertKind.NEEDS_RECONNECT to 4, AlertKind.DIFFERENT_ACCOUNT to 5, AlertKind.API_CHANGED to 6, AlertKind.STORAGE_FULL to 7,
+            AlertKind.DOWNLOADS_NEED_ATTENTION to 8, AlertKind.KEYCHAIN_LOCKED to 9, AlertKind.DRIVE_ACCESS_REMOVED to 10, AlertKind.TOOL_MISSING to 11,
+        )
+        assertEquals(old, old.mapValues { it.key.ordinal })
+        assertEquals(17, AlertKind.entries.size)
+    }
+
+    /** E27: the number is that of the rows behind the filter, and the banner is there while one of them has something to tap. */
+    @Test
+    fun failedCountEqualsFilter() = world {
+        val library = asking()
+        runBlocking {
+            transcript("server", "FAILED", "HTTP_5XX")
+            transcript("audio", "FAILED", "REJECTED_AUDIO")
+            transcript("lost", "BLOCKED", "MAYBE_CHARGED")
+            transcript("update", "FAILED", "API_CHANGED")
+            transcript("again", "FAILED", "HTTP_5XX", finishedBefore = true) // its older transcript is there to read
+            transcript("held", "BLOCKED", "NO_CREDIT")
+        }
+        eventually("4 failed") { library.alert(AlertKind.TRANSCRIPTS_FAILED) == AppAlert(AlertKind.TRANSCRIPTS_FAILED, 4) }
+        library.setQuery(LibraryQuery(sources = setOf(SourceKind.IMPORT), folder = FolderFilter.Unfiled, sort = SortKey.TITLE))
+        library.showFailed()
+        assertEquals(LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED), sort = SortKey.TITLE), library.query.value)
+        eventually("the filter shows them") { library.visible.value.rows.map { it.id }.toSet() == setOf("server", "audio", "lost", "update") }
+
+        runBlocking { sql("UPDATE job SET state = 'FAILED', errorKind = 'API_CHANGED' WHERE dedupeKey NOT IN ('run-again', 'run-held')") }
+        eventually("nothing to do about any of them") { library.alert(AlertKind.TRANSCRIPTS_FAILED) == null }
+        assertEquals(4, library.visible.value.rows.size, "their rows still say it")
+    }
+
+    /** D-05, D-20: asked on a device that transcribes new ones by itself, and only once there is a key. */
+    @Test
+    fun backlogOnlyWithSwitchOn() = world {
+        val library = asking()
+        runBlocking {
+            repeat(20) { listed("old$it") }
+            listed("long", minutes = 140)
+            repeat(20) { becomesSafe("old$it") }
+            becomesSafe("long")
+        }
+        fun backlog() = library.alert(AlertKind.BACKLOG)?.backlog
+        library.judged(KEY, transcribesNew = false)
+        eventually("control: all are known") { library.rows.value.count { it.vaultState == VaultState.SAFE } == 21 }
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertNull(backlog(), "the switch is off")
+
+        library.judged(KEY, transcribesNew = true)
+        eventually("the switch is on") { backlog()?.ids?.size == 21 }
+        val b = backlog()!!
+        assertEquals(21, library.alert(AlertKind.BACKLOG)?.count)
+        assertEquals(listOf(840 * 60_000L, 844 * 60_000L), listOf(b.audioMs, b.uploadMs), "what it lasts and what is sent: two seams of two minutes")
+        assertEquals(0, b.unknown)
+
+        library.judged(KeyPresence.None, transcribesNew = true)
+        eventually("no key") { backlog() == null && library.noKey() == NoKeyNote.NEW_ONES_GO }
+        library.judged(KEY, transcribesNew = true)
+        eventually("the key is back") { backlog() == b }
+        library.judged(KEY, transcribesNew = false)
+        eventually("off again") { backlog() == null }
+        assertEquals(emptyList(), asked(), "nothing was sent by asking")
+    }
+
+    /** E23 partial: "Not now" answers for the recordings that were counted, by name, and for no others. */
+    @Test
+    fun notNowAnswersForThese() = world {
+        LocalPrefs(platform.dataDir).apply {
+            keySinceMs = clock.now
+            switchOnSinceMs = clock.now
+        }
+        var library = asking()
+        fun backlog() = library.alert(AlertKind.BACKLOG)?.backlog
+        runBlocking {
+            repeat(21) { listed("old$it") } // one sync pass: one time of discovery
+            repeat(5) { becomesSafe("old$it") }
+        }
+        library.judged(KEY, transcribesNew = true)
+        eventually("5 are here") { backlog()?.ids == (0..4).map { "old$it" } }
+        library.notNow(backlog()!!)
+        eventually("put off") { backlog() == null }
+
+        library = asking()
+        library.judged(KEY, transcribesNew = true)
+        eventually("control: the app knows its rows again") { library.rows.value.size == 21 }
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertNull(backlog(), "after a restart")
+
+        runBlocking { (5..20).forEach { becomesSafe("old$it") } }
+        eventually("the other 16 ask") { backlog()?.ids?.toSet() == (5..20).map { "old$it" }.toSet() }
+        library.notNow(backlog()!!)
+        eventually("put off too") { backlog() == null }
+
+        // Found after the two moments, so new, until the guard holds it back: then it waits for the user like an old one.
+        runBlocking {
+            listed("held", at = clock.now + 1)
+            becomesSafe("held")
+        }
+        eventually("control: it is here") { library.rows.value.count { it.vaultState == VaultState.SAFE } == 22 }
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertNull(backlog(), "a new one goes by itself")
+        LocalPrefs(platform.dataDir).hold(setOf("held"))
+        library = asking()
+        library.judged(KEY, transcribesNew = true)
+        eventually("the guard held it") { backlog()?.ids == listOf("held") }
+        assertEquals(emptyList(), asked())
+    }
+
+    /** T-03-34-1: a yes is for the recordings that the question named, however many have come since, and for each of them once. */
+    @Test
+    fun aYesSendsWhatWasNamed() = world {
+        val library = asking()
+        fun backlog() = library.alert(AlertKind.BACKLOG)?.backlog
+        runBlocking {
+            repeat(21) { listed("old$it", minutes = if (it < 3) null else 35) }
+            repeat(5) { becomesSafe("old$it") }
+        }
+        library.judged(KEY, transcribesNew = true)
+        eventually("5 are here") { backlog()?.ids?.size == 5 }
+        val named = backlog()!!
+        assertEquals(listOf(70 * 60_000L, 3L), listOf(named.audioMs, named.unknown.toLong()), "3 of them have no length")
+        runBlocking { (5..20).forEach { becomesSafe("old$it") } }
+        eventually("all 21 are here") { backlog()?.ids?.size == 21 }
+
+        repeat(2) { library.transcribeAll(named) }
+        eventually("the rest is asked about") { backlog()?.ids?.size == 16 && asked().size == 5 }
+        assertEquals(named.ids, asked(), "one run for each of the five")
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertEquals(5, asked().size)
+        assertEquals(emptyList<Throwable>(), escaped)
+    }
+
+    /** A yes that the database refuses is shown and ends nothing, and the question comes back. */
+    @Test
+    fun aRefusedYesAsksAgain() = world {
+        val library = asking()
+        runBlocking {
+            listed("old")
+            becomesSafe("old")
+            sql("CREATE TRIGGER full BEFORE INSERT ON transcript BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+        }
+        library.judged(KEY, transcribesNew = true)
+        eventually("asked") { library.alert(AlertKind.BACKLOG) != null }
+        library.transcribeAll(library.alert(AlertKind.BACKLOG)!!.backlog!!)
+        eventually("refused, and asked again") { library.alert(AlertKind.STORAGE_FULL) != null && library.alert(AlertKind.BACKLOG) != null }
+        assertEquals(emptyList<Throwable>(), escaped)
+        assertEquals(emptyList(), asked())
+    }
+
+    /** E25: what is said without a key follows what the app will do, the switch and the key's past included. */
+    @Test
+    fun noKeyNotes() = world {
+        val library = asking()
+        fun without(on: Boolean) = library.judged(KeyPresence.None, transcribesNew = on)
+        fun settle() = repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        runBlocking {
+            listed("old")
+            becomesSafe("old")
+        }
+        eventually("control: its row") { library.rows.value.any { it.vaultState == VaultState.SAFE } }
+        settle()
+        assertNull(library.noKey(), "before the key was looked for")
+        without(on = false)
+        settle()
+        assertNull(library.noKey(), "off, never a key, and nothing that would go by itself")
+        runBlocking { listed("mine", kind = SourceKind.IMPORT) }
+        settle()
+        assertNull(library.noKey(), "its audio is not here")
+        runBlocking { becomesSafe("mine") }
+        eventually("an import waits") { library.noKey() == NoKeyNote.IMPORTS_GO }
+        without(on = true)
+        eventually("on, never a key") { library.noKey() == NoKeyNote.NEW_ONES_GO }
+
+        // A key was saved, and is removed again.
+        LocalPrefs(platform.dataDir).apply {
+            keySinceMs = clock.now
+            keySinceMs = null
+        }
+        val later = asking()
+        later.judged(KeyPresence.None, transcribesNew = true)
+        eventually("removed, on") { later.noKey() == NoKeyNote.NEW_ONES_WAIT }
+        later.judged(KeyPresence.None, transcribesNew = false)
+        eventually("removed, off, nothing waits") { later.noKey() == null }
+        runBlocking { transcript("waits", "BLOCKED", "AUTH", finishedBefore = true) } // a second transcript of it waits
+        eventually("removed, off, one waits") { later.noKey() == NoKeyNote.ON_HOLD }
+        later.judged(KeyPresence.None, transcribesNew = true)
+        settle()
+        assertEquals(NoKeyNote.ON_HOLD, later.noKey(), "removed, on, one waits")
+
+        // A key that is saved and not proved yet: the run goes on once it works, and nothing says that it was refused.
+        later.judged(KEY, transcribesNew = true)
+        settle()
+        assertEquals(listOf(true, false), listOf(AlertKind.NO_KEY, AlertKind.KEY_REFUSED).map { it in later.kinds() })
+    }
+
+    /** E26: "Try now" twice while the first one is at work is one try. */
+    @Test
+    fun tryNowOnce() = world {
+        var tries = 0
+        val gate = CompletableDeferred<Unit>()
+        val library = asking(tryHeldAgain = { tries++; gate.await() })
+        repeat(2) {
+            library.tryNow()
+            time.scheduler.runCurrent()
+        }
+        assertEquals(1, tries)
+        gate.complete(Unit)
+        time.scheduler.runCurrent()
+        library.tryNow()
+        time.scheduler.runCurrent()
+        assertEquals(2, tries, "a later one is a new try")
+    }
+
+    /**
+     * T-03-34-3: each of the five in the real app, and the platform is told of none. What the library knows of the key, the switch
+     * and the old recordings comes from the graph here.
+     */
+    @Test
+    fun noNewNotification() = world {
+        val app = graph.library
+        fun sees(what: String, check: () -> Boolean) = eventually("$what, not ${app.alerts.value}", check)
+        val seen = mutableSetOf<AlertKind>()
+        runBlocking {
+            graph.wake(WakeReason.APP_OPEN)
+            listed("old")
+            becomesSafe("old")
+        }
+        graph.settings.setTranscribeNew(true)
+        sees("no key") { app.noKey() == NoKeyNote.NEW_ONES_GO }
+        seen += app.kinds()
+
+        graph.settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+        sees("the question") { app.kinds() == listOf(AlertKind.BACKLOG) }
+        runBlocking {
+            transcript("failed", "FAILED", "HTTP_5XX")
+            transcript("credit", "BLOCKED", "NO_CREDIT")
+            transcript("refused", "BLOCKED", "AUTH", httpStatus = 403)
+        }
+        sees("the others") { app.kinds() == listOf(AlertKind.KEY_REFUSED, AlertKind.NO_CREDIT, AlertKind.TRANSCRIPTS_FAILED, AlertKind.BACKLOG) }
+        seen += app.kinds()
+        assertEquals(AlertKind.entries.drop(12).toSet(), seen, "each of the five was raised")
+
+        graph.settings.removeKey(Provider.DEEPGRAM)
+        sees("the removed key") { app.noKey() == NoKeyNote.ON_HOLD && app.alert(AlertKind.BACKLOG) == null }
+        assertEquals(emptyList(), platform.alerts.toList())
+    }
+
     private fun recording(recordedAtMs: Long) = RecordingEntity(
         id = "r1", sourceKind = "PLAUD", sourceAccountId = null, sourceKey = "f1", title = "Fixture", userTitle = null,
         userTitleHlc = null, recordedAtMs = recordedAtMs, durationMs = 1_000, audioVariant = "AUDIO", audioSha256 = null,
         duplicateOfId = null, folderId = null, folderHlc = null, sourceUpdatedAtMs = null, sourceSchemaVersion = null,
         sourceMetaJson = null, plaudContentTypes = null, missedListCount = 0, remoteGoneAtMs = null, discoveredAtMs = recordedAtMs,
     )
+
+    private companion object {
+        val KEY = KeyPresence.Present("c0de")
+    }
 }

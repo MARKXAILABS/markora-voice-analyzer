@@ -19,6 +19,7 @@ import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.secrets.SecretRead
 import com.markxailabs.markora.secrets.SecretStore
 import com.markxailabs.markora.settings.Provider
+import com.markxailabs.markora.settings.ProviderKeys
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.ui.settings.KeyStatusKind
@@ -27,10 +28,13 @@ import com.markxailabs.markora.ui.transcript.CardState
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -41,6 +45,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -154,6 +160,74 @@ class SettingsControllerTest {
             virtual.cancel()
         }
     }
+
+    /** The controller's first look at the store has read "no key" and not written it yet when a save is refused: the refusal stays. */
+    @Test
+    fun firstReadDoesNotHideARefusal() = world {
+        val time = StandardTestDispatcher()
+        val virtual = CoroutineScope(SupervisorJob() + time)
+        val write = CompletableDeferred<Unit>()
+        var read = false
+        val slow = object : SecretStore by store {
+            override suspend fun get(key: SecretKey): SecretRead = store.get(key).also {
+                read = true
+                write.await()
+            }
+        }
+        store.refuse = true
+        try {
+            val settings = settingsOn(virtual, ProviderKeys(slow))
+            time.scheduler.runCurrent()
+            assertTrue(read, "control")
+            settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+            time.scheduler.runCurrent()
+            write.complete(Unit)
+            time.scheduler.runCurrent()
+            assertEquals(KeyStatusKind.STORAGE_LOCKED, settings.deepgram())
+        } finally {
+            virtual.cancel()
+        }
+    }
+
+    /** Whichever of the coroutines that the controller starts with begins last, and so after the refused save: the refusal stays. */
+    @Test
+    fun noOrderOfTheStartHidesARefusal() = world {
+        store.refuse = true
+        val wrong = mutableListOf<String>()
+        var last = 0
+        do {
+            val time = StandardTestDispatcher()
+            val held = mutableListOf<Runnable>()
+            var building = true
+            val virtual = CoroutineScope(
+                SupervisorJob() + object : CoroutineDispatcher() {
+                    override fun dispatch(context: CoroutineContext, block: Runnable) {
+                        if (building) held += block else time.dispatch(context, block)
+                    }
+                },
+            )
+            try {
+                val settings = settingsOn(virtual, graph.providerKeys)
+                building = false
+                assertTrue(held.size > 1, "control")
+                val late = held.removeAt(last)
+                held.forEach { time.dispatch(EmptyCoroutineContext, it) }
+                settings.saveKey(Provider.DEEPGRAM, SENTINEL_KEY)
+                time.scheduler.runCurrent()
+                time.dispatch(EmptyCoroutineContext, late)
+                time.scheduler.runCurrent()
+                if (settings.deepgram() != KeyStatusKind.STORAGE_LOCKED) wrong += "number $last begins last: ${settings.deepgram()}"
+            } finally {
+                virtual.cancel()
+            }
+        } while (++last <= held.size)
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    private fun World.settingsOn(scope: CoroutineScope, keys: ProviderKeys) =
+        SettingsController(keys, graph.keyTester, graph.plaudOAuth, graph.plaudAuth, graph.library, graph.platform.alertNotifier, scope, graph.clock)
+
+    private fun SettingsController.deepgram() = state.value.keys.first { it.provider == Provider.DEEPGRAM }.status.kind
 
     /** An app as on the Mac without a key, whose providers answer a key's free test with [keyTest] and a recording as [FakeDeepgram] does. */
     private class Keys {

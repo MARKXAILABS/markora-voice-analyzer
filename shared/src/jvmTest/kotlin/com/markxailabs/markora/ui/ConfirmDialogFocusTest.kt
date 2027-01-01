@@ -20,6 +20,12 @@ import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.settings.Provider
 import com.markxailabs.markora.ui.detail.DetailActions
 import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.app.AlertKind
+import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.backlogOf
+import com.markxailabs.markora.ui.library.LibraryActions
+import com.markxailabs.markora.ui.library.LibraryScreen
+import com.markxailabs.markora.ui.library.LibraryUiState
 import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.settings.AccountRow
@@ -48,7 +54,7 @@ class ConfirmDialogFocusTest {
     private val clock = TestClock()
 
     /** The screen a confirm dialog is opened on. */
-    private enum class Host { SETTINGS, DETAIL }
+    private enum class Host { SETTINGS, DETAIL, LIBRARY }
 
     /** One entry per confirm dialog in the app: how to open it, its title, its safe and its other label (the act that destroys or costs money), and where. */
     private class Confirm(val open: String, val title: String, val safe: String, val destructive: String, val host: Host = Host.SETTINGS)
@@ -58,6 +64,7 @@ class ConfirmDialogFocusTest {
         Confirm("Disconnect Plaud", "Disconnect Plaud?", "Stay connected", "Disconnect Plaud"),
         Confirm("Disconnect Drive", "Disconnect Google Drive?", "Keep Drive connected", "Disconnect Drive"),
         Confirm("Transcribe…", "Transcribe this recording", "Don't transcribe", "Transcribe recording", Host.DETAIL),
+        Confirm("Transcribe all…", "Transcribe 21 recordings?", "Don't transcribe", "Transcribe 21 recordings", Host.LIBRARY),
     )
 
     @Composable
@@ -82,10 +89,24 @@ class ConfirmDialogFocusTest {
         )
     }
 
+    @Composable
+    private fun Library() = CompositionLocalProvider(LocalDateText provides SystemDateText) {
+        val old = backlogOf(List(21) { "r$it" to 2_400_000L })
+        LibraryScreen(LibraryUiState(emptyList(), alerts = listOf(AppAlert(AlertKind.BACKLOG, 21, backlog = old))), LibraryActions(onTranscribeAll = {}))
+    }
+
     @Test
     fun everyConfirmDialogFocusesItsSafeButton() = runComposeUiTest {
         var host by mutableStateOf(Host.SETTINGS)
-        setContent { AppTheme(darkTheme = false) { if (host == Host.SETTINGS) Settings() else Detail() } }
+        setContent {
+            AppTheme(darkTheme = false) {
+                when (host) {
+                    Host.SETTINGS -> Settings()
+                    Host.DETAIL -> Detail()
+                    Host.LIBRARY -> Library()
+                }
+            }
+        }
         for (c in confirms) {
             host = c.host
             waitForIdle()

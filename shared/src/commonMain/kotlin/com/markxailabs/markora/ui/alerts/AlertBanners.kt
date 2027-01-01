@@ -26,6 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.Backlog
+import com.markxailabs.markora.app.NoKeyNote
+import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
 import com.markxailabs.markora.ui.QuietTextButton
@@ -39,6 +42,15 @@ enum class AlertAction(val label: String) {
     SHOW_SYNC_DETAILS("Show sync details"),
     SHOW_AFFECTED("Show affected recordings"),
     RECONNECT_DRIVE("Reconnect Google Drive"),
+    OPEN_SETTINGS("Open Settings"),
+    TRY_NOW("Try now"),
+
+    /** The same words as [SHOW_AFFECTED], for other rows. */
+    SHOW_FAILED("Show affected recordings"),
+
+    /** Asks for the yes that names the cost; the button itself spends nothing. */
+    TRANSCRIBE_ALL("Transcribe all…"),
+    NOT_NOW("Not now"),
 }
 
 /** One banner's fixed copy. [actionNeeded] picks `errorContainer` + `warning`, else `surfaceContainerHighest` + `info`. */
@@ -122,7 +134,71 @@ fun alertCopy(alert: AppAlert): AlertCopy {
             "Drive imports are paused. Reconnect Google Drive to resume.",
             listOf(AlertAction.RECONNECT_DRIVE), actionNeeded = true,
         )
+        AlertKind.KEY_REFUSED -> AlertCopy(
+            "Deepgram refused your key",
+            "Transcripts are on hold. Check the key in Settings, or add a new one.",
+            listOf(AlertAction.OPEN_SETTINGS), actionNeeded = true,
+        )
+        AlertKind.NO_CREDIT -> AlertCopy(
+            "Your Deepgram credit is used up",
+            "Transcripts are on hold. Add credit at Deepgram, then try again.",
+            listOf(AlertAction.TRY_NOW), actionNeeded = true,
+        )
+        // Nothing has failed: what is said is what a key would change (E25).
+        AlertKind.NO_KEY -> AlertCopy(
+            "Add your Deepgram key to transcribe",
+            when (alert.noKey) {
+                NoKeyNote.NEW_ONES_GO -> "Recordings are kept safe. After you save a key, new ones are transcribed by themselves, " +
+                    "and the app asks first about any already here."
+                NoKeyNote.IMPORTS_GO -> "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. " +
+                    "The ones already here wait until you ask."
+                NoKeyNote.ON_HOLD -> "Transcripts are on hold. They continue when a key is saved."
+                NoKeyNote.NEW_ONES_WAIT, null -> "New recordings are kept safe and are transcribed after a key is saved."
+            },
+            listOf(AlertAction.OPEN_SETTINGS), actionNeeded = false,
+        )
+        AlertKind.TRANSCRIPTS_FAILED -> AlertCopy(
+            if (alert.count == 1) "1 transcript failed" else "$n transcripts failed",
+            "The recordings themselves are safe. Open one to see why.",
+            listOf(AlertAction.SHOW_FAILED), actionNeeded = true,
+        )
+        AlertKind.BACKLOG -> AlertCopy(
+            if (alert.count == 1) "1 recording isn't transcribed." else "$n recordings aren't transcribed.",
+            alert.backlog?.let { backlogEstimate(it) ?: unknownLengths(it) }.orEmpty(),
+            listOf(AlertAction.TRANSCRIBE_ALL, AlertAction.NOT_NOW), actionNeeded = false,
+        )
     }
+}
+
+/** What the yes sends everything as, by its code and its name: the app's own setting (D-02, `AutoTranscribe`). */
+private const val LANGUAGE = "multi"
+private const val MIXED = "Mixed Hindi + English"
+
+/** "About 14 hours, about US$4.40" for the recordings whose length is known; null when none is. */
+private fun backlogEstimate(b: Backlog): String? {
+    if (b.unknown == b.ids.size) return null
+    fun about(n: Long, unit: String) = "About $n $unit${if (n == 1L) "" else "s"}"
+    val minutes = ((b.audioMs + 30_000) / 60_000).coerceAtLeast(1)
+    val length = if (minutes < 60) about(minutes, "minute") else about((b.audioMs + 1_800_000) / 3_600_000, "hour")
+    return "$length, ${SttPrice.aboutUsd(b.uploadMs, LANGUAGE)}"
+}
+
+private fun unknownLengths(b: Backlog) =
+    "${if (b.ids.size == 1) "Its length isn't" else "Their lengths aren't"} known, so the cost can't be estimated."
+
+/** UI-SPEC Dialogs › Transcribe all: the title, the paragraphs, and the button that spends the money. */
+class BacklogQuestion(val title: String, val body: List<String>, val confirm: String)
+
+fun backlogQuestion(b: Backlog): BacklogQuestion {
+    val act = "Transcribe ${recordings(b.ids.size)}"
+    val estimate = backlogEstimate(b)
+    val cost = if (estimate != null) "$estimate, in $MIXED." else "${unknownLengths(b)} ${if (b.ids.size == 1) "It is" else "They are"} transcribed in $MIXED."
+    val rest = when {
+        estimate == null || b.unknown == 0 -> null
+        b.unknown == 1 -> "1 more has an unknown length and isn't in this estimate."
+        else -> "${b.unknown} more have an unknown length and aren't in this estimate."
+    }
+    return BacklogQuestion("$act?", listOfNotNull("$cost Your Deepgram account is charged, or its free credit is used.", rest), act)
 }
 
 const val ALERT_BANNER_TAG = "alert-banner"
@@ -134,7 +210,7 @@ const val MAX_VISIBLE_ALERTS = 2
 /**
  * The library's lasting alerts (UI-SPEC Library list pane item 2, C-13): one Surface banner per alert, at most
  * [MAX_VISIBLE_ALERTS], then a "{n} more alerts" row that expands to all and back. No dismiss "×": a banner stays until its
- * condition clears. [actionFor] returns the act behind an [AlertAction], or null to hide that button (an act the
+ * condition clears, but for the question about older recordings, which "Not now" answers. [actionFor] returns the act behind an [AlertAction], or null to hide that button (an act the
  * host has not wired yet is never drawn). On [compact] widths the actions stack under the body (E5-long-text).
  */
 @Composable

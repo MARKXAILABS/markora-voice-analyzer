@@ -42,11 +42,23 @@ import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.adaptiveInfo
 import com.markxailabs.markora.jobs.JobRunner
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.performScrollTo
+import androidx.room3.useWriterConnection
+import com.markxailabs.markora.db.AudioBlobEntity
+import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.db.TranscriptEntity
+import com.markxailabs.markora.library.FolderFilter
 import com.markxailabs.markora.library.LibraryEngine
+import com.markxailabs.markora.library.LibraryQuery
+import com.markxailabs.markora.library.StateFilter
+import com.markxailabs.markora.library.TranscriptFilter
+import com.markxailabs.markora.ui.alerts.ALERT_BANNER_TAG
 import com.markxailabs.markora.privacy.SENTINEL_KEY
 import com.markxailabs.markora.secrets.SecretKey
 import com.markxailabs.markora.ui.transcript.TRANSCRIPT_CARD_TAG
 import io.ktor.client.engine.mock.MockEngine
+import com.markxailabs.markora.ui.library.LIBRARY_LIST_TAG
 import com.markxailabs.markora.ui.library.LibraryActions
 import com.markxailabs.markora.ui.library.LibraryScreen
 import com.markxailabs.markora.ui.library.LibraryUiState
@@ -371,6 +383,99 @@ class AdaptiveShellUiTest {
         assertEquals(0, count())
         onNodeWithText("Transcribe recording").performClick()
         waitUntil(timeoutMillis = 5_000) { count() == 1 }
+    }
+
+    /** The button [label] on the banner that says [headline]. */
+    private fun bannerButton(headline: String, label: String) =
+        hasText(label) and hasClickAction() and hasAnyAncestor(hasTestTag(ALERT_BANNER_TAG) and hasAnyDescendant(hasText(headline)))
+
+    private fun ComposeUiTest.awaitBanner(headline: String, there: Boolean = true) = waitUntil("the banner '$headline': $there", 10_000) {
+        onAllNodes(hasText(headline) and hasAnyAncestor(hasTestTag(ALERT_BANNER_TAG))).fetchSemanticsNodes().isNotEmpty() == there
+    }
+
+    /** E27: two banners have a button with the same words, and each opens its own rows, whatever was filtered before. */
+    @Test
+    fun failedBannerOpensItsFilter() = shellTest(1000, 800) { w ->
+        val (library, db) = w.graph.library to w.graph.db
+        val device = w.graph.prefs.deviceId
+        runBlocking {
+            val f1 = checkNotNull(db.recordingDao().getById(library.rows.value.single().id))
+            suspend fun listed(id: String) = db.recordingDao().insertIgnore(f1.copy(id = id, sourceKey = id, title = id, audioSha256 = null))
+            repeat(4) { i ->
+                val sha = "$i".repeat(64)
+                listed("failed$i")
+                db.audioBlobDao().insertIgnore(AudioBlobEntity(sha, "$i".repeat(32), 9, "ogg", "audio/ogg", 60_000, "PLAYABLE", 1, "TEST", null, "failed$i", null))
+                db.recordingDao().setAudio("failed$i", sha)
+                db.transcriptDao().insertRun(TranscriptEntity("run$i", "failed$i", sha, device, "deepgram", "nova-3", "multi", "p", createdAtMs = 1))
+                db.jobDao().enqueueTranscript("run$i", "failed$i", 1)
+            }
+            listed("damaged")
+            db.jobDao().enqueue("DOWNLOAD_AUDIO", "damaged", 1)
+            db.useWriterConnection { c ->
+                c.usePrepared("UPDATE job SET state = 'FAILED', errorKind = 'HTTP_5XX' WHERE recordingId <> '${f1.id}'") { it.step() }
+            }
+        }
+        fun rows() = library.visible.value.rows.map { it.id }.toSet()
+        val show = "Show affected recordings"
+        awaitBanner("4 transcripts failed")
+        val hiding = LibraryQuery(sources = setOf(SourceKind.DRIVE), states = setOf(StateFilter.NOT_YET_SAFE), folder = FolderFilter.Unfiled)
+
+        library.setQuery(hiding)
+        onNode(bannerButton("4 transcripts failed", show)).performScrollTo().performClick()
+        assertEquals(LibraryQuery(transcripts = setOf(TranscriptFilter.FAILED)), library.query.value)
+        waitUntil("the 4 rows", 5_000) { rows() == (0..3).map { "failed$it" }.toSet() }
+        waitForIdle()
+        val drawn = onAllNodes(hasClickAction() and hasContentDescription("Transcript failed", substring = true) and hasAnyAncestor(hasTestTag(LIBRARY_LIST_TAG)))
+        assertEquals(4, drawn.fetchSemanticsNodes().size, "on the screen")
+
+        library.setQuery(hiding)
+        onNode(bannerButton("1 recording needs attention", show)).performScrollTo().performClick()
+        assertEquals(LibraryQuery(states = setOf(StateFilter.NEEDS_ATTENTION)), library.query.value)
+        waitUntil("the other one", 5_000) { rows() == setOf("damaged") }
+    }
+
+    /** D-05 through the real app: an old recording waits behind the question, "Not now" sends nothing, and one yes sends it once. */
+    @Test
+    fun askAllInTheShell() {
+        for (answer in listOf("Not now", "Transcribe all…")) {
+            val deepgram = FakeDeepgram()
+            shellTest(1000, 800, deepgram = deepgram) { w ->
+                waitUntil("its audio is here", 5_000) { w.graph.library.rows.value.single().vaultState == VaultState.SAFE }
+                w.graph.settings.setTranscribeNew(true)
+                val headline = "1 recording isn't transcribed."
+                awaitBanner(headline)
+                onNode(bannerButton(headline, answer)).performScrollTo().performClick()
+                if (answer == "Transcribe all…") {
+                    waitForIdle()
+                    assertEquals("", w.jobs(), "nothing before the yes")
+                    onNodeWithText("Transcribe 1 recording").performClick()
+                    waitUntil("the transcript", 10_000) { w.jobs() == "DONE" }
+                }
+                awaitBanner(headline, there = false)
+                assertEquals(if (answer == "Not now") 0 else 1, deepgram.requests, answer)
+            }
+        }
+    }
+
+    /** E25, E26 through the real app: "Open Settings" opens it, and "Try now" asks Deepgram once more. */
+    @Test
+    fun holdBannersAct() {
+        shellTest(1000, 800) { w ->
+            w.graph.settings.setTranscribeNew(true)
+            awaitBanner("Add your Deepgram key to transcribe")
+            onNode(bannerButton("Add your Deepgram key to transcribe", "Open Settings")).performScrollTo().performClick()
+            waitUntil("Settings", 5_000) { onAllNodes(hasText("Provider keys")).fetchSemanticsNodes().isNotEmpty() }
+        }
+        val deepgram = FakeDeepgram().apply { next(Act.Answer(402)) }
+        shellTest(1000, 800, deepgram = deepgram) { w ->
+            askInTheShell()
+            awaitBanner("Your Deepgram credit is used up")
+            assertEquals(1, deepgram.requests)
+            onNode(bannerButton("Your Deepgram credit is used up", "Try now")).performScrollTo().performClick()
+            waitUntil("the transcript", 10_000) { w.jobs() == "DONE" }
+            awaitBanner("Your Deepgram credit is used up", there = false)
+            assertEquals(2, deepgram.requests)
+        }
     }
 
     private val cardButton = hasAnyAncestor(hasTestTag(TRANSCRIPT_CARD_TAG)) and hasClickAction()

@@ -21,7 +21,7 @@ import java.util.Properties
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
 enum class PrefKey {
     DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, SKIP_SILENCE, TRANSCRIBE_NEW, CALENDAR_OPEN, WATCHED_FOLDER_PATH,
-    KEY_SINCE, SWITCH_ON_SINCE, HELD_IDS, PUT_OFF_IDS,
+    KEY_SINCE, SWITCH_ON_SINCE, HELD_IDS, PUT_OFF_IDS, KEY_REMOVED,
 }
 
 /**
@@ -119,8 +119,13 @@ class LocalPrefs(dataDir: Path) {
     var keySinceMs: Long?
         get() = get(PrefKey.KEY_SINCE)?.toLongOrNull()
         set(v) {
+            if (v == null && keySinceMs != null) store(PrefKey.KEY_REMOVED, "true")
             store(PrefKey.KEY_SINCE, v?.toString())
         }
+
+    /** A Deepgram key is or was saved on this device: without one now, it was removed (03 UI-SPEC "No key"). */
+    val hadKey: Boolean get() = keySinceMs != null || get(PrefKey.KEY_REMOVED) == "true"
+
     var switchOnSinceMs: Long?
         get() = get(PrefKey.SWITCH_ON_SINCE)?.toLongOrNull()
         set(v) {
