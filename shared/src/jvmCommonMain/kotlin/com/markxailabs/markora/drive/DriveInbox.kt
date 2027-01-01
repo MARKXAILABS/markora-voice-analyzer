@@ -208,7 +208,7 @@ class DriveInbox(
         dao.setState(f.id, DriveInboxState.FETCHING.name, null, null, clock.nowMs())
         val outcome = try {
             client.openMedia(f.id, f.size) { input ->
-                val src = ImportSource({ input }, f.name, f.size, ImportOrigin.Drive(f.id, f.md5Checksum, f.size))
+                val src = ImportSource({ input }, f.name, f.size, ImportOrigin.Drive(f.id, f.md5Checksum, f.size, f.createdAtMs))
                 importer.import(listOf(src)).outcomes.single()
             }
         } catch (e: CancellationException) {

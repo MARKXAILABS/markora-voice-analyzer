@@ -50,12 +50,13 @@ class ImportSource(
 /**
  * Where the bytes came from (C-11, 02-17). [Local]: a file the user handed over (share, SAF, drag-drop, Cmd+O).
  * [Drive]: a Drive file the inbox fetched; its [md5] (Drive's `md5Checksum`) and [sizeBytes] are checked in the
- * vault verify pass, and the recording is `sourceKind = DRIVE` with id `drive:<fileId>` (D-09).
+ * vault verify pass, and the recording is `sourceKind = DRIVE` with id `drive:<fileId>` (D-09). It was recorded at [createdAtMs],
+ * when it was created in Drive (D-05); null = Drive did not say.
  */
 sealed interface ImportOrigin {
     data object Local : ImportOrigin
 
-    data class Drive(val fileId: String, val md5: String?, val sizeBytes: Long?) : ImportOrigin {
+    data class Drive(val fileId: String, val md5: String?, val sizeBytes: Long?, val createdAtMs: Long?) : ImportOrigin {
         override fun toString() = "Drive(****)" // the id is user data (C-08)
     }
 }
@@ -380,7 +381,7 @@ class Importer(
             title = title,
             userTitle = null,
             userTitleHlc = null,
-            recordedAtMs = now,
+            recordedAtMs = (src.origin as? ImportOrigin.Drive)?.createdAtMs ?: now,
             durationMs = decodedMs ?: c.durationMs,
             audioVariant = null,
             audioSha256 = c.sha256,

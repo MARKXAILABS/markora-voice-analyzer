@@ -168,7 +168,7 @@ interface RecordingDao {
      * counts, also one that was refused or is held. Duplicates never.
      */
     @Query(
-        """SELECT r.id, r.sourceKind, r.discoveredAtMs, b.sha256 AS audioSha256, $GUARD_LENGTH AS lengthMs,
+        """SELECT r.id, r.sourceKind, r.recordedAtMs, r.discoveredAtMs, b.sha256 AS audioSha256, $GUARD_LENGTH AS lengthMs,
              b.ext, b.sizeBytes, b.durationMs
            FROM recording r JOIN audio_blob b ON b.sha256 = r.audioSha256
            WHERE b.localLostAtMs IS NULL AND r.duplicateOfId IS NULL
@@ -192,6 +192,7 @@ internal const val GUARD_LENGTH = "CASE WHEN b.durationMs > 0 THEN b.durationMs 
 class UntranscribedRow(
     val id: String,
     val sourceKind: String,
+    val recordedAtMs: Long,
     val discoveredAtMs: Long,
     val audioSha256: String,
     val lengthMs: Long,

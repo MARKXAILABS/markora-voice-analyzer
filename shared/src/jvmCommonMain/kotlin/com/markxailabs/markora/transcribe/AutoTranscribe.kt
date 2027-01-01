@@ -19,8 +19,10 @@ import kotlinx.coroutines.sync.withLock
  * what the user put off.
  *
  * A recording that has any run of this device, in any state, is neither new nor backlog: what was refused, held or finished is
- * the user's business. Of the others, new is what was discovered later than both moments, for a manual import later than the
- * key's alone: it exists on this device only, so it does not ask the switch. Everything else waits for the user's yes.
+ * the user's business. Of the others, new is what was recorded and discovered later than both moments: a library that is connected
+ * after the key was saved is old, however late it arrives. An import is new when it arrived later than the key's moment alone: the
+ * user handed it over, and it exists on this device only, so it asks neither its age nor the switch. Everything else waits for the
+ * user's yes.
  */
 class AutoTranscribe(
     private val db: VaultDatabase,
@@ -93,8 +95,11 @@ class AutoTranscribe(
 
     private fun isNew(r: UntranscribedRow): Boolean {
         val key = prefs.keySinceMs ?: return false
-        if (r.discoveredAtMs <= key) return false
-        return r.sourceKind == SourceKind.IMPORT.name || prefs.switchOnSinceMs.let { it != null && r.discoveredAtMs > it }
+        if (r.sourceKind == SourceKind.IMPORT.name) return r.discoveredAtMs > key
+        val both = maxOf(key, prefs.switchOnSinceMs ?: return false)
+        // Where the creation time of a Drive file is not known, its arrival stands in its place: that says nothing, so it waits.
+        if (r.sourceKind == SourceKind.DRIVE.name && r.recordedAtMs >= r.discoveredAtMs) return false
+        return minOf(r.discoveredAtMs, r.recordedAtMs) > both
     }
 
     /** A condition that holds and has no time gets one; one that no longer holds loses it. A locked store is no answer (D-26). */
