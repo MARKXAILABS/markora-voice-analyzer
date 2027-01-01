@@ -31,9 +31,10 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -236,7 +237,9 @@ class TranscriptFollowUiTest {
                     scroll(4f)
                 }
             },
-            "the Tab key" to { repeat(12) { onRoot().performKeyInput { pressKey(Key.Tab) } } },
+            // The first root: the tooltip of a menu button that has the focus is a second one.
+            // 24: the pane is one stop and a line two, the line and its menu button. Lines 0 to 5 are whole on screen, and the 12th Tab is only on line 5.
+            "the Tab key" to { repeat(24) { onAllNodes(isRoot()).onFirst().performKeyInput { pressKey(Key.Tab) } } },
         )
         for ((how, scroll) in ways) detail { s ->
             now(s, 2)
