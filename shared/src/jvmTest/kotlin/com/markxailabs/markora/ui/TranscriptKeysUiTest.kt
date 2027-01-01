@@ -18,6 +18,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.InternalTestApi
+import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
@@ -30,12 +32,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
@@ -66,6 +64,8 @@ import kotlinx.coroutines.runBlocking
 import java.awt.Component
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import java.awt.event.KeyEvent as AwtKeyEvent
@@ -111,9 +111,16 @@ class TranscriptKeysUiTest {
     @OptIn(InternalComposeUiApi::class)
     private fun ComposeUiTest.send(type: KeyEventType, key: Key, letter: Char? = null) {
         val native = letter?.let { AwtKeyEvent(object : Component() {}, AwtKeyEvent.KEY_TYPED, 0L, 0, AwtKeyEvent.VK_UNDEFINED, it) }
-        onRoot().performKeyPress(KeyEvent(key, type, codePoint = letter?.code ?: 0, nativeEvent = native))
-        waitForIdle()
+        press(KeyEvent(key, type, codePoint = letter?.code ?: 0, nativeEvent = native))
     }
+
+    /**
+     * Gives a key to the scene, as the app's window does. Compose chooses there who gets it: an open menu or dialog, else the window's own
+     * content. The tooltip of a focused button is a root of its own for a test, but takes no focus, so it never gets a key. False: nobody took it.
+     */
+    @OptIn(InternalComposeUiApi::class, InternalTestApi::class)
+    private fun ComposeUiTest.press(key: KeyEvent): Boolean =
+        runOnUiThread { (this as SkikoComposeUiTest).scene.sendKeyEvent(key) }.also { waitForIdle() }
 
     private fun ComposeUiTest.space() = stroke(Key.Spacebar, ' ')
 
@@ -248,16 +255,12 @@ class TranscriptKeysUiTest {
     /** A text field takes its undo by the keys of the system it runs on, whatever the shell is told. CI runs this on Linux. */
     private val onAMac = System.getProperty("os.name").startsWith("Mac")
 
-    /** [key] with Cmd on the [mac], with Ctrl elsewhere. It goes to what is on top: an open menu, or the window. */
+    /** [key] with Cmd on the [mac], with Ctrl elsewhere. False: nobody took it. */
     @OptIn(InternalComposeUiApi::class)
-    private fun ComposeUiTest.chord(key: Key, mac: Boolean = true, shift: Boolean = false, alt: Boolean = false, command: Boolean = true) {
-        for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) {
-            onAllNodes(isRoot()).onLast().performKeyPress(
-                KeyEvent(key, type, isCtrlPressed = command && !mac, isMetaPressed = command && mac, isAltPressed = alt, isShiftPressed = shift),
-            )
-        }
-        waitForIdle()
-    }
+    private fun ComposeUiTest.chord(key: Key, mac: Boolean = true, shift: Boolean = false, alt: Boolean = false, command: Boolean = true): Boolean =
+        listOf(KeyEventType.KeyDown, KeyEventType.KeyUp).map { type ->
+            press(KeyEvent(key, type, isCtrlPressed = command && !mac, isMetaPressed = command && mac, isAltPressed = alt, isShiftPressed = shift))
+        }.first()
 
     private fun ComposeUiTest.findField() = onNode(hasSetTextAction() and hasText("Find"))
     private fun ComposeUiTest.fields() = onAllNodes(hasSetTextAction() and hasAnyAncestor(hasTestTag(DETAIL_PANE_TAG))).fetchSemanticsNodes().size
@@ -320,23 +323,35 @@ class TranscriptKeysUiTest {
         assertEquals(0, fields())
     }
 
-    /** The last change, whichever it was; its offer on the screen ends with it. */
+    /** The last change, whichever it was; its offer on the screen ends with it. An undo is a change too, so the next one brings it back (03-17). */
     @Test
     fun cmdZUndoesTranscript() {
         for (mac in listOf(true, false)) whole.shell(mac = mac, width = 1000) { app ->
+            val actions = app.graph.transcript.actions
             val before = app.stored()
+            assertFalse(actions.canUndo.value)
+            assertFalse(chord(Key.Z, mac), "mac=$mac: there is nothing to take back")
+            assertEquals(before to emptyList(), app.stored() to app.edits())
+            assertEquals(0, count("Undo") + count(TranscriptEditUiTest.REFUSED), "mac=$mac: a notice about nothing")
+
             change(app, before[0], "we met Anna")
             change(app, before[1], "the next review")
-            chord(Key.Z, mac)
+            val both = listOf("we met Anna", "the next review")
+            assertEquals(both, app.stored())
+            val offer = assertNotNull(actions.offer)
+            assertTrue(offer.isActive)
+            assertTrue(chord(Key.Z, mac))
+            assertFalse(offer.isActive, "mac=$mac: the offer is about a change that is gone")
             until("the last change taken back") { app.stored() == listOf("we met Anna", before[1]) }
             until("the end of the offer") { count("Undo") == 0 }
-            chord(Key.Z, mac, shift = true)
-            chord(Key.Z, mac = !mac)
-            assertEquals("we met Anna", app.stored()[0], "mac=$mac: other keys")
-            chord(Key.Z, mac)
-            until("the first one taken back") { app.stored() == before && !app.graph.transcript.actions.canUndo.value }
-            chord(Key.Z, mac)
-            assertEquals(before, app.stored(), "mac=$mac: nothing is left to take back")
+
+            val edits = app.edits()
+            assertFalse(chord(Key.Z, mac, shift = true), "mac=$mac: with Shift")
+            assertFalse(chord(Key.Z, mac = !mac), "mac=$mac: the other system's keys")
+            assertEquals(listOf("we met Anna", before[1]) to edits, app.stored() to app.edits())
+
+            assertTrue(chord(Key.Z, mac))
+            until("the last change brought back, and the first one as it was") { app.stored() == both }
         }
     }
 
@@ -381,6 +396,22 @@ class TranscriptKeysUiTest {
         }
         assertEquals(listOf(Triple(1, 1, 3), Triple(0, 1, 3), Triple(0, 0, 2), Triple(0, 0, 0)), seen.toList())
         assertEquals(app.recording, app.graph.library.selected.value, "the recording is still open")
+        assertEquals(emptyList(), app.edits())
+
+        // A tooltip that the focus has opened is one more thing, and the innermost.
+        chord(Key.F)
+        with(whole) { choose("the next budget review", "Edit") }
+        until("the editor") { fields() == 3 }
+        stroke(Key.Tab) // the keyboard is in use, so a button can have the focus
+        onNode(hasContentDescription("Line options") and hasAnyAncestor(hasText("we met ana"))).requestFocus()
+        waitForIdle()
+        fun hinted() = open().copy(first = count("Line options"))
+        val left = listOf(hinted()) + List(3) {
+            chord(Key.Escape, command = false)
+            hinted()
+        }
+        assertEquals(listOf(Triple(1, 1, 3), Triple(0, 1, 3), Triple(0, 0, 2), Triple(0, 0, 0)), left, "the tooltip, the editor, the bar")
+        assertEquals(app.recording, app.graph.library.selected.value)
         assertEquals(emptyList(), app.edits())
     }
 
