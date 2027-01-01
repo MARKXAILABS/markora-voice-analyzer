@@ -34,8 +34,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -356,7 +358,9 @@ private fun LibraryPanes(
     }
     val listState = rememberLazyListState()
 
-    val folderPane: @Composable (Modifier) -> Unit = { m ->
+    // The folders and the panes stand in a row from 1200 dp and around a drawer below. They move between the two, so an edge that
+    // is dragged over that width takes away no place in a text, no open dialog and no name being typed (SC-WR-03).
+    val foldersNow by rememberUpdatedState<@Composable (Modifier) -> Unit> { m ->
         FolderPane(
             folders = folders,
             selected = query.folder,
@@ -370,7 +374,7 @@ private fun LibraryPanes(
             modifier = m,
         )
     }
-    val panes: @Composable () -> Unit = {
+    val panesNow by rememberUpdatedState<@Composable () -> Unit> {
         ListDetailPaneScaffold(
             directive = directive,
             value = value,
@@ -440,6 +444,8 @@ private fun LibraryPanes(
             },
         )
     }
+    val folderPane = remember { movableContentOf { m: Modifier -> foldersNow(m) } }
+    val panes = remember { movableContentOf { panesNow() } }
     if (column) {
         Row {
             Surface(Modifier.width(FOLDER_COLUMN_WIDTH_DP.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
