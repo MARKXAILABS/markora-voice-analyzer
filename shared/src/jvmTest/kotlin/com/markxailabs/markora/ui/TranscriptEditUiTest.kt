@@ -765,7 +765,7 @@ class TranscriptEditUiTest {
         until("the lines of the new run") { count("review") == 1 }
         mainClock.advanceTimeBy(SNACKBAR_MS / 2)
         assertEquals(1, count(SAVED))
-        mainClock.advanceTimeBy(SNACKBAR_MS)
+        mainClock.advanceTimeBy(SNACKBAR_MS / 2) // the offer has ended, and the news, which stands 4 s, has not
         until("the news, after the offer") { count("Transcript updated. 2 edits kept.") == 1 }
         assertEquals(0, count(SAVED))
     }
@@ -790,6 +790,24 @@ class TranscriptEditUiTest {
             undo(SAVED)
             assertEquals(listOf("undo act 7"), s.acts, "the act it was offered for")
         }
+    }
+
+    /** "Edit" on the next line stores the one before, so the offer comes while the next editor opens: on the phone, right over the keyboard. */
+    @Test
+    fun snackbarNeverCoversTheEditor() = detail(*Array(30) { line(it + 1L, "Line $it") }, height = 840) { s ->
+        onNode(hasScrollToIndexAction()).performScrollToIndex(6)
+        s.open(s.lines[10])
+        waitForIdle()
+        s.keyboard = 330
+        waitForIdle()
+        s.notices.trySend(TranscriptNotice(SAVED, "act"))
+        until("the snackbar") { count(SAVED) == 1 }
+        waitForIdle()
+        val snackbar = words(SAVED).box()
+        assertTrue(snackbar.bottom <= 840 - 330, "over the keyboard: $snackbar")
+        for (button in listOf("Save", "Keep as it was")) assertTrue(onNodeWithText(button).box().bottom <= snackbar.top, "'$button' at ${onNodeWithText(button).box()}, the message at $snackbar")
+        editor().assertIsFocused()
+        assertTrue(editor().box().top >= onNode(hasScrollToIndexAction()).box().top)
     }
 
     /** The prohibition of the plan. Something newer has come by another way: then the offer is over, and nothing changes. */

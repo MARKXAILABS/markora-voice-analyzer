@@ -674,7 +674,7 @@ class RenderBackstopTest {
 
     /**
      * E10 (M-05): every message of the detail is whole, the longest two also with an "Undo" beside them, which none of them has.
-     * The snackbar stands between "Back to current line" and the player, and the list does not move for it.
+     * The snackbar stands between the list, over which "Back to current line" floats, and the player. No line moves for it.
      */
     @Test
     fun snackbarsAt280() = inBothLetters { wide ->
@@ -700,17 +700,19 @@ class RenderBackstopTest {
                 },
                 widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, wide = wide,
             ) { width ->
-                fun listAndLine() = onNode(hasScrollToIndexAction()).bounds() to onAllNodes(hasText("Hello there"), useUnmergedTree = true)[0].bounds()
-                val before = listAndLine()
+                fun line() = onAllNodes(hasText("Hello there"), useUnmergedTree = true)[0].bounds()
+                fun list() = onNode(hasScrollToIndexAction()).bounds()
+                val (line, list) = line() to list()
                 notices.trySend(notice)
                 waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(notice.message), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
                 val message = onNode(hasText(notice.message), useUnmergedTree = true)
                 message.layout().whole("$width $what")
                 val back = onNode(hasText("Back to current line") and hasClickAction()).bounds()
                 assertTrue(message.bounds().top > back.bottom, "$width $what: the message from ${message.bounds().top}, the way back to ${back.bottom}")
-                assertTrue(back.top >= before.first.top && message.bounds().bottom < before.first.bottom, "$width $what: over the list, on the player")
+                assertTrue(list().bottom <= message.bounds().top && message.bounds().bottom < list.bottom, "$width $what: between the list and the player")
+                assertTrue(back.top >= list().top && back.bottom <= list().bottom, "$width $what: the way back floats over the list")
                 assertTrue(message.bounds().left >= 16 && message.bounds().right <= width - 16, "$width $what: inside the frame")
-                assertEquals(before, listAndLine(), "$width $what: nothing moves")
+                assertEquals(line to list.top, line() to list().top, "$width $what: no line moves")
                 val undo = onAllNodes(hasText("Undo"), useUnmergedTree = true)
                 assertEquals(if (notice.undo == null) 0 else 1, undo.fetchSemanticsNodes().size, "$width $what")
                 if (notice.undo != null) {
@@ -718,7 +720,7 @@ class RenderBackstopTest {
                     assertEquals(1, undo[0].layout().lineCount)
                     val (text, button) = message.bounds() to undo[0].bounds()
                     assertTrue(text.right <= button.left || text.bottom <= button.top, "$width $what: $text and $button")
-                    assertTrue(button.right <= width - 16 && button.bottom < before.first.bottom, "$width $what: 'Undo' at $button")
+                    assertTrue(button.right <= width - 16 && button.bottom < list.bottom, "$width $what: 'Undo' at $button")
                     val target = onNode(hasText("Undo") and hasClickAction()).fetchSemanticsNode().touchBoundsInRoot
                     assertTrue(target.width >= 48 && target.height >= 48, "$width $what: the target is $target")
                 }

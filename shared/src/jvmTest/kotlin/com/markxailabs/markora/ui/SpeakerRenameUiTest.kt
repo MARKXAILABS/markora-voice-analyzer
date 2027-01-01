@@ -258,7 +258,8 @@ class SpeakerRenameUiTest {
             fun part(text: String) = onNode(hasText(text) and hasAnyAncestor(isDialog()), useUnmergedTree = true)
             fun whole(text: String): Rect {
                 val layout = part(text).layout()
-                assertFalse(layout.hasVisualOverflow || layout.isLineEllipsized(layout.lineCount - 1), "$what: '$text' is cut")
+                val last = layout.lineCount - 1
+                assertFalse(layout.didOverflowHeight || layout.isLineEllipsized(last) || layout.getLineEnd(last, visibleEnd = true) < text.length, "$what: '$text' is cut")
                 return part(text).box().also { assertTrue(it.left >= 0 && it.right <= width && it.top >= 0 && it.bottom <= 800, "$what: '$text' at $it") }
             }
             val title = whole("Rename $LONG_NAME")
