@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +31,7 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -149,40 +149,45 @@ private fun Header(speaker: String?, onName: (() -> Unit)?, time: String, edited
             }
         }
         if (speaker != null) {
-            val interaction = remember { MutableInteractionSource() }
-            val target = if (onName == null) {
-                Modifier
-            } else {
-                Modifier
-                    .activeLanguage(interaction)
-                    .clickable(interaction, LocalIndication.current, onClickLabel = "Rename speaker", role = Role.Button, onClick = onName)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            }
-            Box(target, contentAlignment = Alignment.BottomStart) {
-                Text(speaker, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(speaker, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (onName != null) {
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .activeLanguage(interaction)
+                        .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onName)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .semantics { contentDescription = "Rename $speaker" },
+                )
             }
         }
     }) { parts, constraints ->
         val room = constraints.maxWidth
         val gap = Space.sm.roundToPx()
+        val finger = 48.dp.roundToPx()
         val timeBox = parts[0].measure(Constraints())
         val mark = parts[1].measure(Constraints())
         val markRoom = if (edited) gap + mark.width else 0
-        val least = parts.getOrNull(2)?.let { minOf(it.maxIntrinsicWidth(Constraints.Infinity), 48.dp.roundToPx()) + gap } ?: 0
+        val least = parts.getOrNull(2)?.let { (if (onName != null) finger else minOf(it.maxIntrinsicWidth(Constraints.Infinity), finger)) + gap } ?: 0
         val below = least + timeBox.width + markRoom > room
         val name = parts.getOrNull(2)?.measure(Constraints(maxWidth = (room - gap - timeBox.width - if (below) 0 else markRoom).coerceAtLeast(0)))
 
         val row = listOfNotNull(name, timeBox, mark.takeIf { edited && !below })
         val baseline = row.maxOf { it[FirstBaseline] }
-        val height = row.maxOf { baseline - it[FirstBaseline] + it.height }
-        layout(room, if (edited && below) height + mark.height else height) {
+        val first = row.maxOf { baseline - it[FirstBaseline] + it.height }
+        val rows = if (edited && below) first + mark.height else first
+        // The target is laid over the rows and not around the name: so it is high enough, and the header no higher than without it.
+        val target = parts.getOrNull(3)?.measure(Constraints.fixed(maxOf(name?.width ?: 0, finger), maxOf(rows, finger)))
+        val height = target?.height ?: rows
+        layout(room, height) {
+            val top = height - rows
             var x = 0
             for (part in row) {
-                part.placeRelative(x, baseline - part[FirstBaseline])
-                x += part.width + gap
+                part.placeRelative(x, top + baseline - part[FirstBaseline])
+                x += (if (part === name && target != null) target.width else part.width) + gap
             }
-            if (edited && below) mark.placeRelative(0, height)
+            if (edited && below) mark.placeRelative(0, top + first)
+            target?.placeRelative(0, 0)
         }
     }
 }
