@@ -17,6 +17,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import java.util.Properties
+import java.util.zip.CRC32
 
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
 enum class PrefKey {
@@ -25,43 +26,108 @@ enum class PrefKey {
 }
 
 /**
- * Per-device settings outside the DB (C-02): one `prefs.properties` in `dataDir`, rewritten whole with
- * `Files.writeString` (no move or delete verb). Not synced. [deviceId] (UUIDv7) is created once; it feeds HLCs.
- * A write that fails is logged and never thrown (the setters run in click handlers): the value lasts for this run, and
- * the next write that succeeds stores it too (P3-WR-19).
+ * A set of values in two files of the same content (#c-10-screen, T-13). The file that holds the good values is never written
+ * first, so wherever a write stops, one of the two is whole: with the values from before the change, or with those after it.
+ * The first line of each is `#` and a sum of what follows, which tells a whole file from one that a write stopped in. No move
+ * and no delete verb (C-16). Not covered: a power cut that takes back what the system had not put on the disk yet.
+ *
+ * Not safe for two threads: the caller holds a lock. [needed]: an error while they are read goes to the caller; without it there
+ * are no values then.
  */
-// ponytail: one synchronized file rewrite per change; fine for a handful of keys written on user action.
-class LocalPrefs(dataDir: Path) {
-    private val file: Path = dataDir.resolve("prefs.properties")
-    private val props = Properties().apply {
-        // Decoded leniently: a file cut off inside a letter must not stop the app from starting.
-        if (Files.isRegularFile(file)) load(StringReader(Files.readAllBytes(file).decodeToString()))
+private class TwoFiles(private val own: Path, private val copy: Path, needed: Boolean) {
+    val values = Properties()
+
+    /** Holds the good values: the file they were read from, later the one written last. */
+    private var good: Path
+
+    /** The last [write] did not reach both files. */
+    var failed = false
+        private set
+
+    init {
+        val first = runCatching { bytes(own) }
+        val second = runCatching { bytes(copy) }.getOrNull()
+        good = if (!isWhole(first.getOrNull()) && isWhole(second)) copy else own
+        try {
+            // Decoded leniently: a file cut off inside a letter must not stop the app from starting.
+            (if (good == copy) second else first.getOrThrow())?.let { values.load(StringReader(it.decodeToString())) }
+        } catch (e: Exception) {
+            if (needed) throw e
+            values.clear()
+        }
     }
 
+    /** False when the values are not in both files now. It is logged by its class alone. */
+    fun write(): Boolean = put().also { failed = !it }
+
+    private fun put(): Boolean = try {
+        val text = StringWriter().also { values.store(it, null) }.toString().trimEnd('\n').toByteArray()
+        for (file in if (good == own) listOf(copy, own) else listOf(own, copy)) {
+            over(file, "#${sumOf(text)}\n".toByteArray() + text + NEW_LINE)
+            good = file
+        }
+        true
+    } catch (e: IOException) {
+        AppLog.event("prefs", "write" to "FAILED", "error" to e::class.simpleName)
+        false
+    }
+
+    /** Over the old bytes, never emptied first. Blank lines cover what is left of a longer file. */
+    private fun over(file: Path, text: ByteArray) {
+        Files.createDirectories(file.parent)
+        val left = if (Files.exists(file)) Files.size(file) - text.size else 0
+        val whole = text + ByteArray(left.coerceAtLeast(0).toInt()) { NEW_LINE }
+        Files.write(file, whole, StandardOpenOption.CREATE, StandardOpenOption.WRITE) // no-delete-allow: prefs-write
+    }
+
+    private companion object {
+        const val NEW_LINE = '\n'.code.toByte()
+        val SUM_LINE = Regex("#[0-9a-f]{8}")
+
+        fun bytes(file: Path): ByteArray? = if (Files.isRegularFile(file)) Files.readAllBytes(file) else null
+
+        fun sumOf(bytes: ByteArray) = CRC32().apply { update(bytes) }.value.toString(16).padStart(8, '0')
+
+        /** A file without a sum is one of an older build, and that is whole when its first line is. */
+        fun isWhole(bytes: ByteArray?): Boolean {
+            val line = bytes?.indexOf(NEW_LINE)?.takeIf { it >= 0 } ?: return false
+            val sum = bytes.decodeToString(0, line).takeIf(SUM_LINE::matches) ?: return true
+            return sum == "#" + sumOf(bytes.copyOfRange(line + 1, bytes.indexOfLast { it != NEW_LINE } + 1))
+        }
+    }
+}
+
+/** A correction that could not be stored: the line it is for, what the user typed, and what the line read then (D-16). */
+@Serializable
+data class KeptDraft(val lineId: Long, val text: String, val reads: String) {
+    override fun toString() = "KeptDraft(lineId=$lineId, chars=${text.length})"
+}
+
+/**
+ * Per-device settings outside the DB (C-02): `prefs.properties` in `dataDir` and its copy, see [TwoFiles]. Not synced.
+ * [deviceId] (UUIDv7) is created once; it feeds HLCs. A write that stops or fails changes no setting on the disk but to its new
+ * value (T-13). One that fails is logged and never thrown (the setters run in click handlers): the value lasts for this run,
+ * and the next write that succeeds stores it too (P3-WR-19).
+ */
+// ponytail: one synchronized rewrite of both files per change; fine for a handful of keys written on user action.
+class LocalPrefs(dataDir: Path) {
+    private val settings = TwoFiles(dataDir.resolve("prefs.properties"), dataDir.resolve("prefs.copy.properties"), needed = true)
+
+    /** By recording, as JSON, in files of their own (T-12): no byte of a text can touch a setting. Also the lock for them. */
+    private val drafts = TwoFiles(dataDir.resolve("drafts.properties"), dataDir.resolve("drafts.copy.properties"), needed = false)
+
     @Synchronized
-    operator fun get(key: PrefKey): String? = props.getProperty(key.name)
+    operator fun get(key: PrefKey): String? = settings.values.getProperty(key.name)
 
     operator fun set(key: PrefKey, value: String) {
         store(key, value)
     }
 
-    /** Null takes the key out. False when the file could not be written. */
+    /** Null takes the key out. False when it could not be written. */
     @Synchronized
     private fun store(key: PrefKey, value: String?): Boolean {
-        if (value == null) props.remove(key.name) else props.setProperty(key.name, value)
-        return try {
-            Files.createDirectories(file.parent)
-            val text = StringWriter().also { props.store(it, null) }.toString()
-            // Over the old bytes, never emptied first: a full disk or a kill leaves the old settings, not none. Blank lines
-            // cover what is left of a longer file. ponytail: not atomic; a temp file and a move need a C-02/C-16 change.
-            val left = if (Files.exists(file)) Files.size(file) - text.toByteArray().size else 0
-            val whole = text + "\n".repeat(left.coerceAtLeast(0).toInt())
-            Files.writeString(file, whole, StandardOpenOption.CREATE, StandardOpenOption.WRITE) // no-delete-allow: prefs-write
-            true
-        } catch (e: IOException) {
-            AppLog.event("prefs", "write" to "FAILED", "error" to e::class.simpleName)
-            false
-        }
+        if (value == null) settings.values.remove(key.name) else settings.values.setProperty(key.name, value)
+        return settings.write()
     }
 
     val deviceId: String = synchronized(this) { get(PrefKey.DEVICE_ID) ?: Ids.newV7().also { set(PrefKey.DEVICE_ID, it) } }
@@ -159,6 +225,29 @@ class LocalPrefs(dataDir: Path) {
         set(v) {
             if (v != null) set(PrefKey.WATCHED_FOLDER_PATH, v.toString())
         }
+
+    /** The corrections that could not be stored, by recording (D-16). One that cannot be read is none. */
+    fun keptDrafts(): Map<String, KeptDraft> = synchronized(drafts) {
+        drafts.values.stringPropertyNames().mapNotNull { of -> keptOf(drafts.values.getProperty(of))?.let { of to it } }.toMap()
+    }
+
+    /**
+     * What is kept for a recording becomes what [now] makes of it; null takes it out. [now] is called inside the lock, so it must
+     * not wait for anything. Nothing is written when the files hold that already. False when it is not in both of them.
+     */
+    fun keepDraft(recordingId: String, now: (KeptDraft?) -> KeptDraft?): Boolean = synchronized(drafts) {
+        val was = drafts.values.getProperty(recordingId)
+        val new = now(was?.let(::keptOf))?.let { JSON.encodeToString(KeptDraft.serializer(), it) }
+        if (new == was && !drafts.failed) return true
+        if (new == null) drafts.values.remove(recordingId) else drafts.values.setProperty(recordingId, new)
+        drafts.write()
+    }
+
+    private fun keptOf(json: String): KeptDraft? = try {
+        JSON.decodeFromString(KeptDraft.serializer(), json)
+    } catch (e: IllegalArgumentException) { // also what the decoder throws; its message quotes the text
+        null
+    }
 
     /** The choices by name, read as text: one name this build does not know is dropped alone ([known]), not the whole file. */
     @Serializable

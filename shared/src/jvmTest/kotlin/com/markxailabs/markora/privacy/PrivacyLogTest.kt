@@ -361,6 +361,24 @@ class PrivacyLogTest {
                 assertEquals(EditResult.Refused, refused)
             }
 
+            // A draft that the database refuses is kept in a file of its own (03-44), and only until it is stored.
+            val kept = listOf("drafts.properties", "drafts.copy.properties").map(platform.dataDir::resolve)
+            transcript.stampWith { error("a full disk") }
+            acts.onEdit!!(lines()[0], null)
+            eventually("the third editor") { acts.drafts.value.isNotEmpty() }
+            acts.onDraft("Well $SENTINEL_EDIT $SENTINEL_TEXT again $SENTINEL_EDIT_HI", 3)
+            recorded { transcript.flushDraft() }
+            assertTrue(acts.drafts.value.values.single().failed, "control: it was refused")
+            for (f in kept) for (text in listOf(SENTINEL_EDIT, SENTINEL_EDIT_HI)) assertTrue(text in Files.readString(f), "control: ${f.fileName} keeps it")
+            surfaces += graph.prefs.keptDrafts().also { assertEquals(1, it.size) }.toString()
+            for (f in Files.list(platform.dataDir).use { it.toList() }.filter { it.toString().endsWith(".properties") } - kept.toSet()) {
+                assertClean("data file ${root(platform, f)}", listOf(Files.readString(f)))
+            }
+            transcript.stampWith(graph::nextHlc)
+            recorded { transcript.flushDraft() }
+            eventually("the third edit") { "again" in texts() && acts.drafts.value.isEmpty() }
+            for (f in kept) assertClean("${root(platform, f)} after it was stored", listOf(Files.readString(f)))
+
             // Find and replace, and its undo.
             for ((query, by) in listOf(SENTINEL_TEXT to "$SENTINEL_EDIT two", SENTINEL_TEXT_HI to "$SENTINEL_EDIT_HI दो")) {
                 acts.onFind!!()

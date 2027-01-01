@@ -161,6 +161,7 @@ class AppGraph(
     val transcript: TranscriptController = TranscriptController(
         db, scope, transcripts, clock, flow { emitAll(cardSetup()) },
         playFrom = { id, player, atMs -> library.goTo(id, player, atMs, play = true) },
+        kept = prefs,
     ) { id, player, atMs -> library.goTo(id, player, atMs) }
 
     /** Asked for when a recording is open: [settings] is built last. A locked store is not a missing key (D-26). */

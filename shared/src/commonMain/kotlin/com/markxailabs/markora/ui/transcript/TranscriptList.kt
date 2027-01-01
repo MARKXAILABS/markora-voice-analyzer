@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -132,6 +133,24 @@ internal fun rememberLineEditing(ui: TranscriptUi, actions: TranscriptActions, f
         found = finding
     }
     return editing
+}
+
+/**
+ * The list begins at the line of an open draft when the lines of a recording are first shown: a correction that could not be
+ * stored is where its recording opens (UI-SPEC Surface 2). Once, so a fold or a look at Settings leaves the list where the user
+ * put it. It stands after [FollowState.itemsBefore] is set, and before the list is laid out.
+ */
+@Composable
+internal fun BeginsAtTheDraft(ui: TranscriptUi, actions: TranscriptActions, follow: FollowState) {
+    val loaded = ui as? TranscriptUi.Loaded
+    val begun = rememberSaveable(loaded?.recordingId) { mutableStateOf(false) }
+    SideEffect {
+        if (loaded == null || begun.value) return@SideEffect
+        begun.value = true
+        val draft = actions.drafts.value[loaded.recordingId] ?: return@SideEffect
+        val line = loaded.lines.indexOfFirst { it.id == draft.lineId }
+        if (line >= 0) follow.list.requestScrollToItem(line + follow.itemsBefore)
+    }
 }
 
 /**

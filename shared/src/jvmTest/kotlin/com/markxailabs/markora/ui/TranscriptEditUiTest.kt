@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -96,6 +97,7 @@ import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.WordBorder
 import com.markxailabs.markora.transcript.findAll
+import com.markxailabs.markora.ui.detail.DETAIL_TITLE_TAG
 import com.markxailabs.markora.ui.detail.DetailActions
 import com.markxailabs.markora.ui.detail.RecordingDetail
 import com.markxailabs.markora.ui.library.LocalDateText
@@ -103,10 +105,12 @@ import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.shell.AdaptiveShell
 import com.markxailabs.markora.ui.shell.DETAIL_PANE_TAG
 import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.FollowState
 import com.markxailabs.markora.ui.transcript.LineDraft
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
 import com.markxailabs.markora.ui.transcript.TranscriptNotice
 import com.markxailabs.markora.ui.transcript.TranscriptUi
@@ -336,6 +340,60 @@ class TranscriptEditUiTest {
             s.keyboard = 0
             waitForIdle()
             assertTrue(onNode(hasScrollToIndexAction()).box().bottom > 600f, "the list has its room again")
+        }
+    }
+
+    /**
+     * UI-SPEC Surface 2, "After a restart too": a text that was not stored is where the recording begins, with its error. The player
+     * stands at another line, and the card above the lines counts as an item. Once it is open, the list is the user's.
+     */
+    @Test
+    fun aKeptDraftIsWhereTheListBegins() = inBothLetters { wide ->
+        for (card in listOf(null, TranscriptCardModel(CardState.Queued(), "run-2"))) runSkikoComposeUiTest(Size(360f, 780f), Density(1f)) {
+            val lines = List(300) { line(it + 1L, "Line ${it + 1}") }
+            val drafts = MutableStateFlow(emptyMap<String, LineDraft>())
+            var ui by mutableStateOf<TranscriptUi>(TranscriptUi.Loading)
+            var shown by mutableStateOf(true)
+            val actions = TranscriptActions(drafts = drafts, onEdit = { _, _ -> })
+            lateinit var follow: FollowState
+            setContent {
+                AppTheme(darkTheme = false) {
+                    WideLetters(wide) {
+                        CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                            val places = rememberSaveableStateHolder()
+                            if (shown) places.SaveableStateProvider("detail") {
+                                Box(Modifier.requiredSize(360.dp, 780.dp)) {
+                                    RecordingDetail(
+                                        recording, fixed(PlayerState(PlayerStatus.PAUSED, 0, 600_000, 1.0f, null)), DetailActions(), transcript = ui,
+                                        currentLine = 3, transcriptActions = actions, transcriptCard = card, follow = rememberFollowState("r").also { follow = it },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            drafts.value = mapOf("r" to LineDraft(200, "what was typed", failed = true, reads = "Line 200"))
+            ui = TranscriptUi.Loaded("r", lines, listOf(SpeakerLabel("s1", "Speaker 1")))
+            waitForIdle()
+            val window = onRoot().box()
+            for (what in listOf(onNode(hasSetTextAction() and hasText("what was typed")), words("Couldn't save. Your text is still here; try again."))) {
+                val box = what.box()
+                assertTrue(box.top >= window.top && box.bottom <= window.bottom && box.height > 0, "card $card: $box in $window")
+            }
+            assertEquals(0, onAllNodes(hasTestTag(DETAIL_TITLE_TAG)).fetchSemanticsNodes().size, "the title is above it")
+            assertEquals(199 + if (card == null) 1 else 2, follow.list.firstVisibleItemIndex, "the list begins at the line itself")
+
+            // The user scrolls away, looks at Settings and comes back: the list stands where it stood.
+            onNode(hasScrollToIndexAction()).performScrollToIndex(40)
+            waitForIdle()
+            val left = follow.list.firstVisibleItemIndex
+            shown = false
+            waitForIdle()
+            shown = true
+            waitForIdle()
+            assertEquals(left, follow.list.firstVisibleItemIndex)
         }
     }
 
@@ -837,13 +895,16 @@ class TranscriptEditUiTest {
         save()
         app.graph.transcript.stampWith { error("a full disk") }
         undo(SAVED)
-        for (act in listOf({}, { undoLastChange() }, { choose("we met Anna", "Use Deepgram's text") })) {
+        val notUndone = "Couldn't undo. Nothing was changed; try again."
+        val notBack = "Couldn't bring back Deepgram's text. Your text is unchanged; try again."
+        for ((refusal, act) in listOf(notUndone to {}, notUndone to { undoLastChange() }, notBack to { choose("we met Anna", "Use Deepgram's text") })) {
             act()
-            until("the refusal") { count(REFUSED) == 1 }
+            until("the refusal") { count(refusal) == 1 }
+            assertEquals(0, count(REFUSED), "no text of the user's waits here")
             assertEquals(1, count("we met Anna"))
             assertEquals(listOf("we met Anna", SECOND), app.stored())
             mainClock.advanceTimeBy(SNACKBAR_MS)
-            until("the end of the message") { count(REFUSED) == 0 }
+            until("the end of the message") { count(refusal) == 0 }
         }
     }
 

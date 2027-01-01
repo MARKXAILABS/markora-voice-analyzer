@@ -363,10 +363,12 @@ class LibraryQueryTest {
         ),
     )
 
-    private suspend fun VaultDatabase.job(id: String, run: String, state: String, at: Long, done: Long? = null, total: Long? = null, error: String? = null) =
+    private suspend fun VaultDatabase.job(
+        id: String, run: String, state: String, at: Long, done: Long? = null, total: Long? = null, error: String? = null, recordingId: String = "r",
+    ) =
         jobDao().insertIgnore(
             JobEntity(
-                id = id, kind = "TRANSCRIBE", recordingId = "r", dedupeKey = run, state = state, phase = null, attempt = 0, nextRunAtMs = at,
+                id = id, kind = "TRANSCRIBE", recordingId = recordingId, dedupeKey = run, state = state, phase = null, attempt = 0, nextRunAtMs = at,
                 leaseOwner = null, leaseUntilMs = null, progressDone = done, progressTotal = total, remoteRef = null, resultRef = null,
                 errorKind = error, errorDetail = null, createdAtMs = at, updatedAtMs = at,
             ),
@@ -429,6 +431,61 @@ class LibraryQueryTest {
             run("d")
             job("j0", "d", "QUEUED", at = 21)
             assertEquals("QUEUED", libraryRows().single().transcriptJobState, "the time of creation comes before the id")
+        }
+    }
+
+    /** #c-10-screen, "Which run speaks": asking again wakes up the old job, which is older than the one that failed after it. */
+    @Test
+    fun theRunAtWorkSpeaks() = vault {
+        recording("r")
+        val jobs = jobDao()
+        suspend fun says() = libraryRows().single().let { listOf<Any?>(it.transcriptJobState, it.transcriptErrorKind, it.transcriptPartsDone) }
+        run("hindi")
+        job("j1", "hindi", "FAILED", at = 10, error = "NETWORK")
+        run("mixed")
+        job("j2", "mixed", "FAILED", at = 20, error = "HTTP_4XX")
+        assertEquals(listOf<Any?>("FAILED", "HTTP_4XX", null), says())
+
+        assertEquals(1, jobs.retryTranscript("hindi", 30))
+        assertEquals(listOf<Any?>("QUEUED", null, null), says())
+        assertEquals(1, jobs.claim("j1", "me", 40, 99))
+        jobs.setProgress("j1", 4, 33, 41)
+        assertEquals(listOf<Any?>("RUNNING", null, 4L), says())
+        assertEquals(1, jobs.finish("j1", "me", "FAILED", 1, 42, "NETWORK", null, null, 42))
+        assertEquals(listOf<Any?>("FAILED", "NETWORK", 4L), says(), "what happened last, and not what was asked for last")
+
+        // Two at work: they do not take turns with every step of their progress.
+        run("tamil")
+        job("j0", "tamil", "QUEUED", at = 50, done = 1)
+        assertEquals(1, jobs.retryTranscript("hindi", 60))
+        assertEquals(1, jobs.claim("j1", "me", 61, 99))
+        for (step in 5L..8L) {
+            jobs.setProgress("j1", step, 33, 60 + step)
+            assertEquals(listOf<Any?>("QUEUED", null, 1L), says(), "the one that was inserted last")
+        }
+    }
+
+    /** One question, asked in two places: for three runs of one recording, each in every state, with equal times and with others. */
+    @Test
+    fun rowAndCardAgree() = vault {
+        val states = listOf("QUEUED", "RUNNING", "WAITING_REMOTE", "BLOCKED", "FAILED", "DONE")
+        val atWork = states.take(3)
+        val expected = mutableMapOf<String, Long>()
+        for (a in states) for (b in states) for (c in states) for (times in listOf(listOf(5L, 5L, 5L), listOf(5L, 6L, 7L), listOf(7L, 6L, 5L), listOf(5L, 7L, 7L))) {
+            val r = "$a $b $c $times"
+            recording(r)
+            val runs = listOf(a, b, c)
+            for ((i, state) in runs.withIndex()) {
+                run("$r-$i", r)
+                job("${9 - i} $r", "$r-$i", state, at = times[i], done = i.toLong(), recordingId = r)
+            }
+            expected[r] = ((0..2).lastOrNull { runs[it] in atWork } ?: (0..2).last { times[it] == times.max() }).toLong()
+        }
+        val rows = libraryRows().associate { it.id to it.transcriptPartsDone }
+        val cards = expected.keys.associateWith { transcriptDao().observeRuns(it).first().first().partsDone }
+        for ((place, says) in mapOf("the row" to rows, "the card" to cards)) {
+            val wrong = expected.filter { (r, run) -> says[r] != run }
+            assertEquals(0, wrong.size, "$place names another run in so many of ${expected.size}: ${wrong.entries.firstOrNull()}")
         }
     }
 

@@ -415,11 +415,11 @@ class AssemblyTest {
 internal object ManyAnswers {
     private const val WORDS = 10_500
 
-    /** One hour as Deepgram sends it: every word twice, once by channel and once by utterance. */
-    private fun answer(): ByteArray {
+    /** One hour as Deepgram sends it: every word twice, once by channel and once by utterance. [word]: the one at a place. */
+    internal fun answer(word: (Int) -> String = { "word$it" }): ByteArray {
         fun words(from: Int, to: Int) = (from until to).joinToString(",") { i ->
             val at = i * 0.34
-            """{"word":"word$i","start":$at,"end":${at + 0.3},"confidence":0.98765432,"speaker":${i / 40 % 8},"speaker_confidence":0.87654321,"language":"en","punctuated_word":"Word$i,"}"""
+            """{"word":"${word(i)}","start":$at,"end":${at + 0.3},"confidence":0.98765432,"speaker":${i / 40 % 8},"speaker_confidence":0.87654321,"language":"en","punctuated_word":"${word(i).replaceFirstChar(Char::uppercase)},"}"""
         }
         val utterances = (0 until WORDS step 20).joinToString(",") { """{"start":0.1,"end":0.2,"confidence":0.9,"channel":0,"words":[${words(it, minOf(it + 20, WORDS))}]}""" }
         return """{"metadata":{"duration":3600.0},"results":{"channels":[{"alternatives":[{"transcript":"","words":[${words(0, WORDS)}]}]}],"utterances":[$utterances]}}""".encodeToByteArray()

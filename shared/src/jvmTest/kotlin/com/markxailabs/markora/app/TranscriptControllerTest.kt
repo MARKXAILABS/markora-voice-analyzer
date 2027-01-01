@@ -34,7 +34,11 @@ import com.markxailabs.markora.db.TranscriptSegmentEntity
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.db.VaultDatabaseConstructor
 import com.markxailabs.markora.db.openVaultDatabase
+import com.markxailabs.markora.fakes.FakeNet
+import com.markxailabs.markora.fakes.FakePlaud
 import com.markxailabs.markora.fakes.FakePlayer
+import com.markxailabs.markora.fakes.FakeS3
+import com.markxailabs.markora.fakes.JvmTestPlatform
 import com.markxailabs.markora.fakes.TestClock
 import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.jobs.JobKind
@@ -64,6 +68,7 @@ import com.markxailabs.markora.ui.transcript.CardState
 import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
+import com.markxailabs.markora.ui.transcript.TranscriptNotice
 import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import com.markxailabs.markora.ui.transcript.transcriptCardCopy
@@ -74,11 +79,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.serialization.json.Json
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -93,11 +102,12 @@ import kotlin.test.assertTrue
 class TranscriptControllerTest {
     /**
      * [oneThread]: the database answers on the thread that asks, so after `runCurrent` nothing is on its way any more, and "it was
-     * not drawn" needs no waiting.
+     * not drawn" needs no waiting. [keeps]: the controller has a place in [dir] for a correction that the database refuses.
      */
-    private class World(oneThread: Boolean = false) {
+    private class World(oneThread: Boolean = false, private val keeps: Boolean = false) {
         val clock = TestClock()
-        val db = createTempDirectory("transcript-controller").resolve("vault.db").let { file ->
+        val dir: Path = createTempDirectory("transcript-controller")
+        val db = dir.resolve("vault.db").let { file ->
             if (!oneThread) {
                 openVaultDatabase(file)
             } else {
@@ -118,9 +128,25 @@ class TranscriptControllerTest {
         /** "recording@ms", in order. */
         val went = CopyOnWriteArrayList<String>()
         val setup = MutableStateFlow(CardSetup())
-        val transcript = TranscriptController(
-            db, scope, TranscribeRequests(db, { inTheAct(); clock.now }, DEVICE), { inTheDrawing(); clock.now }, setup,
-        ) { id, _, atMs -> went += "$id@$atMs" }
+        private lateinit var life: Job
+        var transcript = controller()
+            private set
+
+        private fun controller(): TranscriptController {
+            life = SupervisorJob(scope.coroutineContext[Job])
+            return TranscriptController(
+                db, CoroutineScope(scope.coroutineContext + life), TranscribeRequests(db, { inTheAct(); clock.now }, DEVICE), { inTheDrawing(); clock.now }, setup,
+                kept = if (keeps) LocalPrefs(dir) else null,
+            ) { id, _, atMs -> went += "$id@$atMs" }
+        }
+
+        /** The app is ended where it stands and started again on the same folder; [between] the two lives something else happens. */
+        fun restart(between: () -> Unit = {}) {
+            life.cancel()
+            eventually("the end of this life") { life.isCompleted }
+            between()
+            transcript = controller()
+        }
 
         fun eventually(what: String, check: () -> Boolean) {
             repeat(500) {
@@ -134,6 +160,7 @@ class TranscriptControllerTest {
         /** A recording whose audio is here. [durationMs], [ext] and [sizeBytes] are the vault's, [listedMs] is the source's. */
         suspend fun recording(
             id: String, durationMs: Long? = 9_000, sourceKind: String = "PLAUD", ext: String = "ogg", sizeBytes: Long = 9, listedMs: Long? = durationMs,
+            db: VaultDatabase = this.db,
         ) {
             val sha = id.padEnd(64, '0')
             db.recordingDao().insertIgnore(
@@ -150,7 +177,7 @@ class TranscriptControllerTest {
         }
 
         /** A completed run with one line per text: each starts 2 s after the one before and lasts 1 s, so there is a pause between. */
-        suspend fun run(id: String, recordingId: String, activeHlc: String, vararg texts: String) {
+        suspend fun run(id: String, recordingId: String, activeHlc: String, vararg texts: String, db: VaultDatabase = this.db) {
             val runs = db.transcriptDao()
             runs.insertRun(
                 TranscriptEntity(
@@ -179,8 +206,8 @@ class TranscriptControllerTest {
         }
     }
 
-    private fun world(oneThread: Boolean = false, block: World.() -> Unit) {
-        val w = World(oneThread)
+    private fun world(oneThread: Boolean = false, keeps: Boolean = false, block: World.() -> Unit) {
+        val w = World(oneThread, keeps)
         try {
             w.block()
             assertEquals(emptyList<Throwable>(), w.escaped)
@@ -1071,6 +1098,333 @@ class TranscriptControllerTest {
         counted(1)
         bar.onReplace(true)
         eventually("the replace") { lines() == listOf("Anna met anabel", "the bank") }
+    }
+
+    /** D-19: Hindi and Mixed have failed, and Hindi is asked for again. The card speaks of Hindi, and at no moment of Mixed. */
+    @Test
+    fun askedAgainAfterTwoFailures() = world {
+        val hindi = runBlocking { asked("r1", language = "hi").also { jobEnds(it, "FAILED", "HTTP_4XX") } }
+        clock.now += 1_000
+        val mixed = runBlocking {
+            assertIs<RequestResult.Queued>(TranscribeRequests(db, clock, DEVICE).request("r1", "multi")).transcriptId.also { jobEnds(it, "FAILED", "HTTP_4XX") }
+        }
+        eventually("the second failure") { transcript.card.value?.let { it.transcriptId == mixed && it.state is CardState.Failed } == true }
+
+        clock.now += 1_000
+        val cards = CopyOnWriteArrayList<TranscriptCardModel?>()
+        scope.launch { transcript.card.collect { cards += it } }
+        time.scheduler.runCurrent()
+        cards.clear()
+        assertNotNull(transcript.actions.onTranscribe)("r1", "hi")
+        eventually("Hindi is queued") { transcript.card.value.let { it?.transcriptId == hindi && it.state is CardState.Queued } }
+        runBlocking { db.jobDao().claim(checkNotNull(db.jobDao().byDedupe(JobKind.TRANSCRIBE.name, hindi)).id, "me", clock.now, clock.now + 60_000) }
+        eventually("Hindi is being transcribed") { transcript.card.value.let { it?.transcriptId == hindi && it.state == CardState.Transcribing } }
+        assertEquals(listOf("Queued", "Transcribing"), cards.map { it?.state?.let { state -> state::class.simpleName } }.distinct())
+    }
+
+    /** UI-SPEC "Snackbars": "Your text is still here" is said where a text of the user's stands, and nowhere else. */
+    @Test
+    fun refusedActsSayWhatIsTrue() = world {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana", "and then")
+        }
+        begin()
+        val said = CopyOnWriteArrayList<TranscriptNotice>()
+        scope.launch { transcript.actions.notices.collect { said += it } }
+        type(0, "we met Anna")
+        transcript.actions.onSaveDraft()
+        eventually("the edit") { said.size == 1 && draft() == null }
+        val act = assertNotNull(said.single().undo)
+        val bar = transcript.actions
+        assertNotNull(bar.onFind)()
+        bar.onFindText("then")
+        bar.onReplaceText("than")
+        time.scheduler.advanceTimeBy(201)
+        eventually("the count") { bar.find.value?.found?.matches?.size == 1 }
+
+        fullDisk()
+        val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0]
+        val undo = "Couldn't undo. Nothing was changed; try again."
+        for ((what, sentence) in listOf<Pair<() -> Unit, String>>(
+            { bar.onUndo(null) } to undo,
+            { bar.onUndo(act) } to undo,
+            { assertNotNull(bar.onUseMachineText)(line) } to "Couldn't bring back Deepgram's text. Your text is unchanged; try again.",
+            { bar.onReplace(true) } to "Couldn't save. Your text is still here; try again.",
+        )) {
+            said.clear()
+            what()
+            eventually("a word about it, not ${said.map { it.message }}") { said.isNotEmpty() }
+            assertEquals(listOf(sentence to null), said.map { it.message to it.undo })
+            assertEquals(listOf("we met Anna", "and then"), lines())
+            assertEquals(lines(), stored("run-1"))
+        }
+
+        // The draft that is stored first is refused: the editor says so, and no notice comes.
+        type(1, "and than")
+        said.clear()
+        assertNotNull(bar.onUseMachineText)(line)
+        eventually("the refusal") { draft()?.failed == true }
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertEquals(emptyList<TranscriptNotice>(), said)
+    }
+
+    // ---- a correction that could not be stored outlives the app (D-16, T-12) ------------------------------------
+
+    /** One recording with two lines, open, in an app that keeps what the database refuses. */
+    private fun kept(block: World.() -> Unit) = world(keeps = true) {
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", "we met ana", "and then")
+        }
+        begin()
+        block()
+    }
+
+    /** [r] is opened in the life that has just begun, and the disk has room. */
+    private fun World.begin(r: String = "r1") {
+        transcript.stampWith(stamps())
+        transcript.open(r)
+        eventually("the lines of $r") { (transcript.ui.value as? TranscriptUi.Loaded)?.recordingId == r }
+    }
+
+    private fun World.fullDisk() = transcript.stampWith { error("a full disk") }
+
+    private fun World.refused(i: Int, text: String) {
+        fullDisk()
+        type(i, text)
+        transcript.actions.onSaveDraft()
+        eventually("the refusal") { draft()?.let { it.failed && !it.saving } == true }
+    }
+
+    private fun World.onDisk() = LocalPrefs(dir).keptDrafts().mapValues { it.value.text }
+
+    /** Long enough for an editor that should not open. */
+    private fun World.noEditor(why: String) {
+        repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+        assertEquals(emptyMap(), transcript.actions.drafts.value, why)
+        assertEquals(emptyMap(), onDisk(), why)
+    }
+
+    @Test
+    fun aRefusedDraftComesBackAfterARestart() {
+        for (way in listOf("a line as Deepgram gave it", "a line that was corrected before", "a first file that was only just created")) kept {
+            val corrected = way == "a line that was corrected before"
+            if (corrected) {
+                type(0, "we met Hanna")
+                flush()
+            }
+            val before = lines()!![0]
+            refused(0, "we met Anna")
+            val line = draft()!!.lineId
+            restart {
+                runBlocking { run("run-2", "r1", "2", "we met ana", "and then what") }
+                if ("created" in way) Files.write(dir.resolve("drafts.properties"), ByteArray(0))
+            }
+            begin()
+            val draft = assertNotNull(draft(), "$way: what was typed is gone")
+            assertEquals(listOf<Any?>(line, "we met Anna", corrected, true, false, before), with(draft) { listOf(lineId, text, edited, failed, saving, reads) }, way)
+            assertEquals(listOf(before, "and then"), lines(), "$way: the run that the line belongs to")
+
+            flush()
+            assertNull(draft(), way)
+            assertEquals("we met Anna", stored("run-2")[0], way)
+            eventually("the newer run") { lines() == listOf("we met Anna", "and then what") }
+            restart()
+            begin()
+            noEditor(way)
+        }
+    }
+
+    /** The whole app, as both hosts build it: without the one line that hands the place over, nothing above is true in it. */
+    @Test
+    fun theGraphKeepsTheDraft() = world {
+        val net = FakeNet(FakePlaud(s3Host = "s3.test"), FakeS3("s3.test"))
+        val platform = JvmTestPlatform(net, "none", clock.now, grant = false)
+        fun life(block: (AppGraph) -> Unit) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val graph = AppGraph(platform, net.engine, scope, clock)
+            try {
+                block(graph)
+            } finally {
+                runBlocking { scope.coroutineContext[Job]!!.cancelAndJoin() } // a live query must not meet a closed database
+                graph.db.close()
+            }
+        }
+        fun AppGraph.drafts() = transcript.actions.drafts.value
+        fun AppGraph.shows(): TranscriptUi.Loaded {
+            transcript.open("r1")
+            eventually("the lines") { transcript.ui.value is TranscriptUi.Loaded }
+            return assertIs<TranscriptUi.Loaded>(transcript.ui.value)
+        }
+        life { app ->
+            runBlocking {
+                recording("r1", db = app.db)
+                run("run-1", "r1", app.nextHlc(), "we met ana", db = app.db) // a real stamp: the app counts on from it
+            }
+            app.transcript.stampWith { error("a full disk") }
+            assertNotNull(app.transcript.actions.onEdit)(app.shows().lines[0], null)
+            eventually("the editor") { app.drafts().isNotEmpty() }
+            app.transcript.actions.onDraft("we met Anna", 11)
+            runBlocking { app.transcript.flushDraft() } // the quit
+            assertEquals(true, app.drafts()["r1"]?.failed)
+        }
+        life { app ->
+            app.shows()
+            assertEquals("we met Anna" to true, app.drafts()["r1"]?.let { it.text to it.failed })
+            runBlocking { app.transcript.flushDraft() }
+            assertEquals(emptyMap(), app.drafts())
+            assertEquals(listOf("we met Anna"), runBlocking { app.db.transcriptDao().lines("run-1").map { it.text } })
+        }
+        life { app ->
+            app.shows()
+            assertEquals(emptyMap(), app.drafts())
+        }
+    }
+
+    /** A quit waits 3 seconds and no longer, and a process can be killed: the text is on the disk before the first save is tried. */
+    @Test
+    fun aKilledAppKeepsTheDraft() = kept {
+        type(0, "we met Anna")
+        transcript.stampWith { awaitCancellation() }
+        scope.launch { transcript.flushDraft() }
+        eventually("the save") { draft()?.saving == true }
+        restart()
+        begin()
+        assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed })
+    }
+
+    @Test
+    fun storedOrDroppedIsForgotten() {
+        for (way in listOf("saved", "kept as it was", "Escape")) kept {
+            refused(0, "we met Anna")
+            assertEquals(mapOf("r1" to "we met Anna"), onDisk(), "control")
+            transcript.stampWith(stamps())
+            when (way) {
+                "saved" -> transcript.actions.onSaveDraft()
+                "Escape" -> transcript.actions.onBack()
+                else -> transcript.actions.onDropDraft()
+            }
+            eventually("the end of the editor") { draft() == null }
+            eventually("$way: the text is not kept any more") { onDisk().isEmpty() }
+            restart()
+            begin()
+            noEditor(way)
+        }
+        // The flush hangs in the save of one recording, and the text of the other one is dropped.
+        kept {
+            runBlocking {
+                recording("r2")
+                run("run-b", "r2", "1", "another one")
+            }
+            refused(0, "we met Anna")
+            transcript.open("r2")
+            eventually("the other lines") { lines() == listOf("another one") }
+            eventually("the second refusal") { draft()?.saving == false }
+            type(0, "another two", of = "r2")
+            transcript.stampWith { awaitCancellation() }
+            scope.launch { transcript.flushDraft() }
+            eventually("the save of the first one") { draft()?.saving == true }
+            assertEquals(mapOf("r1" to "we met Anna", "r2" to "another two"), onDisk(), "both, before the first save is tried")
+            transcript.actions.onDropDraft()
+            assertEquals(mapOf("r1" to "we met Anna"), onDisk())
+            restart()
+            begin("r2")
+            assertEquals(setOf("r1"), transcript.actions.drafts.value.keys, "the other one still waits in its recording")
+        }
+    }
+
+    /** The save had worked and the end of it was missed, or there is no such line: then there is nothing to offer. */
+    @Test
+    fun aStoredDraftSaysNothing() = kept {
+        val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[1].id
+        for ((why, entry) in mapOf(
+            "the line reads so already" to KeptDraft(line, " and then ", "and than"),
+            "nothing was typed" to KeptDraft(line, "and then", "and then"),
+            "no such line" to KeptDraft(9_999, "and then what", "and then"),
+        )) {
+            restart { LocalPrefs(dir).keepDraft("r1") { entry } }
+            begin()
+            noEditor(why)
+        }
+        restart { LocalPrefs(dir).keepDraft("r2") { KeptDraft(line, "and then what", "and then") } }
+        begin()
+        noEditor("a line of another recording")
+    }
+
+    /** What is in the line now was stored after the kept text, so that text has lost, however it came to be there. */
+    @Test
+    fun aNewerTextWins() {
+        kept {
+            val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0].id
+            type(0, "we met Hanna")
+            flush()
+            for (opens in listOf(true, false)) {
+                restart { LocalPrefs(dir).keepDraft("r1") { KeptDraft(line, "we met Anna", "we met ana") } }
+                transcript.stampWith(stamps())
+                if (opens) begin() else flush()
+                noEditor("opened: $opens")
+                assertEquals("we met Hanna", stored("run-1")[0])
+            }
+        }
+        // Control: an undo under the open editor makes the line older, not newer.
+        for (way in listOf("refused after the undo", "refused before it, and killed after it")) kept {
+            type(0, "we met Hanna")
+            flush()
+            if ("before" in way) refused(0, "we met Anna") else type(0, "we met Anna")
+            transcript.stampWith(stamps())
+            scope.launch { transcript.undoLast() }
+            eventually("the undo") { lines()?.first() == "we met ana" }
+            assertEquals("we met Anna" to "we met ana", draft()?.let { it.text to it.reads }, way)
+            if ("after the" in way) {
+                fullDisk()
+                flush()
+            }
+            restart()
+            begin()
+            assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed }, way)
+        }
+    }
+
+    /** A full disk holds neither: then the editor has the text, and says so, for as long as the app lives. */
+    @Test
+    fun noPlaceAtAllKeepsItWhileTheAppLives() = kept {
+        val places = listOf("drafts.properties", "drafts.copy.properties").map { Files.createDirectory(dir.resolve(it)) }
+        refused(0, "we met Anna")
+        flush()
+        assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed })
+        assertEquals(emptyMap(), onDisk())
+        places.forEach(Files::delete)
+        flush()
+        assertEquals(mapOf("r1" to "we met Anna"), onDisk(), "tried again as soon as there is room")
+        transcript.stampWith(stamps())
+        flush()
+        assertEquals("we met Anna", stored("run-1")[0])
+        noEditor("stored at last")
+    }
+
+    /** #c-10-screen: where the rows cannot be read, nobody knows yet what the kept text is worth, so it stays, and the next look decides. */
+    @Test
+    fun anUnreadableLineLeavesTheTextWaiting() {
+        for (next in listOf("opened again", "flushed")) kept {
+            refused(0, "we met Anna")
+            restart { runBlocking { sql("ALTER TABLE transcript_segment RENAME TO gone") } }
+            transcript.stampWith(stamps())
+            transcript.open("r1")
+            eventually("said so") { transcript.ui.value == TranscriptUi.Unreadable }
+            flush()
+            transcript.actions.onDropDraft()
+            assertEquals(mapOf("r1" to "we met Anna"), onDisk())
+            runBlocking { sql("ALTER TABLE gone RENAME TO transcript_segment") }
+            if (next == "flushed") {
+                flush()
+                assertEquals("we met Anna", stored("run-1")[0])
+                noEditor(next)
+            } else {
+                begin()
+                assertEquals("we met Anna" to true, draft()?.let { it.text to it.failed })
+            }
+        }
     }
 
     private suspend fun World.sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }

@@ -80,22 +80,24 @@ interface TranscriptDao {
     suspend fun isPaid(deviceId: String, audioSha256: String, params: String): Boolean
 
     /**
-     * Every run of this device for a recording, the newest first, again after each change of a run, a job, a part or a request
-     * (#c-10-screen). Only this device's runs have a job here. Newest = inserted last, for a run as for its request, never by a clock.
+     * Every run of this device for a recording, the one that speaks for it first ([RUN_ORDER]), again after each change of a run, a
+     * job, a part or a request (#c-10-screen). Only this device's runs have a job here. The insertion alone is not the order:
+     * asking again wakes up the run that is there, and the one that failed after it would hide it. The newest request of a run is
+     * the one inserted last, never by a clock.
      */
     @Query(
-        """SELECT t.id AS transcriptId, t.language, t.completedAtMs, j.state AS jobState, j.errorKind AS jobErrorKind,
-             j.errorDetail IS NOT NULL AS localFault, j.nextRunAtMs,
-             COALESCE(j.progressDone, 0) AS partsDone, COALESCE(j.progressTotal, 0) AS partsTotal,
+        """SELECT t.id AS transcriptId, t.language, t.completedAtMs, x.state AS jobState, x.errorKind AS jobErrorKind,
+             x.errorDetail IS NOT NULL AS localFault, x.nextRunAtMs,
+             COALESCE(x.progressDone, 0) AS partsDone, COALESCE(x.progressTotal, 0) AS partsTotal,
              (SELECT COUNT(*) FROM transcript_chunk c WHERE c.transcriptId = t.id) AS partsPlanned,
              (SELECT COALESCE(SUM(c.uploadMs), 0) FROM transcript_chunk c WHERE c.transcriptId = t.id) AS uploadMsPlanned,
              (SELECT c.spans FROM transcript_chunk c WHERE c.transcriptId = t.id ORDER BY c.idx DESC LIMIT 1) AS lastSpans,
              p.state AS requestState, p.httpStatus AS requestHttpStatus, p.resubmitOfId AS requestResubmitOfId, p.uploadMs AS requestUploadMs
            FROM transcript t
-           JOIN job j ON j.kind = 'TRANSCRIBE' AND j.dedupeKey = t.id
+           JOIN job x ON x.kind = 'TRANSCRIBE' AND x.dedupeKey = t.id
            LEFT JOIN provider_request p ON p.rowid = (SELECT MAX(q.rowid) FROM provider_request q WHERE q.deviceId = t.deviceId
              AND q.payloadKey IN (SELECT c.payloadKey FROM transcript_chunk c WHERE c.transcriptId = t.id))
-           WHERE t.recordingId = :recordingId ORDER BY t.rowid DESC""",
+           WHERE t.recordingId = :recordingId ORDER BY $RUN_ORDER""",
     )
     fun observeRuns(recordingId: String): Flow<List<TranscriptRunRow>>
 
