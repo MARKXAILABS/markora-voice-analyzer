@@ -22,12 +22,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.transcript.TranscriptState
 import com.markxailabs.markora.transcript.transcriptStateWord
@@ -170,7 +173,7 @@ fun RecordingRow(row: RecordingRowModel, selected: Boolean, onClick: () -> Unit,
                     VaultStateBadge(row.vaultState, row.progressPct)
                     row.transcriptState?.let { TranscriptStateBadge(it, row.transcriptPct) }
                 }
-                retryLabel(row)?.let { QuietButton(onClick = onRetry, label = it) }
+                retryLabel(row)?.let { QuietButton(onClick = onRetry, label = it, modifier = Modifier.leaves(TIME_ROOM)) }
             }
         }
         // One bar for whichever is at work. A run of one part counts nothing (its percent is null) and gets no looping bar.
@@ -182,6 +185,15 @@ fun RecordingRow(row: RecordingRowModel, selected: Boolean, onClick: () -> Unit,
             LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
         }
     }
+}
+
+/** "12:00 pm ·" in the widest letters we may meet: the longest thing in a row that cannot wrap. In sp, so it grows with the text. */
+private val TIME_ROOM = 96.sp
+
+/** [room] of the width stays for what stands before it: a long label then takes a second line, and the time beside it stays whole (M-05). */
+private fun Modifier.leaves(room: TextUnit) = layout { button, constraints ->
+    val placed = button.measure(constraints.copy(maxWidth = (constraints.maxWidth - room.roundToPx()).coerceAtLeast(constraints.minWidth)))
+    layout(placed.width, placed.height) { placed.placeRelative(0, 0) }
 }
 
 @Composable
