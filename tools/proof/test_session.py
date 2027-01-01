@@ -118,8 +118,8 @@ def am():
         if n == len(cases) and mode == "cut": done(out)
         code = {"failure": -2, "skipped": -3, "assumed": -4}.get(mode, 0) if n == 1 else 0
         out += head + ("INSTRUMENTATION_STATUS: stack=java.lang.AssertionError: zorblax\n" if code == -2 else "") + f"INSTRUMENTATION_STATUS_CODE: {code}\n"
-    end = f"FAILURES!!!\nTests run: {len(cases)},  Failures: 1" if mode == "failure" else f"OK ({len(cases)} tests)"
-    done(out + f"INSTRUMENTATION_RESULT: stream=\n\nTime: 1.2\n\n{end}\n\n\nINSTRUMENTATION_CODE: -1\n")
+    end = f"FAILURES!!!\nTests run: {len(cases)},  Failures: 1" if mode in ("failure", "only_words") else f"OK ({len(cases)} tests)"
+    done(out + f"INSTRUMENTATION_RESULT: stream=\n\nTime: 1.2\n\n{end}\n\n\nINSTRUMENTATION_CODE: {0 if mode == 'only_code' else -1}\n")
 
 def gw():
     log("gw " + " ".join(args) + " | " + os.environ.get("JAVA_TOOL_OPTIONS", ""))
@@ -196,7 +196,9 @@ def library(folder, version=1, rows=("a", "b", "c"), late=("d",)):
         con.commit()
         folder.mkdir(parents=True, exist_ok=True)
         for name in SIDES:
-            shutil.copy(Path(d) / name, folder / name)
+            (folder / name).unlink(missing_ok=True)
+            if (Path(d) / name).exists():
+                shutil.copy(Path(d) / name, folder / name)
         con.close()
 
 
@@ -226,7 +228,7 @@ class Bench:
         self.private = self.home / "Markora-private" / "phase3"
         for d in (self.repo / "tools" / "proof", self.repo / "scripts", self.state, self.data / "files", self.data / "cache", tmp / "sdk" / "platform-tools", tmp / "bin", tmp / "phonebin"):
             d.mkdir(parents=True)
-        for f in ("tools/proof/session.sh", "tools/proof/score_windows.py", "tools/proof/plaud_shape.py", "tools/evidence.sh", "tools/evidence-block.sh", "gradle.properties", ".gitignore",
+        for f in ("tools/proof/session.sh", "tools/proof/score_windows.py", "tools/proof/plaud_shape.py", "tools/evidence.sh", "tools/evidence-block.sh", "tools/secret-shape-count.sh", "gradle.properties", ".gitignore",
                   *(f"androidApp/src/androidTest/kotlin/com/markxailabs/markora/{s.replace('.', '/')}.kt" for s in SUITES)):
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / f, self.repo / f)
@@ -357,11 +359,11 @@ def suites_green(b):
 
 
 def suite_failure_fails(b):
-    red_suites(b.to_suites(), "failure", "failure", "failure", "failure")
+    red_suites(b.to_suites(), "failure", "failure", "only_words", "failure")
 
 
 def suite_crash_fails(b):
-    red_suites(b.to_suites(), "crash", "not_there", "cut", "crash")
+    red_suites(b.to_suites(), "crash", "not_there", "cut", "crash", "only_code")
 
 
 def zero_tests_fails(b):
@@ -431,11 +433,14 @@ def backup_wrong_version_fails(b):
         pass
     b.no("backup_safe: 0", "backup-fold")
     b.no("backup_safe: 0", "backup-mac")
-    with library(b.data / "files", rows=[f"r{i}" for i in range(200)], late=()), library(b.vault, rows=[f"r{i}" for i in range(200)], late=()):
+    with library(b.data / "files", late=()), library(b.vault, late=()):
         pass
     for folder, step in ((b.data / "files", "backup-fold"), (b.vault, "backup-mac")):
+        # The page of another table is damaged. Every recording can still be counted.
+        with contextlib.closing(sqlite3.connect(f"file:{folder / 'vault.db'}?immutable=1", uri=True)) as con:
+            [[page, size]] = con.execute("SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE name = 'folder'")
         raw = bytearray((folder / "vault.db").read_bytes())
-        raw[-9000:-4000] = b"\7" * 5000
+        raw[(page - 1) * size:page * size] = b"\7" * size
         (folder / "vault.db").write_bytes(raw)
         b.no("backup_integrity: damaged", step)
     b.no("backup-fold", "fold-install")
@@ -494,7 +499,7 @@ def perf_file_missing_is_rebuilt_or_fails(b):
     b.no("fold-install", "fold-perf-file")
     b.ok("fold-install")
     b.set("no_perf")
-    b.no("perf", "fold-perf-file")
+    b.no("is not there", "fold-perf-file")
     b.unset("no_perf")
     b.ok("fold-perf-file")
     for name in ("vault.db", "audio-30h.ogg"):
@@ -503,6 +508,10 @@ def perf_file_missing_is_rebuilt_or_fails(b):
     assert ":shared:jvmTest" in b.log()[last] and "UIElement=true" in b.log()[last], b.log()[last]
     assert sum("cat > cache/" in line for line in b.log()[last:]) == 2, "the files were not put there after they were made"
     assert "MEASUREMENT UNAVAILABLE" in "\n".join(b.block(FOLD, "Fold files"))
+    # A run that was killed leaves a side file, and SQLite would read it into the new library.
+    (b.data / "cache" / "vault.db-wal").write_text("left over")
+    b.ok("fold-perf-file")
+    assert (b.data / "cache" / "vault.db-wal").read_bytes() == b""
     b.set("phone_full")
     b.no("cache", "fold-perf-file")
 
@@ -551,6 +560,9 @@ def score_uses_the_harness_python(b):
     assert line == f"uv run --no-project --python 3.13 --with-requirements tools/stt-eval/requirements.txt python -I tools/proof/score_windows.py {vault} 1 2", line
     f = b.facts(D21, "D-21 two real windows")
     assert (f["windows"], f["reference"], f["c2_wer_skel_pct"]) == ("2", "corrected_run", "20.0000"), f
+    with contextlib.closing(sqlite3.connect(vault)) as con:
+        con.execute("PRAGMA journal_mode = WAL").fetchall()
+    b.no("open the app", "score", "1", "2")  # the library of an app that is closed
     for bad in (("1",), ("1", "x"), ("1", "-2"), ("1", "2", "3")):
         b.no("minute", "score", *bad)
     scored(b, moved=True)
@@ -709,7 +721,7 @@ def real_shaped_file_is_timed(b):
     b.no("load_real_shape_ms: failed", "fold-perf-file")
     b.unset("suite_TranscriptPerfTest")
     b.ok("fold-suites")
-    real.write_bytes(first + rest[:-40])
+    real.write_bytes(first + rest[:-30])
     assert "MEASUREMENT UNAVAILABLE" in b.ok("fold-perf-file")
 
 
@@ -756,7 +768,9 @@ def no_step_removes_data(b):
     installs = [line for line in b.log() if " install " in line]
     assert len(installs) == 2 and all(" install -r -t " in line for line in installs), installs
     for f in (MAC, FOLD, D21):
-        b.personal(b.evidence(f).replace("~/Markora-private", ""), f)
+        b.personal(b.evidence(f), f)
+        r = subprocess.run(["bash", "tools/secret-shape-count.sh", f"{f.split('.')[0].replace('-', '')}=.planning/phases/03-transcription/evidence/raw/{f}"], cwd=b.repo, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr  # the gate of 03-24 asks the same
 
 
 CASES = (suites_green, suite_failure_fails, suite_crash_fails, zero_tests_fails, skipped_case_fails, missing_case_fails, backup_takes_all_three_files, backup_after_force_stop, torn_copy_fails,
