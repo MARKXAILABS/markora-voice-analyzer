@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -34,9 +36,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -105,9 +111,9 @@ class FindReplaceUiTest {
     private fun ComposeUiTest.has(button: String) = onAllNodes(hasClickAction() and (hasText(button) or hasContentDescription(button))).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.press(button: String) = onNode(hasClickAction() and (hasText(button) or hasContentDescription(button))).performClick()
     private fun ComposeUiTest.waitFor(what: String, check: () -> Boolean) = with(app) { until(what, check) }
-    private fun ComposeUiTest.openEditor(line: String) = with(app) { choose(line, "Edit") }
     private fun ComposeUiTest.says(count: String) = with(app) { until("'$count'") { count(count) == 1 } }
-    private fun ComposeUiTest.list() = onNode(hasScrollToIndexAction()).box()
+    private val lines = hasScrollToIndexAction() and !hasTestTag("library-list")
+    private fun ComposeUiTest.list() = onNode(lines).box()
 
     private fun ComposeUiTest.openFind() {
         onNodeWithContentDescription("Recording options").performClick()
@@ -122,6 +128,14 @@ class FindReplaceUiTest {
         says(count)
         if (by.isNotEmpty()) by().performTextInput(by)
         waitForIdle()
+    }
+
+    /** The bar leaves less of the list on the screen than the other one did, so line [i] is brought there first. */
+    private fun ComposeUiTest.openEditor(i: Int, line: String) {
+        onNode(lines).performScrollToIndex(1 + i)
+        waitForIdle()
+        with(app) { choose(line, "Edit") }
+        with(app) { until("the editor") { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 3 } }
     }
 
     // ---- what the bar says ---------------------------------------------------------------------------------
@@ -177,11 +191,17 @@ class FindReplaceUiTest {
                 assertTrue(texts.none { it == "No matches" || Regex("""\d+ of \d+""").matches(it) }, "$width $what: $texts")
             }
             nothing("at first")
+            find().performKeyInput { repeat(if (width == 360) 2 else 1) { pressKey(Key.Tab) } } // past the cross, where that ends the first row
+            onNodeWithText("Whole words").assertIsFocused() // and none of them is reached with Tab
+            find().requestFocus()
             assertTrue(!has("Back") && !has("Recording options"), "$width: the bar takes the place of the other one")
             val top = list().top
             find().performTextInput("ana")
             says("1 of 41")
             assertEquals(top, list().top, "$width")
+            find().performTextReplacement("दूसरे") // higher than Latin letters
+            says("No matches")
+            assertEquals(top, list().top, "$width Hindi")
             find().performTextClearance()
             waitForIdle()
             nothing("cleared")
@@ -276,7 +296,7 @@ class FindReplaceUiTest {
     @Test
     fun draftComesFirst() = app.shell(lines = listOf("ana one" to "s1", "two" to "s1", "ana three" to "s1")) { app ->
         openFind("ana", "1 of 2", by = "Anna")
-        openEditor("two")
+        openEditor(1, "two")
         val editor = hasSetTextAction() and !hasText("Find") and !hasText("Replace with (empty removes the word)")
         onNode(editor).performTextReplacement("two and a half")
         app.graph.transcript.stampWith { error("a full disk") }
@@ -375,7 +395,9 @@ class FindReplaceUiTest {
                 val last = transcript.actions.find.value!!.current!!.line
                 with(app) { until("the last match") { onAllNodes(hasText(opened.lines[last].text)).fetchSemanticsNodes().isNotEmpty() } }
                 waitForIdle()
-                assertTrue(drawn.asked.size < 60, "${drawn.asked.size} lines were drawn for one jump")
+                assertEquals(0, drawn.asked.count { it in 1_000..last - 1_000 }, "lines on the way were composed")
+                assertTrue(drawn.asked.size < 1_000, "${drawn.asked.size} lines were looked at for one jump")
+                assertTrue(onAllNodes(hasClickAction() and hasText("Speaker", substring = true)).fetchSemanticsNodes().size < 20)
             }
         } finally {
             val job = scope.coroutineContext[Job]!!.also { scope.cancel() } // a live query must not meet a closed database
@@ -452,7 +474,7 @@ class FindReplaceUiTest {
                 val px = onRoot().captureToImage().toPixelMap()
                 find.value!!.found!!.matches.forEachIndexed { i, match ->
                     val word = text.layout().getPathForRange(match.start, match.end).getBounds().translate(text.box().left, text.box().top)
-                    val (top, bottom) = text.box().top.toInt() to text.box().bottom.toInt()
+                    val (top, bottom) = text.box().top.toInt() to text.box().bottom.toInt() + 1 // on the edge of the row: half below it, for M-07
                     val middle = word.center.x.toInt()
                     fun column(x: Int) = List(bottom - top) { px[x, top + it] }
                     val what = "dark=$dark, on $at, match $i"
@@ -462,7 +484,7 @@ class FindReplaceUiTest {
                         assertTrue(box[1] < word.left + 1 && box[2] > word.right - 1, "$what: outside of the letters: $box, $word")
                         for (y in listOf(top, top + 1, bottom - 2, bottom - 1)) for (x in box.first()..box.last()) assertEquals(colors.onSurface, px[x, y], "$what: closed at ($x, $y)")
                     } else {
-                        assertEquals(List(2) { colors.outline }, column(middle).takeLast(2), "$what: 2 px at the bottom of the row")
+                        assertEquals(List(2) { colors.outline }, column(middle).takeLast(2), "$what: 2 px on the edge of the row")
                         assertEquals(colors.surfaceContainerLow, column(middle).first(), "$what: and nothing above")
                         assertTrue(px.ofColor(colors.outline, word.left.toInt()..word.right.toInt(), bottom - 1) >= word.width - 1, "$what: as long as the word")
                     }
@@ -477,20 +499,22 @@ class FindReplaceUiTest {
     @Test
     fun hindiMarksUntouched() = inBothLetters { wide ->
         for (scale in listOf(1f, 1.3f)) for (width in listOf(280, 360)) runSkikoComposeUiTest(Size(width.toFloat(), 3_000f), Density(1f, scale)) {
-            val lines = lines("क", TranscriptListUiTest.HINDI)
+            val deepest = "पूरे हुए दृष्टि ड्रू ट्रू द्रू ट्ठू ऊँ रें कू" // signs under signs
+            val lines = lines("क", TranscriptListUiTest.HINDI + " " + List(6) { deepest }.joinToString(" "))
             val find = MutableStateFlow<FindUi?>(FindUi())
             detail({ loaded(lines) }, TranscriptActions(onGoTo = { _, _ -> }, find = find), width, 3_000, wide)
             waitForIdle()
-            val text = onNodeWithText(TranscriptListUiTest.HINDI, useUnmergedTree = true)
-            assertTrue(text.layout().lineCount > 3, "the line wraps")
-            val without = text.captureToImage().toPixelMap()
+            val text = onNodeWithText(lines[1].text, useUnmergedTree = true)
+            assertTrue(text.layout().lineCount > 6, "the line wraps")
+            val rows = text.box().top.toInt() until text.box().bottom.toInt() + 2
+            val without = onRoot().captureToImage().toPixelMap()
             val ground = LightColors.surfaceContainerLow
-            for (query in listOf("क", "बैठक", "ू", "दूसरे ड्रॉइंग पूरे हुए")) {
-                find.value = FindUi(query).counted(listOf(lines[0], lines[1])).let { if (query == "क") it else it.copy(at = -1) } // the match the user is on is in the other line
+            for (query in listOf("क", "बैठक", "प", "ू", "दूसरे ड्रॉइंग पूरे हुए")) { // a word, and the parts of a syllable that have no place of their own
+                find.value = FindUi(query).counted(lines).let { if (query == "क") it else it.copy(at = -1) } // the match the user is on is in the other line
                 waitForIdle()
-                val with = text.captureToImage().toPixelMap()
+                val with = onRoot().captureToImage().toPixelMap()
                 var marks = 0
-                for (y in 0 until without.height) for (x in 0 until without.width) if (with[x, y] != without[x, y]) {
+                for (y in rows) for (x in 0 until without.width) if (with[x, y] != without[x, y]) {
                     marks++
                     assertEquals(ground, without[x, y], "$width x$scale '$query': ink at ($x, $y) was touched")
                     assertEquals(LightColors.outline, with[x, y], "$width x$scale '$query': ($x, $y) is no line under a word")
@@ -552,9 +576,8 @@ class FindReplaceUiTest {
     @Test
     fun backClosesTheInnermost() = app.shell { app ->
         openFind("ana", "1 of 1")
-        openEditor("the next budget review")
+        openEditor(1, "the next budget review")
         fun fields() = onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
-        assertEquals(3, fields())
         for (left in listOf(2, 0)) {
             runOnUiThread { app.back.press() }
             waitFor("$left fields") { fields() == left }

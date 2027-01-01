@@ -761,7 +761,9 @@ class RenderBackstopTest {
                 widths = listOf(280, 312, 360, 600, 720), fontScale = scale, dark = dark, wide = wide,
             ) { width ->
                 val place = "$width $what"
-                fun text(of: String) = onNode(hasText(of) and !hasSetTextAction(), useUnmergedTree = true)
+                // The unmerged tree also has what only keeps a place free; that is not placed.
+                val placed = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
+                fun text(of: String) = onNode(hasText(of) and !hasSetTextAction() and placed, useUnmergedTree = true)
                 val words = listOf("Find", replaceWith, "Whole words") + when (case) {
                     "typed" -> listOf("31000 of 31000", "Replace", "Replace all 31000")
                     "none" -> listOf("No matches")
@@ -790,7 +792,7 @@ class RenderBackstopTest {
 
                 val close = onNode(hasContentDescription("Close find") and hasClickAction()).bounds()
                 val chip = onNode(hasText("Whole words") and hasClickAction()).bounds()
-                assertEquals(width - 16f, close.right, 0.5f, "$place: the cross ends the row of the first field")
+                assertEquals(width - 16f - 4f, close.right, 0.5f, "$place: the cross ends the row of the first field") // 4: its target is that much wider than its state
                 assertTrue(close.top < fields[0].bounds().bottom, "$place")
                 if (width < 600) {
                     assertTrue(chip.top >= fields[0].bounds().bottom && fields[1].bounds().top >= chip.bottom, "$place: a row of its own")
