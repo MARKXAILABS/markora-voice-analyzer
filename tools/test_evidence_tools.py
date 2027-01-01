@@ -31,8 +31,8 @@ def fail(case, msg):
     sys.exit(1)
 
 
-def run(shell, *argv):
-    return subprocess.run([shell, *argv], cwd=ROOT, capture_output=True, text=True)
+def run(shell, *argv, **env):
+    return subprocess.run([shell, *argv], cwd=ROOT, env={**os.environ, **env}, capture_output=True, text=True)
 
 
 def fresh(name):
@@ -251,6 +251,19 @@ def case_evidence_refuses(shell):
             fail("evidence_refuses", f"{n} hex characters were refused: rc={p.returncode}")
 
 
+def case_odd_bytes_hide_nothing(shell):
+    # Half a letter of another script before the secret, as a cut line leaves it. Apple's grep gives up on such a line in a UTF-8 locale.
+    d = fresh("bytes")
+    said, f = os.path.join(d, "t", "a.log"), os.path.join(d, "ev.md")
+    write(said, b"x\xe0\xa4 " + JWT.encode() + b"\n")
+    p = run(shell, EVIDENCE, f, "c", "--", "cat", said, LC_ALL="en_US.UTF-8")
+    if p.returncode != 3 or os.path.exists(f):
+        fail("odd_bytes_hide_nothing", f"evidence.sh rc={p.returncode} file={'written' if os.path.exists(f) else 'not written'}")
+    p = run(shell, COUNT, "x=" + os.path.join(d, "t"), LC_ALL="en_US.UTF-8")
+    if p.returncode != 1 or p.stdout != "SECRETS x files=1 hits=1\n":
+        fail("odd_bytes_hide_nothing", f"secret-shape-count.sh rc={p.returncode} out={p.stdout!r}")
+
+
 CASES = [
     ("block_last_wins", case_block_last_wins),
     ("block_absent", case_block_absent),
@@ -266,6 +279,7 @@ CASES = [
     ("count_missing", case_count_missing),
     ("evidence_roundtrip", case_evidence_roundtrip),
     ("evidence_refuses", case_evidence_refuses),
+    ("odd_bytes_hide_nothing", case_odd_bytes_hide_nothing),
 ]
 
 if __name__ == "__main__":
