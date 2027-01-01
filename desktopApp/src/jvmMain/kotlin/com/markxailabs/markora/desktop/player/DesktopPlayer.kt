@@ -226,14 +226,14 @@ class DesktopPlayer(
             var chunks: Iterator<ShortArray>? = null
             var streamSpeed = 0f
             var streamSkips = false
-            val anchors = ArrayDeque(listOf(Anchor(0, 0))) // where the current stream started, then its skips that are not heard yet
+            val anchors = ArrayDeque(listOf(Anchor(0, 0))) // where the current stream started, then its anchors that are not heard yet
             var written = 0L // output frames written since the stream started
             var pending: ShortArray? = null
             var pendingOff = 0
             var started = false
             fun frameNow(): Long {
                 val played = written - (out?.queuedFrames() ?: 0)
-                while (anchors.size > 1 && anchors[1].at <= played) anchors.removeFirst() // a skip counts once the sound has reached it
+                while (anchors.size > 1 && anchors[1].at <= played) anchors.removeFirst() // one counts once the sound has reached it
                 val a = anchors.first()
                 return (a.source + ((played - a.at) * streamSpeed).toLong()).coerceIn(0, dec.totalFrames)
             }
@@ -268,10 +268,10 @@ class DesktopPlayer(
                     written = 0
                     streamSpeed = want
                     streamSkips = wantSkips
-                    chunks = (if (wantSkips) dec.stream(want) { at, resume ->
+                    chunks = dec.stream(want, skipSilence = wantSkips) { at, source ->
                         if (anchors.last().at == at) anchors.removeLast() // the same pause goes on
-                        anchors += Anchor(at, start + resume)
-                    } else dec.stream(want)).iterator()
+                        anchors += Anchor(at, start + source)
+                    }.iterator()
                     pending = null
                     continue
                 }
