@@ -36,10 +36,10 @@ internal fun <T> printedBy(act: () -> T): Pair<T, List<String>> {
     return result to out.toString().trim().lines()
 }
 
-/** Runs [sql] on a made-up library of a run. */
+/** Runs [sql] on a made-up library of a run. It waits for its turn: an app that made the tables may be at its last write still (CI run 53152646857). */
 internal fun sql(folder: Path, sql: String) {
     Files.createDirectories(folder)
-    val p = ProcessBuilder("sqlite3", folder.resolve("vault.db").toString(), sql).redirectErrorStream(true).start()
+    val p = ProcessBuilder("sqlite3", "-cmd", ".timeout 10000", folder.resolve("vault.db").toString(), sql).redirectErrorStream(true).start()
     val out = p.inputStream.bufferedReader().readText()
     assertEquals(0, p.waitFor(), out)
 }
