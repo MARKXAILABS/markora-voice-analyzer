@@ -197,12 +197,12 @@ class TranscriptController(
             changing.withLock {
                 val now = (_ui.value as? TranscriptUi.Loaded)?.takeIf { it.recordingId == of }?.lines?.firstOrNull { it.id == line.id } ?: return@withLock
                 val caret = offset?.coerceIn(0, now.text.length) ?: now.text.length
-                _drafts.update { if (of in it) it else it + (of to LineDraft(now.id, now.text, caret, now.edited)) }
+                _drafts.update { if (of in it) it else it + (of to LineDraft(now.id, now.text, caret, now.edited, typed = false)) }
             }
         }
     }
 
-    private fun typed(text: String, caret: Int) = draftIn(openId) { it.copy(text = text, caret = caret, failed = false) }
+    private fun typed(text: String, caret: Int) = draftIn(openId) { it.copy(text = text, caret = caret, failed = false, typed = it.typed || text != it.text) }
 
     private fun dropDraft(of: String?) {
         draftIn(of ?: return) { it.takeIf { draft -> draft.saving } } // what is being stored cannot be taken back here any more
@@ -216,12 +216,14 @@ class TranscriptController(
     }
 
     /**
-     * What is [kept] of a recording becomes what [_drafts] holds for it at that moment, or goes when there is nothing. [onlyKept]:
+     * What is [kept] of a recording becomes what is typed for it in [_drafts] at that moment, or goes when there is nothing. [onlyKept]:
      * not if nothing is kept yet. The lock of the files is the last one taken, and nothing waits inside it.
      */
     private fun keep(of: String, onlyKept: Boolean = false) {
         if (of in waiting) return
-        kept?.keepDraft(of) { was -> if (onlyKept && was == null) null else _drafts.value[of]?.let { KeptDraft(it.lineId, it.text, it.reads) } }
+        kept?.keepDraft(of) { was ->
+            if (onlyKept && was == null) null else _drafts.value[of]?.takeIf { it.typed }?.let { KeptDraft(it.lineId, it.text, it.reads) }
+        }
     }
 
     /**
@@ -261,7 +263,7 @@ class TranscriptController(
             draftIn(of) { it.copy(saving = true, failed = false) }
             var stored: Boolean? = null
             try {
-                val result = saveLine(draft.lineId, draft.text)
+                val result = if (draft.typed) saveLine(draft.lineId, draft.text) else EditResult.Unchanged // an undo may have changed the line since
                 stored = result is EditResult.Done || result == EditResult.Unchanged
                 if (result is EditResult.Done) say(of, TranscriptNotice("Line saved.", result.act)) // a refusal stands in the editor
             } finally {

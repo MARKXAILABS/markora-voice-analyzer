@@ -100,6 +100,8 @@ data class LineDraft(
     val failed: Boolean = false,
     /** What the line reads in the database. An undo can change that under the open editor. */
     val reads: String = text,
+    /** The text is the user's. False until the first letter in an editor that was opened on the line as it reads: what stands there then is nothing to store. */
+    val typed: Boolean = true,
 ) {
     override fun toString() = "LineDraft(lineId=$lineId, chars=${text.length}, saving=$saving, failed=$failed)"
 }
