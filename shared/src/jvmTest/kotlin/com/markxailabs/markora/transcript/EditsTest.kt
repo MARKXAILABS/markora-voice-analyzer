@@ -243,6 +243,35 @@ class EditsTest {
         assertEquals("a", texts(listOf(still), *diffToEdits(still, "a").by("1").toTypedArray()).single())
     }
 
+    /** "no no I can't", and the user takes one "no" away. Another run hears one: wherever it puts it, that one is right and stays. */
+    @Test
+    fun ofTwoEqualWordsOneIsTakenAway() {
+        fun heard(vararg words: Triple<String, Long, Long>): Line {
+            val text = words.joinToString(" ") { it.first }
+            var at = 0
+            return Line(words.first().second, words.last().third, 0, text, words.map { (word, from, until) -> WordBorder(at, at + word.length, from, until).also { at += word.length + 1 } })
+        }
+        val one = heard(Triple("no", 1_000, 1_300), Triple("no", 1_300, 1_600), Triple("I", 1_600, 1_900), Triple("can't", 1_900, 2_200))
+        val edits = diffToEdits(one, "no I can't").by("1").toTypedArray()
+        val rest = arrayOf(Triple("I", 1_600L, 1_900L), Triple("can't", 1_900L, 2_200L))
+        for (place in listOf(1_000L to 1_300L, 1_300L to 1_600L, 1_000L to 1_600L)) {
+            assertEquals("no I can't", texts(listOf(heard(Triple("no", place.first, place.second), *rest)), *edits).single(), "heard once, at $place")
+        }
+        assertEquals("no I can't", texts(listOf(one), *edits).single(), "heard twice again")
+        assertEquals("no I can't", texts(listOf(heard(*rest)), *edits).single(), "not heard")
+
+        val twice = line(1_000, "I was I was going", wordMs = 300)
+        val once = diffToEdits(twice, "I was going").by("1").toTypedArray()
+        for (from in listOf(1_000L, 1_600L)) {
+            val run = heard(Triple("I", from, from + 300), Triple("was", from + 300, from + 600), Triple("going", 2_200, 2_500))
+            assertEquals("I was going", texts(listOf(run), *once).single(), "from $from")
+        }
+        val many = line(0, "no no no yes")
+        for (wanted in listOf("no no yes", "no yes", "yes", "no no no", "no no")) {
+            assertEquals(wanted, texts(listOf(many), *diffToEdits(many, wanted).by("1").toTypedArray()).single())
+        }
+    }
+
     /** Only the spaces differ, so the run seems to have heard the user's text already. It has not. */
     @Test
     fun spacesAloneAreAChange() {
