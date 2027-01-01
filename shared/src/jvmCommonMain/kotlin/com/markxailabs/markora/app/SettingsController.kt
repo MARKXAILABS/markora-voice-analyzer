@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.nio.file.Path
 
 /**
@@ -82,6 +84,13 @@ class SettingsController(
     private val judge: suspend () -> Unit = {},
 ) {
     private val keys = MutableStateFlow(Provider.entries.map { ProviderKeyRow(it, null, KeyStatus(KeyStatusKind.NO_KEY)) })
+
+    /**
+     * The stored key and what its row says change together, or a test that ends would speak about a key that is there no more
+     * (ED-WR-04). Nothing in it waits for the network, so "Remove key" never waits for a test.
+     */
+    // ponytail: one for all providers; one each if a keychain that asks about the one should ever hold up the other.
+    private val keyLock = Mutex()
 
     // "tested 2 min ago" moves on without any other change.
     private val ticks = flow {
@@ -311,11 +320,12 @@ class SettingsController(
     /** "Save and test key": stored only when it passes the save rule (the dialog already showed why not), then tested. */
     fun saveKey(p: Provider, raw: String) {
         keyAct(p) {
-            if (providerKeys.save(p, raw) == SaveResult.SAVED) {
+            keyLock.withLock {
+                if (providerKeys.save(p, raw) != SaveResult.SAVED) return@keyAct
                 if (p == Provider.DEEPGRAM) judge()
                 refresh(p)
-                runTest(p)
             }
+            runTest(p)
         }
     }
 
@@ -325,9 +335,11 @@ class SettingsController(
 
     fun removeKey(p: Provider) {
         keyAct(p) {
-            providerKeys.remove(p)
-            if (p == Provider.DEEPGRAM) judge()
-            refresh(p)
+            keyLock.withLock {
+                providerKeys.remove(p)
+                if (p == Provider.DEEPGRAM) judge()
+                refresh(p)
+            }
         }
     }
 
@@ -359,16 +371,23 @@ class SettingsController(
         }
     }
 
-    private suspend fun recheckLocked(p: Provider) {
+    private suspend fun recheckLocked(p: Provider) = keyLock.withLock {
         if (keys.value.any { it.provider == p && it.status.kind == KeyStatusKind.STORAGE_LOCKED }) refresh(p)
     }
 
     private suspend fun runTest(p: Provider) {
-        val key = providerKeys.read(p) ?: return refresh(p)
-        setStatus(p, KeyStatus(KeyStatusKind.TESTING))
+        val key = keyLock.withLock {
+            val stored = providerKeys.read(p) ?: return refresh(p)
+            setStatus(p, KeyStatus(KeyStatusKind.TESTING))
+            stored
+        }
         val result = keyTester.test(p, key)
-        if (p == Provider.DEEPGRAM && result.statusKind in setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED)) deepgramKeyWorks()
-        setStatus(p, KeyStatus(result.statusKind, clock.nowMs(), result))
+        keyLock.withLock {
+            val stored = providerKeys.read(p) ?: return refresh(p) // removed, or the store is locked now
+            if (stored.reveal() != key.reveal()) return // replaced: the new one has a test of its own
+            if (p == Provider.DEEPGRAM && result.statusKind in setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED)) deepgramKeyWorks()
+            setStatus(p, KeyStatus(result.statusKind, clock.nowMs(), result))
+        }
     }
 
     /** Presence only (last 4 at most); a locked store reads as locked, never as "no key" (D-26). */
