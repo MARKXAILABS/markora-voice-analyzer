@@ -83,6 +83,22 @@ class LineRuleTest {
         assertEquals(listOf(500L, 500L, 500L), got.map { it.startMs })
     }
 
+    /** Three of the offered languages write their words without spaces (03-RESEARCH, pitfall 12). The borders are the same either way. */
+    @Test
+    fun noSpaceLanguages() {
+        assertEquals(listOf("zh-CN", "zh-TW", "ja", "th"), SttLanguages.ALL.map { it.code }.filterNot(SttLanguages::joinsWithSpace))
+        assertTrue(SttLanguages.joinsWithSpace("multi"))
+        val words = listOf(word("今天", 0), word("天气", 100), word("好。", 200))
+        for (code in listOf("zh-CN", "zh-TW", "ja", "th", "hi", "en", "ko")) {
+            val joins = SttLanguages.joinsWithSpace(code)
+            val got = linesOf(listOf(Utterance(words)), joins).single()
+            assertEquals(if (joins) "今天 天气 好。" else "今天天气好。", got.text, code)
+            assertEquals(words.map { it.text }, got.words.map { got.text.substring(it.charStart, it.charEnd) }, code)
+            assertEquals(listOf(got), linesOf(sequenceOf(Utterance(words)), joins).toList(), code)
+        }
+        assertEquals("今天 天气 好。", lines(words).single().text, "a caller that says nothing gets spaces")
+    }
+
     @Test
     fun missingSpeaker() {
         assertEquals(listOf<Int?>(null), lines(listOf(word("a", speaker = null), word("b", speaker = null))).map { it.speaker })
