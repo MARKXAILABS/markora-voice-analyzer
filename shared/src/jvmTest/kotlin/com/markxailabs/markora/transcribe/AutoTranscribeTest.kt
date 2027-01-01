@@ -522,6 +522,11 @@ class AutoTranscribeTest {
         arrive("b", lengthMs = 36 * HOUR)
         auto.pass()
         assertSent(2, "a free one does not count for the guard")
+        list("same audio again")
+        assertEquals(1, db.recordingDao().setAudio("same audio again", assertNotNull(db.recordingDao().getById("a")?.audioSha256)))
+        auto.pass()
+        assertSent(2, "nor does a full guard hold it")
+        assertNotNull(app.runs.currentRun("same audio again"), "it has its transcript")
     }
 
     @Test
