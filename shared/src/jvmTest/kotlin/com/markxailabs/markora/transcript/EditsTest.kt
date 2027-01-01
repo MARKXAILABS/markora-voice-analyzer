@@ -226,6 +226,48 @@ class EditsTest {
         }
     }
 
+    /** Words that the user took away are looked for at their own time and nowhere else: a run that did not hear them loses none for it. */
+    @Test
+    fun aWordTakenAwayTakesNoOtherOne() {
+        for (wordMs in listOf(100L, 300L)) for (shift in listOf(0L, 20L, -20L)) {
+            fun shown(one: String, user: String, two: String, later: Long = 0) =
+                texts(listOf(line(1_000 + shift + later, two, wordMs = wordMs)), *diffToEdits(line(1_000, one, wordMs = wordMs), user).by("1").toTypedArray()).single()
+            val what = "words of $wordMs ms, $shift ms later"
+            assertEquals("so I can't", shown("so no I can't", "so I can't", "so no I can't"), what)
+            assertEquals("so yes no", shown("so no yes", "so yes", "so yes no"), what)
+            assertEquals("so go I can't", shown("so no I can't", "so I can't", "so go I can't"), what)
+            assertEquals("no I can't", shown("so no I can't", "so I can't", "no I can't", later = 1_000), what)
+        }
+        // A word without any length is its own run's all the same.
+        val still = Line(0, 200, 0, "a uh", listOf(WordBorder(0, 1, 0, 200), WordBorder(2, 4, 200, 200)))
+        assertEquals("a", texts(listOf(still), *diffToEdits(still, "a").by("1").toTypedArray()).single())
+    }
+
+    /** Only the spaces differ, so the run seems to have heard the user's text already. It has not. */
+    @Test
+    fun spacesAloneAreAChange() {
+        for ((heard, wanted) in listOf("see you today then" to "see you to day then", "see you to day then" to "see you today then", "today" to "to day")) {
+            assertEquals(wanted, texts(listOf(line(0, heard)), *diffToEdits(line(0, heard), wanted).by("1").toTypedArray()).single())
+        }
+    }
+
+    /** Two devices corrected the same words, and this run has heard what one of them wrote: the later act shows, once. */
+    @Test
+    fun theLaterActWinsAlsoWhereOneWasHeard() {
+        val run = listOf(line(1_000, "take ten pills"))
+        fun both(first: String, second: String) = texts(run, edit(1_100, 1_200, "two", first, "1"), edit(1_100, 1_200, "two", second, "2")).single()
+        assertEquals("take twelve pills", both("ten", "twelve"))
+        assertEquals("take ten pills", both("twelve", "ten"))
+        assertEquals("take ten pills", both("ten", ""))
+    }
+
+    /** An edit whose own place is empty takes no word away that is another edit's own. */
+    @Test
+    fun theOwnPlaceGoesBeforeAFarOne() {
+        val run = listOf(line(1_000, "take"), line(2_000, "two more"))
+        assertEquals(listOf("take ten", "six more"), texts(run, edit(1_200, 1_300, "two", "ten", "1"), edit(2_000, 2_100, "two", "six", "2")))
+    }
+
     /** Two people talk at once: the long line's edit has no place of its own in this run, and the aside in its middle has one. */
     @Test
     fun anEditThatIsFoundKeepsItsWords() {
