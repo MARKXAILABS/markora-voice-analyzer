@@ -297,7 +297,8 @@ class ProofReportTest {
     @Test
     fun theKillIsASigkill() {
         val java = Paths.get(System.getProperty("java.home"), "bin", "java").toString()
-        val p = ProcessBuilder(java, "-Djava.awt.headless=true", "-cp", System.getProperty("java.class.path"), KillsItself::class.java.name).redirectErrorStream(true).start()
+        val p = ProcessBuilder(java, "-Djava.awt.headless=true", "-cp", System.getProperty("java.class.path"), KillsItself::class.java.name)
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start() // Java repeats JAVA_TOOL_OPTIONS there
         assertTrue(p.waitFor(60, TimeUnit.SECONDS))
         assertEquals(128 + 9, p.exitValue())
         assertEquals("", p.inputStream.bufferedReader().readText().trim())
