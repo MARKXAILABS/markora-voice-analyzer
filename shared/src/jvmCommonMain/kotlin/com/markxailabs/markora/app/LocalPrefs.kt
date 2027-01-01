@@ -19,7 +19,10 @@ import java.nio.file.StandardOpenOption
 import java.util.Properties
 
 /** The only keys LocalPrefs holds (C-02). Never a secret; consent lives in ConsentMarker. */
-enum class PrefKey { DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, SKIP_SILENCE, TRANSCRIBE_NEW, CALENDAR_OPEN, WATCHED_FOLDER_PATH }
+enum class PrefKey {
+    DEVICE_ID, SORT_KEY, SORT_DIR, FILTERS, PLAYBACK_SPEED, SKIP_SILENCE, TRANSCRIBE_NEW, CALENDAR_OPEN, WATCHED_FOLDER_PATH,
+    KEY_SINCE, SWITCH_ON_SINCE, HELD_IDS, PUT_OFF_IDS,
+}
 
 /**
  * Per-device settings outside the DB (C-02): one `prefs.properties` in `dataDir`, rewritten whole with
@@ -38,10 +41,15 @@ class LocalPrefs(dataDir: Path) {
     @Synchronized
     operator fun get(key: PrefKey): String? = props.getProperty(key.name)
 
-    @Synchronized
     operator fun set(key: PrefKey, value: String) {
-        props.setProperty(key.name, value)
-        try {
+        store(key, value)
+    }
+
+    /** Null takes the key out. False when the file could not be written. */
+    @Synchronized
+    private fun store(key: PrefKey, value: String?): Boolean {
+        if (value == null) props.remove(key.name) else props.setProperty(key.name, value)
+        return try {
             Files.createDirectories(file.parent)
             val text = StringWriter().also { props.store(it, null) }.toString()
             // Over the old bytes, never emptied first: a full disk or a kill leaves the old settings, not none. Blank lines
@@ -49,8 +57,10 @@ class LocalPrefs(dataDir: Path) {
             val left = if (Files.exists(file)) Files.size(file) - text.toByteArray().size else 0
             val whole = text + "\n".repeat(left.coerceAtLeast(0).toInt())
             Files.writeString(file, whole, StandardOpenOption.CREATE, StandardOpenOption.WRITE) // no-delete-allow: prefs-write
+            true
         } catch (e: IOException) {
             AppLog.event("prefs", "write" to "FAILED", "error" to e::class.simpleName)
+            false
         }
     }
 
@@ -104,6 +114,31 @@ class LocalPrefs(dataDir: Path) {
 
     /** On on the Mac and off on Android until the user chooses, so two devices do not both pay for one recording. */
     fun transcribesNew(isMac: Boolean): Boolean = transcribeNew ?: isMac
+
+    /** Since when a Deepgram key is saved, and since when [transcribesNew] says yes; null while it is not so (D-05, `AutoTranscribe`). */
+    var keySinceMs: Long?
+        get() = get(PrefKey.KEY_SINCE)?.toLongOrNull()
+        set(v) {
+            store(PrefKey.KEY_SINCE, v?.toString())
+        }
+    var switchOnSinceMs: Long?
+        get() = get(PrefKey.SWITCH_ON_SINCE)?.toLongOrNull()
+        set(v) {
+            store(PrefKey.SWITCH_ON_SINCE, v?.toString())
+        }
+
+    /** The recordings that the flood guard held back (D-05). */
+    val heldIds: Set<String> get() = ids(PrefKey.HELD_IDS)
+
+    /** [ids] become the [heldIds]. False when that is not on the disk, and so would not outlast this run. */
+    fun hold(ids: Set<String>): Boolean = store(PrefKey.HELD_IDS, ids.joinToString("\n"))
+
+    /** The recordings that the user put off with "Not now" (D-05). */
+    var putOffIds: Set<String>
+        get() = ids(PrefKey.PUT_OFF_IDS)
+        set(v) = set(PrefKey.PUT_OFF_IDS, v.joinToString("\n"))
+
+    private fun ids(key: PrefKey): Set<String> = get(key).orEmpty().split("\n").filter { it.isNotEmpty() }.toSet()
 
     /** The inline calendar's expanded state (UI-SPEC Library list pane item 4: "the collapsed state persists per device"). */
     var calendarOpen: Boolean

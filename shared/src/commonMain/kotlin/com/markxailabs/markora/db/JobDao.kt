@@ -30,10 +30,29 @@ interface JobDao {
         requeueIfNotSafe(kind, recordingId, nowMs)
     }
 
-    /** D-01: one job per run (`dedupeKey` = transcript id), so asking twice for one run queues it once. Its recording is safe already. */
-    suspend fun enqueueTranscript(transcriptId: String, recordingId: String, nowMs: Long) {
-        insertIgnore(newJob("TRANSCRIBE", recordingId, dedupeKey = transcriptId, nowMs))
+    /**
+     * D-01: one job per run (`dedupeKey` = transcript id), so asking twice for one run queues it once. Its recording is safe already.
+     *
+     * [auto]: nobody asked for this run, the app queued it (D-05). The row says so with the word `auto` in `resultRef`, and
+     * [finish] keeps it there; [autoQueuedMs] counts these runs. On a run that a person asked for, the column holds what the job
+     * reports, as for every other kind.
+     */
+    suspend fun enqueueTranscript(transcriptId: String, recordingId: String, nowMs: Long, auto: Boolean = false) {
+        insertIgnore(newJob("TRANSCRIBE", recordingId, dedupeKey = transcriptId, nowMs).copy(resultRef = if (auto) "auto" else null))
     }
+
+    /** The length of audio that this device queued by itself after [sinceMs], a run dated in the future included (D-05's flood guard). */
+    @Query(
+        """SELECT COALESCE(SUM($GUARD_LENGTH), 0) FROM transcript t
+           JOIN job j ON j.kind = 'TRANSCRIBE' AND j.dedupeKey = t.id AND j.resultRef = 'auto'
+           JOIN recording r ON r.id = t.recordingId JOIN audio_blob b ON b.sha256 = t.audioSha256
+           WHERE t.deviceId = :deviceId AND t.createdAtMs > :sinceMs""",
+    )
+    suspend fun autoQueuedMs(deviceId: String, sinceMs: Long): Long
+
+    /** A run of this device for this recording, whatever became of it, or null. */
+    @Query("SELECT id FROM transcript WHERE recordingId = :recordingId AND deviceId = :deviceId LIMIT 1")
+    suspend fun anyRun(recordingId: String, deviceId: String): String?
 
     @Query(
         """UPDATE job SET state = 'QUEUED', attempt = 0, nextRunAtMs = :nowMs, errorKind = NULL,
@@ -162,11 +181,14 @@ interface JobDao {
     )
     suspend fun unblockIfSpace(kinds: List<String>, freeBytes: Long, marginBytes: Long, nowMs: Long): Int
 
-    /** Ends a run; only the lease holder can write (a stale runner's finish is a no-op). */
+    /**
+     * Ends a run; only the lease holder can write (a stale runner's finish is a no-op). The mark `auto` of [enqueueTranscript]
+     * outlasts what the run reports, or the flood guard would forget every run that is done.
+     */
     @Query(
         """UPDATE job SET state = :state, phase = NULL, attempt = :attempt, nextRunAtMs = :nextRunAtMs,
            leaseOwner = NULL, leaseUntilMs = NULL, errorKind = :errorKind, errorDetail = :errorDetail,
-           resultRef = COALESCE(:resultRef, resultRef), updatedAtMs = :nowMs
+           resultRef = CASE WHEN resultRef = 'auto' THEN resultRef ELSE COALESCE(:resultRef, resultRef) END, updatedAtMs = :nowMs
            WHERE id = :id AND leaseOwner = :owner""",
     )
     suspend fun finish(

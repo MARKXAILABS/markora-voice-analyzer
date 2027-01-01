@@ -77,10 +77,14 @@ class TranscribeRequests(
      * [language] is a Deepgram code or `multi`. The same recording with the same settings has one run: when it is complete it
      * becomes the current one and nothing is sent; otherwise, also when it failed, it is due now. That allows no send which the
      * [Ledger] does not allow, so asking again is no yes to a second charge ([tryAgainAnyway]).
+     *
+     * [auto]: the app asks by itself ([AutoTranscribe]). Then a recording that has any run of this device is left alone, also
+     * when a tap has made that run since, and a run that will cost something is marked for the flood guard (D-05).
      */
-    suspend fun request(recordingId: String, language: String): RequestResult {
+    suspend fun request(recordingId: String, language: String, auto: Boolean = false): RequestResult {
         val params = SttParams.query(language)
         val result = db.withWriteTransaction {
+            if (auto) db.jobDao().anyRun(recordingId, deviceId)?.let { return@withWriteTransaction RequestResult.Queued(it) }
             val recording = db.recordingDao().getById(recordingId) ?: return@withWriteTransaction RequestResult.Unknown
             val sha = recording.audioSha256 ?: return@withWriteTransaction RequestResult.NotSafe
             val blob = db.audioBlobDao().get(sha)
@@ -100,8 +104,9 @@ class TranscribeRequests(
                 id = Ids.newV7(), recordingId = recordingId, audioSha256 = sha, deviceId = deviceId, provider = Ledger.PROVIDER,
                 model = MODEL, language = language, params = params, createdAtMs = now,
             )
+            val costs = !runs.isPaid(deviceId, sha, params)
             runs.insertRun(run)
-            db.jobDao().enqueueTranscript(run.id, recordingId, now)
+            db.jobDao().enqueueTranscript(run.id, recordingId, now, auto = auto && costs)
             RequestResult.Queued(run.id)
         }
         if (result is RequestResult.Queued) wake()

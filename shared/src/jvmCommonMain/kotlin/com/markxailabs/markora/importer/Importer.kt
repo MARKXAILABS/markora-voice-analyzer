@@ -41,6 +41,8 @@ class ImportSource(
     val displayName: String?,
     val sizeBytes: Long? = null,
     val origin: ImportOrigin = ImportOrigin.Local,
+    /** Since when this app has had the file, for one it took over from Phase 1; null = it arrives now. */
+    val hereSinceMs: Long? = null,
 ) {
     override fun toString() = "ImportSource(****)" // never the display name (C-08)
 }
@@ -145,24 +147,31 @@ class Importer(
     private val scope: CoroutineScope,
     /** 2 GiB (C-11); a parameter only so a test can prove the streaming cap without writing 2 GiB. */
     private val maxFileBytes: Long = MAX_FILE_BYTES,
+    /** Called at the end of each [import] that brought in a recording, whoever asked for it (D-05). It must not throw. */
+    private val onImported: suspend () -> Unit = {},
 ) {
     /** Files past the first [MAX_BATCH] are refused TOO_LARGE without being opened (C-11, T-02-06-2). */
     suspend fun import(sources: List<ImportSource>): ImportBatchResult =
         scope.async(Dispatchers.IO) {
             ImportBatchResult(sources.mapIndexed { i, src -> if (i < MAX_BATCH) importOne(src) else refuse(RefuseReason.TOO_LARGE, 0) })
+                .also { batch -> if (batch.outcomes.any { it is ImportOutcome.Imported }) onImported() }
         }.await()
 
     /**
      * D-12 "adopted, not deleted": every Phase-1 copy in [dir] (`<dataDir>/import/<sha256>.<ext>`) is imported
      * by copy; the legacy files stay exactly where they are. Phase-1 temp partials (`*.part`) are skipped. Safe
      * to run again: already-adopted files read AlreadyInLibrary. Phase-1 names are hashes, so titles are the
-     * default.
+     * default. They were discovered when Phase 1 wrote them, so one that is adopted late is not sent to Deepgram as new (D-05).
      */
     suspend fun adoptLegacyImports(dir: Path): ImportBatchResult {
         if (!Files.isDirectory(dir)) return ImportBatchResult(emptyList())
         val files = Files.list(dir).use { s -> s.filter { Files.isRegularFile(it) && !it.fileName.toString().endsWith(".part") }.sorted().toList() }
         val outcomes = files.chunked(MAX_BATCH).flatMap { chunk ->
-            import(chunk.map { f -> ImportSource({ Files.newInputStream(f, StandardOpenOption.READ) }, null, Files.size(f)) }).outcomes
+            import(
+                chunk.map { f ->
+                    ImportSource({ Files.newInputStream(f, StandardOpenOption.READ) }, null, Files.size(f), hereSinceMs = Files.getLastModifiedTime(f).toMillis())
+                },
+            ).outcomes
         }
         AppLog.event("import.legacy", "files" to files.size, "imported" to outcomes.count { it is ImportOutcome.Imported })
         return ImportBatchResult(outcomes)
@@ -273,7 +282,7 @@ class Importer(
                 }
                 is CommitResult.Committed -> r
             }
-            val outcome = record(committed, playable.durationMs, sanitiseTitle(src.displayName), origin)
+            val outcome = record(committed, playable.durationMs, sanitiseTitle(src.displayName), src)
             AppLog.event("import", "outcome" to outcome::class.simpleName, "bytes" to bytes, "sha256" to committed.sha256.take(12))
             return outcome
         } catch (e: CancellationException) {
@@ -295,8 +304,8 @@ class Importer(
      * inserted, Unfiled, safe at once. Its id is `file:<sha>`, so a racing second import of the same bytes
      * hits the primary key and reads AlreadyInLibrary too.
      */
-    private suspend fun record(c: CommitResult.Committed, decodedMs: Long?, title: String, origin: ImportOrigin): ImportOutcome {
-        val recId = when (origin) {
+    private suspend fun record(c: CommitResult.Committed, decodedMs: Long?, title: String, src: ImportSource): ImportOutcome {
+        val recId = when (val origin = src.origin) {
             ImportOrigin.Local -> Ids.fromNaturalKey("file:${c.sha256}")
             is ImportOrigin.Drive -> Ids.fromNaturalKey("drive:${origin.fileId}")
         }
@@ -325,7 +334,7 @@ class Importer(
             val outcome = if (holder != null) {
                 ImportOutcome.AlreadyInLibrary(holder)
             } else {
-                insertRecording(recId, c, decodedMs, title, now, origin)
+                insertRecording(recId, c, decodedMs, title, now, src)
             }
             vault.step(CommitStep.DB_COMMIT)
             outcome
@@ -345,13 +354,13 @@ class Importer(
         decodedMs: Long?,
         title: String,
         now: Long,
-        origin: ImportOrigin,
+        src: ImportSource,
     ): ImportOutcome {
         val recordings = db.recordingDao()
-        if (recordings.insertIgnore(importRecording(recId, c, decodedMs, title, now, origin)) != -1L) return ImportOutcome.Imported(recId)
-        if (origin is ImportOrigin.Local || recordings.getById(recId)?.audioSha256 == c.sha256) return ImportOutcome.AlreadyInLibrary(recId)
+        if (recordings.insertIgnore(importRecording(recId, c, decodedMs, title, now, src)) != -1L) return ImportOutcome.Imported(recId)
+        if (src.origin is ImportOrigin.Local ||recordings.getById(recId)?.audioSha256 == c.sha256) return ImportOutcome.AlreadyInLibrary(recId)
         val versionId = Ids.fromNaturalKey("file:${c.sha256}") // ponytail: Phase 8 decides cross-device identity of changed Drive files
-        val inserted = recordings.insertIgnore(importRecording(versionId, c, decodedMs, title, now, origin)) != -1L
+        val inserted = recordings.insertIgnore(importRecording(versionId, c, decodedMs, title, now, src)) != -1L
         return if (inserted) ImportOutcome.Imported(versionId) else ImportOutcome.AlreadyInLibrary(versionId)
     }
 
@@ -362,12 +371,12 @@ class Importer(
         return db.recordingDao().firstByAudio(sha256)?.id
     }
 
-    private fun importRecording(id: String, c: CommitResult.Committed, decodedMs: Long?, title: String, now: Long, origin: ImportOrigin) =
+    private fun importRecording(id: String, c: CommitResult.Committed, decodedMs: Long?, title: String, now: Long, src: ImportSource) =
         RecordingEntity(
             id = id,
-            sourceKind = if (origin is ImportOrigin.Drive) SourceKind.DRIVE.name else SourceKind.IMPORT.name,
+            sourceKind = if (src.origin is ImportOrigin.Drive) SourceKind.DRIVE.name else SourceKind.IMPORT.name,
             sourceAccountId = null,
-            sourceKey = if (origin is ImportOrigin.Drive) origin.fileId else c.sha256,
+            sourceKey = (src.origin as? ImportOrigin.Drive)?.fileId ?: c.sha256,
             title = title,
             userTitle = null,
             userTitleHlc = null,
@@ -384,7 +393,7 @@ class Importer(
             plaudContentTypes = null,
             missedListCount = 0,
             remoteGoneAtMs = null,
-            discoveredAtMs = now,
+            discoveredAtMs = minOf(now, src.hereSinceMs ?: now),
         )
 
     /** Logs the reason word, the byte count and at most the exception's class name (C-08), never a name or message. */

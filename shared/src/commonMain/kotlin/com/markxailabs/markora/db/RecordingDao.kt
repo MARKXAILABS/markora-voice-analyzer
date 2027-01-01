@@ -161,7 +161,33 @@ interface RecordingDao {
      */
     @Query(LIBRARY_ROWS)
     fun observeLibraryRows(): Flow<List<LibraryRow>>
+
+    /**
+     * The safe recordings that this device has never asked a transcript for, in the order of their discovery (D-05). Any run
+     * counts, also one that was refused or is held. Duplicates never.
+     */
+    @Query(
+        """SELECT r.id, r.sourceKind, r.discoveredAtMs, b.sha256 AS audioSha256, $GUARD_LENGTH AS lengthMs
+           FROM recording r JOIN audio_blob b ON b.sha256 = r.audioSha256
+           WHERE b.localLostAtMs IS NULL AND r.duplicateOfId IS NULL
+             AND NOT EXISTS (SELECT 1 FROM transcript t WHERE t.recordingId = r.id AND t.deviceId = :deviceId)
+           ORDER BY r.discoveredAtMs, r.id""",
+    )
+    suspend fun untranscribed(deviceId: String): List<UntranscribedRow>
+
+    /** The latest discovery of all recordings, safe or not; null in an empty library. */
+    @Query("SELECT MAX(discoveredAtMs) FROM recording")
+    suspend fun latestDiscovery(): Long?
 }
+
+/**
+ * The length the flood guard counts (D-05), of a recording `r` with its audio `b`: what the vault measured, else what was
+ * listed, else a millisecond for each byte. That is 8 kbit/s, the lowest rate an MP3 can have, so the true one is never longer.
+ */
+internal const val GUARD_LENGTH = "CASE WHEN b.durationMs > 0 THEN b.durationMs WHEN r.durationMs > 0 THEN r.durationMs ELSE b.sizeBytes END"
+
+/** One recording without a run, as `AutoTranscribe` judges it. */
+class UntranscribedRow(val id: String, val sourceKind: String, val discoveredAtMs: Long, val audioSha256: String, val lengthMs: Long)
 
 /** The text of [RecordingDao.observeLibraryRows]. It runs on every change of a job, so it names no answer and no word blob (#c-02-schema). */
 internal const val LIBRARY_ROWS =
