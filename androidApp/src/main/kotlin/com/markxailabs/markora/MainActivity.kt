@@ -154,6 +154,15 @@ class MainActivity : ComponentActivity(), DriveResolutionHost {
         app.appScope.launch { app.graph.wake(WakeReason.APP_OPEN) }
     }
 
+    /**
+     * Every return to the screen, also to an app that was never closed (D-01). `super` first: it tells the gate that the app is on
+     * the screen. At a cold start [wake] may have asked the gate before that, and this asks it again.
+     */
+    override fun onStart() {
+        super.onStart()
+        if (accepted) app.appScope.launch { app.graph.backOnScreen() }
+    }
+
     override fun onPause() {
         super.onPause()
         pausedWhileSigningIn = CustomTabsAuthBrowser.isWaiting

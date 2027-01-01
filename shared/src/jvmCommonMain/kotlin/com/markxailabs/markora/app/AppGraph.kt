@@ -14,6 +14,7 @@ import com.markxailabs.markora.jobs.JobHandler
 import com.markxailabs.markora.jobs.JobKind
 import com.markxailabs.markora.jobs.JobOutcome
 import com.markxailabs.markora.jobs.JobRunner
+import com.markxailabs.markora.jobs.JobState
 import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.plaud.PlaudMcpClient
 import com.markxailabs.markora.plaud.PlaudOAuth
@@ -115,7 +116,10 @@ class AppGraph(
     private val ledger = Ledger(db, clock, prefs.deviceId)
     private val deepgram = DeepgramClient(http, providerKeys)
 
-    /** When the host ends this process, by [clock]: what the last [wakeAndWait] was told, until a [wake] from the app's screens. */
+    /**
+     * When the host ends this process, by [clock]: what the last [wakeAndWait] was told, until a [wake] from the app's screens.
+     * Neither app tells it one: the Mac has no end, and Android's rule is [com.markxailabs.markora.transcribe.AndroidGate].
+     */
     @Volatile private var hostDeadlineMs: Long? = null
 
     /**
@@ -298,18 +302,41 @@ class AppGraph(
      * run time while a pass it joined is still at work (P1-WR-01). Cancelling the caller leaves both passes running.
      *
      * [deadlineMs]: when the host ends the process, by [clock]; null when it does not. With less than
-     * [PartGate.MIN_LEFT_MS] left the transcription lane starts no new part (D-01).
+     * [PartGate.MIN_LEFT_MS] left the transcription lane starts no new part. Android's worker names its end to its own gate
+     * instead, which also knows whether the app is on the screen at that moment (D-01).
      */
     suspend fun wakeAndWait(reason: WakeReason, deadlineMs: Long? = null) {
         hostDeadlineMs = deadlineMs
+        heldAreDue.set(true)
         awaitAll(
             scope.async { transcribeLane.runAndWait(::transcribeOnce) },
             scope.async { downloadLane.runAndWait { runOnce(reason) } },
         )
     }
 
-    /** The place for the return to the app. Today nothing happens then. */
-    suspend fun backOnScreen() = Unit
+    /**
+     * The app is on the screen again, also when it was never closed: a part that the host's gate held back starts now. No
+     * [WakeReason.APP_OPEN], because its look at a run without credit belongs to an opening (#c-08-requests).
+     */
+    suspend fun backOnScreen() {
+        heldAreDue.set(true)
+        wakeTranscribe()
+    }
+
+    /** Whether a transcript is not finished and not stopped, so a part may be under way. A database that cannot say so counts as yes. */
+    suspend fun transcriptOutstanding(): Boolean =
+        step("TRANSCRIBE", "outstanding") { db.jobDao().nextWakeAt(transcribeRunner.kinds) != null } ?: true
+
+    /** The host's gate may say yes now, so the next pass of [transcribeLane] asks it about every part that it held back. */
+    private val heldAreDue = AtomicBoolean(false)
+
+    /** Without it a worker would find nothing due and return within the 30 s that such a part waits, every time. */
+    private suspend fun hurryHeld() {
+        val now = clock.nowMs()
+        db.jobDao().due(transcribeRunner.kinds, Long.MAX_VALUE, Int.MAX_VALUE)
+            .filter { it.state == JobState.WAITING_REMOTE.name }
+            .forEach { db.jobDao().hurryTranscript(it.dedupeKey, now) }
+    }
 
     /** Written and read inside a pass of [transcribeLane] only. */
     private var transcribeStarted = false
@@ -335,6 +362,7 @@ class AppGraph(
             transcribeLane.runJobs {
                 if (!transcribeStarted) ledger.sweepAtStartup()
                 transcribeStarted = true
+                if (heldAreDue.getAndSet(false)) hurryHeld()
             }
         }
     }
