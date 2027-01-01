@@ -33,6 +33,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -46,6 +47,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AlertKind
 import com.markxailabs.markora.app.AppAlert
@@ -347,16 +349,21 @@ class LibraryUiTest {
         onNodeWithContentDescription("Filters").performClick()
         waitForIdle()
         fun top(text: String) = onNode(inPanel(text), useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        // The word stands there twice; the other one is a sort choice, so something above it can be selected and clicked.
+        val title = onNode(inPanel("Duration") and !hasAnyAncestor(hasClickAction() or isSelectable()), useUnmergedTree = true)
         fun check() {
+            val bottoms = mutableListOf<Dp>()
             val tops = transcriptWords.map { label ->
                 assertWhole(onNode(inPanel(label), useUnmergedTree = true).layout(), label)
                 val chip = onNode(inPanel(label) and hasClickAction()).getUnclippedBoundsInRoot()
                 assertTrue(chip.left >= 0.dp && chip.right <= 360.dp, "$label stays inside 360 dp ($chip)")
+                bottoms += chip.bottom
                 chip.top
             }
             assertTrue(tops.distinct().size > 1, "the chips use more than one row: $tops")
             assertTrue(tops.min() > top("Transcript"), "under their own title")
-            assertTrue(tops.max() < top("Under 5 min"), "above the Duration group")
+            val below = title.getUnclippedBoundsInRoot().top
+            assertTrue(bottoms.max() <= below, "above the Duration group, whose title is at $below: $bottoms")
         }
         assertTrue(top("Vault state") < top("Transcript"), "the group comes after Vault state")
         check()
