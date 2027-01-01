@@ -11,22 +11,35 @@ const val MAX_SHIFT_MS = 600L
 /** What it costs to leave a word without its other reading, in ms of difference. */
 const val UNPAIRED_COST_MS = 300L
 
+/** A pause of the part that is shown takes words of the other one when it lasts this long. */
+const val MIN_ALONE_MS = 1_000L
+
+/** How far such a word may reach out of the pause, on either side. Further, it lies on a shown word: the same sound, read in another way. */
+const val FIT_MS = 100L
+
+/** How far apart in time two readings of one word are looked for by their letters. */
+const val TWICE_MS = 2_000L
+
 private const val SHIFT_BIN_MS = 20L
 private const val HALF_MINUTE_MS = 30_000L
 
 /**
  * Where two parts are joined: the earlier one keeps its words before [prevEnd], the later one those from [nextStart]. Both count
- * all words of their part, those of voice samples too. [atMs] is where the cut lies in the recording.
+ * all words of their part, those of voice samples too. [atMs] is where the cut lies in the recording. [alsoNext] are words of the
+ * later part that stand among those of the earlier one, [alsoPrev] the other way round ([alsoHeard]).
  */
-data class Seam(val prevEnd: Int, val nextStart: Int, val atMs: Long)
+data class Seam(val prevEnd: Int, val nextStart: Int, val atMs: Long, val alsoNext: List<Also> = emptyList(), val alsoPrev: List<Also> = emptyList())
+
+/** The words [from] until [until] of the one part stand before the word [before] of the other. */
+data class Also(val before: Int, val from: Int, val until: Int)
 
 /**
  * Where to go over from [prev] to [next], which both heard [overlap] (#c-09-pure, D-07). Times decide, never text. It looks only at
  * words whose midpoint lies in the overlap; a part always keeps its other words.
  *
  * The cut goes into the longest pause of the middle minute that both leave free. In speech without one, the two readings of a
- * word can have their midpoints on different sides of the middle, so they are paired first and the pair goes to one side. What is
- * accepted: a word that only the other side's part heard is not shown, and the stored answer keeps it.
+ * word can have their midpoints on different sides of the middle, so they are paired first and the pair goes to one side. What only
+ * the other side's part heard is the matter of [alsoHeard].
  */
 fun chooseSeam(prev: List<Word>, next: List<Word>, overlap: Span): Seam {
     val a = prev.withIndex().filter { overlap.has(it.value) }
@@ -133,6 +146,96 @@ private fun pairsOf(prev: List<Word>, next: List<Word>, shift: Long): List<Pair<
 }
 
 /**
+ * [seam] with the words that only one part heard, where the part that is shown there has a pause of [MIN_ALONE_MS] they fit into
+ * (step 3 of #c-09-pure, D-07). The cut stands, and no shown word goes. Shift and pairs are those of a cut without a common gap.
+ *
+ * Times say which words come in and where. Text has one use, to hold a word back: Deepgram can give a word other times in its
+ * second answer, and then only its letters tell that it is the shown one beside it ([mayRepeat]).
+ *
+ * The limits, each with its number in #c-09-pure; the stored answers keep every word:
+ * - What one part heard alone in a shorter pause, or on top of other words, stays hidden: 96 of 116 such words in the stored runs.
+ * - A word that the second answer both moves and spells in another way ("5" and "five"), or moves by more than [TWICE_MS], can stand
+ *   there twice: 10 in 4,000 simulated overlaps. So can, more rarely, one that is all a part heard of the overlap.
+ * - A repetition that only one part heard ("no, no") can be held back: 25 of 38,813 simulated words.
+ */
+fun alsoHeard(prev: List<Word>, next: List<Word>, overlap: Span, seam: Seam): Seam {
+    val inPrev = pausesOf(prev, 0, overlap.srcEndMs)
+    val inNext = pausesOf(next, overlap.srcStartMs, NO_END_MS)
+    if (inPrev.isEmpty() && inNext.isEmpty()) return seam
+    val a = prev.indices.filter { overlap.has(prev[it]) }
+    val b = next.indices.filter { overlap.has(next[it]) }
+    val heard = a.map(prev::get)
+    val heardNext = b.map(next::get)
+    val shift = shiftBetween(heard, heardNext)
+    val fitsPrev = fitting(next, b.filter { it < seam.nextStart }, -shift, inPrev)
+    val fitsNext = fitting(prev, a.filter { it >= seam.prevEnd }, shift, inNext)
+    if (fitsPrev.isEmpty() && fitsNext.isEmpty()) return seam // most seams end here, before the table of the pairs
+
+    val pairs = pairsOf(heard, heardNext, shift).map { (i, j) -> a[i] to b[j] }
+    val partnerInNext = pairs.toMap()
+    val partnerInPrev = pairs.associate { (i, j) -> j to i }
+    fun shownPrev(i: Int) = prev[i] to partnerInNext[i]?.let(next::get)
+    fun shownNext(j: Int) = next[j] to partnerInPrev[j]?.let(prev::get)
+    val fromNext = fitsPrev.filter { it.index !in partnerInPrev && !mayRepeat(it.word, (0 until seam.prevEnd).asSequence().map(::shownPrev)) }
+    // What came in on the earlier side is shown now: a word that both readings hide, each on its side of the cut, comes back once.
+    val shown = fromNext.map { it.index } + (seam.nextStart until next.size)
+    val fromPrev = fitsNext.filter { it.index !in partnerInNext && !mayRepeat(it.word, shown.asSequence().map(::shownNext)) }
+    return seam.copy(
+        alsoNext = entries(fromNext) { minOf(it, seam.prevEnd) },
+        alsoPrev = entries(fromPrev) { maxOf(it, seam.nextStart) },
+    )
+}
+
+/** Later than every word, and far enough from the end of a Long to count on. */
+private const val NO_END_MS = Long.MAX_VALUE / 4
+
+/** A stretch without a word of one part. [before] is the index of the word that ends it, or the number of words. */
+private class Pause(val fromMs: Long, val toMs: Long, val before: Int)
+
+/** The pauses of [words] between [fromMs] and [toMs] that are long enough, in the order of time: two people's words can stand in another one. */
+private fun pausesOf(words: List<Word>, fromMs: Long, toMs: Long): List<Pause> = buildList {
+    var from = fromMs
+    for (i in words.indices.sortedBy { words[it].startMs } + words.size) {
+        val to = minOf(toMs, words.getOrNull(i)?.startMs ?: toMs)
+        if (to - from >= MIN_ALONE_MS) add(Pause(from, to, i))
+        from = maxOf(from, words.getOrNull(i)?.endMs ?: from)
+    }
+}
+
+/** A hidden word of one part that fits into a pause of the other. [word] has the times of that other part, [index] is its place in its own. */
+private class Fitting(val index: Int, val word: Word, val before: Int)
+
+private fun fitting(words: List<Word>, hidden: List<Int>, moveMs: Long, pauses: List<Pause>): List<Fitting> = hidden.mapNotNull { i ->
+    val word = words[i].copy(startMs = words[i].startMs + moveMs, endMs = words[i].endMs + moveMs)
+    pauses.find { word.middle2 >= 2 * it.fromMs && word.middle2 < 2 * it.toMs }
+        ?.takeIf { word.startMs >= it.fromMs - FIT_MS && word.endMs <= it.toMs + FIT_MS }
+        ?.let { Fitting(i, word, it.before) }
+}
+
+/**
+ * Whether [word] may be a second reading of a shown one: the same letters near it, and no partner that explains them. [shown] are
+ * the words of the other part that are read, each with its partner. The one place where the joining looks at text.
+ */
+private fun mayRepeat(word: Word, shown: Sequence<Pair<Word, Word?>>): Boolean = shown
+    .filter { (near, _) -> abs(near.middle2 - word.middle2) <= 2 * TWICE_MS }
+    .any { (near, partner) -> lettersOf(word.text).let { it == lettersOf(near.text) && it != partner?.let { p -> lettersOf(p.text) } } }
+
+/** What of a word is compared: its letters, digits and marks. Without the marks, which are the vowels, two Hindi words can be one. */
+internal fun lettersOf(text: String): String = nfc(text).lowercase().replace(NO_LETTERS, "")
+
+private val NO_LETTERS = Regex("[^\\p{L}\\p{M}\\p{Nd}]+")
+
+/** One entry for each run of words without a gap in front of the same word. [onItsSide] keeps the place on its side of the cut. */
+private fun entries(words: List<Fitting>, onItsSide: (Int) -> Int): List<Also> = buildList<Also> {
+    for (word in words) {
+        val before = onItsSide(word.before)
+        val last = lastOrNull()
+        if (last?.before == before && last.until == word.index) set(lastIndex, last.copy(until = word.index + 1))
+        else add(Also(before, word.index, word.index + 1))
+    }
+}.sortedBy { it.before }
+
+/**
  * The words of one answer in original audio time, packed: a recording of 30 hours has some 300,000, and all of them are held until
  * the last part is read. [utterances] have the times of the upload that [spans] describe.
  *
@@ -173,6 +276,9 @@ class PartWords(val spans: List<Span>, utterances: List<Utterance>) {
         sampleWords = samples
     }
 
+    /** How many words there are, those of samples too. */
+    val size: Int get() = begins.size
+
     /** All words of the answer, those of samples too, in its order. Unpacked for each call. */
     fun words(): List<Word> = PackedWords.decode(borders).mapIndexed { i, b -> Word(b.startMs, b.endMs, text.substring(b.charStart, b.charEnd), speakers[i]) }
 
@@ -196,7 +302,7 @@ class JoinedWords(val utterances: Sequence<Utterance>, val stitches: List<Stitch
 fun joinParts(parts: List<PartWords>): JoinedWords {
     val from = IntArray(parts.size) { parts[it].sampleWords }
     val to = IntArray(parts.size)
-    val goesOn = BooleanArray(parts.size)
+    val overlaps = parts.map { part -> part.spans.firstOrNull { it.role == SpanRole.OVERLAP } }
     val people = ArrayList<Map<Int, Int>>() // by part: label to person
     val stitches = ArrayList<Stitch>()
     var count = 0
@@ -207,15 +313,11 @@ fun joinParts(parts: List<PartWords>): JoinedWords {
         var seam: Seam? = null
         if (i > 0) {
             val before = parts[i - 1]
-            val overlap = part.spans.first { it.role == SpanRole.OVERLAP }
-            seam = seamBetween(before, prev, part, words, overlap, stitches[i - 1].seam)
+            val overlap = checkNotNull(overlaps[i])
+            val third = listOfNotNull(overlaps[i - 1], overlaps.getOrNull(i + 1)).any { it.srcStartMs < overlap.srcEndMs && it.srcEndMs > overlap.srcStartMs }
+            seam = seamBetween(before, prev, part, words, overlap, stitches[i - 1].seam, heardByThree = third)
             to[i - 1] = maxOf(from[i - 1], seam.prevEnd)
             from[i] = seam.nextStart
-            // Either of them heard the sentence go on where it is cut.
-            goesOn[i] = from[i - 1] < to[i - 1] && seam.nextStart < words.size && (
-                (seam.prevEnd < prev.size && !before.beginsUtterance(seam.prevEnd)) ||
-                    (seam.nextStart > part.sampleWords && !part.beginsUtterance(seam.nextStart))
-                )
             share(prev.drop(before.sampleWords).within(overlap), people[i - 1], words.drop(part.sampleWords).within(overlap), talk)
             for (sample in part.spans.filter { it.role == SpanRole.SAMPLE }) {
                 val heard = words.take(part.sampleWords).within(sample)
@@ -232,14 +334,19 @@ fun joinParts(parts: List<PartWords>): JoinedWords {
     }
     val utterances = sequence {
         var open = ArrayList<Word>()
-        for ((i, part) in parts.withIndex()) {
-            val words = part.words()
-            for (w in from[i] until to[i]) {
-                if (open.isNotEmpty() && if (w == from[i]) !goesOn[i] else part.beginsUtterance(w)) {
-                    yield(Utterance(open))
-                    open = ArrayList()
+        var last: Shown? = null // the piece whose last word was the latest one
+        for (i in parts.indices) {
+            val unpacked = HashMap<Int, List<Word>>() // a neighbour too, when it has words to add here
+            for (piece in piecesOf(i, from[i], to[i], stitches[i].seam?.alsoPrev.orEmpty(), stitches.getOrNull(i + 1)?.seam?.alsoNext.orEmpty())) {
+                val words = unpacked.getOrPut(piece.part) { parts[piece.part].words() }
+                for (w in piece.from until piece.until) {
+                    if (open.isNotEmpty() && if (w == piece.from) !goesOn(parts, checkNotNull(last), piece) else parts[piece.part].beginsUtterance(w)) {
+                        yield(Utterance(open))
+                        open = ArrayList()
+                    }
+                    open += words[w].let { word -> word.copy(speaker = word.speaker?.let(people[piece.part]::getValue)) }
                 }
-                open += words[w].let { word -> word.copy(speaker = word.speaker?.let(people[i]::getValue)) }
+                last = piece
             }
         }
         if (open.isNotEmpty()) yield(Utterance(open))
@@ -247,14 +354,49 @@ fun joinParts(parts: List<PartWords>): JoinedWords {
     return JoinedWords(utterances, stitches)
 }
 
+/** The words [from] until [until] of part number [part], at least one, shown one after the other. */
+private class Shown(val part: Int, val from: Int, val until: Int)
+
+/** Part [i] with its words [from] until [to], and between them what its neighbours heard in its pauses. */
+private fun piecesOf(i: Int, from: Int, to: Int, ofPrev: List<Also>, ofNext: List<Also>): List<Shown> = buildList {
+    var at = from
+    val also = ofPrev.map { it.before to Shown(i - 1, it.from, it.until) } + ofNext.map { it.before to Shown(i + 1, it.from, it.until) }
+    for ((before, piece) in also.map { (before, piece) -> before.coerceIn(from, to) to piece }.sortedBy { it.first }) {
+        if (at < before) add(Shown(i, at, before))
+        add(piece)
+        at = before
+    }
+    if (at < to) add(Shown(i, at, to))
+}
+
 /**
- * [chooseSeam] without the words of the samples, whose times can lie in the overlap. Of an overlap that reaches back past a short
- * part, only the stretch after the seam before counts ([last]): the seams must keep the order of the parts.
+ * Whether the sentence of [last] goes on in [next]. From one part to the other, at the cut and on both sides of an addition, it does
+ * when either of the two heard it go on there.
  */
-private fun seamBetween(before: PartWords, prev: List<Word>, part: PartWords, words: List<Word>, overlap: Span, last: Seam?): Seam {
+private fun goesOn(parts: List<PartWords>, last: Shown, next: Shown): Boolean {
+    val before = parts[last.part]
+    val part = parts[next.part]
+    if (last.part == next.part && last.until <= next.from) return (last.until..next.from).none(part::beginsUtterance)
+    return abs(last.part - next.part) <= 1 &&
+        (last.until < before.size && !before.beginsUtterance(last.until) || next.from > part.sampleWords && !part.beginsUtterance(next.from))
+}
+
+/**
+ * [chooseSeam] and [alsoHeard] without the words of the samples, whose times can lie in the overlap. Of an overlap that reaches back
+ * past a short part, only the stretch after the seam before counts ([last]): the seams must keep the order of the parts. Such an
+ * overlap is [heardByThree], and nothing is added at it.
+ */
+private fun seamBetween(before: PartWords, prev: List<Word>, part: PartWords, words: List<Word>, overlap: Span, last: Seam?, heardByThree: Boolean): Seam {
     val open = overlap.copy(srcStartMs = maxOf(overlap.srcStartMs, last?.atMs ?: 0))
-    val seam = chooseSeam(prev.drop(before.sampleWords), words.drop(part.sampleWords), open)
-    return seam.copy(prevEnd = seam.prevEnd + before.sampleWords, nextStart = seam.nextStart + part.sampleWords)
+    val talk = prev.drop(before.sampleWords)
+    val talkNext = words.drop(part.sampleWords)
+    val seam = chooseSeam(talk, talkNext, open).let { if (heardByThree) it else alsoHeard(talk, talkNext, open, it) }
+    fun List<Also>.counted(of: PartWords, other: PartWords) =
+        map { Also(it.before + of.sampleWords, it.from + other.sampleWords, it.until + other.sampleWords) }
+    return Seam(
+        prevEnd = seam.prevEnd + before.sampleWords, nextStart = seam.nextStart + part.sampleWords, atMs = seam.atMs,
+        alsoNext = seam.alsoNext.counted(before, part), alsoPrev = seam.alsoPrev.counted(part, before),
+    )
 }
 
 private fun List<Word>.within(span: Span): List<Word> = filter { it.endMs > span.srcStartMs && it.startMs < span.srcEndMs }
