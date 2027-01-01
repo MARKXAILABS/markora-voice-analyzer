@@ -266,6 +266,8 @@ class EditsTest {
             val run = heard(Triple("I", from, from + 300), Triple("was", from + 300, from + 600), Triple("going", 2_200, 2_500))
             assertEquals("I was going", texts(listOf(run), *once).single(), "from $from")
         }
+        val three = diffToEdits(line(1_000, "no no no yes", wordMs = 300), "no no yes").by("1").toTypedArray()
+        for (shift in listOf(0L, 150L, 300L)) assertEquals("no no yes", texts(listOf(line(1_000 + shift, "no no yes", wordMs = 300)), *three).single(), "two of three, $shift ms later")
         val many = line(0, "no no no yes")
         for (wanted in listOf("no no yes", "no yes", "yes", "no no no", "no no")) {
             assertEquals(wanted, texts(listOf(many), *diffToEdits(many, wanted).by("1").toTypedArray()).single())
