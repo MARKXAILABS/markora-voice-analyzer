@@ -826,7 +826,8 @@ class TranscriptControllerTest {
 
     // ---- the draft of a line (D-16) ---------------------------------------------------------------------------
 
-    private fun World.stamps() = HlcStamps(clock, DEVICE, db.transcriptDao()::greatestHlc)::next
+    /** The runs here have "1" and "2" in the place of a stamp, so this counts from the clock alone. */
+    private fun World.stamps() = HlcStamps(clock, DEVICE) { null }::next
     private fun World.draft(of: String = "r1") = transcript.actions.drafts.value[of]
     private fun World.edits(of: String = "r1") = runBlocking { db.transcriptDao().edits(of) }
     private fun World.stored(run: String) = runBlocking { db.transcriptDao().lines(run).map { it.text } }

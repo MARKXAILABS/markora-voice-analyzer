@@ -451,8 +451,8 @@ class RenderBackstopTest {
 
     // ---- E12, E13: the transcript badge ---------------------------------------------------------------------
 
-    /** Every text on the frame but [except] is whole, inside the frame, and touches no other text. */
-    private fun ComposeUiTest.textsWhole(what: String, width: Int, except: Set<String> = emptySet()): Map<String, Rect> {
+    /** Every text on the frame but [except] is whole, inside the frame, and touches no other text; [nested] are the two of which one is a part of the other. */
+    private fun ComposeUiTest.textsWhole(what: String, width: Int, except: Set<String> = emptySet(), nested: Set<String> = emptySet()): Map<String, Rect> {
         val texts = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
         val boxes = List(texts.fetchSemanticsNodes().size) { i ->
             val layout = texts[i].layout()
@@ -466,7 +466,7 @@ class RenderBackstopTest {
             text to texts[i].bounds().also { assertTrue(it.left >= 0f && it.right <= width + 0.5f, "$what: '$text' leaves the frame: $it") }
         }
         for (a in boxes.indices) for (b in a + 1 until boxes.size) {
-            assertFalse(boxes[a].second.overlaps(boxes[b].second), "$what: '${boxes[a].first}' lies on '${boxes[b].first}'")
+            if (setOf(boxes[a].first, boxes[b].first) != nested) assertFalse(boxes[a].second.overlaps(boxes[b].second), "$what: '${boxes[a].first}' lies on '${boxes[b].first}'")
         }
         return boxes.toMap()
     }
@@ -600,7 +600,7 @@ class RenderBackstopTest {
         val drafts = MutableStateFlow(emptyMap<String, LineDraft>())
         val actions = TranscriptActions(onGoTo = { _, _ -> }, drafts = drafts, onEdit = { _, _ -> }, onPlayFrom = {}, onUseMachineText = {}, onRenameSpeaker = {})
         val player = fixed(PlayerState(PlayerStatus.PAUSED, 0, 108_000_000L, 1.0f, null))
-        val content: @Composable (Int) -> Unit = { RecordingDetail(row("r"), player, DetailActions(), transcript = ui, currentLine = 1, transcriptActions = actions) }
+        fun content(ui: TranscriptUi): @Composable (Int) -> Unit = { RecordingDetail(row("r"), player, DetailActions(), transcript = ui, currentLine = 1, transcriptActions = actions) }
         fun ComposeUiTest.headers(what: String) {
             val buttons = onAllNodes(hasContentDescription("Line options"))
             val n = buttons.fetchSemanticsNodes().size
@@ -619,7 +619,7 @@ class RenderBackstopTest {
         for (scale in listOf(1f, 1.3f)) for (dark in themesFor(wide)) {
             val what = "x$scale-${if (dark) "dark" else "light"}"
             drafts.value = emptyMap()
-            renderAt("menuAndEditorAt280-menu-$what", content, { isPopup() }, listOf(280, 312, 360, 720), scale, dark, wide = wide) { width ->
+            renderAt("menuAndEditorAt280-menu-$what", content(ui), { isPopup() }, listOf(280, 312, 360, 720), scale, dark, wide = wide) { width ->
                 headers("$width $what")
                 val floor = onNode(hasScrollToIndexAction()).bounds().bottom
                 val buttons = onAllNodes(hasContentDescription("Line options"))
@@ -637,13 +637,22 @@ class RenderBackstopTest {
                 }
             }
 
+            val refused = "Couldn't save. Your text is still here; try again."
             val typed = List(20) { "word$it" }.joinToString(" ")
             drafts.value = mapOf("r" to LineDraft(2, typed, edited = true, failed = true))
-            renderAt("menuAndEditorAt280-editor-$what", content, widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, wide = wide) { width ->
+            // The line being edited is the last: one below it would go on under the player, where nobody sees that it meets other texts.
+            renderAt("menuAndEditorAt280-editor-$what", content(ui.copy(lines = lines.take(2))), widths = listOf(280, 312, 360, 720), fontScale = scale, dark = dark, wide = wide) { width ->
                 headers("$width $what")
-                textsWhole("$width $what", width, except = setOf(LONG_NAME, typed))
+                // The node of a field spans all it draws, its error too: these two boxes lie on each other however it is laid out.
+                // Where the letters are is asked below.
+                val texts = textsWhole("$width $what", width, except = setOf(LONG_NAME, typed), nested = setOf(typed, refused))
                 val line = onAllNodes(hasText("Hello there"), useUnmergedTree = true)[0].bounds()
                 val field = onNode(hasSetTextAction()).bounds()
+                val rows = onNode(hasSetTextAction()).layout()
+                val error = texts.getValue(refused)
+                assertEquals(error.bottom, field.bottom, 0.5f, "$width $what: the field's box does not span its error, so the two boxes may not be left out")
+                val lastRow = field.top + 16f + rows.getLineBottom(rows.lineCount - 1) // 16: the padding of a field above its text
+                assertTrue(lastRow <= error.top, "$width $what: the text ends at $lastRow, the error starts at ${error.top}")
                 assertEquals(listOf(16f, width - 16f), listOf(field.left, field.right), "$width $what: the editor is as wide as a line's text")
                 assertEquals(line.left, field.left, "$width $what: and starts where it does")
                 val keep = onNode(hasText("Keep as it was") and hasClickAction()).bounds()
@@ -652,7 +661,6 @@ class RenderBackstopTest {
                 if (keep.top == save.top) assertEquals(8f, save.left - keep.right, 0.5f, "$width $what: the gap between them")
                 else assertTrue(save.top >= keep.bottom, "$width $what: one under the other where they do not fit")
                 assertTrue(keep.top >= field.bottom, "$width $what: under the field")
-                onNode(hasText("Couldn't save. Your text is still here; try again."), useUnmergedTree = true).layout().whole("$width $what: the error")
             }
         }
     }

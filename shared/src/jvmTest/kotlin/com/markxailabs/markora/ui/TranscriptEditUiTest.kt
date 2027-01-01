@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
@@ -231,16 +232,18 @@ class TranscriptEditUiTest {
             { words("plain").performTouchInput { longClick() } },
             { words("plain").performMouseInput { rightClick() } },
             { onNode(hasText("plain") and hasClickAction()).requestFocus(); onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } } },
-        ).map { open ->
+        ).mapIndexed { way, open ->
             s.acts.clear()
             open()
             waitForIdle()
             assertEquals(all - "Use Deepgram's text", items())
             assertEquals(emptyList(), s.acts, "opening the menu is no tap on the line")
             onNode(hasText("Play from here") and hasAnyAncestor(isPopup())).box().also {
-                onNode(hasText("Play from here") and hasAnyAncestor(isPopup())).performClick()
+                val item = onNode(hasText("Play from here") and hasAnyAncestor(isPopup()))
+                // The finger that opened it chooses, too: a mouse that comes after a finger sends the line below a press of its own.
+                if (way == 1) item.performTouchInput { click() } else item.performClick()
                 waitForIdle()
-                assertEquals(listOf("play 1"), s.acts)
+                assertEquals(listOf("play 1"), s.acts, "way $way")
             }
         }
         assertEquals(1, places.distinct().size, "the same place: $places")
@@ -323,7 +326,7 @@ class TranscriptEditUiTest {
 
     /** 03-31: a click scrolls nothing. The editor it opens on a line that the edge cuts does come in. */
     @Test
-    fun editorOnACutLineComesIn() = detail(*Array(60) { line(it + 1L, "Line $it") }) { s ->
+    fun editorOnACutLineComesIn() = detail(*Array(60) { line(it + 1L, "Line $it") }, height = 940) { s ->
         val list = onNode(hasScrollToIndexAction()).box()
         val cut = s.follow.list.layoutInfo.visibleItemsInfo.last().index - 1 // the title is before the lines
         val line = onNode(hasText("Line $cut") and hasClickAction())
@@ -351,8 +354,6 @@ class TranscriptEditUiTest {
     private class App(val graph: AppGraph, val player: FakePlayer, val back: Back, val recording: String, val window: (Int) -> Unit) {
         fun stored() = runBlocking { graph.db.transcriptDao().lines("run").map { it.text } }
         fun edits() = runBlocking { graph.db.transcriptDao().edits(recording) }
-        fun refuseWrites() = graph.transcript.stampWith { error("a full disk") }
-        fun takeWrites() = graph.transcript.stampWith(graph::nextHlc)
         fun moves() = player.calls.filter { it.startsWith("seekTo") || it == "play" }
     }
 
@@ -363,6 +364,9 @@ class TranscriptEditUiTest {
     }
 
     private val field = hasSetTextAction() and inDetail
+    /** Of the player bar. Not its Play button: that one shows its tooltip with the focus, and the first Escape is the tooltip's. */
+    private fun ComposeUiTest.slider() = onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and inDetail)
+
     private fun ComposeUiTest.isOpen() = onAllNodes(field).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.closed() = until("the editor to close") { !isOpen() }
 
@@ -443,7 +447,7 @@ class TranscriptEditUiTest {
         assertEquals("we met Anna", app.stored()[0])
 
         onNode(field).performTextReplacement("the next review")
-        onNodeWithText("0:00", useUnmergedTree = true).performTouchInput { click() } // a tap on another line leaves this one too
+        words("Speaker 1").performTouchInput { click() } // a tap on another line leaves this one too
         closed()
         assertEquals(listOf("we met Anna", "the next review"), app.stored())
     }
@@ -469,8 +473,10 @@ class TranscriptEditUiTest {
         assertEquals(app.recording, app.graph.library.selected.value)
 
         edit(FIRST, "nonsense")
-        onNodeWithContentDescription("Play").requestFocus()
-        onNodeWithContentDescription("Play").performKeyInput { pressKey(Key.Escape) }
+        slider().requestFocus()
+        slider().assertIsFocused()
+        assertTrue(isOpen(), "looking elsewhere is not leaving the line")
+        slider().performKeyInput { pressKey(Key.Escape) }
         closed()
         assertEquals(1, app.back.sent)
         assertEquals(app.recording, app.graph.library.selected.value, "the recording is still open")
@@ -491,7 +497,8 @@ class TranscriptEditUiTest {
     /** E7-error, E8-error. */
     @Test
     fun refusedSaveKeepsEditorOpen() = shell { app ->
-        app.refuseWrites()
+        val tries = AtomicInteger()
+        app.graph.transcript.stampWith { tries.incrementAndGet(); error("a full disk") }
         edit(FIRST, "we met Anna")
         assertEquals(0, count(REFUSED))
         onNodeWithText("Save").performClick()
@@ -499,10 +506,12 @@ class TranscriptEditUiTest {
         onNode(field).assertTextContains("we met Anna")
         assertEquals(0, count("Edited"), "nothing was saved, so nothing is marked")
         runOnUiThread { app.back.press() } // refused again: the text is worth more than the way out
+        until("the second refusal") { tries.get() == 2 && app.graph.transcript.actions.drafts.value.values.single().failed }
         waitForIdle()
+        assertEquals(1, count(REFUSED))
         assertTrue(isOpen())
 
-        app.takeWrites()
+        app.graph.transcript.stampWith(app.graph::nextHlc)
         onNodeWithText("Save").performClick()
         closed()
         assertEquals("we met Anna", app.stored()[0])
@@ -568,8 +577,8 @@ class TranscriptEditUiTest {
     @Test
     fun tapStillNeverStarts() = shell { app ->
         words(SECOND).performTouchInput { click() }
-        onNodeWithText("0:00", useUnmergedTree = true).performTouchInput { click() }
-        until("the taps") { app.moves().isNotEmpty() }
+        words("Speaker 1").performTouchInput { click(Offset(2f, 2f)) } // a finger reaches 12 dp beyond the words, so not near them
+        until("the taps") { app.moves().lastOrNull() == "seekTo(0)" }
         menuOf(SECOND).performClick()
         onNode(hasText("Edit") and hasAnyAncestor(isPopup())).performClick()
         until("the editor") { isOpen() }
@@ -596,10 +605,11 @@ class TranscriptEditUiTest {
     @Test
     fun draftSurvivesFold() = shell { app ->
         edit(FIRST, "we met Anna")
-        for (width in listOf(752, 360)) {
+        for ((width, text) in listOf(752 to "we met Anna", 360 to "we met Anna!")) {
             app.window(width)
             waitForIdle()
-            onNode(field).assertTextContains("we met Anna")
+            onNode(field).assertTextContains(text)
+            onNode(field).assertIsFocused()
             onNode(field).performTextInput("!") // and it goes on where the user was
         }
         onNode(field).performImeAction()
@@ -661,7 +671,7 @@ class TranscriptEditUiTest {
                         )
                     },
                 )
-                runs.complete("run", clock.now, "1")
+                runs.complete("run", clock.now, graph.nextHlc())
                 recording
             }
             setContent {
