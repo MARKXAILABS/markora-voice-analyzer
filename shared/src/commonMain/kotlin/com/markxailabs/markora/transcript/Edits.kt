@@ -333,7 +333,7 @@ private fun tokens(text: String): List<IntRange> = buildList {
 }
 
 /** One space for any white space, line breaks included, and none at the ends. */
-private fun tidy(text: String) = tokens(text).joinToString(" ", transform = text::substring)
+internal fun tidy(text: String) = tokens(text).joinToString(" ", transform = text::substring)
 
 /** For comparing words: without white space, and the two forms of a letter are the same. */
 private fun squash(text: String) = nfc(text.filterNot { it.isWhitespace() })

@@ -103,6 +103,10 @@ class LibraryController(
     /** The transcript of the selected recording (#c-10-screen); it comes this way, so no host has to hand it to the shell. */
     val transcript: TranscriptController? = null,
 ) {
+    init {
+        transcript?.stampWith(hlc)
+    }
+
     private val stored: StateFlow<List<LibraryRow>> =
         db.recordingDao().observeLibraryRows().stateIn(scope, SharingStarted.Eagerly, emptyList())
 

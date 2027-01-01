@@ -37,6 +37,28 @@ sealed interface TranscriptUi {
     }
 }
 
+/** The line [lineId] showed [shown] when the user chose, and shall read [text]. */
+data class LineChange(val lineId: Long, val shown: String, val text: String) {
+    override fun toString() = "LineChange(lineId=$lineId, shown=${shown.length}, text=${text.length})"
+}
+
+/** What came of an act on the text or on a name (D-16, D-17). */
+sealed interface EditResult {
+    /** It is stored. [act] is its stamp: Undo is offered for this one act. [lines] and [speakers] are those that look different now. */
+    data class Done(val act: String, val lines: List<TranscriptLine> = emptyList(), val speakers: List<SpeakerLabel> = emptyList()) : EditResult {
+        override fun toString() = "Done(act=$act, lines=${lines.size}, speakers=${speakers.size})"
+    }
+
+    /** There was nothing to change, so nothing is stored. */
+    data object Unchanged : EditResult
+
+    /** The text is not the one the user chose in any more, or the act to undo is not the last one. Nothing is stored: look again. */
+    data object Stale : EditResult
+
+    /** It could not be stored. The transcript is as it was, and the user's draft is still to be saved. */
+    data object Refused : EditResult
+}
+
 /** What the one button of a card does, and the word on it. */
 enum class CardAct(val label: String) {
     TRANSCRIBE("Transcribe…"),

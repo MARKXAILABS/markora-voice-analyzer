@@ -14,16 +14,19 @@ import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
+import com.markxailabs.markora.transcript.Match
 import com.markxailabs.markora.transcript.OVERLAP_MS
 import com.markxailabs.markora.transcript.PackedWords
 import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.WordBorder
+import com.markxailabs.markora.transcript.replaceIn
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.CardState
+import com.markxailabs.markora.ui.transcript.EditResult
 import com.markxailabs.markora.ui.transcript.Hold
+import com.markxailabs.markora.ui.transcript.LineChange
 import com.markxailabs.markora.ui.transcript.RunFault
-import com.markxailabs.markora.ui.transcript.SpeakerLabel
 import com.markxailabs.markora.ui.transcript.TranscriptActions
 import com.markxailabs.markora.ui.transcript.TranscriptCardModel
 import com.markxailabs.markora.ui.transcript.TranscriptLine
@@ -32,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +50,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 /** What the card of a recording without a run depends on beside the recording: is a Deepgram key saved, does this device transcribe new recordings by itself (D-04). */
@@ -74,6 +80,12 @@ class TranscriptController(
     private var openId: String? = null
     private var reading: Job? = null
     private var going: Job? = null
+
+    @Volatile private var stamps: suspend () -> String = { error("no source of stamps") }
+    private val edits = TranscriptEdits(db) { stamps() }
+
+    /** Held while an act writes and the list follows, and while a list is read. It is not the hold on the card, which is for acts on a run. */
+    private val changing = Mutex()
 
     private val _card = MutableStateFlow<TranscriptCardModel?>(null)
 
@@ -114,14 +126,21 @@ class TranscriptController(
         source.value = Source(player, loadedId)
     }
 
+    /** The one source of stamps of this process, `AppGraph.nextHlc`. It comes from the library, as the player does; until then every edit is refused. */
+    fun stampWith(nextHlc: suspend () -> String) {
+        stamps = nextHlc
+    }
+
     private suspend fun read(recordingId: String) = try {
         // With a run on screen a newer one on its way changes nothing, so its lines are read once.
         runs.observeCurrentRun(recordingId).map { it.runId to (it.runId == null && it.onItsWay) }.distinctUntilChanged().collectLatest { (run, onItsWay) ->
-            _ui.value = when {
-                // The lines and the news that they are coming never stand together.
-                run != null -> loaded(recordingId, run).also { _card.update { it?.takeIf { card -> card.transcriptId != run } } }
-                onItsWay -> TranscriptUi.Waiting
-                else -> TranscriptUi.Empty
+            changing.withLock {
+                _ui.value = when {
+                    // The lines and the news that they are coming never stand together.
+                    run != null -> loaded(recordingId, run).also { _card.update { it?.takeIf { card -> card.transcriptId != run } } }
+                    onItsWay -> TranscriptUi.Waiting
+                    else -> TranscriptUi.Empty
+                }
             }
         }
     } catch (e: CancellationException) {
@@ -134,8 +153,51 @@ class TranscriptController(
     private suspend fun loaded(recordingId: String, run: String) = TranscriptUi.Loaded(
         recordingId = recordingId,
         lines = runs.lines(run).map { TranscriptLine(it.id, it.startMs, it.endMs, it.speakerId, it.text, it.edited) },
-        speakers = runs.speakers(recordingId).map { SpeakerLabel(it.id, it.name ?: "Speaker ${it.ordinal}") },
+        speakers = runs.speakers(recordingId).map(::labelOf),
     )
+
+    /** Saves the text of a line (D-16). The draft is the caller's until this says [EditResult.Done] or [EditResult.Unchanged]. */
+    suspend fun saveLine(lineId: Long, text: String): EditResult = change { it.save(lineId, text) }
+
+    /** Puts [by] in the place of [matches], which `findAll` gave for the texts of [lines]: all of them, or none when a text is another one by now. */
+    suspend fun replace(lines: List<TranscriptLine>, matches: List<Match>, by: String): EditResult = change { edits ->
+        edits.replace(matches.groupBy { it.line }.map { (i, inLine) -> LineChange(lines[i].id, lines[i].text, replaceIn(lines[i].text, inLine, by)) })
+    }
+
+    /** "Use Deepgram's text". */
+    suspend fun useMachineText(lineId: Long): EditResult = change { it.restore(lineId) }
+
+    /** Undo in the open recording. [only]: the [EditResult.Done.act] it was offered for; null: the last one, whichever it is. */
+    suspend fun undoLast(only: String? = null): EditResult {
+        val recordingId = openId ?: return EditResult.Unchanged
+        return change { it.undo(recordingId, only) }
+    }
+
+    /** A blank [name] gives the speaker its number back (D-17). */
+    suspend fun renameSpeaker(speakerId: String, name: String): EditResult = change { it.rename(speakerId, name) }
+
+    /**
+     * Runs in the app's own scope: a screen that goes away saves its draft first, and must not take the act with it. The lines are
+     * not observed (D-15), so what changed is put into the loaded list, and [changing] keeps a list that is being read at the
+     * same time from bringing the old text back.
+     */
+    private suspend fun change(act: suspend (TranscriptEdits) -> EditResult): EditResult = scope.async {
+        changing.withLock {
+            val result = act(edits)
+            if (result is EditResult.Done) {
+                val lines = result.lines.associateBy { it.id }
+                val speakers = result.speakers.associateBy { it.id }
+                _ui.update { ui ->
+                    if (ui !is TranscriptUi.Loaded) return@update ui
+                    ui.copy(
+                        lines = if (lines.isEmpty()) ui.lines else ui.lines.map { lines[it.id] ?: it },
+                        speakers = if (speakers.isEmpty()) ui.speakers else ui.speakers.map { speakers[it.id] ?: it },
+                    )
+                }
+            }
+            result
+        }
+    }.await()
 
     /**
      * Keeps [card] true. While an act of this card runs, the card stays as the tap left it: an act has several writes, and between
