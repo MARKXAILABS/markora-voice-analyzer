@@ -895,13 +895,16 @@ class TranscriptEditUiTest {
         save()
         app.graph.transcript.stampWith { error("a full disk") }
         undo(SAVED)
-        for (act in listOf({}, { undoLastChange() }, { choose("we met Anna", "Use Deepgram's text") })) {
+        val notUndone = "Couldn't undo. Nothing was changed; try again."
+        val notBack = "Couldn't bring back Deepgram's text. Your text is unchanged; try again."
+        for ((refusal, act) in listOf(notUndone to {}, notUndone to { undoLastChange() }, notBack to { choose("we met Anna", "Use Deepgram's text") })) {
             act()
-            until("the refusal") { count(REFUSED) == 1 }
+            until("the refusal") { count(refusal) == 1 }
+            assertEquals(0, count(REFUSED), "no text of the user's waits here")
             assertEquals(1, count("we met Anna"))
             assertEquals(listOf("we met Anna", SECOND), app.stored())
             mainClock.advanceTimeBy(SNACKBAR_MS)
-            until("the end of the message") { count(REFUSED) == 0 }
+            until("the end of the message") { count(refusal) == 0 }
         }
     }
 
