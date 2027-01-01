@@ -85,14 +85,15 @@ class TranscriptCardUiTest {
     }
 
     private fun detail(
-        ui: TranscriptUi, card: TranscriptCardModel?, wide: Boolean = false, model: RecordingRowModel = row, height: Int = 900, check: ComposeUiTest.(Stage) -> Unit,
-    ) = runSkikoComposeUiTest(Size(600f, height.toFloat()), Density(1f)) {
+        ui: TranscriptUi, card: TranscriptCardModel?, wide: Boolean = false, model: RecordingRowModel = row, height: Int = 900, width: Int = 600, fontScale: Float = 1f,
+        check: ComposeUiTest.(Stage) -> Unit,
+    ) = runSkikoComposeUiTest(Size(width.toFloat(), height.toFloat()), Density(1f, fontScale)) {
         val s = Stage(ui, card)
         setContent {
             AppTheme(darkTheme = false) {
                 WideLetters(wide) {
                     CompositionLocalProvider(LocalDateText provides SystemDateText) {
-                        Box(Modifier.requiredSize(600.dp, height.dp)) {
+                        Box(Modifier.requiredSize(width.dp, height.dp)) {
                             RecordingDetail(
                                 model, fixed(PlayerState(PlayerStatus.PAUSED, 0, HALF_HOUR, 1f, null)), DetailActions(onOpenSettings = { s.acts += "settings" }),
                                 transcript = s.ui, currentLine = s.line,
@@ -315,6 +316,33 @@ class TranscriptCardUiTest {
             assertEquals(0, buttons())
         }
         assertEquals(TranscriptState.FAILED.glyph, transcriptCardCopy(run(CardState.TooLong), again = false, SystemDateText::time).glyph)
+    }
+
+    /** Its headline is the longest of all: in the narrowest pane it goes on in the next line, and nothing of the card is cut. */
+    @Test
+    fun tooLongCardAt280() = inBothLetters { wide ->
+        for (scale in listOf(1f, 1.3f)) for (ui in listOf(TranscriptUi.Empty, lines(1))) {
+            detail(ui, run(CardState.TooLong, total = 0), wide, height = 1_400, width = 280, fontScale = scale) {
+                val what = "x$scale ${if (ui == TranscriptUi.Empty) "card" else "notice"}"
+                val card = onNodeWithTag(TRANSCRIPT_CARD_TAG).getUnclippedBoundsInRoot()
+                assertTrue(card.left >= 0.dp && card.right <= 280.dp, "$what: the card leaves the pane: $card")
+                val texts = onAllNodes(inCard and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+                assertEquals(2, texts.fetchSemanticsNodes().size, what)
+                var above = card.top
+                for (i in 0..1) {
+                    val box = texts[i].getUnclippedBoundsInRoot()
+                    assertTrue(box.top >= above && box.bottom <= card.bottom && box.left >= card.left && box.right <= card.right, "$what: text $i is not in its place")
+                    above = box.bottom
+                    val layout = buildList { assertNotNull(texts[i].fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action)(this) }.single()
+                    val text = layout.layoutInput.text.text
+                    val last = layout.lineCount - 1
+                    assertEquals(text.length, layout.getLineEnd(last, visibleEnd = true), "$what: '$text' is cut")
+                    assertTrue(!layout.didOverflowHeight && !layout.isLineEllipsized(last), "$what: '$text' is cut")
+                    for (l in 0..last) assertTrue(layout.getLineRight(l) <= layout.size.width + 0.5f, "$what: line $l of '$text' is too wide")
+                    for (l in 0 until last) assertEquals(' ', text[layout.getLineEnd(l) - 1], "$what: '$text' breaks inside a word")
+                }
+            }
+        }
     }
 
     // ---- the notice -----------------------------------------------------------------------------------------
