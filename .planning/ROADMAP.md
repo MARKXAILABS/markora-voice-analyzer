@@ -182,7 +182,7 @@ Plans:
   4. On Mac and Android, the player highlights the current transcript line, tapping a word seeks to it, and speed control and skip-silence work.
   5. User can rename a speaker (the name updates everywhere in that recording), edit transcript text and use find-and-replace. Re-transcribing with another provider keeps the speaker names and manual edits.
 
-**Plans**: 32/41 plans executed
+**Plans**: 33/41 plans executed
 
 **Wave 1**
 
@@ -277,7 +277,7 @@ Plans:
 
 - [ ] 03-20-PLAN.md — Pass list as code, golden clips through the app, start of the 30-hour run (W20)
 - [ ] 03-37-PLAN.md — Speaker names on screen, Undo (W20)
-- [ ] 03-40-PLAN.md — Nothing typed is lost when the Mac app quits or the Fold app is left (W20)
+- [x] 03-40-PLAN.md — Nothing typed is lost when the Mac app quits or the Fold app is left (W20)
 
 **Wave 21** *(blocked on Wave 20 completion)*
 
@@ -408,7 +408,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → (2-week daily-use
 |-------|----------------|--------|-----------|
 | 1. Proof Gates and Scaffold | 16/16 | Complete    | 2026-12-05 |
 | 2. Vault and Import | 24/24 | In Progress|  |
-| 3. Transcription | 32/41 | In Progress|  |
+| 3. Transcription | 33/41 | In Progress|  |
 | 4. Summaries, Mind Maps and Cost Control | 0/TBD | Not started | - |
 | 5. Drive Backup, Restore and Export | 0/TBD | Not started | - |
 | 6. Search and Ask | 0/TBD | Not started | - |
