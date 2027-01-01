@@ -140,8 +140,8 @@ One row per task of the 44 plans (89 tasks), generated from each task's `<verify
 | 03-44-T3 | 44 | 24 | STT-06, STT-07, STT-11, UI-03 | as above | Does a phone hold the end of a new run on 30 corrected hours? | L: shared tests; captured evidence | `<automated>` at 03-44-PLAN.md line 215 (RerunMemoryTest) | ❌ W0 | ⬜ pending |
 | 03-24-T1 | 24 | 25 | STT-01, STT-02, STT-04, STT-06, STT-07, UI-01, UI-03 | T-03-24-1, T-03-24-2, T-03-24-3, T-03-24-4 | Prepare the session so that nothing has to be decided in it | L: Python self-test | `<automated>` at 03-24-PLAN.md line 121 | ❌ W0 | ⬜ pending |
 | 03-24-T2 | 24 | 25 | STT-01, STT-02, STT-04, STT-06, STT-07, UI-01, UI-03 | as above | The one operator session, Mac and Fold | Fold + operator + $: captured evidence | `<automated>` at 03-24-PLAN.md line 156 | ❌ W0 | ⬜ pending |
-| 03-25-T1 | 25 | 26 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | T-03-25-1, T-03-25-2 | Verdicts and the evidence table | L: shared tests; captured evidence | `<automated>` at 03-25-PLAN.md line 96 (PayloadKeyTest) | ❌ W0 | ⬜ pending |
-| 03-25-T2 | 25 | 26 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | as above | Merge the pull request that carries 2.json | operator: recorded answer | `<automated>` at 03-25-PLAN.md line 160 | ❌ W0 | ⬜ pending |
+| 03-25-T1 | 25 | 26 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | T-03-25-1, T-03-25-2 | Verdicts and the evidence table | L: shared tests; captured evidence | `<automated>` at 03-25-PLAN.md line 97 (PayloadKeyTest) | ❌ W0 | ⬜ pending |
+| 03-25-T2 | 25 | 26 | STT-01, STT-02, STT-04, STT-06, STT-07, STT-11, STT-12, UI-01, UI-03 | as above | Merge the pull request that carries 2.json | operator: recorded answer | `<automated>` at 03-25-PLAN.md line 162 | ❌ W0 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
