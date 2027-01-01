@@ -16,9 +16,17 @@ private const val HALF_MINUTE_MS = 30_000L
 
 /**
  * Where two parts are joined: the earlier one keeps its words before [prevEnd], the later one those from [nextStart]. Both count
- * all words of their part, those of voice samples too. [atMs] is where the cut lies in the recording.
+ * all words of their part, those of voice samples too. [atMs] is where the cut lies in the recording. [alsoNext] are words of the
+ * later part that stand among those of the earlier one, [alsoPrev] the other way round ([alsoHeard]).
  */
-data class Seam(val prevEnd: Int, val nextStart: Int, val atMs: Long)
+data class Seam(val prevEnd: Int, val nextStart: Int, val atMs: Long, val alsoNext: List<Also> = emptyList(), val alsoPrev: List<Also> = emptyList())
+
+/** The words [from] until [until] of the one part stand before the word [before] of the other. */
+data class Also(val before: Int, val from: Int, val until: Int)
+
+fun alsoHeard(prev: List<Word>, next: List<Word>, overlap: Span, seam: Seam): Seam = seam
+
+internal fun lettersOf(text: String): String = text
 
 /**
  * Where to go over from [prev] to [next], which both heard [overlap] (#c-09-pure, D-07). Times decide, never text. It looks only at
