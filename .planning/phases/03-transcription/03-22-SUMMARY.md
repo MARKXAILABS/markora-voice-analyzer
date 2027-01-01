@@ -205,7 +205,7 @@ This plan sent nothing to Deepgram's speech API: US$0. The run `long30` (started
 
 ## Not verified
 
-- Whether the 72 gaps outside the two known places are speech. Nobody listened, and no second model heard them.
+- Whether the 72 gaps outside the two known places are speech. Nobody listened, and no second model heard them. *(Later the same day a second, offline model heard all 75 places: `evidence/raw/missing-speech.md`. Still nobody has listened.)*
 - The scorer on real corrections (03-24).
 - CI on this head; push and CI are the orchestrator's.
 - What the run cannot prove by its design: accuracy on Plaud's microphone, far or overlapping voices over a day, Hinglish at length, Plaud's own 30-hour file layout, and the Fold transcribing 30 hours alone.
