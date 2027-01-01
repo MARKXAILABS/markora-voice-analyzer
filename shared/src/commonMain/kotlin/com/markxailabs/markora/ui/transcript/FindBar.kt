@@ -83,9 +83,13 @@ internal fun FindBar(find: FindUi, actions: TranscriptActions) {
     val n = find.found?.matches?.size ?: 0
     val some = n > 0
     val keys = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
-        val returns = e.key == Key.Enter || e.key == Key.NumPadEnter
-        if (returns && e.type == KeyEventType.KeyDown) actions.onFindStep(if (e.isShiftPressed) -1 else 1)
-        returns
+        val act: () -> Unit = when (e.key) {
+            Key.Enter, Key.NumPadEnter -> ({ actions.onFindStep(if (e.isShiftPressed) -1 else 1) })
+            Key.Escape -> actions.onCloseFind // here, and not as a back event: that is an open editor's first
+            else -> return@onPreviewKeyEvent false
+        }
+        if (e.type == KeyEventType.KeyDown) act()
+        true
     }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {

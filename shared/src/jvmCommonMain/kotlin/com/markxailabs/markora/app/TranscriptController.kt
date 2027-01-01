@@ -46,7 +46,6 @@ import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.ui.transcript.TranscriptUpdated
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -157,7 +156,7 @@ class TranscriptController(
     val actions = TranscriptActions(
         onTranscribe = ::transcribe, onGoTo = ::goToWord, isPaid = ::isPaid, onCardAct = ::act,
         drafts = _drafts.asStateFlow(), onEdit = ::editLine, onDraft = ::typed, onSaveDraft = { leaveDraft(openId) }, onDropDraft = { dropDraft(openId) },
-        onBack = ::backFromDraft, onPlayFrom = ::playFrom, onUseMachineText = ::backToMachine,
+        onBack = { leaveDraft(openId) }, onPlayFrom = ::playFrom, onUseMachineText = ::backToMachine,
         onRenameSpeaker = ::askName, naming = _naming.asStateFlow(), onSaveName = ::renameSpeaker, onEndNaming = { _naming.value = null },
         canUndo = _canUndo.asStateFlow(), onUndo = ::undo,
         // The one reader of [updates]: a second one would take half of them.
@@ -250,16 +249,6 @@ class TranscriptController(
         if (_drafts.value[of ?: return]?.saving != false) return
         draftIn(of) { it.copy(saving = true, failed = false) }
         scope.launch { saveDraft(of) }
-    }
-
-    /**
-     * On the Mac a back event is an Escape that no field took: Compose has no other source of one there. On the phone it is Back.
-     * It begins on the caller's thread and [setup] has its answer ready, so the draft is gone when this returns, as after
-     * [dropDraft] itself. Later, the editor would still take the next Escape, which is the find bar's.
-     */
-    private fun backFromDraft() {
-        val of = openId ?: return
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { if (setup.first().isMac) dropDraft(of) else saveDraft(of) }
     }
 
     /**

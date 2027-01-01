@@ -232,9 +232,9 @@ class TranscriptActions(
     val onDraft: (text: String, caret: Int) -> Unit = { _, _ -> },
     /** "Save" and Return. */
     val onSaveDraft: () -> Unit = {},
-    /** "Keep as it was" and Escape: the only ways to drop a draft. */
+    /** "Keep as it was" and Escape in the editor's own field: the only ways to drop a draft. */
     val onDropDraft: () -> Unit = {},
-    /** A back event while an editor is open. What it means depends on the platform, which the controller knows. */
+    /** A back event while an editor is open: Back on the phone, and on the Mac an Escape that no field took. Both save. */
     val onBack: () -> Unit = {},
     /** Plays from the start of a line. */
     val onPlayFrom: ((line: TranscriptLine) -> Unit)? = null,
