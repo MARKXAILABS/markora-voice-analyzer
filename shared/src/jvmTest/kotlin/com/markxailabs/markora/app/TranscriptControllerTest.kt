@@ -1001,6 +1001,43 @@ class TranscriptControllerTest {
         eventually("the user's words") { lines() == listOf("we met Anna") }
     }
 
+    /** "Replace all 2" stands for its count. What is typed or chosen now has none yet, so it changes nothing: the word before is not meant any more. */
+    @Test
+    fun replaceWaitsForTheCount() = world {
+        val before = listOf("ana met anabel", "the bank")
+        runBlocking {
+            recording("r1")
+            run("run-1", "r1", "1", *before.toTypedArray())
+        }
+        transcript.stampWith(stamps())
+        transcript.open("r1")
+        eventually("the lines") { lines() == before }
+        val bar = transcript.actions
+        fun counted(n: Int) {
+            time.scheduler.advanceTimeBy(201)
+            eventually("$n matches") { bar.find.value?.let { it.found?.query == it.query && it.found.wholeWords == it.wholeWords && it.found.matches.size == n } == true }
+        }
+        fun tapTooEarly() {
+            bar.onReplace(true)
+            repeat(20) { time.scheduler.runCurrent(); Thread.sleep(5) }
+            assertEquals(before, stored("run-1"))
+        }
+        assertNotNull(bar.onFind)()
+        bar.onReplaceText("Anna")
+        bar.onFindText("ana")
+        counted(2)
+        bar.onFindText("bank")
+        tapTooEarly()
+        counted(1)
+        bar.onFindText("ana")
+        counted(2)
+        bar.onWholeWords()
+        tapTooEarly()
+        counted(1)
+        bar.onReplace(true)
+        eventually("the replace") { lines() == listOf("Anna met anabel", "the bank") }
+    }
+
     private suspend fun World.sql(statement: String) = db.useWriterConnection { c -> c.usePrepared(statement) { it.step() } }
 
     private companion object {
