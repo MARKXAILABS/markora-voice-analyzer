@@ -260,9 +260,107 @@ def thirty_hours_add_up(tmp):
         assert 2 * loud(r[1] - 60, r[1] - 10) < loud(r[1] + 20, r[2] - 20) < loud(200, 800) / 10, "over the room noise, and far under the talk"
 
 
+# ---- The same plan, looked at line by line. An hour is 4 s here, and the sound is measured per second as in the real one.
+
+def silent_in(out, seconds, low, high, from_s, to_s):
+    """A climbing tone with silence from [from_s] to [to_s]."""
+    k = (high - low) / (2 * seconds)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    f"aevalsrc='0.5*sin(2*PI*({low}+{k}*t)*t)*(1-between(t,{from_s},{to_s}))':s=16000:d={seconds}", "-ac", "1", "-b:a", "64k", str(out)], check=True)
+
+
+TALK_MS = 5_000
+
+
+def thirty(tmp, total_ms=35_000, name="thirty.ogg"):
+    """12 s of book with silence from 6 s to 9 s, and a talk of 5 s with silence from 2 s to 4 s."""
+    if not (tmp / "book").exists():
+        (tmp / "book").mkdir()
+        sweep(tmp / "book" / "part_01_64kb.mp3", 6, 300, 900)
+        silent_in(tmp / "book" / "part_02_64kb.mp3", 6, 1_000, 1_600, 0, 3)
+        silent_in(tmp / "talk.wav", TALK_MS / 1000, 2_500, 2_900, 2, 4)
+        for i in range(6):
+            sweep(tmp / f"line{i}.wav", 0.15, 1_000, 1_100)
+    out = tmp / name
+    code, text = said(material.build30h, tmp / "book", tmp / "talk.wav", [tmp / f"line{i}.wav" for i in range(6)], out,
+                      total_ms=total_ms, hour_ms=4_000, quiet_ms=3_000)
+    assert str(tmp) not in text, "a path is printed"
+    if code != 0:
+        return None, text
+    table = out.with_suffix(".layout").read_text().splitlines()
+    return out, [(r.split()[1], *map(int, r.split()[2:])) for r in table if r.startswith("LAYOUT ")]
+
+
+def conversation_near_both_ends(tmp):
+    out, rows = thirty(tmp)
+    talks = [r for r in rows if r[0] == "talk"]
+    assert len(talks) == 2 and all(r[2] - r[1] == TALK_MS and r[3] == 0 for r in talks), talks
+    assert talks[0][1] == 4_000 and talks[1][2] == 35_000 - 4_000, f"an hour from both ends: {talks}"
+    pcm = sound(out)
+    for r in talks:
+        for at in (300, 1_500, 4_400):
+            want = 2_500 + 400 * (at + 100) / TALK_MS
+            assert abs(hertz(pcm, r[1] + at) - want) < 40, f"{at} ms into the talk: {hertz(pcm, r[1] + at)} Hz, not {want}"
+
+
+def repeat_trimmed_to_the_total(tmp):
+    for total in (35_000, 31_500):
+        out, rows = thirty(tmp, total, f"t{total}.ogg")
+        book = [r for r in rows if r[0] == "book"]
+        first, again = book[:2], book[2:]
+        assert sum(r[2] - r[1] for r in first) == 12_000, "the whole book once"
+        assert sum(r[2] - r[1] for r in again) == total - 12_000 - 2 * TALK_MS - 3_000, f"the repeat fills what is left: {again}"
+        assert again[0][3] == 0 and rows[-1][2] == total
+        assert abs(max(p[1] for p in pages(out.read_bytes())) / 48 - total) <= FRAME_MS
+    # Too little or too much is left for the repeat: no file, rather than one of another length.
+    for total in (29_000, 42_000):
+        assert thirty(tmp, total, "no.ogg")[0] is None and not (tmp / "no.ogg").exists() and not (tmp / "no.layout").exists(), total
+
+
+def six_quiet_lines_in_the_table(tmp):
+    out, rows = thirty(tmp)
+    quiet = next(r for r in rows if r[0] == "quiet")
+    lines = [r for r in rows if r[0] == "quiet_line"]
+    assert len(lines) == 6 and all(quiet[1] < r[1] < r[2] < quiet[2] for r in lines), lines
+    assert all(a[2] < b[1] for a, b in zip(lines, lines[1:])), "one after the other"
+    pcm = sound(out)
+
+    def level(a, b):
+        part = pcm[a * 16:b * 16]
+        return 20 * math.log10(math.sqrt(sum(x * x for x in part) / len(part)) / 32_768)
+
+    for r in lines:
+        assert -42 < level(r[1] + 20, r[2] - 20) < -36, f"a tone of -9 dB, 30 dB lower: {level(r[1] + 20, r[2] - 20):.1f}"
+
+
+def speech_stretches_match_the_tones(tmp):
+    """The silence of the book and of the talk is no speech, wherever a piece of them lies; nor is the quiet stretch, which has rows of its own."""
+    out, rows = thirty(tmp)
+    want = []
+    for what, start, end, begin in rows:
+        loud = {"book": [(0, 6_000), (9_000, 12_000)], "talk": [(0, 2_000), (4_000, 5_000)]}.get(what, [])
+        for a, b in loud:
+            a, b = max(a, begin) - begin + start, min(b, begin + end - start) - begin + start
+            if a < b and want and want[-1][1] == a:
+                want[-1][1] = b
+            elif a < b:
+                want.append([a, b])
+    table = out.with_suffix(".layout").read_text().splitlines()
+    got = [tuple(map(int, r.split()[1:])) for r in table if r.startswith("SPEECH ")]
+    assert len(got) == len(want) > 3, f"{got}, not {want}"
+    for g, w in zip(got, want):  # to the second: one that is partly loud counts as loud
+        assert w[0] - 1_000 < g[0] <= w[0] + 50 and w[1] - 50 <= g[1] < w[1] + 1_000, f"{got}, not {want}"
+    assert [r.split()[0] for r in table] == ["LAYOUT"] * len(rows) + ["SPEECH"] * len(got), "nothing else, and the pieces first"
+    # A pause between two sentences is under the bar, and a voice from the next room over it.
+    wav = tmp / "levels.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "aevalsrc='(0.0014*lt(t,2)+0.02*gte(t,2))*sin(2*PI*440*t)':s=16000:d=4", str(wav)], check=True)
+    assert material.loud_seconds(wav) == [(2_000, 4_000)], material.loud_seconds(wav)
+
+
 if __name__ == "__main__":
     for case in (layout_table_matches_the_file, hour_one_is_repeated, file_has_plaud_shape, unexpected_name_refused, unexpected_size_refused,
-                 stays_on_https_at_the_archive, a_list_is_not_a_recording, thirty_hours_add_up):
+                 stays_on_https_at_the_archive, a_list_is_not_a_recording, thirty_hours_add_up, conversation_near_both_ends,
+                 repeat_trimmed_to_the_total, six_quiet_lines_in_the_table, speech_stretches_match_the_tones):
         with tempfile.TemporaryDirectory() as d:
             case(Path(d).resolve())
         print(f"ok {case.__name__}", flush=True)
