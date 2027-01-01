@@ -21,7 +21,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -66,6 +68,31 @@ private class TrackedDecoder(private val blockReads: Boolean, override val total
         closers += Thread.currentThread().name
         closed.countDown()
     }
+}
+
+/** An hour of a voice-like tone at 16 kHz, its pitch going up and down between 90 and 250 Hz. [onRead] gets the frames read before. */
+private class HourOfVoice(private val onRead: (Long) -> Unit) : PcmDecoder {
+    private var at = 0L
+    override val sampleRate = 16_000
+    override val channels = 1
+    override val totalFrames = 3_600L * sampleRate
+    private val minute = ShortArray(60 * sampleRate).also { pcm ->
+        var phase = 0.0
+        for (i in pcm.indices) {
+            phase += 2 * PI * (170 + 80 * sin(2 * PI * i / (7.0 * sampleRate))) / sampleRate
+            pcm[i] = (9_000 * sin(phase) + 4_000 * sin(2 * phase)).toInt().toShort()
+        }
+    }
+
+    override fun read(): ShortArray? {
+        onRead(at)
+        if (at == totalFrames) return null
+        val from = (at % minute.size).toInt()
+        return minute.copyOfRange(from, from + 1_600).also { at += 1_600 }
+    }
+
+    override fun seekToFrame(frame: Long): Long = frame.also { at = it }
+    override fun close() = Unit
 }
 
 /**
@@ -147,6 +174,46 @@ class DesktopPlayerTest {
             assertTrue(abs(out.frames - 120_000L) <= 1200, "2x output ${out.frames} frames, want 120000 within 1%")
         }
     }
+
+    /**
+     * D-15, D-18: the marked line is the one that is heard, also after an hour without a seek or a pause. The line plays at once, so
+     * whenever the player reads on, everything read before is heard but the 31 ms that the speed change may hold back.
+     */
+    private fun positionHoldsForAnHour(speed: Float, skipSilence: Boolean) = runBlocking<Unit> {
+        var worst = 0L
+        var last = 0L
+        var back = 0L
+        var readMs = 0L
+        lateinit var p: DesktopPlayer
+        val voice = HourOfVoice { read ->
+            val shown = p.state.value.positionMs
+            readMs = read / 16
+            worst = maxOf(worst, abs(readMs - shown))
+            back = maxOf(back, last - shown)
+            last = shown
+        }
+        p = DesktopPlayer(outputFactory = ::CountingOutput, decoderFactory = { voice })
+        p.use {
+            p.setSpeed(speed)
+            p.setSkipSilence(skipSilence)
+            p.load(fx("opus.ogg").toString(), null)
+            p.play()
+            withTimeout(60_000) { p.state.first { it.status == PlayerStatus.ENDED } }
+        }
+        assertEquals(3_600_000, readMs, "control: it was looked at until the end")
+        assertTrue(worst <= 150, "${speed}x, skip silence $skipSilence: the position was $worst ms off")
+        assertEquals(0, back, "${speed}x, skip silence $skipSilence: the position went back")
+    }
+
+    @Test
+    fun positionHoldsForAnHourAt1_75x() = positionHoldsForAnHour(1.75f, skipSilence = false)
+
+    /** Nobody pauses in this hour, so no skip puts the position right either. */
+    @Test
+    fun positionHoldsForAnHourOfTalkWithSkipSilence() = positionHoldsForAnHour(1.75f, skipSilence = true)
+
+    @Test
+    fun positionHoldsForAnHourAtTheOtherSpeeds() = (SPEED_PRESETS - 1.75f).forEach { positionHoldsForAnHour(it, skipSilence = false) }
 
     private fun assertReleasedByPlaybackThread(dec: TrackedDecoder) {
         assertTrue(dec.closed.await(10, TimeUnit.SECONDS), "the decoder was never closed")
