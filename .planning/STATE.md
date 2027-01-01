@@ -5,7 +5,7 @@ milestone_name: Personal Tool
 current_phase: 03
 current_phase_name: Transcription
 status: executing
-stopped_at: "Phase 3, wave 23 done: 38 of 41 plans; partial: none"
+stopped_at: "Phase 3, wave 22c done: 38 of 41 plans; partial: 03-22"
 last_updated: "2026-12-29T20:23:01.385Z"
 last_activity: 2026-12-29
 last_activity_desc: Phase 03 execution started
