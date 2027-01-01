@@ -71,6 +71,10 @@ class SettingsController(
     private val wake: suspend (WakeReason) -> Unit = {},
     /** AppGraph's SecretStore health: true while the last read answered Unavailable. */
     private val secretsUnavailable: StateFlow<Boolean> = MutableStateFlow(false),
+    /** `TranscribeRequests.keyChanged`: the stored Deepgram key passed its free test, so what was held for it goes on (D-06). */
+    private val deepgramKeyWorks: suspend () -> Unit = {},
+    /** The rule of D-05 looks at key and switch now: the two moments it keeps are the times of these acts. It must not throw. */
+    private val judge: suspend () -> Unit = {},
 ) {
     private val keys = MutableStateFlow(Provider.entries.map { ProviderKeyRow(it, null, KeyStatus(KeyStatusKind.NO_KEY)) })
 
@@ -94,6 +98,8 @@ class SettingsController(
     // Only the folder's last segment ever reaches state (a home-directory path is never shown or logged).
     private val watched = MutableStateFlow(folderChooser?.let { WatchedFolderRow(prefs?.watchedFolder?.fileName?.toString()) })
 
+    private val transcribesNew = MutableStateFlow(prefs?.transcribesNew(isMac) ?: false)
+
     val state: StateFlow<SettingsUiState> = combine(
         combine(keys, plaudAuth.state, library.plaudRegion, ticks, syncDetails) { k, auth, region, _, sync ->
             SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs(), syncDetails = sync)
@@ -101,14 +107,18 @@ class SettingsController(
         driveRow,
         watched,
         driveInbox?.counts ?: flowOf(null),
-    ) { s, drive, folder, files ->
-        s.copy(drive = drive, watchedFolder = folder, driveRefused = files?.rejected ?: 0, driveWaiting = files?.needsAttention ?: 0)
+        transcribesNew,
+    ) { s, drive, folder, files, new ->
+        s.copy(
+            drive = drive, watchedFolder = folder, driveRefused = files?.rejected ?: 0, driveWaiting = files?.needsAttention ?: 0,
+            transcribesNew = new,
+        )
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
         SettingsUiState(
             AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs(),
-            drive = driveRowState(driveAuth?.state?.value), watchedFolder = watched.value,
+            drive = driveRowState(driveAuth?.state?.value), watchedFolder = watched.value, transcribesNew = transcribesNew.value,
         ),
     )
 
@@ -124,6 +134,7 @@ class SettingsController(
         onDisconnectDrive = ::disconnectDrive,
         onImportFromDrive = ::importFromDrive,
         onChooseWatchedFolder = ::chooseWatchedFolder,
+        onTranscribeNew = ::setTranscribeNew,
     )
 
     // ponytail: single-flight by one Job; a second tap while the browser is open does nothing.
@@ -278,6 +289,7 @@ class SettingsController(
     fun saveKey(p: Provider, raw: String) {
         keyAct(p) {
             if (providerKeys.save(p, raw) == SaveResult.SAVED) {
+                if (p == Provider.DEEPGRAM) judge()
                 refresh(p)
                 runTest(p)
             }
@@ -291,8 +303,16 @@ class SettingsController(
     fun removeKey(p: Provider) {
         keyAct(p) {
             providerKeys.remove(p)
+            if (p == Provider.DEEPGRAM) judge()
             refresh(p)
         }
+    }
+
+    /** "Transcribe new recordings on this device" (D-04). It says what begins by itself: what is on its way goes on, and every transcript stays. */
+    fun setTranscribeNew(on: Boolean) {
+        prefs?.transcribeNew = on
+        transcribesNew.value = on
+        scope.launch { judge() }
     }
 
     /**
@@ -323,6 +343,7 @@ class SettingsController(
         val key = providerKeys.read(p) ?: return refresh(p)
         setStatus(p, KeyStatus(KeyStatusKind.TESTING))
         val result = keyTester.test(p, key)
+        if (p == Provider.DEEPGRAM && result.statusKind in setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED)) deepgramKeyWorks()
         setStatus(p, KeyStatus(result.statusKind, clock.nowMs(), result))
     }
 

@@ -159,7 +159,7 @@ class AppGraph(
     private fun cardSetup() = settings.state.map { s ->
         CardSetup(
             hasKey = s.keys.none { it.provider == Provider.DEEPGRAM && it.status.kind == KeyStatusKind.NO_KEY },
-            transcribesNew = prefs.transcribesNew(platform.isMac),
+            transcribesNew = s.transcribesNew,
             isMac = platform.isMac,
         )
     }.distinctUntilChanged()
@@ -180,6 +180,8 @@ class AppGraph(
         folderChooser = platform.folderChooser,
         wake = ::wake,
         secretsUnavailable = secretsUnavailable,
+        deepgramKeyWorks = { step("SETTINGS", "keyChanged") { transcripts.keyChanged() } },
+        judge = { judge("SETTINGS") },
     )
 
     /**
