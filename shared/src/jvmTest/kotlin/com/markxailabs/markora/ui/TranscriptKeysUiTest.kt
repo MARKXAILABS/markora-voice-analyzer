@@ -203,7 +203,7 @@ class TranscriptKeysUiTest {
         val drafts = MutableStateFlow(mapOf("r" to LineDraft(1, "")))
         val actions = TranscriptActions(
             onGoTo = { _, _ -> calls += "goTo" }, drafts = drafts, onPlayFrom = { calls += "playFrom" },
-            onEdit = { _, _ -> }, onDraft = { text, caret -> drafts.value = mapOf("r" to LineDraft(1, text, caret)) },
+            onEdit = { _, _ -> }, onDraft = { line, text, caret -> drafts.value = mapOf("r" to LineDraft(line, text, caret)) },
             onSaveDraft = { saves++ },
         )
         setContent {

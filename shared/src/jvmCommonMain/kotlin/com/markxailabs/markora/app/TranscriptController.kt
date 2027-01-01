@@ -204,7 +204,9 @@ class TranscriptController(
         }
     }
 
-    private fun typed(text: String, caret: Int) = draftIn(openId) { it.copy(text = text, caret = caret, failed = false, typed = it.typed || text != it.text) }
+    private fun typed(lineId: Long, text: String, caret: Int) = draftIn(openId) {
+        if (it.lineId == lineId) it.copy(text = text, caret = caret, failed = false, typed = it.typed || text != it.text) else it
+    }
 
     private fun dropDraft(of: String?) {
         draftIn(of ?: return) { it.takeIf { draft -> draft.saving } } // what is being stored cannot be taken back here any more

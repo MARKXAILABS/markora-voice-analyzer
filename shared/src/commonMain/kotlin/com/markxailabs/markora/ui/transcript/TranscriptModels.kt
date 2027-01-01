@@ -230,8 +230,8 @@ class TranscriptActions(
     val drafts: StateFlow<Map<String, LineDraft>> = MutableStateFlow(emptyMap()),
     /** Opens the editor of a line, with the caret at a character offset or at the end. The line edited before is saved first. */
     val onEdit: ((line: TranscriptLine, offset: Int?) -> Unit)? = null,
-    /** Every change of the text or the caret in the open editor. */
-    val onDraft: (text: String, caret: Int) -> Unit = { _, _ -> },
+    /** Every change of the text or the caret in the editor of a line. One that is open no more is not heard: its field outlives it by a frame. */
+    val onDraft: (lineId: Long, text: String, caret: Int) -> Unit = { _, _, _ -> },
     /** "Save" and Return. */
     val onSaveDraft: () -> Unit = {},
     /** "Keep as it was" and Escape in the editor's own field: the only ways to drop a draft. */

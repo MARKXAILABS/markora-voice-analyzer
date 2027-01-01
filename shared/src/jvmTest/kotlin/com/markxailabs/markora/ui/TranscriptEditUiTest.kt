@@ -179,7 +179,7 @@ class TranscriptEditUiTest {
             onGoTo = { line, offset -> acts += "go ${line.id} $offset" },
             drafts = drafts,
             onEdit = ::open,
-            onDraft = { text, caret -> drafts.value = drafts.value.mapValues { it.value.copy(text = text, caret = caret) } },
+            onDraft = { _, text, caret -> drafts.value = drafts.value.mapValues { it.value.copy(text = text, caret = caret) } },
             onSaveDraft = { acts += "save" },
             onDropDraft = { acts += "drop"; drafts.value = emptyMap() },
             onPlayFrom = { acts += "play ${it.id}" },

@@ -896,7 +896,7 @@ class TranscriptControllerTest {
         val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[i]
         assertNotNull(transcript.actions.onEdit, "no editor")(line, null)
         eventually("the editor of line $i") { draft(of)?.lineId == line.id }
-        transcript.actions.onDraft(text, text.length)
+        transcript.actions.onDraft(line.id, text, text.length)
         assertEquals(text, draft(of)?.text)
     }
 
@@ -956,7 +956,7 @@ class TranscriptControllerTest {
         transcript.stampWith { disk.await(); next() }
         transcript.actions.onSaveDraft()
         eventually("the save") { draft()?.saving == true }
-        transcript.actions.onDraft("we met Anna today", 17)
+        transcript.actions.onDraft(draft()!!.lineId, "we met Anna today", 17)
         transcript.actions.onDropDraft()
         assertEquals("we met Anna today", draft()?.text, "what is being stored cannot be dropped any more")
         disk.complete(Unit)
@@ -973,9 +973,10 @@ class TranscriptControllerTest {
         }
         begin()
         type(0, "we met Anna")
+        val before = draft()!!.lineId
         assertNotNull(transcript.actions.onEdit)(assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[1], null)
         eventually("the editor of the next line") { draft()?.text == "and then" }
-        transcript.actions.onDraft("we met Anna!", 12)
+        transcript.actions.onDraft(before, "we met Anna!", 12)
         assertEquals("and then", draft()?.text, "the text of another line")
         flush()
         assertEquals(listOf("we met Anna", "and then"), stored("run-1"))
@@ -1048,8 +1049,8 @@ class TranscriptControllerTest {
             val line = assertIs<TranscriptUi.Loaded>(transcript.ui.value).lines[0]
             assertNotNull(transcript.actions.onEdit)(line, null)
             eventually("the editor") { draft() != null }
-            transcript.actions.onDraft(line.text, 2) // a click into the field moves the caret
-            if (way == "typed and typed back") for (text in listOf("we met Anna B", "we met Anna")) transcript.actions.onDraft(text, text.length)
+            transcript.actions.onDraft(line.id, line.text, 2) // a click into the field moves the caret
+            if (way == "typed and typed back") for (text in listOf("we met Anna B", "we met Anna")) transcript.actions.onDraft(line.id, text, text.length)
             scope.launch { transcript.undoLast() }
             eventually("the undo") { lines()?.first() == "we met ana" }
             val before = edits()
@@ -1369,7 +1370,7 @@ class TranscriptControllerTest {
             app.transcript.stampWith { error("a full disk") }
             assertNotNull(app.transcript.actions.onEdit)(app.shows().lines[0], null)
             eventually("the editor") { app.drafts().isNotEmpty() }
-            app.transcript.actions.onDraft("we met Anna", 11)
+            app.transcript.actions.onDraft(app.drafts().values.single().lineId, "we met Anna", 11)
             runBlocking { app.transcript.flushDraft() } // the quit
             assertEquals(true, app.drafts()["r1"]?.failed)
         }
