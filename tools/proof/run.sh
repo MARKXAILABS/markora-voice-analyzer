@@ -7,7 +7,7 @@
 set -euo pipefail
 run=${1:-}
 if ! [[ "$run" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$ ]] || [ -z "${2:-}" ]; then
-  echo "usage: tools/proof/run.sh <run> key|key-check|transcribe <file> [language]|real-short|status|billing <file> [cut|dropped|stalled]|usage|speed <file>" >&2
+  echo "usage: tools/proof/run.sh <run> key|key-check|transcribe <file> [language]|real-short|status|billing <file> [cut|dropped|stalled]|usage|speed <file>|golden <copy>|long <file> <layout>" >&2
   echo "       <run> is a name of letters, digits, - and _" >&2
   exit 2
 fi

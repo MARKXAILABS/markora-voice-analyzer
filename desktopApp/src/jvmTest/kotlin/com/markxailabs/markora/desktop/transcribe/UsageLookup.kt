@@ -77,7 +77,20 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(60)).build() // follows no redirect
 
     /** Every entry of the key's projects since [from]. */
-    fun since(from: LocalDate, key: Secret): List<LogEntry> = list(Json(get("/v1/projects", key, "projects")).document(), "projects").flatMap { project ->
+    fun since(from: LocalDate, key: Secret): List<LogEntry> = read(from, key) { it.usd == null }
+
+    /**
+     * How many entries since [from] carry each of [tags]; a tag that the log does not hold is not in the answer. An entry without any tag
+     * is opened, or a second request of a part could go unseen.
+     */
+    fun tagged(tags: Set<String>, from: LocalDate, key: Secret): Map<String, Int> {
+        val entries = read(from, key) { it.tags.isEmpty() }
+        if (entries.any { it.id.isEmpty() }) throw IOException("an entry without an id") // several of them would count as one
+        return tags.associateWith { tag -> entries.count { tag in it.tags } }.filterValues { it > 0 }
+    }
+
+    /** All pages of the log. The entries that [opened] picks are read from their own page, which takes a request each. */
+    private fun read(from: LocalDate, key: Secret, opened: (LogEntry) -> Boolean): List<LogEntry> = list(Json(get("/v1/projects", key, "projects")).document(), "projects").flatMap { project ->
         val id = (project as? Map<*, *>)?.get("project_id") as? String
         if (id == null || !ID.matches(id)) throw IOException("no project")
         val found = LinkedHashMap<String, LogEntry>()
@@ -91,11 +104,11 @@ internal class UsageLookup(private val base: URI = URI("https://api.deepgram.com
             val full = ((Json(answer).document() as? Map<*, *>)?.get("limit") as? BigDecimal)?.toInt() ?: DEFAULT_LIMIT
             if (entries.size < full) break
         }
-        found.values.map { if (it.usd == null) withAmount(id, it, key) else it }
+        found.values.map { if (opened(it)) ownPage(id, it, key) else it }
     }
 
-    /** The list may leave the amount out; the request's own page has it (docs/using-logs-usage). */
-    private fun withAmount(project: String, listed: LogEntry, key: Secret): LogEntry {
+    /** The list may leave the amount or the tags out; the request's own page has them (docs/using-logs-usage). */
+    private fun ownPage(project: String, listed: LogEntry, key: Secret): LogEntry {
         if (!ID.matches(listed.id)) return listed
         val json = Json(get("/v1/projects/$project/requests/${listed.id}", key, "one")).document() as? Map<*, *>
         val own = entry(json?.get("request") ?: json)
@@ -180,7 +193,7 @@ internal fun usage(run: String, key: Secret, folder: Path, lookup: UsageLookup, 
  * ponytail: the JSON library is not on this module's compile classpath, and a new line in its build file is a change of
  * dependencies. Use `kotlinx.serialization.json` here when it comes.
  */
-private class Json(private val text: String) {
+internal class Json(private val text: String) {
     private var at = 0
 
     fun document(): Any? = value().also { if (next() != null) bad() }

@@ -2,6 +2,7 @@ package com.markxailabs.markora.desktop.transcribe
 
 import com.markxailabs.markora.AppConfig
 import com.markxailabs.markora.app.AppGraph
+import com.markxailabs.markora.audio.OggOpusReader
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.desktop.ConsentMarker
 import com.markxailabs.markora.desktop.DesktopPlatform
@@ -21,11 +22,15 @@ import com.markxailabs.markora.settings.statusKind
 import com.markxailabs.markora.transcribe.PartGate
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.RunFacts
+import com.markxailabs.markora.transcript.CORE_MS
+import com.markxailabs.markora.transcript.SttPrice
+import com.markxailabs.markora.transcript.partsTotal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.math.BigDecimal
@@ -42,7 +47,8 @@ import kotlin.system.exitProcess
  * [SpendLedger] before it is sent, and prints numbers and fixed words only: no path, title, hash, id or text.
  *
  * Modes: `key` (the operator types the key; no agent runs this), `key-check`, `transcribe <file> [language]`, `real-short`, `status`,
- * `billing <file> [cut|dropped|stalled]` and `usage` (S-2: [billing], [usage]), `speed <file>` (S-4: [speed]).
+ * `billing <file> [cut|dropped|stalled]` and `usage` (S-2: [billing], [usage]), `speed <file>` (S-4: [speed]), `golden <copy>` (D-21:
+ * [golden]), `long <file> <layout>` (D-10: [long]).
  */
 fun main(args: Array<String>) {
     // Other log lines can hold a part of a recording's hash; these hold numbers and words (#c-15-privacy).
@@ -68,7 +74,8 @@ internal fun fits(mode: String?, rest: List<String>): Boolean = when (mode) {
     "key", "key-check", "real-short", "status", "usage" -> rest.isEmpty()
     "transcribe" -> rest.size in 1..2 && LANGUAGE.matches(rest.getOrElse(1) { MULTI })
     "billing" -> rest.size == 1 || rest.size == 2 && Break.entries.any { it.word == rest[1] }
-    "speed" -> rest.size == 1
+    "speed", "golden" -> rest.size == 1
+    "long" -> rest.size == 2
     else -> false
 }
 
@@ -79,7 +86,7 @@ private suspend fun proof(args: List<String>): Int {
     if (!isRunName(run) || !fits(mode, rest)) {
         System.err.println(
             "usage: tools/proof/run.sh <run> key|key-check|real-short|status|usage, or <run> transcribe <file> [language], " +
-                "or <run> billing <file> [cut|dropped|stalled], or <run> speed <file>",
+                "or <run> billing <file> [cut|dropped|stalled], or <run> speed <file>, or <run> golden <copy>, or <run> long <file> <layout>",
         )
         return 2
     }
@@ -99,6 +106,8 @@ private suspend fun proof(args: List<String>): Int {
         }
         "usage" -> withKey(run) { usage(run!!, it, platformFor(run).dataDir, UsageLookup(), ledger()) }
         "speed" -> speed(run!!) { measure(it, Paths.get(rest[0]), platformFor(it), ledger()) }
+        "golden" -> golden(run!!, Paths.get(rest[0]), platformFor(run), ledger())
+        "long" -> long(run!!, Paths.get(rest[0]), Paths.get(rest[1]), platformFor(run), ledger())
         else -> status(platformFor(run).dataDir)
     }
 }
@@ -183,16 +192,22 @@ internal suspend fun transcribe(
     language: String,
     platform: DesktopPlatform = platformFor(run),
     ledger: SpendLedger = ledger(),
+    beside: suspend () -> Unit = {},
 ): Int {
-    val (facts, refused) = drive(run, file, language, platform, ledger) ?: return 1
+    val (facts, refused) = drive(run, file, language, platform, ledger, beside) ?: return 1
     print(facts)
     if (refused) say("stopped_by", "spend_ledger")
     saySpend(run, facts.expectedMicroUsd, ledger)
     return if (facts.state == "DONE") 0 else 1
 }
 
-/** One run of the app, up to its end: its numbers, and whether the ledger said no. Null, and a line that says why, when it could not begin. */
-private suspend fun drive(run: String, file: Path, language: String, platform: DesktopPlatform, ledger: SpendLedger): Pair<RunFacts, Boolean>? {
+/**
+ * One run of the app, up to its end: its numbers, and whether the ledger said no. Null, and a line that says why, when it could not begin.
+ * [beside] runs next to the lane and is stopped with it.
+ */
+private suspend fun drive(
+    run: String, file: Path, language: String, platform: DesktopPlatform, ledger: SpendLedger, beside: suspend () -> Unit = {},
+): Pair<RunFacts, Boolean>? {
     if (!Files.isRegularFile(file)) {
         say("file", "none")
         return null
@@ -219,6 +234,7 @@ private suspend fun drive(run: String, file: Path, language: String, platform: D
                 return null
             }
         }
+        scope.launch { beside() }
         val facts = finish(graph::wakeTranscribe, { checkNotNull(graph.transcripts.facts(transcript)) { "no such run" } }, refused::get)
         return facts to refused.get()
     } finally {
@@ -339,6 +355,77 @@ internal fun lostOrTimedOut(folder: Path): Pair<Boolean, Boolean> {
     return (lost != "0") to (timedOut != "0")
 }
 
+// ---- D-21: the golden clips through the app
+
+/**
+ * Mode `golden`: the clips of the golden folder's [copy], one after the other through the app, and each answer into the copy's cache as
+ * Deepgram sent it. Stops at the first clip without an answer. Started again, a clip that is done is not sent a second time. The score
+ * is the harness's (03-22).
+ */
+internal suspend fun golden(run: String, copy: Path, platform: DesktopPlatform, ledger: SpendLedger, frozen: Path = FROZEN_GOLDEN): Int {
+    val files = try {
+        HarnessFiles(copy, frozen)
+    } catch (_: IllegalArgumentException) {
+        say("golden", "refused")
+        return 1
+    } catch (_: IOException) {
+        say("golden", "unreadable")
+        return 1
+    }
+    val library = platform.dataDir.resolve("vault.db")
+    if (!Files.exists(library) && files.clips.any(files::has)) { // the harness would score an older answer as the app's
+        say("golden", "answers_there_already")
+        return 1
+    }
+    var answers = 0
+    var microUsd = 0L
+    for ((i, clip) in files.clips.withIndex()) {
+        val (facts, _) = drive(run, clip, MULTI, platform, ledger) ?: break
+        microUsd += facts.expectedMicroUsd
+        say("clip_${i + 1}", "state=${facts.state} status=${facts.httpStatus ?: "none"}")
+        files.write(clip, storedAnswer(platform.dataDir, sha256(clip)) ?: break)
+        answers++
+    }
+    say("requests_sent", readOnly(library, "SELECT COUNT(*) FROM provider_request").firstOrNull() ?: 0)
+    say("golden_answers", answers)
+    saySpend(run, microUsd, ledger)
+    return if (answers > 0 && answers == files.clips.size) 0 else 1
+}
+
+// ---- D-10: thirty hours
+
+/** The length of a recording in Plaud's shape, as the app counts it. */
+internal fun lengthOf(file: Path): Long = OggOpusReader(file).use { (it.lastGranule - it.startGranule - it.preSkip) / 48 }
+
+/** What a recording of [ms] will take, before anything is sent: no part is sent twice in it. */
+internal fun sayPlan(ms: Long) {
+    say("material_ms", ms)
+    say("parts_planned", partsTotal(0, ms, CORE_MS))
+    say("expected_usd", usd(SttPrice.microUsd(SttPrice.uploadMsOf(ms), MULTI)))
+}
+
+/**
+ * Mode `long`: [file] through the app, with one kill on the way ([killOnce]); `detach.py --restart-once` starts it again. [table] is the
+ * builder's. It is not needed to transcribe, but a run that could not be judged by it costs as much as one that can.
+ */
+internal suspend fun long(run: String, file: Path, table: Path, platform: DesktopPlatform, ledger: SpendLedger): Int {
+    val ms = try {
+        lengthOf(file)
+    } catch (_: IOException) {
+        say("file", "unreadable")
+        return 1
+    }
+    val layout = try { proofLayout(Files.readAllLines(table)) } catch (_: IOException) { null }
+    if (layout == null || layout.lengthMs !in ms - 1_000..ms + 1_000) {
+        say("layout", if (layout == null) "unusable" else "of_another_recording")
+        return 1
+    }
+    sayPlan(ms)
+    return transcribe(run, file, MULTI, platform, ledger) {
+        while (!try { killOnce(platform.dataDir) } catch (_: IOException) { false }) delay(5_000) // a busy library is asked again
+    }
+}
+
 // ---- One short recording from the operator's vault, copied out
 
 private suspend fun realShort(run: String): Int {
@@ -380,7 +467,7 @@ internal fun shortestSafePlaudOgg(vaultDb: Path): VaultAudio? {
  * Without a write-ahead log beside it nobody has the file open and it is read as unchanging: SQLite would otherwise have
  * to make that log, which `mode=ro` forbids.
  */
-private fun readOnly(db: Path, sql: String): List<String> {
+internal fun readOnly(db: Path, sql: String): List<String> {
     if (!Files.isRegularFile(db)) return emptyList()
     val atRest = if (Files.exists(db.resolveSibling("${db.fileName}-wal"))) "" else "&immutable=1"
     val p = ProcessBuilder("sqlite3", "-batch", "-noheader", "-list", "${db.toUri()}?mode=ro$atRest", sql)
