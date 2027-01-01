@@ -33,9 +33,10 @@ n=$(awk 'END { print NR }' "$out")
 # ponytail: literal match on $HOME only; other identifying strings are the 01-14 privacy scan's job.
 tmp=$(mktemp); HOME_LIT=$HOME awk '{ while ((i = index($0, ENVIRON["HOME_LIT"])) > 0) $0 = substr($0, 1, i - 1) "~" substr($0, i + length(ENVIRON["HOME_LIT"])); print }' "$block" >"$tmp" && mv "$tmp" "$block"
 
-# Scan the whole block (claim and argv too, not just output) before the evidence file is touched.
-if grep -qE 'Bearer |eyJ[A-Za-z0-9_-]{8,}\.|X-Amz-|Signature=|sk-ant-|Token [A-Za-z0-9]{20,}' "$block"; then
-  echo "evidence.sh: REFUSED — output matches a C-01 secret pattern; nothing written to $file" >&2
+# Scan the whole block (claim and argv too, not just output) before the evidence file is touched. The last shape is a bare Deepgram key,
+# as in tools/secret-shape-count.sh. A full commit hash looks the same, so evidence names a commit by 12 characters.
+if grep -qE 'Bearer |eyJ[A-Za-z0-9_-]{8,}\.|X-Amz-|Signature=|sk-ant-|Token [A-Za-z0-9]{20,}|(^|[^0-9A-Fa-f])[0-9A-Fa-f]{40}([^0-9A-Fa-f]|$)' "$block"; then
+  echo "evidence.sh: REFUSED — output matches a C-01 secret pattern (a full commit hash does too: use 12 characters); nothing written to $file" >&2
   exit 3
 fi
 

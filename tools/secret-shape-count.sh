@@ -7,8 +7,8 @@
 set -euo pipefail
 
 # The patterns live only here, so tools/evidence.sh never sees them in argv: the shapes evidence.sh refuses,
-# plus the token field names, Google's token and client-secret prefixes, and a bare 40-hex key (Deepgram's
-# shape; bounded on both sides so a 64-hex content hash is not a hit).
+# a bare 40-hex key among them (Deepgram's shape; bounded on both sides so a 64-hex content hash is not a hit,
+# but a full commit hash is one), plus the token field names and Google's token and client-secret prefixes.
 PATTERN='[Bb]earer |eyJ[A-Za-z0-9_-]{8,}\.|X-Amz-|Signature=|sk-ant-|Token [A-Za-z0-9]{20,}|refresh_token|access_token'
 PATTERN="$PATTERN"'|ya29\.|1//[A-Za-z0-9_-]{20,}|GOCSPX-|(^|[^0-9A-Fa-f])[0-9A-Fa-f]{40}([^0-9A-Fa-f]|$)'
 
