@@ -19,11 +19,12 @@ enum class JobState { QUEUED, RUNNING, WAITING_REMOTE, BLOCKED, FAILED, DONE }
 
 /**
  * Stored by name; new ones go at the end. For a transcript (D-06): MAYBE_CHARGED = nothing more is sent without the user's
- * yes; NO_CREDIT = the account is empty; REJECTED_AUDIO = the provider cannot read the file.
+ * yes; NO_CREDIT = the account is empty; REJECTED_AUDIO = the provider cannot read the file; TOO_LONG = the file is longer or
+ * larger than one of its format may be, and nothing was sent (D-03).
  */
 enum class JobErrorKind {
     NETWORK, HTTP_4XX, HTTP_5XX, URL_EXPIRED, DISK_FULL, VERIFY_FAILED, REMOTE_NOT_READY, AUTH, API_CHANGED,
-    MAYBE_CHARGED, NO_CREDIT, REJECTED_AUDIO,
+    MAYBE_CHARGED, NO_CREDIT, REJECTED_AUDIO, TOO_LONG,
 }
 
 sealed interface JobOutcome {

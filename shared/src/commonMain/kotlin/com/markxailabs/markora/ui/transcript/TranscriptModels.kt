@@ -126,6 +126,9 @@ sealed interface CardState {
     }
 
     data object NoSpeech : CardState
+
+    /** The file is longer or larger than one of its format may be (D-03). No try can help, so there is no act. */
+    data object TooLong : CardState
     data object Unreadable : CardState
 }
 

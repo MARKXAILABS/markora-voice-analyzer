@@ -219,8 +219,8 @@ class LibraryController(
             if (now != null) keyAlert(now, held("AUTH"), raw)?.let(::add)
             if (held("NO_CREDIT").isNotEmpty()) add(AppAlert(AlertKind.NO_CREDIT))
             val failed = raw.filter { transcriptStateOf(it) == TranscriptState.FAILED }
-            // One that waits for a new version of the app has nothing to tap, so those alone are no reason for a banner.
-            if (failed.any { it.transcriptErrorKind != "API_CHANGED" }) add(AppAlert(AlertKind.TRANSCRIPTS_FAILED, failed.size))
+            // One that waits for a new version of the app, or is too long, has nothing to tap, so those alone are no reason for a banner.
+            if (failed.any { it.transcriptErrorKind != "API_CHANGED" && it.transcriptErrorKind != "TOO_LONG" }) add(AppAlert(AlertKind.TRANSCRIPTS_FAILED, failed.size))
             if (old != null) add(AppAlert(AlertKind.BACKLOG, old.ids.size, backlog = old))
         }
     }

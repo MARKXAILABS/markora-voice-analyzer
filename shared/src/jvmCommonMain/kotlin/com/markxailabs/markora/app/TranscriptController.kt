@@ -338,7 +338,11 @@ internal fun cardFrom(run: TranscriptRunRow?, setup: CardSetup, sourceKind: Stri
     }
     if (run.completedAtMs != null) return null
     val fault = faultOf(run)
-    fun failed() = if (run.jobErrorKind == JobErrorKind.API_CHANGED.name) CardState.NeedsUpdate else CardState.Failed(fault, restMs(run, durationMs)?.let { SttPrice.aboutUsd(it, run.language) })
+    fun failed() = when (run.jobErrorKind) {
+        JobErrorKind.API_CHANGED.name -> CardState.NeedsUpdate
+        JobErrorKind.TOO_LONG.name -> CardState.TooLong
+        else -> CardState.Failed(fault, restMs(run, durationMs)?.let { SttPrice.aboutUsd(it, run.language) })
+    }
     val state = when (JobState.valueOf(run.jobState)) {
         JobState.QUEUED -> if (run.jobErrorKind == null || run.nextRunAtMs <= nowMs) {
             CardState.Queued()

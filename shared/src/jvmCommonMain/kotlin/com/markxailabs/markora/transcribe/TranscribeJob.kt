@@ -2,6 +2,7 @@ package com.markxailabs.markora.transcribe
 
 import com.markxailabs.markora.audio.OggOpusReader
 import com.markxailabs.markora.audio.OggOpusWriter
+import com.markxailabs.markora.audio.mp3LengthMs
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
 import com.markxailabs.markora.core.Ids
@@ -18,6 +19,8 @@ import com.markxailabs.markora.transcript.Span
 import com.markxailabs.markora.transcript.SpanRole
 import com.markxailabs.markora.transcript.SttPrice
 import com.markxailabs.markora.transcript.UNKNOWN_LENGTH_MS
+import com.markxailabs.markora.transcript.WHOLE_FILE_MAX_BYTES
+import com.markxailabs.markora.transcript.WHOLE_FILE_MAX_MS
 import com.markxailabs.markora.transcript.halved
 import com.markxailabs.markora.transcript.partsTotal
 import com.markxailabs.markora.transcript.planNext
@@ -42,7 +45,8 @@ import java.nio.file.Path
  * out again is asked of the [Ledger] in every pass, never of the job's attempts (D-06). A part that took Deepgram too long
  * (504) goes out again with half of its own new audio, and the parts after it follow on from there.
  *
- * Only Ogg/Opus can be cut here. Every other recording goes up as the vault file is, in one part.
+ * Only Ogg/Opus can be cut here. Every other recording goes up as the vault file is, in one part; one that is too long or too
+ * large for that is refused before it has a plan (D-03).
  */
 class TranscribeJob(
     private val db: VaultDatabase,
@@ -84,6 +88,7 @@ class TranscribeJob(
         val runs = db.transcriptDao()
         while (true) {
             val parts = runs.parts(run.id)
+            if (parts.isEmpty() && openAudio().tooLong) return JobOutcome.Failed(JobErrorKind.TOO_LONG)
             val unpaid = parts.firstOrNull { ledger.decide(it.payloadKey) !is SendDecision.UseAnswer }
             val part = unpaid ?: partAfter(parts)?.also {
                 ledger.write(RunWrite.PART) { runs.insertPart(it) }
@@ -158,9 +163,12 @@ class TranscribeJob(
     }
 
     /** The vault file of a run. [ogg] is null when it is not Ogg/Opus. */
-    private class Audio(val path: Path, val type: ContentType, val ogg: OggOpusReader?, knownMs: Long?) : Closeable {
+    private class Audio(val path: Path, val type: ContentType, val ogg: OggOpusReader?, knownMs: Long?, tooLarge: Boolean) : Closeable {
         private val samples = ogg?.let { (it.lastGranule - it.startGranule - it.preSkip).coerceAtLeast(0) }
-        val lengthMs: Long = samples?.div(SAMPLES_PER_MS) ?: knownMs?.takeIf { it > 0 } ?: UNKNOWN_LENGTH_MS
+        val lengthMs: Long = samples?.div(SAMPLES_PER_MS) ?: knownMs ?: UNKNOWN_LENGTH_MS
+
+        /** It can only go up whole, and it is more than that allows (D-03). */
+        val tooLong = ogg == null && (tooLarge || lengthMs > WHOLE_FILE_MAX_MS)
 
         /** [lengthMs] rounded up. */
         val endMs: Long = samples?.let { (it + SAMPLES_PER_MS - 1) / SAMPLES_PER_MS } ?: lengthMs
@@ -180,7 +188,9 @@ class TranscribeJob(
         } catch (_: OggOpusReader.NotOpus) {
             null
         }
-        Audio(path, ContentType.parse(blob.mime), ogg, blob.durationMs)
+        val tooLarge = blob.sizeBytes > WHOLE_FILE_MAX_BYTES
+        val knownMs = blob.durationMs?.takeIf { it > 0 } ?: if (blob.ext == "mp3" && !tooLarge) mp3LengthMs(path) else null
+        Audio(path, ContentType.parse(blob.mime), ogg, knownMs, tooLarge)
     }.also { audio = it }
 
     private suspend fun <T> readAudio(read: suspend () -> T): T = try {
