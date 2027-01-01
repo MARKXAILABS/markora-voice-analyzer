@@ -6,6 +6,7 @@ import com.markxailabs.markora.core.SystemClock
 import com.markxailabs.markora.db.ProviderRequestState
 import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.db.SpeakerEntity
+import com.markxailabs.markora.db.TranscriptEntity
 import com.markxailabs.markora.db.TranscriptRunRow
 import com.markxailabs.markora.db.VaultDatabase
 import com.markxailabs.markora.jobs.JobErrorKind
@@ -13,6 +14,7 @@ import com.markxailabs.markora.jobs.JobState
 import com.markxailabs.markora.player.Player
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
+import com.markxailabs.markora.transcribe.EditedRun
 import com.markxailabs.markora.transcribe.RequestResult
 import com.markxailabs.markora.transcribe.TranscribeRequests
 import com.markxailabs.markora.transcript.Match
@@ -236,7 +238,7 @@ class TranscriptController(
         comparing.withLock {
             for ((of, draft) in waiting.toMap()) {
                 val run = runs.runOfLine(draft.lineId)?.takeIf { it.recordingId == of }
-                val line = run?.let { runs.lines(it.id) }?.firstOrNull { it.id == draft.lineId }
+                val line = run?.let { linesOf(it) }?.firstOrNull { it.id == draft.lineId }
                 if (line != null && line.text == draft.reads && tidy(line.text) != tidy(draft.text)) {
                     _drafts.update { if (of in it) it else it + (of to LineDraft(line.id, draft.text, edited = line.edited, failed = true, reads = draft.reads)) }
                 }
@@ -338,9 +340,20 @@ class TranscriptController(
 
     private suspend fun loaded(recordingId: String, run: String) = TranscriptUi.Loaded(
         recordingId = recordingId,
-        lines = runs.lines(run).map { TranscriptLine(it.id, it.startMs, it.endMs, it.speakerId, it.text, it.edited) },
+        lines = runs.get(run)?.let { linesOf(it) }.orEmpty(),
         speakers = runs.speakers(recordingId).map(::labelOf),
     )
+
+    /** The lines of a run as they read with today's edits. An act writes them into the current run alone, so an older one has them only here. */
+    private suspend fun linesOf(run: TranscriptEntity): List<TranscriptLine> {
+        if (runs.currentRun(run.recordingId)?.id == run.id) return runs.lines(run.id).map { TranscriptLine(it.id, it.startMs, it.endMs, it.speakerId, it.text, it.edited) }
+        val rows = runs.segments(run.id)
+        val now = EditedRun(run, rows, runs.edits(run.recordingId).filter { it.revokedHlc == null })
+        return rows.mapIndexed { i, row ->
+            val text = now.lines[i].line.text
+            TranscriptLine(row.id, row.startMs, row.endMs, row.speakerId, text, edited = text != now.machine[i].text)
+        }
+    }
 
     /** Saves the text of a line (D-16). The draft is the caller's until this says [EditResult.Done] or [EditResult.Unchanged]. */
     suspend fun saveLine(lineId: Long, text: String): EditResult = change { it.save(lineId, text) }
@@ -374,8 +387,10 @@ class TranscriptController(
                 val lines = result.lines.associateBy { it.id }
                 val speakers = result.speakers.associateBy { it.id }
                 val open = _ui.value as? TranscriptUi.Loaded
-                // A line that is not in the list: it is new, or a newer run has landed. The list is read again.
-                val again = if (open == null || open.lines.mapTo(HashSet()) { it.id }.containsAll(lines.keys)) null else reread(open.recordingId)
+                // The list is read again when a line that changed is not in it: it is new, or a newer run has landed. Or when none changed: then
+                // the current run had heard the user's words itself, and the list may be that of an older one.
+                val inList = lines.isNotEmpty() && open?.lines?.mapTo(HashSet()) { it.id }.orEmpty().containsAll(lines.keys)
+                val again = if (open == null || inList || speakers.isNotEmpty()) null else reread(open.recordingId)
                 _ui.update { ui ->
                     if (again != null) return@update again
                     if (ui !is TranscriptUi.Loaded) return@update ui
@@ -386,7 +401,7 @@ class TranscriptController(
                 }
                 // An undo changes the line under its open editor. Without this the next start would take that for something newer.
                 for ((of, draft) in _drafts.value) {
-                    val line = lines[draft.lineId] ?: continue
+                    val line = lines[draft.lineId] ?: again?.lines?.firstOrNull { it.id == draft.lineId } ?: continue
                     draftIn(of) { if (it.lineId == line.id) it.copy(reads = line.text) else it }
                     keep(of, onlyKept = true)
                 }
