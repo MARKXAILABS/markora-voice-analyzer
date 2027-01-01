@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
@@ -104,6 +105,11 @@ class SettingsController(
 
     private val transcribesNew = MutableStateFlow(prefs?.transcribesNew(isMac) ?: false)
 
+    /** The switch, and whether the next start would find it the other way round, because its change could not be stored. */
+    private val switch = combine(transcribesNew, prefs?.refused ?: flowOf(0)) { on, refused ->
+        on to (refused > 0 && prefs?.nextStartTranscribesNew(isMac) == !on)
+    }
+
     val state: StateFlow<SettingsUiState> = combine(
         combine(keys, plaudAuth.state, library.plaudRegion, ticks, syncDetails) { k, auth, region, _, sync ->
             SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs(), syncDetails = sync)
@@ -112,11 +118,11 @@ class SettingsController(
         watched,
         // Null first: with a database that does not open, the keys and the switch still have to show.
         (if (driveInbox == null) emptyFlow<DriveInboxCounts?>() else library.surviving(driveInbox.counts)).onStart { emit(null) },
-        transcribesNew,
-    ) { s, drive, folder, files, new ->
+        switch,
+    ) { s, drive, folder, files, (new, unsaved) ->
         s.copy(
             drive = drive, watchedFolder = folder, driveRefused = files?.rejected ?: 0, driveWaiting = files?.needsAttention ?: 0,
-            transcribesNew = new,
+            transcribesNew = new, transcribesNewUnsaved = unsaved,
         )
     }.stateIn(
         scope,
@@ -155,6 +161,15 @@ class SettingsController(
         // the value of the start, taken after a refused act, would pass for such an answer.
         scope.launch(start = CoroutineStart.UNDISPATCHED) { secretsUnavailable.collect { locked -> if (!locked) Provider.entries.forEach { recheckLocked(it) } } }
         scope.launch { driveAuth?.restore() }
+        // What the disk refused, as the user's no to sending, is tried again until it is there. Each refusal is a new number.
+        scope.launch {
+            prefs?.refused?.collectLatest {
+                if (it > 0) {
+                    delay(STORE_AGAIN_MS)
+                    prefs.storeAgain()
+                }
+            }
+        }
         scope.launch {
             var lost = false
             plaudAuth.state.collect { auth ->
@@ -372,6 +387,8 @@ class SettingsController(
 
     internal companion object {
         const val REFUSED_SHOWN_MS = 30_000L
+        const val STORE_AGAIN_MS = 30_000L
+
         /** No DriveAuth (or no client id in this build) reads "Drive not configured"; a locked store, "Keychain locked". */
         fun driveRowState(s: DriveAuthState?): DriveRowState = when (s) {
             null, DriveAuthState.NotConfigured -> DriveRowState.NOT_CONFIGURED
