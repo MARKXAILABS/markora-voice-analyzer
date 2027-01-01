@@ -31,24 +31,36 @@ enum class PrefKey {
  * The first line of each is `#` and a sum of what follows, which tells a whole file from one that a write stopped in. No move
  * and no delete verb (C-16). Not covered: a power cut that takes back what the system had not put on the disk yet.
  *
- * Not safe for two threads: the caller holds a lock.
+ * Not safe for two threads: the caller holds a lock. [needed]: an error while they are read goes to the caller; without it there
+ * are no values then.
  */
-private class TwoFiles(private val own: Path, private val copy: Path) {
+private class TwoFiles(private val own: Path, private val copy: Path, needed: Boolean) {
     val values = Properties()
 
     /** Holds the good values: the file they were read from, later the one written last. */
     private var good: Path
 
+    /** The last [write] did not reach both files. */
+    var failed = false
+        private set
+
     init {
         val first = runCatching { bytes(own) }
         val second = runCatching { bytes(copy) }.getOrNull()
         good = if (!isWhole(first.getOrNull()) && isWhole(second)) copy else own
-        // Decoded leniently: a file cut off inside a letter must not stop the app from starting.
-        (if (good == copy) second else first.getOrThrow())?.let { values.load(StringReader(it.decodeToString())) }
+        try {
+            // Decoded leniently: a file cut off inside a letter must not stop the app from starting.
+            (if (good == copy) second else first.getOrThrow())?.let { values.load(StringReader(it.decodeToString())) }
+        } catch (e: Exception) {
+            if (needed) throw e
+            values.clear()
+        }
     }
 
     /** False when the values are not in both files now. It is logged by its class alone. */
-    fun write(): Boolean = try {
+    fun write(): Boolean = put().also { failed = !it }
+
+    private fun put(): Boolean = try {
         val text = StringWriter().also { values.store(it, null) }.toString().trimEnd('\n').toByteArray()
         for (file in if (good == own) listOf(copy, own) else listOf(own, copy)) {
             over(file, "#${sumOf(text)}\n".toByteArray() + text + NEW_LINE)
@@ -99,7 +111,10 @@ data class KeptDraft(val lineId: Long, val text: String, val reads: String) {
  */
 // ponytail: one synchronized rewrite of both files per change; fine for a handful of keys written on user action.
 class LocalPrefs(dataDir: Path) {
-    private val settings = TwoFiles(dataDir.resolve("prefs.properties"), dataDir.resolve("prefs.copy.properties"))
+    private val settings = TwoFiles(dataDir.resolve("prefs.properties"), dataDir.resolve("prefs.copy.properties"), needed = true)
+
+    /** By recording, as JSON, in files of their own (T-12): no byte of a text can touch a setting. Also the lock for them. */
+    private val drafts = TwoFiles(dataDir.resolve("drafts.properties"), dataDir.resolve("drafts.copy.properties"), needed = false)
 
     @Synchronized
     operator fun get(key: PrefKey): String? = settings.values.getProperty(key.name)
@@ -211,9 +226,28 @@ class LocalPrefs(dataDir: Path) {
             if (v != null) set(PrefKey.WATCHED_FOLDER_PATH, v.toString())
         }
 
-    fun keptDrafts(): Map<String, KeptDraft> = emptyMap()
+    /** The corrections that could not be stored, by recording (D-16). One that cannot be read is none. */
+    fun keptDrafts(): Map<String, KeptDraft> = synchronized(drafts) {
+        drafts.values.stringPropertyNames().mapNotNull { of -> keptOf(drafts.values.getProperty(of))?.let { of to it } }.toMap()
+    }
 
-    fun keepDraft(recordingId: String, now: (KeptDraft?) -> KeptDraft?): Boolean = true
+    /**
+     * What is kept for a recording becomes what [now] makes of it; null takes it out. [now] is called inside the lock, so it must
+     * not wait for anything. Nothing is written when the files hold that already. False when it is not in both of them.
+     */
+    fun keepDraft(recordingId: String, now: (KeptDraft?) -> KeptDraft?): Boolean = synchronized(drafts) {
+        val was = drafts.values.getProperty(recordingId)
+        val new = now(was?.let(::keptOf))?.let { JSON.encodeToString(KeptDraft.serializer(), it) }
+        if (new == was && !drafts.failed) return true
+        if (new == null) drafts.values.remove(recordingId) else drafts.values.setProperty(recordingId, new)
+        drafts.write()
+    }
+
+    private fun keptOf(json: String): KeptDraft? = try {
+        JSON.decodeFromString(KeptDraft.serializer(), json)
+    } catch (e: IllegalArgumentException) { // also what the decoder throws; its message quotes the text
+        null
+    }
 
     /** The choices by name, read as text: one name this build does not know is dropped alone ([known]), not the whole file. */
     @Serializable

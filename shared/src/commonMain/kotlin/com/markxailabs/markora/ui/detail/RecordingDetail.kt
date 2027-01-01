@@ -115,6 +115,7 @@ import com.markxailabs.markora.ui.player.PlayerBar
 import com.markxailabs.markora.ui.player.part
 import com.markxailabs.markora.ui.settings.glyphTag
 import com.markxailabs.markora.ui.transcript.BackToCurrentLine
+import com.markxailabs.markora.ui.transcript.BeginsAtTheDraft
 import com.markxailabs.markora.ui.transcript.CardAct
 import com.markxailabs.markora.ui.transcript.ClicksScrollNothing
 import com.markxailabs.markora.ui.transcript.EditResult
@@ -342,6 +343,7 @@ fun RecordingDetail(
         val ask: (() -> Unit)? = if (here && transcriptActions.onTranscribe != null) ({ asking = true }) else null
         val shown = cardToShow(transcriptCard, transcript, here, canAsk = ask != null)
         SideEffect { follow.itemsBefore = if (shown == null) 1 else 2 }
+        BeginsAtTheDraft(transcript, transcriptActions, follow)
         Column(Modifier.fillMaxSize()) {
             // UI-SPEC detail top bar: Back on compact only; the overflow, in the order of Surface 6, at every width.
             if (find != null) {

@@ -1190,7 +1190,7 @@ class TranscriptControllerTest {
         life { app ->
             runBlocking {
                 recording("r1", db = app.db)
-                run("run-1", "r1", "1", "we met ana", db = app.db)
+                run("run-1", "r1", app.nextHlc(), "we met ana", db = app.db) // a real stamp: the app counts on from it
             }
             app.transcript.stampWith { error("a full disk") }
             assertNotNull(app.transcript.actions.onEdit)(app.shows().lines[0], null)
