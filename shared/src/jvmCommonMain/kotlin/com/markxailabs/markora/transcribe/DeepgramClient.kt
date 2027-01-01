@@ -37,7 +37,10 @@ sealed interface ListenResult {
     /** No key, or one that cannot be an HTTP header. Nothing was sent. */
     data object NoKey : ListenResult
 
-    /** The key store is locked or unreachable: never reported as "no key". Nothing was sent. */
+    /**
+     * No word about the stored key, so it is tried again soon and nothing is held: the key store is locked or unreachable, which is
+     * never reported as "no key", and nothing was sent; or a 401 or 403 was for a key that another one has replaced since (D-06).
+     */
     data object KeyUnreadable : ListenResult
 }
 
@@ -104,6 +107,8 @@ class DeepgramClient(
         }.execute { resp ->
             val status = resp.status.value
             httpVersion = resp.version.toString()
+            // The user saved another key while this was on its way, and that act ends every hold: a hold for the old key would outlast it.
+            if (status == 401 || status == 403) keys.read(Provider.DEEPGRAM)?.let { if (it.reveal() != key.reveal()) return@execute ListenResult.KeyUnreadable }
             if (status !in 200..299) return@execute ListenResult.Http(status, retryAfterMs(resp.headers[HttpHeaders.RetryAfter]))
             val channel = resp.bodyAsChannel()
             val bytes = channel.readBuffer(maxAnswerBytes + 1).readByteArray() // one byte over the limit is enough to know

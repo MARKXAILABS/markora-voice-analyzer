@@ -78,7 +78,7 @@ class SettingsController(
     private val wake: suspend (WakeReason) -> Unit = {},
     /** AppGraph's SecretStore health: true while the last read answered Unavailable. */
     private val secretsUnavailable: StateFlow<Boolean> = MutableStateFlow(false),
-    /** `TranscribeRequests.keyChanged`: the stored Deepgram key passed its free test, so what was held for it goes on (D-06). */
+    /** `TranscribeRequests.keyChanged`: the stored Deepgram key works, or is new and was not refused, so what was held for it goes on (D-06). */
     private val deepgramKeyWorks: suspend () -> Unit = {},
     /** The rule of D-05 looks at key and switch now: the two moments it keeps are the times of these acts. It must not throw. */
     private val judge: suspend () -> Unit = {},
@@ -325,7 +325,7 @@ class SettingsController(
                 if (p == Provider.DEEPGRAM) judge()
                 refresh(p)
             }
-            runTest(p)
+            runTest(p, saved = true)
         }
     }
 
@@ -375,7 +375,11 @@ class SettingsController(
         if (keys.value.any { it.provider == p && it.status.kind == KeyStatusKind.STORAGE_LOCKED }) refresh(p)
     }
 
-    private suspend fun runTest(p: Provider) {
+    /**
+     * What is held for a key goes on after a test that says it works, and after every key that is [saved] now unless its test says
+     * that it is refused (D-06). A wrong one that could not be tested costs a free 401, which holds the run again.
+     */
+    private suspend fun runTest(p: Provider, saved: Boolean = false) {
         val key = keyLock.withLock {
             val stored = providerKeys.read(p) ?: return refresh(p)
             setStatus(p, KeyStatus(KeyStatusKind.TESTING))
@@ -385,7 +389,8 @@ class SettingsController(
         keyLock.withLock {
             val stored = providerKeys.read(p) ?: return refresh(p) // removed, or the store is locked now
             if (stored.reveal() != key.reveal()) return // replaced: the new one has a test of its own
-            if (p == Provider.DEEPGRAM && result.statusKind in setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED)) deepgramKeyWorks()
+            val works = result.statusKind in setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED)
+            if (p == Provider.DEEPGRAM && (works || saved && result.statusKind != KeyStatusKind.REJECTED)) deepgramKeyWorks()
             setStatus(p, KeyStatus(result.statusKind, clock.nowMs(), result))
         }
     }
