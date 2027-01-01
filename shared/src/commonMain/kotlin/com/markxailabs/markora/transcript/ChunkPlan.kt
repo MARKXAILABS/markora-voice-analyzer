@@ -19,8 +19,17 @@ const val SINGLE_MAX_MS = CORE_MS + MIN_LAST_CORE_MS
 const val SAMPLE_MS = 15_000L
 const val MAX_SAMPLES = 12
 
-/** Where the span of a file ends that is not Ogg/Opus and whose length nobody knows: 90 minutes, the longest such file there is (D-03). */
-const val UNKNOWN_LENGTH_MS = 5_400_000L
+/**
+ * The longest file that goes up whole because its format cannot be cut here: 90 minutes (D-03). A longer one is refused before
+ * any charge. The number is a working assumption: it is the operator's open point P-4.
+ */
+const val WHOLE_FILE_MAX_MS = 5_400_000L
+
+/** The largest such file: Deepgram takes up to 2 GB in one request (D-03). */
+const val WHOLE_FILE_MAX_BYTES = 2_000_000_000L
+
+/** Where the span of a file ends that is not Ogg/Opus and whose length nobody knows: at the longest there can be. */
+const val UNKNOWN_LENGTH_MS = WHOLE_FILE_MAX_MS
 
 /** 20, 40 and 60 ms packets, and every shorter kind, end together here: a cut at a multiple of this splits no packet. */
 private const val WHOLE_PACKETS_MS = 120L

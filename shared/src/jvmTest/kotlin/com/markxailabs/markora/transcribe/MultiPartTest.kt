@@ -457,7 +457,7 @@ class MultiPartTest {
         with(RunWorld()) {
             deepgram.next(Act.Answer(body = silence))
             launch {
-                val recording = import(Files.readAllBytes(fixtures.resolve("cbr.mp3")))
+                val recording = import(Files.readAllBytes(fixtures.resolve("aac.m4a"))) // an MP3 would be measured
                 db.useWriterConnection { c -> c.usePrepared("UPDATE audio_blob SET durationMs = NULL") { it.step() } }
                 val run = request(recording)
                 pass()
