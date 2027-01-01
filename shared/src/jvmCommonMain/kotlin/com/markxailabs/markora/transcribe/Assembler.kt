@@ -145,13 +145,23 @@ class Assembler(
         return shared
     }
 
-    /** `transcript_chunk.stitch`. A voice without a line has no row: its speaker is null, and it is left out of the evidence. */
+    /**
+     * `transcript_chunk.stitch`. A voice without a line has no row: its speaker is null, and it is left out of the evidence. A seam
+     * names the words that one part heard alone only where there are some.
+     */
     private fun json(stitch: Stitch, people: Map<Int, String>): String = buildJsonObject {
         val seam = stitch.seam
         if (seam == null) put("seam", JsonNull) else putJsonObject("seam") {
             put("prevEnd", seam.prevEnd)
             put("nextStart", seam.nextStart)
             put("atMs", seam.atMs)
+            for ((key, also) in listOf("alsoNext" to seam.alsoNext, "alsoPrev" to seam.alsoPrev)) if (also.isNotEmpty()) putJsonArray(key) {
+                for (words in also) addJsonObject {
+                    put("before", words.before)
+                    put("from", words.from)
+                    put("until", words.until)
+                }
+            }
         }
         putJsonArray("voices") {
             for (voice in stitch.voices) addJsonObject {
