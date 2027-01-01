@@ -152,6 +152,8 @@ fun alertCopy(alert: AppAlert): AlertCopy {
                     "and the app asks first about any already here."
                 NoKeyNote.IMPORTS_GO -> "Recordings are kept safe. After you save a key, files you add with Import are transcribed by themselves. " +
                     "The ones already here wait until you ask."
+                NoKeyNote.IMPORTS_AND_FOLDER_GO -> "Recordings are kept safe. After you save a key, files you add with Import or put in the watched folder " +
+                    "are transcribed by themselves. The ones already here wait until you ask."
                 NoKeyNote.ON_HOLD -> "Transcripts are on hold. They continue when a key is saved."
                 NoKeyNote.NEW_ONES_WAIT, null -> "New recordings are kept safe and are transcribed after a key is saved."
             },

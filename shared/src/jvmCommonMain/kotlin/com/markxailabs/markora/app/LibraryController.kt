@@ -236,7 +236,7 @@ class LibraryController(
             now.key is KeyPresence.Present -> null
             now.transcribesNew -> if (prefs.hadKey) NoKeyNote.NEW_ONES_WAIT else NoKeyNote.NEW_ONES_GO
             prefs.hadKey -> null
-            else -> NoKeyNote.IMPORTS_GO.takeIf { raw.any { it.sourceKind == SourceKind.IMPORT.name && transcriptStateOf(it) == TranscriptState.NOT_TRANSCRIBED } }
+            else -> (if (isMac) NoKeyNote.IMPORTS_AND_FOLDER_GO else NoKeyNote.IMPORTS_GO).takeIf { raw.any { it.sourceKind == SourceKind.IMPORT.name && transcriptStateOf(it) == TranscriptState.NOT_TRANSCRIBED } }
         }
         return note?.let { AppAlert(AlertKind.NO_KEY, noKey = it) }
     }

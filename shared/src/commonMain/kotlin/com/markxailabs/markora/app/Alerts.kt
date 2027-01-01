@@ -28,6 +28,9 @@ enum class NoKeyNote {
 
     /** The key was removed, the switch is on and nothing waits yet. */
     NEW_ONES_WAIT,
+
+    /** [IMPORTS_GO] on the Mac, where the files of the watched folder go like imports. */
+    IMPORTS_AND_FOLDER_GO,
 }
 
 /**
