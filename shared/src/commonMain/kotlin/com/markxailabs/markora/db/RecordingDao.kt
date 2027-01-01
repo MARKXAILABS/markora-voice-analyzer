@@ -154,21 +154,78 @@ interface RecordingDao {
 
     /**
      * The library (D-24, C-13): ONE query over recording ⋈ audio_blob (LEFT) ⋈ its DOWNLOAD_AUDIO job (LEFT;
-     * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one). Duplicates (D-09) are hidden.
-     * Room re-emits whenever any of the three tables changes; the state is derived by the caller (T-03).
+     * UNIQUE(kind, dedupeKey) and dedupeKey = recording id, so at most one) ⋈ the TRANSCRIBE job that
+     * speaks for it ([RUN_ORDER]) ⋈ its current run.
+     * A recording may have many runs with a job each, so the last two are picked by a subquery: one row per recording,
+     * always (D-19). Duplicates (D-09) are hidden. Room re-emits whenever one of the five tables changes; both states
+     * are derived by the caller (T-03), from one read, so a row never mixes an old state with a new progress.
+     */
+    @Query(LIBRARY_ROWS)
+    fun observeLibraryRows(): Flow<List<LibraryRow>>
+
+    /**
+     * The safe recordings that this device has never asked a transcript for, in the order of their discovery (D-05). Any run
+     * counts, also one that was refused or is held. Duplicates never.
      */
     @Query(
-        """SELECT r.id, r.title, r.userTitle, r.recordedAtMs, r.durationMs, r.sourceKind, r.folderId, r.remoteGoneAtMs,
-             r.discoveredAtMs AS addedAtMs, r.audioSha256, b.ext, b.durationMs AS blobDurationMs, b.localLostAtMs, b.decodeStatus,
-             b.verifiedAtMs,
-             j.state AS jobState, j.phase AS jobPhase, j.errorKind AS jobErrorKind, j.progressDone, j.progressTotal
-           FROM recording r
-           LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
-           LEFT JOIN job j ON j.kind = 'DOWNLOAD_AUDIO' AND j.dedupeKey = r.id
-           WHERE r.duplicateOfId IS NULL""",
+        """SELECT r.id, r.sourceKind, r.recordedAtMs, r.discoveredAtMs, b.sha256 AS audioSha256, $GUARD_LENGTH AS lengthMs,
+             b.ext, b.sizeBytes, b.durationMs
+           FROM recording r JOIN audio_blob b ON b.sha256 = r.audioSha256
+           WHERE b.localLostAtMs IS NULL AND r.duplicateOfId IS NULL
+             AND NOT EXISTS (SELECT 1 FROM transcript t WHERE t.recordingId = r.id AND t.deviceId = :deviceId)
+           ORDER BY r.discoveredAtMs, r.id""",
     )
-    fun observeLibraryRows(): Flow<List<LibraryRow>>
+    suspend fun untranscribed(deviceId: String): List<UntranscribedRow>
+
+    /** The latest discovery of all recordings, safe or not; null in an empty library. */
+    @Query("SELECT MAX(discoveredAtMs) FROM recording")
+    suspend fun latestDiscovery(): Long?
 }
+
+/**
+ * The length the flood guard counts (D-05), of a recording `r` with its audio `b`: what the vault measured, else what was
+ * listed, else a millisecond for each byte. That is 8 kbit/s, the lowest rate an MP3 can have, so the true one is never longer.
+ */
+internal const val GUARD_LENGTH = "CASE WHEN b.durationMs > 0 THEN b.durationMs WHEN r.durationMs > 0 THEN r.durationMs ELSE b.sizeBytes END"
+
+/** One recording without a run, as `AutoTranscribe` judges it. [lengthMs] is what the guard counts, [durationMs] the vault's own length. */
+class UntranscribedRow(
+    val id: String,
+    val sourceKind: String,
+    val recordedAtMs: Long,
+    val discoveredAtMs: Long,
+    val audioSha256: String,
+    val lengthMs: Long,
+    val ext: String,
+    val sizeBytes: Long,
+    val durationMs: Long?,
+)
+
+/**
+ * Which of a recording's runs speaks for it, in the library and on the card (D-19, #c-10-screen); `x` is the row of its job. A run
+ * at work comes first, of several the one inserted last, so that they do not take turns with their progress. With none at work it
+ * is the one whose job changed last. It says what is shown: nothing that sends or pays may ask it (#c-05-ledger).
+ */
+internal const val RUN_ORDER =
+    """x.state IN ('QUEUED', 'RUNNING', 'WAITING_REMOTE') DESC,
+       CASE WHEN x.state IN ('QUEUED', 'RUNNING', 'WAITING_REMOTE') THEN 0 ELSE x.updatedAtMs END DESC, x.rowid DESC"""
+
+/** The text of [RecordingDao.observeLibraryRows]. It runs on every change of a job, so it names no answer and no word blob (#c-02-schema). */
+internal const val LIBRARY_ROWS =
+    """SELECT r.id, r.title, r.userTitle, r.recordedAtMs, r.durationMs, r.sourceKind, r.folderId, r.remoteGoneAtMs,
+         r.discoveredAtMs AS addedAtMs, r.audioSha256, b.ext, b.durationMs AS blobDurationMs, b.localLostAtMs, b.decodeStatus,
+         b.verifiedAtMs,
+         j.state AS jobState, j.phase AS jobPhase, j.errorKind AS jobErrorKind, j.progressDone, j.progressTotal,
+         n.state AS transcriptJobState, n.errorKind AS transcriptErrorKind,
+         n.progressDone AS transcriptPartsDone, n.progressTotal AS transcriptPartsTotal,
+         t.id IS NOT NULL AS hasCurrentRun, EXISTS (SELECT 1 FROM transcript_segment s WHERE s.transcriptId = t.id) AS currentRunHasWords
+       FROM recording r
+       LEFT JOIN audio_blob b ON b.sha256 = r.audioSha256
+       LEFT JOIN job j ON j.kind = 'DOWNLOAD_AUDIO' AND j.dedupeKey = r.id
+       LEFT JOIN job n ON n.id = (SELECT x.id FROM job x WHERE x.recordingId = r.id
+         AND x.kind = 'TRANSCRIBE' ORDER BY $RUN_ORDER LIMIT 1)
+       LEFT JOIN transcript t ON t.id = (SELECT c.id FROM transcript c WHERE c.recordingId = r.id AND $CURRENT_RUN)
+       WHERE r.duplicateOfId IS NULL"""
 
 /** The four row counts of Sync details (C-07); Plaud's own total comes from `sync_state`. */
 data class PlaudCounts(val inLibrary: Int, val safe: Int, val noLongerListed: Int, val duplicatesHidden: Int)
@@ -197,8 +254,18 @@ data class LibraryRow(
     val jobErrorKind: String?,
     val progressDone: Long?,
     val progressTotal: Long?,
+    /** The newest TRANSCRIBE job: a `JobState` name, a `JobErrorKind` name, and the finished and all parts of its run. */
+    val transcriptJobState: String? = null,
+    val transcriptErrorKind: String? = null,
+    val transcriptPartsDone: Long? = null,
+    val transcriptPartsTotal: Long? = null,
+    /** A completed run is there to read, and whether it holds any line (no line: no speech was found). */
+    val hasCurrentRun: Boolean = false,
+    val currentRunHasWords: Boolean = false,
 ) {
     // T-12: never the titles.
     override fun toString() = "LibraryRow(id=$id, sourceKind=$sourceKind, folderId=$folderId, stored=${audioSha256 != null}, " +
-        "localLostAtMs=$localLostAtMs, decodeStatus=$decodeStatus, jobState=$jobState, jobPhase=$jobPhase, jobErrorKind=$jobErrorKind)"
+        "localLostAtMs=$localLostAtMs, decodeStatus=$decodeStatus, jobState=$jobState, jobPhase=$jobPhase, jobErrorKind=$jobErrorKind, " +
+        "transcriptJobState=$transcriptJobState, transcriptErrorKind=$transcriptErrorKind, transcriptPartsDone=$transcriptPartsDone, " +
+        "transcriptPartsTotal=$transcriptPartsTotal, hasCurrentRun=$hasCurrentRun, currentRunHasWords=$currentRunHasWords)"
 }

@@ -32,13 +32,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +88,8 @@ import com.markxailabs.markora.ui.library.LocalDateText
 import com.markxailabs.markora.ui.settings.AccountState
 import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.glyphTag
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.ui.transcript.TranscriptUi
 import com.markxailabs.markora.vault.VaultState
 import java.time.Instant
 import java.time.LocalDate
@@ -79,7 +98,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 
 const val LIST_PANE_TAG = "list-pane"
 const val DETAIL_PANE_TAG = "detail-pane"
@@ -112,7 +133,7 @@ object SystemDateText : DateText {
  * with Back). It takes controllers, never the AppGraph, and owns the one [Player] it gets from [newPlayer]
  * (closed when the shell leaves composition); no ViewModel or Activity holds an engine (D-29).
  * [windowAdaptiveInfo] is injectable so tests render any width. Each emission of [openSettings] navigates to
- * Settings (a host action outside the window's own navigation).
+ * Settings, each of [openRecording] to a recording and its moment (actions from outside the window's own navigation).
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
@@ -124,6 +145,7 @@ fun AdaptiveShell(
     // V2 breakpoints: the default (V1) tops out at 840 dp, so the 1200 dp folder column would never appear.
     windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfoV2(),
     openSettings: Flow<Unit> = emptyFlow(),
+    openRecording: Flow<RecordingRoute> = emptyFlow(),
 ) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -131,14 +153,15 @@ fun AdaptiveShell(
     val twoPane = isTwoPane(windowAdaptiveInfo)
 
     // Above the NavHost: a destination leaves composition when another opens, and Settings must not stop playback (P3-WR-20).
-    val player = remember { newPlayer() }
+    val player = remember { newPlayer().also(library::attach) }
     DisposableEffect(player) { onDispose { player.close() } }
     // The last speed survives a restart (UI-SPEC assumption 12); both engines keep it across loads.
     LaunchedEffect(player) {
         val saved = library.playbackSpeed.value
         if (player.state.value.speed != saved) player.setSpeed(saved)
+        // The saved value, "off" too, and then each change: Android's service keeps the last one it was sent (03-10).
+        library.skipSilence.collect(player::setSkipSilence)
     }
-    val loadedId = remember { mutableStateOf<String?>(null) }
 
     fun goTo(route: Any) = nav.navigate(route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -147,6 +170,10 @@ fun AdaptiveShell(
     }
     // A host request to show Settings (the Mac tray's "Plaud sign-in expired. Reconnect…", UI-SPEC E8).
     LaunchedEffect(openSettings) { openSettings.collect { goTo(SettingsRoute) } }
+    // Not goTo: its restoreState would bring back the recording of the route before, with the old moment.
+    LaunchedEffect(openRecording) {
+        openRecording.collect { route -> nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) } }
+    }
 
     CompositionLocalProvider(LocalDateText provides SystemDateText) {
         NavigationSuiteScaffold(
@@ -164,14 +191,27 @@ fun AdaptiveShell(
                     label = { Text("Settings", fontWeight = if (onSettings) FontWeight.SemiBold else FontWeight.Normal) },
                 )
             },
+            modifier = Modifier.transcriptKeys(settings.state.collectAsState().value.isMac) {
+                library.transcript?.takeIf { !onSettings && it.ui.value is TranscriptUi.Loaded }?.actions
+            },
             layoutType = if (twoPane) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
         ) {
             NavHost(nav, startDestination = LibraryRoute) {
-                composable<LibraryRoute> { LibraryPanes(library, settings, player, loadedId, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
+                composable<LibraryRoute> { LibraryPanes(library, settings, player, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) } }
                 composable<RecordingRoute> { e ->
-                    val id = e.toRoute<RecordingRoute>().id
-                    LaunchedEffect(id) { library.select(id) }
-                    LibraryPanes(library, settings, player, loadedId, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
+                    // Once per request: coming back from Settings must not undo what the user opened or played since.
+                    var opened by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        if (opened) return@LaunchedEffect
+                        val (id, atMs) = e.toRoute<RecordingRoute>()
+                        library.select(id)
+                        if (atMs != null) {
+                            library.rows.first { rows -> rows.any { it.id == id } } // a cold start has not read the library yet
+                            library.goTo(id, player, atMs)
+                        }
+                        opened = true
+                    }
+                    LibraryPanes(library, settings, player, onImportRequest, windowAdaptiveInfo) { goTo(SettingsRoute) }
                 }
                 composable<SettingsRoute> {
                     val state by settings.state.collectAsState()
@@ -180,6 +220,36 @@ fun AdaptiveShell(
             }
         }
     }
+}
+
+/**
+ * UI-SPEC "Keyboard and pointer (Mac)": Cmd+F and Cmd+Z, with Ctrl where it is no Mac, for the transcript that is [open]. A text
+ * field that has the focus takes its own undo before. No act that spends may get a key here.
+ *
+ * Compose gives a key to what has the focus and to what is around that, so to nothing here while nothing has it, as after a field
+ * is gone. Then the shell takes it. Nobody sees or hears that, and it is no stop for Tab while something inside has the focus.
+ */
+@Composable
+private fun Modifier.transcriptKeys(isMac: Boolean, open: () -> TranscriptActions?): Modifier {
+    val self = remember { FocusRequester() }
+    var somewhere by remember { mutableStateOf(false) }
+    var inside by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(somewhere, window) { if (window && !somewhere) self.requestFocus() }
+    return onKeyEvent { e ->
+        val (command, other) = if (isMac) e.isMetaPressed to e.isCtrlPressed else e.isCtrlPressed to e.isMetaPressed
+        val actions = if (e.type == KeyEventType.KeyDown && command && !other && !e.isShiftPressed && !e.isAltPressed) open() else null
+        val act = when (e.key) {
+            Key.F -> actions?.onFind
+            Key.Z -> actions?.takeIf { it.canUndo.value }?.let { it::undoLast }
+            else -> null
+        }
+        act?.invoke()
+        act != null
+    }.focusRequester(self).onFocusChanged {
+        somewhere = it.hasFocus
+        inside = it.hasFocus && !it.isFocused
+    }.focusProperties { canFocus = !inside }.focusTarget()
 }
 
 @Composable
@@ -192,7 +262,6 @@ private fun LibraryPanes(
     library: LibraryController,
     settings: SettingsController,
     player: Player,
-    loaded: MutableState<String?>,
     onImportRequest: () -> Unit,
     info: WindowAdaptiveInfo,
     onShowSyncDetails: () -> Unit,
@@ -224,13 +293,46 @@ private fun LibraryPanes(
         is FolderFilter.Id -> folders.firstOrNull { it.id == f.id }?.name ?: "All recordings"
     }
 
-    val playerState by player.state.collectAsState()
-    var loadedId by loaded
+    // The player's state goes to the detail as a flow: read here, its position would draw both panes again many times a second (T-18).
+    val loadedId by library.loadedId.collectAsState()
+    val speed by library.playbackSpeed.collectAsState()
+    val transcript = library.transcript
+    val transcriptUi = transcript?.ui?.collectAsState()?.value ?: TranscriptUi.Empty
+    val transcriptCard = transcript?.card?.collectAsState()?.value
+    val currentLine = transcript?.currentLine?.collectAsState()?.value
     // A recording that is not the loaded one shows a fresh bar, not the previous recording's position.
-    val shown = if (selected != null && selected.id == loadedId) {
-        playerState
-    } else {
-        PlayerState(PlayerStatus.IDLE, 0, selected?.durationMs, playerState.speed, null)
+    val fresh = remember(selected?.id, selected?.durationMs, speed) {
+        MutableStateFlow(PlayerState(PlayerStatus.IDLE, 0, selected?.durationMs, speed, null))
+    }
+    val id = selected?.id
+    val skipSilence by library.skipSilence.collectAsState()
+    val detailActions = remember(library, player, id, loadedId, skipSilence) {
+        DetailActions(
+            onPlayPause = {
+                when {
+                    id == null -> Unit
+                    id != loadedId -> library.play(id, player)
+                    player.state.value.status == PlayerStatus.PLAYING -> player.pause()
+                    else -> player.play()
+                }
+            },
+            onSeek = player::seekTo,
+            onSkip = player::skipBy,
+            onSpeed = {
+                player.setSpeed(it)
+                library.setPlaybackSpeed(it)
+            },
+            skipSilence = skipSilence,
+            onSkipSilence = library::setSkipSilence,
+            onRetryDownload = library::retryDownload,
+            onRetryPlayback = { if (id != null) library.play(id, player) },
+            onRename = { t -> if (id != null) library.renameRecording(id, t) },
+            onUseOriginalTitle = { if (id != null) library.useOriginalTitle(id) },
+            onMove = { folder -> if (id != null) library.moveRecording(id, folder) },
+            onAddFolder = library::createFolder,
+            onFileDetails = if (id == null) null else ({ library.fileDetails(id) }),
+            onOpenSettings = onShowSyncDetails,
+        )
     }
 
     val showDetail = selectedId != null
@@ -256,7 +358,9 @@ private fun LibraryPanes(
     }
     val listState = rememberLazyListState()
 
-    val folderPane: @Composable (Modifier) -> Unit = { m ->
+    // The folders and the panes stand in a row from 1200 dp and around a drawer below. They move between the two, so an edge that
+    // is dragged over that width takes away no place in a text, no open dialog and no name being typed (SC-WR-03).
+    val foldersNow by rememberUpdatedState<@Composable (Modifier) -> Unit> { m ->
         FolderPane(
             folders = folders,
             selected = query.folder,
@@ -270,7 +374,7 @@ private fun LibraryPanes(
             modifier = m,
         )
     }
-    val panes: @Composable () -> Unit = {
+    val panesNow by rememberUpdatedState<@Composable () -> Unit> {
         ListDetailPaneScaffold(
             directive = directive,
             value = value,
@@ -304,8 +408,14 @@ private fun LibraryPanes(
                             onReconnectDrive = settings::reconnectDrive,
                             onShowSyncDetails = onShowSyncDetails,
                             onShowAffected = library::showAffected,
+                            onShowFailed = library::showFailed,
+                            onOpenSettings = onShowSyncDetails,
+                            onTryNow = library::tryNow,
+                            onTranscribeAll = library::transcribeAll,
+                            onNotNow = library::notNow,
                             onQuery = library::setQuery,
                             onClearFilters = { library.setQuery(query.cleared()) },
+                            onReadAgain = library::tryReading,
                             onToggleCalendar = library::toggleCalendar,
                             onCalendarMonth = { d -> month = if (d == 0) YearMonth.from(engine.today()) else month.plusMonths(d.toLong()) },
                             onFolders = if (column) null else ({ scope.launch { drawer.open() } }),
@@ -322,41 +432,21 @@ private fun LibraryPanes(
                 AnimatedPane(Modifier.testTag(DETAIL_PANE_TAG)) {
                     RecordingDetail(
                         row = selected,
-                        player = shown,
-                        actions = DetailActions(
-                            onPlayPause = {
-                                val id = selected?.id
-                                when {
-                                    id == null -> Unit
-                                    id != loadedId -> {
-                                        loadedId = id
-                                        library.play(id, player)
-                                    }
-                                    playerState.status == PlayerStatus.PLAYING -> player.pause()
-                                    else -> player.play()
-                                }
-                            },
-                            onSeek = player::seekTo,
-                            onSkip = player::skipBy,
-                            onSpeed = { speed ->
-                                player.setSpeed(speed)
-                                library.setPlaybackSpeed(speed)
-                            },
-                            onRetryDownload = library::retryDownload,
-                            onRetryPlayback = { selected?.id?.let { library.play(it, player) } },
-                            onRename = { t -> selected?.id?.let { library.renameRecording(it, t) } },
-                            onUseOriginalTitle = { selected?.id?.let { library.useOriginalTitle(it) } },
-                            onMove = { folder -> selected?.id?.let { library.moveRecording(it, folder) } },
-                            onAddFolder = library::createFolder,
-                            onFileDetails = selected?.id?.let { id -> { library.fileDetails(id) } },
-                        ),
+                        player = if (id != null && id == loadedId) player.state else fresh,
+                        actions = detailActions,
                         onBack = if (twoPane) null else ({ library.select(null) }),
                         folders = folders,
+                        transcript = transcriptUi,
+                        currentLine = currentLine,
+                        transcriptActions = transcript?.actions ?: TranscriptActions(),
+                        transcriptCard = transcriptCard,
                     )
                 }
             },
         )
     }
+    val folderPane = remember { movableContentOf { m: Modifier -> foldersNow(m) } }
+    val panes = remember { movableContentOf { panesNow() } }
     if (column) {
         Row {
             Surface(Modifier.width(FOLDER_COLUMN_WIDTH_DP.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {

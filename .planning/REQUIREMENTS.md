@@ -16,7 +16,7 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 
 ### Transcription (BYOK speech-to-text)
 
-- [ ] **STT-01**: Each new recording is transcribed automatically by **Deepgram** (Nova-3, pre-recorded API, diarization included), through a crash-safe job queue that never pays twice for the same audio
+- [ ] **STT-01**: Each new recording is transcribed automatically by **Deepgram** (Nova-3, pre-recorded API, diarization included), through a crash-safe job queue that never sends or pays for a finished part again (reworded 2026-12-29 with ROADMAP Phase 3 criterion 2: only a part whose answer was lost in a crash may be charged once more)
 - [ ] **STT-02**: Transcripts carry speaker labels and word-level timestamps
 - [x] **STT-03**: Speech in any language Deepgram supports is transcribed: the default is Nova-3 multilingual code-switching (`language=multi`, 55 languages, Hindi + English mixed), and the user can pin one language per recording or globally (any Nova-3 monolingual language, Nova-2 fallback). The default setting for Hinglish (`multi` vs `hi`) is chosen by measured word error rate on a golden set of the operator's own recordings
 - [ ] **STT-04**: User can rename a speaker and the name updates everywhere in that recording
@@ -25,7 +25,6 @@ Sources for every item: `.planning/research/FEATURES.md` (IDs match its draft ID
 - [ ] **STT-07**: User can edit transcript text and use find-and-replace
 - [ ] **STT-11**: A single recording of up to **30 hours** (the Plaud Note Pro's Enhance-mode maximum; designed with headroom for the 50-hour Endurance mode) transcribes completely: audio is split into ~1-hour chunks with overlap so each Deepgram request finishes inside its 10-minute processing limit, and the chunks are stitched with continuous timestamps
 - [ ] **STT-12**: Speaker labels stay consistent across all chunks of a long recording ("Speaker 2" in hour 1 is the same person as "Speaker 2" in hour 30), matched through the overlap regions
-- [ ] **STT-13**: Long silences are trimmed before upload to Deepgram (cuts the bill on long recordings); transcript timestamps are mapped back to the original audio so tap-to-seek stays exact (council 2026-12-02, operator to review)
 
 ### Summaries and templates (LLM)
 
@@ -97,6 +96,7 @@ Deferred: tracked but not in the current roadmap.
 - **STT-08**: Speaker identity across recordings (enrolled voices auto-named, user confirms)
 - **STT-09**: Clean view (fillers removed, names fixed) alongside the verbatim transcript
 - **STT-10**: Hinglish dual rendering (spoken script plus English/romanised)
+- **STT-13**: Long silences are trimmed before upload to Deepgram (cuts the bill on long recordings); transcript timestamps are mapped back to the original audio so tap-to-seek stays exact. Moved here from v1 (Phase 3) on 2026-12-29: its only stated purpose is cost, and the operator waived cost that day. Phase 3 ships the time map, so trimming can be added later without touching old transcripts (03-CONTEXT D-09)
 - **SYNC-03**: Highlight-button markers on the timeline (depends on the ingest route exposing them)
 - **SYNC-06**: Direct Bluetooth import on Mac (port of MIT-licensed plaude-archiver), only if the device reports protocol 20
 - **MEM-04**: Related panel on each recording
@@ -160,7 +160,7 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 | STT-07 | Phase 3 | Pending |
 | STT-11 | Phase 3 | Pending |
 | STT-12 | Phase 3 | Pending |
-| STT-13 | Phase 3 | Pending |
+| STT-13 | v1.x (moved out of Phase 3 on 2026-12-29) | Deferred |
 | SUM-01 | Phase 4 | Pending |
 | SUM-02 | Phase 4 | Pending |
 | SUM-03 | Phase 4 | Pending |
@@ -201,11 +201,12 @@ Filled in by the roadmapper (2026-12-01). Each v1 requirement maps to exactly on
 
 **Coverage:**
 
-- v1 requirements: 51 total
-- Mapped to phases: 51
+- v1 requirements: 50 total (STT-13 moved to v1.x on 2026-12-29)
+- Mapped to phases: 50
 - Unmapped: 0
-- Per phase: P1 2, P2 6, P3 10, P4 15, P5 4, P6 5, P7 7, P8 2
+- Per phase: P1 2, P2 6, P3 9, P4 15, P5 4, P6 5, P7 7, P8 2
 
 ---
 *Requirements defined: 2026-12-01*
 *Last updated: 2026-12-01 after roadmap creation (traceability filled)*
+*Amended: 2026-12-29 — STT-13 moved to v1.x after the operator's answer on cost (03-CONTEXT D-09)*

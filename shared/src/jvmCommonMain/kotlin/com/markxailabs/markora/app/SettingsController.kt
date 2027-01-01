@@ -2,6 +2,7 @@ package com.markxailabs.markora.app
 
 import com.markxailabs.markora.core.AppLog
 import com.markxailabs.markora.core.Clock
+import com.markxailabs.markora.db.DriveInboxCounts
 import com.markxailabs.markora.drive.DriveAuth
 import com.markxailabs.markora.drive.DriveAuthError
 import com.markxailabs.markora.drive.DriveAuthState
@@ -28,18 +29,24 @@ import com.markxailabs.markora.ui.settings.SyncDetails
 import com.markxailabs.markora.ui.settings.WatchedFolderRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.nio.file.Path
 
 /**
@@ -71,8 +78,19 @@ class SettingsController(
     private val wake: suspend (WakeReason) -> Unit = {},
     /** AppGraph's SecretStore health: true while the last read answered Unavailable. */
     private val secretsUnavailable: StateFlow<Boolean> = MutableStateFlow(false),
+    /** `TranscribeRequests.keyChanged`: the stored Deepgram key works, or is new and was not refused, so what was held for it goes on (D-06). */
+    private val deepgramKeyWorks: suspend () -> Unit = {},
+    /** The rule of D-05 looks at key and switch now: the two moments it keeps are the times of these acts. It must not throw. */
+    private val judge: suspend () -> Unit = {},
 ) {
     private val keys = MutableStateFlow(Provider.entries.map { ProviderKeyRow(it, null, KeyStatus(KeyStatusKind.NO_KEY)) })
+
+    /**
+     * The stored key and what its row says change together, or a test that ends would speak about a key that is there no more
+     * (ED-WR-04). Nothing in it waits for the network, so "Remove key" never waits for a test.
+     */
+    // ponytail: one for all providers; one each if a keychain that asks about the one should ever hold up the other.
+    private val keyLock = Mutex()
 
     // "tested 2 min ago" moves on without any other change.
     private val ticks = flow {
@@ -94,21 +112,33 @@ class SettingsController(
     // Only the folder's last segment ever reaches state (a home-directory path is never shown or logged).
     private val watched = MutableStateFlow(folderChooser?.let { WatchedFolderRow(prefs?.watchedFolder?.fileName?.toString()) })
 
+    private val transcribesNew = MutableStateFlow(prefs?.transcribesNew(isMac) ?: false)
+
+    /** The switch, and whether the next start would find it the other way round, because its change could not be stored. */
+    private val switch = combine(transcribesNew, prefs?.refused ?: flowOf(0)) { on, refused ->
+        on to (refused > 0 && prefs?.nextStartTranscribesNew(isMac) == !on)
+    }
+
     val state: StateFlow<SettingsUiState> = combine(
         combine(keys, plaudAuth.state, library.plaudRegion, ticks, syncDetails) { k, auth, region, _, sync ->
             SettingsUiState(plaud = accountRow(auth, region), keys = k, isMac = isMac, nowMs = clock.nowMs(), syncDetails = sync)
         },
         driveRow,
         watched,
-        driveInbox?.counts ?: flowOf(null),
-    ) { s, drive, folder, files ->
-        s.copy(drive = drive, watchedFolder = folder, driveRefused = files?.rejected ?: 0, driveWaiting = files?.needsAttention ?: 0)
+        // Null first: with a database that does not open, the keys and the switch still have to show.
+        (if (driveInbox == null) emptyFlow<DriveInboxCounts?>() else library.surviving(driveInbox.counts)).onStart { emit(null) },
+        switch,
+    ) { s, drive, folder, files, (new, unsaved) ->
+        s.copy(
+            drive = drive, watchedFolder = folder, driveRefused = files?.rejected ?: 0, driveWaiting = files?.needsAttention ?: 0,
+            transcribesNew = new, transcribesNewUnsaved = unsaved,
+        )
     }.stateIn(
         scope,
         SharingStarted.Eagerly,
         SettingsUiState(
             AccountRow(AccountState.NOT_CONNECTED), keys.value, isMac, clock.nowMs(),
-            drive = driveRowState(driveAuth?.state?.value), watchedFolder = watched.value,
+            drive = driveRowState(driveAuth?.state?.value), watchedFolder = watched.value, transcribesNew = transcribesNew.value,
         ),
     )
 
@@ -124,6 +154,7 @@ class SettingsController(
         onDisconnectDrive = ::disconnectDrive,
         onImportFromDrive = ::importFromDrive,
         onChooseWatchedFolder = ::chooseWatchedFolder,
+        onTranscribeNew = ::setTranscribeNew,
     )
 
     // ponytail: single-flight by one Job; a second tap while the browser is open does nothing.
@@ -131,11 +162,23 @@ class SettingsController(
     @Volatile private var connectingDrive: Job? = null
     @Volatile private var importingDrive: Job? = null
 
+    /** The first look at the store. A key act waits for it: what it read before the act must not be written over the act's outcome. */
+    private val firstRead = scope.launch { Provider.entries.forEach { refresh(it) } }
+
     init {
-        scope.launch { Provider.entries.forEach { refresh(it) } }
-        // A locked row offers no act, so it must leave that state by itself once the store answers again.
-        scope.launch { secretsUnavailable.collect { locked -> if (!locked) Provider.entries.forEach { recheckLocked(it) } } }
+        // A locked row offers no act, so it must leave that state by itself once the store answers again. It watches from here on:
+        // the value of the start, taken after a refused act, would pass for such an answer.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { secretsUnavailable.collect { locked -> if (!locked) Provider.entries.forEach { recheckLocked(it) } } }
         scope.launch { driveAuth?.restore() }
+        // What the disk refused, as the user's no to sending, is tried again until it is there. Each refusal is a new number.
+        scope.launch {
+            prefs?.refused?.collectLatest {
+                if (it > 0) {
+                    delay(STORE_AGAIN_MS)
+                    prefs.storeAgain()
+                }
+            }
+        }
         scope.launch {
             var lost = false
             plaudAuth.state.collect { auth ->
@@ -277,10 +320,12 @@ class SettingsController(
     /** "Save and test key": stored only when it passes the save rule (the dialog already showed why not), then tested. */
     fun saveKey(p: Provider, raw: String) {
         keyAct(p) {
-            if (providerKeys.save(p, raw) == SaveResult.SAVED) {
+            keyLock.withLock {
+                if (providerKeys.save(p, raw) != SaveResult.SAVED) return@keyAct
+                if (p == Provider.DEEPGRAM) judge()
                 refresh(p)
-                runTest(p)
             }
+            runTest(p, saved = true)
         }
     }
 
@@ -290,9 +335,19 @@ class SettingsController(
 
     fun removeKey(p: Provider) {
         keyAct(p) {
-            providerKeys.remove(p)
-            refresh(p)
+            keyLock.withLock {
+                providerKeys.remove(p)
+                if (p == Provider.DEEPGRAM) judge()
+                refresh(p)
+            }
         }
+    }
+
+    /** "Transcribe new recordings on this device" (D-04). It says what begins by itself: what is on its way goes on, and every transcript stays. */
+    fun setTranscribeNew(on: Boolean) {
+        prefs?.transcribeNew = on
+        transcribesNew.value = on
+        scope.launch { judge() }
     }
 
     /**
@@ -302,6 +357,7 @@ class SettingsController(
      */
     private fun keyAct(p: Provider, act: suspend () -> Unit) {
         scope.launch {
+            firstRead.join()
             try {
                 act()
             } catch (e: CancellationException) {
@@ -315,15 +371,28 @@ class SettingsController(
         }
     }
 
-    private suspend fun recheckLocked(p: Provider) {
+    private suspend fun recheckLocked(p: Provider) = keyLock.withLock {
         if (keys.value.any { it.provider == p && it.status.kind == KeyStatusKind.STORAGE_LOCKED }) refresh(p)
     }
 
-    private suspend fun runTest(p: Provider) {
-        val key = providerKeys.read(p) ?: return refresh(p)
-        setStatus(p, KeyStatus(KeyStatusKind.TESTING))
+    /**
+     * What is held for a key goes on after a test that says it works, and after every key that is [saved] now unless its test says
+     * that it is refused (D-06). A wrong one that could not be tested costs a free 401, which holds the run again.
+     */
+    private suspend fun runTest(p: Provider, saved: Boolean = false) {
+        val key = keyLock.withLock {
+            val stored = providerKeys.read(p) ?: return refresh(p)
+            setStatus(p, KeyStatus(KeyStatusKind.TESTING))
+            stored
+        }
         val result = keyTester.test(p, key)
-        setStatus(p, KeyStatus(result.statusKind, clock.nowMs(), result))
+        keyLock.withLock {
+            val stored = providerKeys.read(p) ?: return refresh(p) // removed, or the store is locked now
+            if (stored.reveal() != key.reveal()) return // replaced: the new one has a test of its own
+            val works = result.statusKind in setOf(KeyStatusKind.WORKS, KeyStatusKind.LIMITED)
+            if (p == Provider.DEEPGRAM && (works || saved && result.statusKind != KeyStatusKind.REJECTED)) deepgramKeyWorks()
+            setStatus(p, KeyStatus(result.statusKind, clock.nowMs(), result))
+        }
     }
 
     /** Presence only (last 4 at most); a locked store reads as locked, never as "no key" (D-26). */
@@ -342,6 +411,8 @@ class SettingsController(
 
     internal companion object {
         const val REFUSED_SHOWN_MS = 30_000L
+        const val STORE_AGAIN_MS = 30_000L
+
         /** No DriveAuth (or no client id in this build) reads "Drive not configured"; a locked store, "Keychain locked". */
         fun driveRowState(s: DriveAuthState?): DriveRowState = when (s) {
             null, DriveAuthState.NotConfigured -> DriveRowState.NOT_CONFIGURED

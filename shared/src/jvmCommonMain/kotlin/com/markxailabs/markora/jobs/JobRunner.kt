@@ -12,16 +12,32 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-enum class JobKind { DOWNLOAD_AUDIO }
+enum class JobKind { DOWNLOAD_AUDIO, TRANSCRIBE }
 
 /** C-05. WAITING_REMOTE never fails; BLOCKED keeps the partial; FAILED is "Needs attention". */
 enum class JobState { QUEUED, RUNNING, WAITING_REMOTE, BLOCKED, FAILED, DONE }
 
-enum class JobErrorKind { NETWORK, HTTP_4XX, HTTP_5XX, URL_EXPIRED, DISK_FULL, VERIFY_FAILED, REMOTE_NOT_READY, AUTH, API_CHANGED }
+/**
+ * Stored by name; new ones go at the end. For a transcript (D-06): MAYBE_CHARGED = nothing more is sent without the user's
+ * yes; NO_CREDIT = the account is empty; REJECTED_AUDIO = the provider cannot read the file; TOO_LONG = the file is longer or
+ * larger than one of its format may be, and nothing was sent (D-03).
+ */
+enum class JobErrorKind {
+    NETWORK, HTTP_4XX, HTTP_5XX, URL_EXPIRED, DISK_FULL, VERIFY_FAILED, REMOTE_NOT_READY, AUTH, API_CHANGED,
+    MAYBE_CHARGED, NO_CREDIT, REJECTED_AUDIO, TOO_LONG,
+}
 
 sealed interface JobOutcome {
     data class Done(val resultRef: String?) : JobOutcome
-    data class Retry(val errorKind: JobErrorKind, val countsAsAttempt: Boolean = true) : JobOutcome
+    /** [local]: this device failed, not the network and not the provider. Stored as the word `local` in `job.errorDetail` (#c-07-lane). */
+    data class Retry(
+        val errorKind: JobErrorKind,
+        val countsAsAttempt: Boolean = true,
+        val local: Boolean = false,
+        /** Something was finished in this run, so the failures before it no longer count: the backoff starts again at attempt 1. */
+        val madeProgress: Boolean = false,
+    ) : JobOutcome
+
     /** WAITING_REMOTE until [untilMs]; never fails (Plaud upload unfinished, or the account needs reconnecting). */
     data class WaitRemote(val untilMs: Long, val errorKind: JobErrorKind = JobErrorKind.REMOTE_NOT_READY) : JobOutcome
     data class Blocked(val errorKind: JobErrorKind) : JobOutcome
@@ -51,16 +67,19 @@ class JobRunner(
     private val owner: String = Ids.newV7(),
     private val freeBytes: () -> Long = { Long.MAX_VALUE },
 ) {
+    /** The names of the kinds this runner has a handler for: it reads and changes jobs of no other kind (D-01). */
+    val kinds: List<String> = handlers.keys.map { it.name }
+
     /** BLOCKED/DISK_FULL jobs return to QUEUED when [free] covers what is left plus the D-07 margin. */
     suspend fun unblockIfSpace(free: Long = freeBytes()): Int =
-        db.jobDao().unblockIfSpace(free, SPACE_MARGIN_BYTES, clock.nowMs())
+        db.jobDao().unblockIfSpace(kinds, free, SPACE_MARGIN_BYTES, clock.nowMs())
 
     suspend fun runDue(maxParallel: Int = 2) {
         unblockIfSpace()
         val tried = HashSet<String>()
         val permits = Semaphore(maxParallel)
         while (true) {
-            val batch = db.jobDao().due(clock.nowMs()).filter { tried.add(it.id) }
+            val batch = db.jobDao().due(kinds, clock.nowMs()).filter { tried.add(it.id) }
             if (batch.isEmpty()) return
             coroutineScope {
                 for (job in batch) launch { permits.withPermit { runOne(job) } }
@@ -91,7 +110,7 @@ class JobRunner(
         val (state, attempt, next, error) = when (outcome) {
             is JobOutcome.Done -> Row(JobState.DONE, job.attempt, end, null)
             is JobOutcome.Retry -> {
-                val attempt = job.attempt + if (outcome.countsAsAttempt) 1 else 0
+                val attempt = if (outcome.madeProgress) 1 else job.attempt + if (outcome.countsAsAttempt) 1 else 0
                 val delay = backoffMs(attempt)
                 if (outcome.countsAsAttempt && delay >= MAX_BACKOFF_MS) Row(JobState.FAILED, attempt, end, outcome.errorKind)
                 else Row(JobState.QUEUED, attempt, end + delay, outcome.errorKind)
@@ -115,12 +134,12 @@ class JobRunner(
         AppLog.event("job", "kind" to job.kind, "state" to state.name, "error" to error?.name, "attempt" to attempt)
     }
 
-    /** The outcome plus an errorDetail (exception class simple name only, T-12) for an unexpected throw. */
+    /** The outcome plus an errorDetail: `local`, or for an unexpected throw the exception's class simple name only (T-12). */
     private suspend fun runHandler(job: JobEntity): Pair<JobOutcome, String?> {
         val handler = handlers[JobKind.entries.firstOrNull { it.name == job.kind }]
             ?: return JobOutcome.Failed(JobErrorKind.API_CHANGED) to "no-handler"
         return try {
-            handler.run(job) to null
+            handler.run(job).let { it to if (it is JobOutcome.Retry && it.local) "local" else null }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -38,7 +38,10 @@ class FakeDrive(
     val clientId: String = "fake-client.apps.googleusercontent.com",
     val clientSecret: String = "fake-desktop-client-value", // pragma: allowlist secret gitleaks:allow
 ) {
-    /** [listedMd5] and [listedSize] override the `md5Checksum` and `size` Drive reports (a corrupted or swapped file, 02-17). */
+    /**
+     * [listedMd5] and [listedSize] override the `md5Checksum` and `size` Drive reports (a corrupted or swapped file, 02-17).
+     * [createdTime] is sent as it stands, and only to a request that asks for it.
+     */
     class FakeFile(
         val id: String,
         val name: String,
@@ -47,6 +50,7 @@ class FakeDrive(
         val bytes: ByteArray?,
         val listedMd5: String? = null,
         val listedSize: Int? = null,
+        val createdTime: String? = null,
     ) {
         val md5: String? get() = listedMd5 ?: bytes?.let { MessageDigest.getInstance("MD5").digest(it).toHexString() }
     }
@@ -93,7 +97,8 @@ class FakeDrive(
         mimeType: String = "audio/mpeg",
         listedMd5: String? = null,
         listedSize: Int? = null,
-    ): FakeFile = FakeFile(id, name, mimeType, parents, bytes, listedMd5, listedSize).also { files[id] = it }
+        createdTime: String? = null,
+    ): FakeFile = FakeFile(id, name, mimeType, parents, bytes, listedMd5, listedSize, createdTime).also { files[id] = it }
 
     /** Google's consent page (and the Picker when `trigger_onepick=true`): returns the redirect's query. */
     fun approve(authorizeUrl: String): Map<String, String> {
@@ -170,7 +175,7 @@ class FakeDrive(
                 val body = PlaudOAuth.json.parseToJsonElement(r.body) as JsonObject
                 fun s(k: String) = (body[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val f = addFile("fold${seq.incrementAndGet()}", s("name"), listOf("root"), null, s("mimeType"))
-                json(meta(f).toString())
+                json(meta(f, q).toString())
             }
             r.method == "GET" && r.path.startsWith("$FILES_PATH/") -> {
                 val f = files[r.path.removePrefix("$FILES_PATH/")] ?: return respond("", HttpStatusCode.NotFound)
@@ -184,7 +189,7 @@ class FakeDrive(
                     respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, bytes.size.toString()))
                 } else {
                     if (metaFailures.getAndUpdate { maxOf(0, it - 1) } > 0) return respond("", HttpStatusCode.InternalServerError)
-                    json(meta(f).toString())
+                    json(meta(f, q).toString())
                 }
             }
             else -> respond("", HttpStatusCode.MethodNotAllowed)
@@ -208,13 +213,14 @@ class FakeDrive(
         val next = (from + size).takeIf { it < all.size }
         return json(
             buildJsonObject {
-                put("files", buildJsonArray { page.forEach { add(meta(it)) } })
+                put("files", buildJsonArray { page.forEach { add(meta(it, q)) } })
                 if (next != null) put("nextPageToken", next.toString())
             }.toString(),
         )
     }
 
-    private fun meta(f: FakeFile) = buildJsonObject {
+    private fun meta(f: FakeFile, q: io.ktor.http.Parameters) = buildJsonObject {
+        f.createdTime?.takeIf { "createdTime" in q["fields"].orEmpty() }?.let { put("createdTime", it) }
         put("id", f.id)
         put("name", f.name)
         put("mimeType", f.mimeType)

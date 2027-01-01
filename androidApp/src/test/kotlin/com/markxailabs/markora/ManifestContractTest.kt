@@ -97,6 +97,19 @@ class ManifestContractTest {
         assertEquals("filters accepting */*", 0, wildcard.size)
     }
 
+    /** T-03-38-1, T-03-38-2: the timing screen is the debug build's alone, and no other app can start it. */
+    @Test
+    fun perfScreenIsDebugOnly() {
+        val screen = application.children("activity").filter { it.attr("name") == "$PKG.perf.TranscriptPerfActivity" }
+        assertEquals("in the merged debug manifest", 1, screen.size)
+        assertEquals("exported", "false", screen.single().attr("exported"))
+        assertEquals("no filter, so nothing can find it", 0, screen.single().children("intent-filter").size)
+        val main = File("src/main")
+        assertTrue("the manifest is there, or nothing was searched", File(main, "AndroidManifest.xml").isFile)
+        val named = main.walk().filter { it.isFile && "TranscriptPerfActivity" in it.readText() }.map { it.path }.toList()
+        assertEquals("named in the sources of every build", emptyList<String>(), named)
+    }
+
     private companion object {
         const val ANDROID = "http://schemas.android.com/apk/res/android"
         const val PKG = "com.markxailabs.markora"

@@ -30,9 +30,16 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 
-/** One Drive file's metadata. Plain toString: the name and id are user data and never print (C-08). */
-data class DriveFile(val id: String, val name: String, val mimeType: String, val md5Checksum: String?, val size: Long?) {
+/**
+ * One Drive file's metadata. [createdAtMs] is null when Drive does not say it in a form that can be read. Plain toString: the name and
+ * id are user data and never print (C-08).
+ */
+data class DriveFile(
+    val id: String, val name: String, val mimeType: String, val md5Checksum: String?, val size: Long?, val createdAtMs: Long?,
+) {
     override fun toString(): String = "DriveFile(****)"
 }
 
@@ -168,14 +175,19 @@ class DriveClient(private val http: HttpClients, private val auth: DriveAuth) {
     private fun parseFile(o: JsonObject?): DriveFile? {
         fun str(k: String) = (o?.get(k) as? JsonPrimitive)?.contentOrNull
         val id = str("id")?.takeIf { DRIVE_ID.matches(it) } ?: return null
-        return DriveFile(id, str("name").orEmpty(), str("mimeType").orEmpty(), str("md5Checksum"), str("size")?.toLongOrNull())
+        val createdAtMs = try {
+            str("createdTime")?.let { OffsetDateTime.parse(it).toInstant().toEpochMilli() } // RFC 3339
+        } catch (_: DateTimeParseException) {
+            null
+        }
+        return DriveFile(id, str("name").orEmpty(), str("mimeType").orEmpty(), str("md5Checksum"), str("size")?.toLongOrNull(), createdAtMs)
     }
 
     internal companion object {
         const val FILES = "https://www.googleapis.com/drive/v3/files"
         const val FOLDER_MIME = "application/vnd.google-apps.folder"
-        const val META_FIELDS = "id,name,mimeType,md5Checksum,size"
-        const val LIST_FIELDS = "files(id,name,mimeType,md5Checksum,size,parents),nextPageToken"
+        const val META_FIELDS = "id,name,mimeType,md5Checksum,size,createdTime"
+        const val LIST_FIELDS = "files($META_FIELDS,parents),nextPageToken"
         const val PAGE_SIZE = 100
         const val MAX_PAGES = 1000
 

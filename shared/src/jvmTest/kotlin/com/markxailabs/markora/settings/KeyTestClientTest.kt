@@ -1,6 +1,8 @@
 package com.markxailabs.markora.settings
 
 import com.markxailabs.markora.core.AppLog
+import com.markxailabs.markora.fakes.LocalDeepgram
+import com.markxailabs.markora.fakes.LocalDeepgram.Reply
 import com.markxailabs.markora.net.Audience
 import com.markxailabs.markora.net.HttpClients
 import com.markxailabs.markora.net.HttpGuardViolation
@@ -102,6 +104,24 @@ class KeyTestClientTest {
             }
             assertEquals(KeyTestResult.UNREACHABLE, test(client(HttpStatusCode.Found), p), "$p 302 (redirects never followed)")
             assertEquals(KeyTestResult.UNREACHABLE, test(throwing(IOException("net down")), p), "$p IOException")
+        }
+    }
+
+    /** T-03-27-1, on the real engine: behind a mocked 302 there is nobody who could follow it. The key reaches the provider's address only. */
+    @Test
+    fun redirectIsNotFollowed() = LocalDeepgram().use { server ->
+        val client = KeyTestClient(HttpClients(server.engine))
+        for ((p, path) in listOf(Provider.DEEPGRAM to "/v1/projects", Provider.ANTHROPIC to "/v1/models")) {
+            for (status in listOf(302, 307, 308)) for (to in listOf("/elsewhere", "https://elsewhere.example/keys")) {
+                server.requests.clear()
+                logged.clear()
+                server.answer(Reply(status = status, location = to), Reply())
+                val result = test(client, p)
+                val hasKey = server.requests.map { r -> r.path to r.headers.values.any { SENTINEL_KEY in it } }
+                assertEquals(listOf(path to true), hasKey, "$p $status to $to: who was asked, and with the key")
+                assertEquals(KeyTestResult.UNREACHABLE, result)
+                assertTrue("status=$status" in logged.single(), "$logged")
+            }
         }
     }
 

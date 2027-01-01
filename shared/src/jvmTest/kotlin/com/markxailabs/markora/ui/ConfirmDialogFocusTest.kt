@@ -1,6 +1,10 @@
 package com.markxailabs.markora.ui
 
-import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -8,8 +12,22 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.markxailabs.markora.db.SourceKind
 import com.markxailabs.markora.fakes.TestClock
+import com.markxailabs.markora.fakes.fixed
+import com.markxailabs.markora.player.PlayerState
+import com.markxailabs.markora.player.PlayerStatus
 import com.markxailabs.markora.settings.Provider
+import com.markxailabs.markora.ui.detail.DetailActions
+import com.markxailabs.markora.ui.detail.RecordingDetail
+import com.markxailabs.markora.app.AlertKind
+import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.backlogOf
+import com.markxailabs.markora.ui.library.LibraryActions
+import com.markxailabs.markora.ui.library.LibraryScreen
+import com.markxailabs.markora.ui.library.LibraryUiState
+import com.markxailabs.markora.ui.library.LocalDateText
+import com.markxailabs.markora.ui.library.RecordingRowModel
 import com.markxailabs.markora.ui.settings.AccountRow
 import com.markxailabs.markora.ui.settings.AccountState
 import com.markxailabs.markora.ui.settings.KeyStatus
@@ -19,6 +37,9 @@ import com.markxailabs.markora.ui.settings.SettingsActions
 import com.markxailabs.markora.ui.settings.SettingsScreen
 import com.markxailabs.markora.ui.settings.SettingsUiState
 import com.markxailabs.markora.ui.settings.DriveRowState
+import com.markxailabs.markora.ui.shell.SystemDateText
+import com.markxailabs.markora.ui.transcript.TranscriptActions
+import com.markxailabs.markora.vault.VaultState
 import java.nio.file.Paths
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,34 +53,63 @@ import kotlin.test.assertEquals
 class ConfirmDialogFocusTest {
     private val clock = TestClock()
 
-    /** One entry per confirm dialog in the app: how to open it, its title, its safe and its destructive label. */
-    private class Confirm(val open: String, val title: String, val safe: String, val destructive: String)
+    /** The screen a confirm dialog is opened on. */
+    private enum class Host { SETTINGS, DETAIL, LIBRARY }
+
+    /** One entry per confirm dialog in the app: how to open it, its title, its safe and its other label (the act that destroys or costs money), and where. */
+    private class Confirm(val open: String, val title: String, val safe: String, val destructive: String, val host: Host = Host.SETTINGS)
 
     private val confirms = listOf(
         Confirm("Remove key", "Remove Deepgram key?", "Keep key", "Remove key"),
         Confirm("Disconnect Plaud", "Disconnect Plaud?", "Stay connected", "Disconnect Plaud"),
         Confirm("Disconnect Drive", "Disconnect Google Drive?", "Keep Drive connected", "Disconnect Drive"),
+        Confirm("Transcribe…", "Transcribe this recording", "Don't transcribe", "Transcribe recording", Host.DETAIL),
+        Confirm("Transcribe all…", "Transcribe 21 recordings?", "Don't transcribe", "Transcribe 21 recordings", Host.LIBRARY),
     )
 
-    private fun ComposeUiTest.showSettings() = setContent {
-        AppTheme(darkTheme = false) {
-            SettingsScreen(
-                SettingsUiState(
-                    plaud = AccountRow(AccountState.CONNECTED),
-                    keys = listOf(ProviderKeyRow(Provider.DEEPGRAM, "c0de", KeyStatus(KeyStatusKind.WORKS, clock.now))),
-                    isMac = true,
-                    nowMs = clock.now,
-                    drive = DriveRowState.CONNECTED,
-                ),
-                SettingsActions(),
-            )
-        }
+    @Composable
+    private fun Settings() = SettingsScreen(
+        SettingsUiState(
+            plaud = AccountRow(AccountState.CONNECTED),
+            keys = listOf(ProviderKeyRow(Provider.DEEPGRAM, "c0de", KeyStatus(KeyStatusKind.WORKS, clock.now))),
+            isMac = true,
+            nowMs = clock.now,
+            drive = DriveRowState.CONNECTED,
+        ),
+        SettingsActions(),
+    )
+
+    @Composable
+    private fun Detail() = CompositionLocalProvider(LocalDateText provides SystemDateText) {
+        RecordingDetail(
+            RecordingRowModel("r", "Standup", clock.now, 1_800_000, SourceKind.PLAUD, VaultState.SAFE, null, remoteGone = false, folderId = null),
+            fixed(PlayerState(PlayerStatus.IDLE, 0, 1_800_000, 1.0f, null)),
+            DetailActions(),
+            transcriptActions = TranscriptActions(onTranscribe = { _, _ -> }),
+        )
+    }
+
+    @Composable
+    private fun Library() = CompositionLocalProvider(LocalDateText provides SystemDateText) {
+        val old = backlogOf(List(21) { "r$it" to 2_400_000L })
+        LibraryScreen(LibraryUiState(emptyList(), alerts = listOf(AppAlert(AlertKind.BACKLOG, 21, backlog = old))), LibraryActions(onTranscribeAll = {}))
     }
 
     @Test
     fun everyConfirmDialogFocusesItsSafeButton() = runComposeUiTest {
-        showSettings()
+        var host by mutableStateOf(Host.SETTINGS)
+        setContent {
+            AppTheme(darkTheme = false) {
+                when (host) {
+                    Host.SETTINGS -> Settings()
+                    Host.DETAIL -> Detail()
+                    Host.LIBRARY -> Library()
+                }
+            }
+        }
         for (c in confirms) {
+            host = c.host
+            waitForIdle()
             onNodeWithText(c.open).performClick()
             onNodeWithText(c.title).assertExists()
             waitForIdle()
@@ -91,6 +141,7 @@ class ConfirmDialogFocusTest {
                 "LibraryScreen.kt" to 1, // the refused-files list (one Close button, not a confirm)
                 "FolderPane.kt" to 1, // NameDialog: New folder / Rename folder / Rename recording (a text field, not a confirm)
                 "RecordingDetail.kt" to 2, // Move to folder (a radio list) and File details (Copy hash / Close): neither destroys anything
+                "TranscribeDialog.kt" to 1, // the list of languages (it only chooses; the priced confirm is the shared one)
             ),
             grepCount("AlertDialog("),
         )

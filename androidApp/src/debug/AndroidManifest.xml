@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- T-18: the device suite times a made-up transcript here. Debug builds only, and no other app can start it. -->
+        <activity
+            android:name=".perf.TranscriptPerfActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|keyboardHidden"
+            android:exported="false" />
+    </application>
+</manifest>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hermetic self-test of tools/evidence-block.sh and tools/secret-shape-count.sh (C-01, 02-20).
+"""Hermetic self-test of tools/evidence.sh, tools/evidence-block.sh and tools/secret-shape-count.sh (C-01, 02-20, T-03-05-3).
 
 Run: python3 -I tools/test_evidence_tools.py   (the CI secrets job runs it)
 
@@ -31,8 +31,8 @@ def fail(case, msg):
     sys.exit(1)
 
 
-def run(shell, *argv):
-    return subprocess.run([shell, *argv], cwd=ROOT, capture_output=True, text=True)
+def run(shell, *argv, **env):
+    return subprocess.run([shell, *argv], cwd=ROOT, env={**os.environ, **env}, capture_output=True, text=True)
 
 
 def fresh(name):
@@ -217,6 +217,53 @@ def case_evidence_roundtrip(shell):
         fail("evidence_roundtrip", f"rc={p.returncode} out={p.stdout!r}")
 
 
+def case_evidence_refuses(shell):
+    # One made-up value for each pattern of evidence.sh, assembled from pieces so this file never holds one.
+    shapes = {
+        "bearer": "Bea" + "rer abc",
+        "jwt": JWT,
+        "aws-query": "X-A" + "mz-Date=1",
+        "signature": "Signa" + "ture=abc",
+        "anthropic": "sk-" + "ant-abc",
+        "token": "Tok" + "en " + "a1" * 10,
+        "hex40": "0a1b2c3d4e" * 4,  # pragma: allowlist secret
+    }
+    d = fresh("refuses")
+    f = os.path.join(d, "ev.md")
+    for name, value in shapes.items():
+        said = os.path.join(d, name)
+        write(said, f"it says {value}; and more\n")
+        places = {"output": ("c", "cat", said), "claim": (f"c {value}", "true"), "arguments": ("c", "true", value)}
+        for place, (claim, *argv) in places.items():
+            for before in (None, b"as before\n"):
+                if before is not None:
+                    write(f, before)
+                elif os.path.exists(f):
+                    os.remove(f)
+                p = run(shell, EVIDENCE, f, claim, "--", *argv)
+                after = open(f, "rb").read() if os.path.exists(f) else None
+                if p.returncode != 3 or after != before or value in p.stdout + p.stderr:
+                    fail("evidence_refuses", f"{name} in the {place}: rc={p.returncode} file={'as before' if after == before else 'changed'}")
+    # What is as long as a hash or as a short commit is no key.
+    for n in (12, 39, 41, 64):
+        p = run(shell, EVIDENCE, f, "c", "--", "echo", ("0a1b2c3d4e" * 7)[:n])  # pragma: allowlist secret
+        if p.returncode != 0:
+            fail("evidence_refuses", f"{n} hex characters were refused: rc={p.returncode}")
+
+
+def case_odd_bytes_hide_nothing(shell):
+    # Half a letter of another script before the secret, as a cut line leaves it. Apple's grep gives up on such a line in a UTF-8 locale.
+    d = fresh("bytes")
+    said, f = os.path.join(d, "t", "a.log"), os.path.join(d, "ev.md")
+    write(said, b"x\xe0\xa4 " + JWT.encode() + b"\n")
+    p = run(shell, EVIDENCE, f, "c", "--", "cat", said, LC_ALL="en_US.UTF-8")
+    if p.returncode != 3 or os.path.exists(f):
+        fail("odd_bytes_hide_nothing", f"evidence.sh rc={p.returncode} file={'written' if os.path.exists(f) else 'not written'}")
+    p = run(shell, COUNT, "x=" + os.path.join(d, "t"), LC_ALL="en_US.UTF-8")
+    if p.returncode != 1 or p.stdout != "SECRETS x files=1 hits=1\n":
+        fail("odd_bytes_hide_nothing", f"secret-shape-count.sh rc={p.returncode} out={p.stdout!r}")
+
+
 CASES = [
     ("block_last_wins", case_block_last_wins),
     ("block_absent", case_block_absent),
@@ -231,6 +278,8 @@ CASES = [
     ("count_shapes", case_count_shapes),
     ("count_missing", case_count_missing),
     ("evidence_roundtrip", case_evidence_roundtrip),
+    ("evidence_refuses", case_evidence_refuses),
+    ("odd_bytes_hide_nothing", case_odd_bytes_hide_nothing),
 ]
 
 if __name__ == "__main__":

@@ -120,6 +120,30 @@ tasks.register<JavaExec>("driveSpike") {
     standardInput = System.`in`
 }
 
+// #c-13-runner: the proof runner on the jvmTest classpath, copied once per run so that a long run needs no Gradle and never
+// changes its code half-way. An operator tool, never part of `check`; tools/proof/run.sh calls it and then starts java.
+val proofRunnerJar = tasks.register<Jar>("proofRunnerJar") {
+    from(kotlin.jvm().compilations.getByName("test").output.allOutputs, kotlin.jvm().compilations.getByName("main").output.allOutputs)
+    archiveFileName.set("proof-runner-classes.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("proof-runner-jar"))
+}
+tasks.register<Sync>("proofRunnerInstall") {
+    group = "verification"
+    description = "Installs the proof runner for the run -PproofRun=<name> (operator tool, started by tools/proof/run.sh)"
+    // Sync removes what else is in its folder, so the name must not lead out of it.
+    val folder = providers.gradleProperty("proofRun").map {
+        if (!it.matches(Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,39}"))) throw GradleException("proofRunnerInstall: -PproofRun is not a run name")
+        "proof-runner/$it/lib"
+    }.orElse(provider { throw GradleException("proofRunnerInstall needs -PproofRun=<name>") })
+    into(layout.buildDirectory.dir(folder))
+    from(proofRunnerJar)
+    from(kotlin.jvm().compilations.getByName("test").runtimeDependencyFiles!!.filter { it.name.endsWith(".jar") }) {
+        // Two libraries can have one file name (compose and androidx runtime-saveable): the folder's hash keeps both.
+        eachFile { name = "${file.parentFile.name.take(12)}-$name" }
+    }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+}
+
 compose.desktop.application {
     mainClass = "com.markxailabs.markora.desktop.MainKt"
     nativeDistributions {

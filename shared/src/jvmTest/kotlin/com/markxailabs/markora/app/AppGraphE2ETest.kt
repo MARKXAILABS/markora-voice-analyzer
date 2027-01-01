@@ -140,7 +140,9 @@ class AppGraphE2ETest {
             waitUntil(timeoutMillis = 5_000) { "play" in player.calls }
             // D-10: the hint is the verified file's duration, not Plaud's listed one.
             val verifiedMs = runBlocking { w.graph.db.audioBlobDao().get(sha)?.durationMs }
-            assertEquals(listOf("load($verifiedMs)", "play"), player.calls.take(2))
+            // The shell tells every new player the saved "Skip silence" first, "off" too (03-33); this check is about what
+            // `load` is given.
+            assertEquals(listOf("load($verifiedMs)", "play"), player.calls.filterNot { it.startsWith("setSkipSilence") }.take(2))
         } finally {
             w.close()
         }
@@ -175,7 +177,7 @@ class AppGraphE2ETest {
         try {
             runBlocking {
                 w.graph.syncEngine.syncOnce() // queues the download without running it
-                val job = w.graph.db.jobDao().due(w.clock.now).single()
+                val job = w.graph.db.jobDao().due(w.graph.jobRunner.kinds, w.clock.now).single()
                 assertEquals(1, w.graph.db.jobDao().claim(job.id, "killed-runner", w.clock.now, w.clock.now + 200))
                 w.graph.wake(WakeReason.APP_OPEN)
                 assertEquals("RUNNING", w.graph.db.jobDao().get(job.id)!!.state.toString(), "the live lease is respected")
@@ -397,15 +399,15 @@ class AppGraphE2ETest {
         val w = world()
         try {
             runBlocking {
-                assertEquals(null, w.graph.db.jobDao().nextWakeAt(), "nothing queued: no timer")
+                assertEquals(null, w.graph.db.jobDao().nextWakeAt(w.graph.jobRunner.kinds), "nothing queued: no timer")
                 w.graph.syncEngine.syncOnce()
                 val past = w.clock.now - 60_000
                 w.sql("UPDATE job SET nextRunAtMs = $past")
-                assertEquals(past, w.graph.db.jobDao().nextWakeAt())
+                assertEquals(past, w.graph.db.jobDao().nextWakeAt(w.graph.jobRunner.kinds))
                 assertEquals(30_000, AppGraph.wakeDelayMs(past, w.clock.now))
                 assertEquals(6_000, AppGraph.wakeDelayMs(w.clock.now + 5_000, w.clock.now))
                 w.graph.wake(WakeReason.APP_OPEN)
-                assertEquals(null, w.graph.db.jobDao().nextWakeAt(), "a finished job arms nothing")
+                assertEquals(null, w.graph.db.jobDao().nextWakeAt(w.graph.jobRunner.kinds), "a finished job arms nothing")
             }
         } finally {
             w.close()

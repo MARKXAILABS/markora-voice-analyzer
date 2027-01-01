@@ -1,15 +1,25 @@
 package com.markxailabs.markora.player
 
+import android.content.Context
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSession.ConnectionResult
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.markxailabs.markora.audio.OggDemux
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -65,10 +75,71 @@ internal fun ExoPlayer.Builder.forRecordings(): ExoPlayer.Builder = setAudioAttr
     /* handleAudioFocus = */ true,
 ).setHandleAudioBecomingNoisy(true)
 
+/** The session command that switches skip silence, and the name of its one argument. */
+internal const val SKIP_SILENCE = "skip_silence"
+private const val ARG_ON = "on"
+
+internal fun skipSilenceArgs(on: Boolean) = Bundle().apply { putBoolean(ARG_ON, on) }
+
+/**
+ * What a controller is offered beyond the usual transport controls (T-03-10-1): something for the app's own screen
+ * only. [packageName] is what the controller claims; [nameVerified] says whether the system confirmed it.
+ */
+internal fun offeredCommands(packageName: String, nameVerified: Boolean, ownPackage: String): List<String> =
+    if (nameVerified && packageName == ownPackage) listOf(SKIP_SILENCE) else emptyList()
+
+/** The [SessionResult] code for a custom command, which is only carried out on RESULT_SUCCESS. Asks the same again. */
+internal fun commandResult(packageName: String, nameVerified: Boolean, ownPackage: String, action: String): Int {
+    val offered = offeredCommands(packageName, nameVerified, ownPackage)
+    return when {
+        offered.isEmpty() -> SessionResult.RESULT_ERROR_PERMISSION_DENIED
+        action !in offered -> SessionResult.RESULT_ERROR_NOT_SUPPORTED
+        else -> SessionResult.RESULT_SUCCESS
+    }
+}
+
+/** Media3's default answers, plus the one command of [offeredCommands]. */
+@OptIn(UnstableApi::class)
+internal class SkipSilenceCallback(private val player: ExoPlayer, private val ownPackage: String) : MediaSession.Callback {
+    override fun onConnectAsync(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<ConnectionResult> {
+        val result = ConnectionResult.AcceptedResultBuilder(session, controller)
+        val offered = offeredCommands(controller.packageName, controller.isPackageNameVerified, ownPackage)
+        if (offered.isNotEmpty()) {
+            val commands = ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            offered.forEach { commands.add(SessionCommand(it, Bundle.EMPTY)) }
+            result.setAvailableSessionCommands(commands.build())
+        }
+        return Futures.immediateFuture(result.build())
+    }
+
+    override fun onCustomCommand(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        customCommand: SessionCommand,
+        args: Bundle,
+    ): ListenableFuture<SessionResult> {
+        val code = commandResult(controller.packageName, controller.isPackageNameVerified, ownPackage, customCommand.customAction)
+        if (code == SessionResult.RESULT_SUCCESS) player.skipSilenceEnabled = args.getBoolean(ARG_ON)
+        return Futures.immediateFuture(SessionResult(code))
+    }
+}
+
+/** Media3's renderers with one change: the audio sink skips silence by the app's own rule ([SkipSilenceChain], D-18). */
+@OptIn(UnstableApi::class)
+private class SkipSilenceRenderers(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParameters: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+            .setAudioProcessorChain(SkipSilenceChain())
+            .build()
+}
+
 /**
  * The one owner of Android playback (D-20, T-10): an ExoPlayer inside a MediaSessionService, so a fold/unfold
  * (an Activity recreation) never stops audio. The UI never touches this player; [AndroidPlayer] reaches it
- * through a MediaController. The session exposes transport controls only (T-02-09-2).
+ * through a MediaController. The session exposes transport controls only (T-02-09-2), and to the app's own screen one
+ * command more: skip silence (T-03-10-1).
  */
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
@@ -76,11 +147,11 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, SkipSilenceRenderers(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, playerExtractors()))
             .forRecordings()
             .build()
-        session = MediaSession.Builder(this, player).build()
+        session = MediaSession.Builder(this, player).setCallback(SkipSilenceCallback(player, packageName)).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

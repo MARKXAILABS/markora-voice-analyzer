@@ -27,9 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -55,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.Backlog
 import com.markxailabs.markora.library.DayGroup
 import com.markxailabs.markora.library.FolderDeleted
 import com.markxailabs.markora.library.folderDeletedMessage
@@ -64,7 +63,10 @@ import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.alerts.AlertAction
 import com.markxailabs.markora.ui.alerts.AlertBanners
 import com.markxailabs.markora.ui.alerts.SyncStrip
+import com.markxailabs.markora.ui.alerts.backlogQuestion
+import com.markxailabs.markora.ui.ConfirmDialog
 import com.markxailabs.markora.ui.QuietButton
+import com.markxailabs.markora.ui.QuietSnackbarHost
 import com.markxailabs.markora.ui.QuietTextButton
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.vault.VaultState
@@ -72,7 +74,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 /** Which "Library states" copy an empty list shows (UI-SPEC Copywriting). 02-10/02-13 pick the last three. */
-enum class LibraryEmpty { NO_RECORDINGS, FIRST_SYNC, PLAUD_EMPTY, FOLDER_EMPTY, FILTERED_EMPTY }
+enum class LibraryEmpty { NO_RECORDINGS, FIRST_SYNC, PLAUD_EMPTY, FOLDER_EMPTY, FILTERED_EMPTY, UNREADABLE }
 
 data class LibraryUiState(
     /** The rows the list shows, already filtered and sorted (LibraryController.visible). */
@@ -116,9 +118,21 @@ class LibraryActions(
     /** "Reconnect Google Drive" on the DRIVE_ACCESS_REMOVED banner (02-15). */
     val onReconnectDrive: (() -> Unit)? = null,
     val onClearFilters: (() -> Unit)? = null,
+    /** "Try again" on a library that could not be opened. */
+    val onReadAgain: (() -> Unit)? = null,
     val onShowSyncDetails: (() -> Unit)? = null,
     /** Applies the Needs attention filter (02-13). */
     val onShowAffected: (() -> Unit)? = null,
+    /** Applies the "Transcript failed" filter: the same words on another banner, so another act. */
+    val onShowFailed: (() -> Unit)? = null,
+    /** From the banners about the Deepgram key. */
+    val onOpenSettings: (() -> Unit)? = null,
+    /** The user says there is Deepgram credit again. */
+    val onTryNow: (() -> Unit)? = null,
+    /** The yes to a question that named count, hours and cost: for these recordings and no others. It spends money. */
+    val onTranscribeAll: ((Backlog) -> Unit)? = null,
+    /** "Not now", said of these recordings. */
+    val onNotNow: ((Backlog) -> Unit)? = null,
     /** Applies a sort/filter choice (D-24); non-null shows the Filters button and the active-filter chips act. */
     val onQuery: ((LibraryQuery) -> Unit)? = null,
     /** Expands or collapses the inline calendar (medium/expanded). */
@@ -130,13 +144,21 @@ class LibraryActions(
     /** The folder-delete snackbar's "Undo". */
     val onUndoFolderDelete: (FolderDeleted) -> Unit = {},
 ) {
-    /** The act behind a banner button; null hides the button. */
-    fun forAlert(a: AlertAction): (() -> Unit)? = when (a) {
+    /**
+     * The act behind a banner button; null hides the button. [backlog] is what the question on the screen counts: "Transcribe
+     * all…" only hands it to [ask], which shows the cost first.
+     */
+    fun forAlert(a: AlertAction, backlog: Backlog?, ask: (Backlog) -> Unit): (() -> Unit)? = when (a) {
         AlertAction.RECONNECT_PLAUD -> onReconnectPlaud
         AlertAction.SYNC_NOW -> onSyncNow
         AlertAction.SHOW_SYNC_DETAILS -> onShowSyncDetails
         AlertAction.SHOW_AFFECTED -> onShowAffected
         AlertAction.RECONNECT_DRIVE -> onReconnectDrive
+        AlertAction.OPEN_SETTINGS -> onOpenSettings
+        AlertAction.TRY_NOW -> onTryNow
+        AlertAction.SHOW_FAILED -> onShowFailed
+        AlertAction.TRANSCRIBE_ALL -> if (backlog != null && onTranscribeAll != null) ({ ask(backlog) }) else null
+        AlertAction.NOT_NOW -> if (backlog != null && onNotNow != null) ({ onNotNow(backlog) }) else null
     }
 }
 
@@ -199,13 +221,13 @@ fun LibraryScreen(
     importNotices: Flow<ImportNotice> = emptyFlow(),
     folderNotices: Flow<FolderDeleted> = emptyFlow(),
     listState: LazyListState = rememberLazyListState(),
-    banners: @Composable () -> Unit = { AlertBanners(state.alerts, actions::forAlert, compact = compact) },
     syncStrip: @Composable () -> Unit = {
         SyncStrip(state.syncing, state.lastSyncedAtMs, state.nowMs, state.totalCount, state.safeCount, actions.onSyncNow)
     },
 ) {
     val snackbars = remember { SnackbarHostState() }
     var refused by remember { mutableStateOf<List<RefusedFile>?>(null) }
+    var asked by remember { mutableStateOf<Backlog?>(null) } // as it was when the question was opened
     var filtersOpen by remember { mutableStateOf(false) }
     var calendarSheet by remember { mutableStateOf(false) }
     var revealCalendar by remember { mutableStateOf(false) }
@@ -282,12 +304,7 @@ fun LibraryScreen(
                 },
             )
         },
-        snackbarHost = {
-            SnackbarHost(snackbars) { data ->
-                // Snackbar actions use inverseOnSurface at weight 600, not inversePrimary (UI-SPEC Component Inventory).
-                Snackbar(data, actionColor = MaterialTheme.colorScheme.inverseOnSurface)
-            }
-        },
+        snackbarHost = { QuietSnackbarHost(snackbars) },
     ) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
             // Everything above the list scrolls inside what the list leaves over, so the list never loses its room
@@ -296,7 +313,8 @@ fun LibraryScreen(
             val header = rememberScrollState()
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.heightIn(max = headerMax).verticalScroll(header)) {
-                    banners()
+                    val backlog = state.alerts.firstNotNullOfOrNull { it.backlog }
+                    AlertBanners(state.alerts, { a -> actions.forAlert(a, backlog) { asked = it } }, compact = compact)
                     syncStrip()
                     if (!compact && state.calendarOpen) {
                         state.calendar?.let {
@@ -333,6 +351,29 @@ fun LibraryScreen(
     if (compact && calendarSheet) {
         state.calendar?.let { grid ->
             ModalBottomSheet(onDismissRequest = { calendarSheet = false }) { CalendarMonth(grid, pickDay, actions.onCalendarMonth) }
+        }
+    }
+
+    asked?.let { b ->
+        val question = backlogQuestion(b)
+        ConfirmDialog(
+            title = question.title,
+            body = null, // it is in the part that can scroll
+            safeLabel = "Don't transcribe",
+            confirmLabel = question.confirm,
+            onSafe = { asked = null },
+            onConfirm = {
+                // A second tap can come before the dialog has gone: it finds nothing to say yes to (M-08).
+                if (asked != null) {
+                    asked = null
+                    actions.onTranscribeAll?.invoke(b)
+                }
+            },
+            destructive = false,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                for (paragraph in question.body) Text(paragraph)
+            }
         }
     }
 
@@ -412,6 +453,11 @@ private fun EmptyState(kind: LibraryEmpty, actions: LibraryActions) {
             actions.onClearFilters?.let { "Clear filters" to it },
         )
         LibraryEmpty.FOLDER_EMPTY -> Triple("This folder is empty", "Move recordings here from a recording's menu.", null)
+        LibraryEmpty.UNREADABLE -> Triple(
+            "Couldn't open your recordings",
+            "They are still on this device. If it is full, free some space, then try again.",
+            actions.onReadAgain?.let { "Try again" to it },
+        )
     }
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.lg), contentAlignment = Alignment.TopCenter) {
         Column(

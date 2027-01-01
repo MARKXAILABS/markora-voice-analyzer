@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v1.0
 milestone_name: Personal Tool
-current_phase: 02
-current_phase_name: Vault and Import
+current_phase: 03
+current_phase_name: Transcription
 status: executing
-stopped_at: Phase 2 re-verified human_needed (15/17), security verified (103/104); PR 5 open; 02-UAT.md waits on the operator
-last_updated: "2026-12-28T14:22:45.178Z"
-last_activity: 2026-12-23
-last_activity_desc: Phase 02 execution started
-state_head: af8929a116612597b6189fa73cc8f152f6022b0a
+stopped_at: "Phase 3: 41 of 44 plans done. Left: 03-22 (the operator's choice), 03-24 Task 2 (the operator's session), 03-25 (the operator's answers and the merge)"
+last_updated: "2027-01-01T12:18:58.000Z"
+last_activity: 2027-01-01
+last_activity_desc: Gap plans 03-42, 03-43 and 03-44 merged, CI green; stopped before the operator session
+state_head: b0d58f036a41749e309b83106c8fee70ce43d182
 progress:
   total_phases: 8
   completed_phases: 1
-  total_plans: 40
-  completed_plans: 40
+  total_plans: 84
+  completed_plans: 81
 ---
 
 # Project State
@@ -24,14 +24,22 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-01)
 
 **Core value:** Every Plaud recording becomes an accurate, searchable transcript and summary, with no Plaud subscription and no lost audio.
-**Current focus:** Phase 02 — Vault and Import
+**Current focus:** Phase 03 — Transcription
 
 ## Current Position
 
-Phase: 02 (Vault and Import) — VERIFYING
-Plan: 24 of 24
-Status: All plans executed; verification human_needed (02-UAT.md waits on the operator); close PR 5 open
-Last activity: 2026-12-28 - Phase re-verified (15/17, human_needed), security re-audit SECURED (103/104), exit gate re-logged
+Phase: 03 (Transcription) — EXECUTING
+Plan: 41 of 44
+Status: Waiting for the operator (03-22, 03-24 Task 2, 03-25)
+Last activity: 2027-01-01 — gap plans 03-42, 03-43 and 03-44 merged and green; stopped before the operator session
+
+What is left of Phase 3, each of it with the operator:
+
+- **03-22** is `partial`: the 30-hour run is a NO-GO on three checks (missing speech, one quiet line, the same voice much later). It closes with the operator's answers. If a visible mark for missing speech is chosen, it is one more plan, before the session.
+- **03-24, Task 2** is the one session with the Mac and the Fold (`tools/proof/session.sh --print`). Task 1 is done.
+- **03-25** asks the remaining questions and is the operator's merge, which freezes `2.json`.
+
+The phase's code review, verification, validation and security steps have not run yet.
 
 Progress: [█░░░░░░░░░] 13%
 
@@ -79,6 +87,8 @@ Progress: [█░░░░░░░░░] 13%
 | Phase 02 P23 | ~16 min (11:14Z-11:30Z commits 7df87a3..8636435) | 2 tasks | 11 files |
 | Phase 02 P24 | 9min | 2 tasks | 3 files |
 | Phase 02 P12 | three operator sessions | 3 tasks | Fold run 2026-12-23 |
+| Phase 03 P01 | 1h32m | 2 tasks | 12 files |
+| Phase 03 P41 | 8 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -144,6 +154,12 @@ Recent decisions affecting current work:
 - [Phase 02]: 02-23: paging guards page-overflow, page-echo, page-repeat, page-cap (MAX_LIST_PAGES=500) end the sync INCOMPLETE with their own reason; ids dedupe across pages; O-2 list_total = distinct ids
 - [Phase 02]: 02-23: list times accept ISO-8601 with Z/offset or 13/10-digit epoch strings; zone-less is format:<field>; recordedAt = min(start_at, created_at); list duration not stored (WINDOWS #41)
 - [Phase 02]: 02-24: PlaudTool is exactly get_current_user, list_files, get_file, get_note, get_transcript (D-14 amendment); SCHEMA_MAJOR deleted; WINDOWS #39 fixed, #35/#38/#41 open
+- [Phase 03]: 03-01: schema v2 ships by AutoMigration(1, 2), which only creates; the six tables match C-02 column for column
+- [Phase 03]: 03-01: ledger statements name the states they may leave; markFailed never changes a LOST row, a late answer still turns it DONE
+- [Phase 03]: 03-01: JobRunner.kinds is the one source of a lane's kinds; due, nextWakeAt, runNow and unblockIfSpace take it
+- [Phase 03]: 03-01: CI gate pending: push, draft PR and the CI verdict are the orchestrator's
+- [Phase 03]: 03-41: provider_request.recordingId names the recording whose job sent the request; its cost is the sum over the rows that name it (2.json re-exported, still version 2)
+- [Phase 03]: 03-41: ProviderRequestDao.open is the only statement that adds a ledger row and writes UPLOADING itself; oneWayIn fails when a second way in appears
 
 ### Pending Todos
 
@@ -179,6 +195,6 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-28T14:22:45.137Z
-Stopped at: Phase 2 re-verified human_needed (15/17), security verified (103/104); PR 5 open; 02-UAT.md waits on the operator
-Resume file: .planning/phases/02-vault-and-import/.continue-here.md
+Last session: 2027-01-01T12:19:03.000Z
+Stopped at: Phase 3, before 03-24 Task 2 (the operator's session). See "Current Position".
+Resume file: None

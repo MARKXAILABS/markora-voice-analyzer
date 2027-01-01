@@ -14,7 +14,11 @@ import java.nio.file.Path
  * Granule positions are in 48 kHz samples and include the pre-skip.
  */
 class OggOpusReader(path: Path) : Closeable {
-    class Page(val offset: Long, val granule: Long, val headerType: Int, val lacing: IntArray, val dataOffset: Long)
+    /** [samples] is the audio in the packets that begin on it. */
+    class Page(val offset: Long, val granule: Long, val headerType: Int, val lacing: IntArray, val dataOffset: Long, internal val samples: Int)
+
+    /** A sound Ogg file that holds something else, Vorbis for example. Every other [IOException] is about a damaged or odd Opus file. */
+    class NotOpus : IOException("no stream starts with OpusHead")
 
     /** One Opus packet and the index (into [pages]) of the page it completes on. */
     class Packet(val data: ByteArray, val pageIndex: Int)
@@ -23,6 +27,12 @@ class OggOpusReader(path: Path) : Closeable {
 
     val channels: Int
     val preSkip: Int
+
+    /** Sample rate of the sound before it was encoded, as OpusHead says. Informative: Opus always counts in 48 kHz. */
+    val inputRate: Int
+
+    /** OpusHead's output gain in 1/256 dB, signed. A decoder applies it, so a rebuilt file must carry it. */
+    val outputGain: Int
 
     /** Audio pages of the Opus stream, in file order (header pages excluded). */
     val pages: List<Page>
@@ -39,7 +49,7 @@ class OggOpusReader(path: Path) : Closeable {
     init {
         try {
             val all = ArrayList<Page>()
-            var serial = -1
+            var serial: Int? = null // no number can stand for "none": all 32 bits are legal
             var cut = false
             var eos = false
             var pos = 0L
@@ -48,7 +58,11 @@ class OggOpusReader(path: Path) : Closeable {
                 val page = readPage(pos, len)
                 if (page == null) { cut = true; break }
                 val (p, pageSerial, pageEnd) = page
-                if (serial == -1) serial = pageSerial
+                // Grouped streams all begin before any other page (RFC 3533 §4): take the first that is Opus.
+                if (serial == null) {
+                    if (isOpusHead(pageData(p))) serial = pageSerial
+                    else if (p.headerType and 0x02 == 0) throw NotOpus()
+                }
                 if (pageSerial == serial) {
                     all += p
                     if (p.headerType and 0x04 != 0) { eos = true; pos = pageEnd; break }
@@ -57,9 +71,11 @@ class OggOpusReader(path: Path) : Closeable {
             }
             if (all.size < 2) throw IOException("not an Ogg Opus file: missing OpusHead/OpusTags pages")
             val head = pageData(all[0])
-            if (head.size < 19 || String(head, 0, 8, Charsets.US_ASCII) != "OpusHead") throw IOException("first packet is not OpusHead")
+            if (head.size < 19) throw IOException("OpusHead is cut short")
             channels = head[9].toInt() and 0xff
             preSkip = (head[10].toInt() and 0xff) or ((head[11].toInt() and 0xff) shl 8)
+            inputRate = le32(head, 12)
+            outputGain = (head[16].toInt() and 0xff) or (head[17].toInt() shl 8)
             val mapping = head[18].toInt() and 0xff
             if (channels !in 1..2 || mapping != 0) throw IOException("unsupported channel layout: $channels channels, mapping family $mapping")
             // OpusTags may span pages: audio starts on the page after the one where the tags packet ends.
@@ -100,11 +116,26 @@ class OggOpusReader(path: Path) : Closeable {
         crc = crc(crc, segTable)
         crc = crc(crc, data)
         if (crc != stored) return null
-        val page = Page(pos, le64(header, 6), header[5].toInt() and 0xff, lacing, pos + 27 + nSeg)
+        var samples = 0
+        var off = 0
+        var begins = header[5].toInt() and 0x01 == 0
+        for (l in lacing) {
+            if (begins) samples += opusPacketSamples(data.copyOfRange(off, off + minOf(l, 2))) // it looks at no more than two bytes
+            begins = l < 255
+            off += l
+        }
+        val page = Page(pos, le64(header, 6), header[5].toInt() and 0xff, lacing, pos + 27 + nSeg, samples)
         return Triple(page, le32(header, 14), pos + 27 + nSeg + dataLen)
     }
 
+    private fun isOpusHead(data: ByteArray): Boolean = data.size >= 8 && String(data, 0, 8, Charsets.US_ASCII) == "OpusHead"
+
+    /** Pages read so far, for the test that counts them. The index of the constructor is not in it. */
+    internal var pagesRead = 0
+        private set
+
     private fun pageData(p: Page): ByteArray {
+        pagesRead++
         val data = ByteArray(p.lacing.sum())
         file.seek(p.dataOffset)
         file.readFully(data)
@@ -138,6 +169,27 @@ class OggOpusReader(path: Path) : Closeable {
                 }
             }
         }
+    }
+
+    /** The pages that a packet ends on; only their granules say a time (RFC 3533 §6). */
+    private val timed: IntArray = pages.indices.filter { i -> pages[i].granule >= 0 && pages[i].lacing.any { it < 255 } }.toIntArray()
+
+    /** The audio that the packets hold. Less than the granules say when some of it is missing. */
+    val heldSamples: Long = pages.sumOf { it.samples.toLong() }
+
+    /** False when the granules go backwards somewhere: then nothing can be found by search. */
+    val inOrder: Boolean = (1 until timed.size).all { pages[timed[it - 1]].granule <= pages[timed[it]].granule }
+
+    /** The last page whose packets all end by [granule], found by binary search; -1 if none does, or not [inOrder]. */
+    fun lastPageEndingBy(granule: Long): Int {
+        if (!inOrder) return -1
+        var low = 0
+        var high = timed.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (pages[timed[mid]].granule <= granule) low = mid + 1 else high = mid
+        }
+        return if (low == 0) -1 else timed[low - 1]
     }
 
     private fun computeStartGranule(): Long {
@@ -238,7 +290,7 @@ class OggOpusReader(path: Path) : Closeable {
         }
 
         /** 120 ms at 48 kHz: the most audio one Opus packet may carry. */
-        private const val MAX_PACKET_SAMPLES = 5760
+        internal const val MAX_PACKET_SAMPLES = 5760
 
         private val CRC_TABLE = IntArray(256) { i ->
             var r = i shl 24

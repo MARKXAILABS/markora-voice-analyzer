@@ -119,7 +119,11 @@ tasks.withType<Test>().configureEach {
     inputs.dir("$projectDir/schemas").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 // RenderBackstopTest (02-18) writes its PNGs here; declared so a build-cache hit restores them instead of leaving none.
-tasks.named<Test>("jvmTest") { outputs.dir(layout.buildDirectory.dir("renders")) }
+tasks.named<Test>("jvmTest") {
+    outputs.dir(layout.buildDirectory.dir("renders"))
+    // TranscriptBudgetTest writes the two files for the Fold here (03-38); without this line a cached run brings neither back.
+    outputs.dir(layout.buildDirectory.dir("perf"))
+}
 
 // Room 3 code generation per target: KSP 2.3.12+ rejects the catch-all ksp(...) in KMP (D-16, pitfall 7).
 dependencies {

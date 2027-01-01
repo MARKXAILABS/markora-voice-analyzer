@@ -27,6 +27,8 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.player.PlayerStatus
@@ -45,32 +48,38 @@ import com.markxailabs.markora.player.SKIP_MS
 import com.markxailabs.markora.player.SPEED_PRESETS
 import com.markxailabs.markora.ui.Glyphs
 import com.markxailabs.markora.ui.QuietButton
+import com.markxailabs.markora.ui.QuietFilterChip
 import com.markxailabs.markora.ui.Space
 import com.markxailabs.markora.ui.TabularNumbers
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The one player bar over both engines (C-10, D-22, UI-SPEC "Player bar"). Row 1: the seek slider (the
  * accent's track and thumb) with elapsed and remaining in Caption tabular figures under its ends; while
  * dragging, elapsed shows the drag target. While the duration is unknown the elapsed time still runs, the slider is
- * disabled and no remaining time shows (P4-WR-06). Row 2: "−15 s" · Play/Pause · "+15 s", centred, with the speed
- * button at the trailing edge. Play/Pause is the only L2 (56 dp tonal face, 32 dp glyph); every other act is
- * a QuietButton (UI-SPEC Emphasis Map, D-24). Play state = glyph shape plus the moving time; LOADING puts a
- * 24 dp spinner inside the same face.
+ * disabled and no remaining time shows (P4-WR-06). Row 2: "−15 s" · Play/Pause · "+15 s", centred, with "Skip silence"
+ * and the speed button at the trailing edge. Skipping changes neither time: both stay the recording's own (D-18).
+ * Play/Pause is the only L2 (56 dp tonal face, 32 dp glyph); every other act is a QuietButton, and the chip a
+ * QuietFilterChip (UI-SPEC Emphasis Map, D-24). Play state = glyph shape plus the moving time; LOADING puts a
+ * 24 dp spinner inside the same face. The position changes many times a second and is read here and nowhere else (T-18).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerBar(
-    state: PlayerState,
+    state: StateFlow<PlayerState>,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkip: (Long) -> Unit,
     onSpeed: (Float) -> Unit,
+    skipSilence: Boolean,
+    onSkipSilence: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val now by state.part { it }
     // Unknown until the engine reports it, or for good when the file has none: nothing is clamped to it then.
-    val duration = state.durationMs?.takeIf { it > 0 }
+    val duration = now.durationMs?.takeIf { it > 0 }
     var dragMs by remember { mutableStateOf<Long?>(null) }
-    val shownMs = (dragMs ?: state.positionMs).coerceIn(0L, duration ?: Long.MAX_VALUE)
+    val shownMs = (dragMs ?: now.positionMs).coerceIn(0L, duration ?: Long.MAX_VALUE)
     val caption = MaterialTheme.typography.bodySmall.merge(TabularNumbers)
 
     Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -102,11 +111,12 @@ fun PlayerBar(
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             QuietButton(onClick = { onSkip(-SKIP_MS) }, label = "−15 s")
-                            PlayPauseButton(state.status, onPlayPause)
+                            PlayPauseButton(now.status, onPlayPause)
                             QuietButton(onClick = { onSkip(SKIP_MS) }, label = "+15 s")
                         }
                     },
-                    speed = { Box { SpeedButton(state.speed, onSpeed) } },
+                    chip = { QuietFilterChip(skipSilence, { onSkipSilence(!skipSilence) }, "Skip silence", reserveCheck = true) },
+                    speed = { Box { SpeedButton(now.speed, onSpeed) } },
                     modifier = Modifier.fillMaxWidth().padding(top = Space.sm),
                 )
             }
@@ -115,31 +125,49 @@ fun PlayerBar(
 }
 
 /**
- * UI-SPEC player bar row 2: the skip/play cluster centred and the speed button at the trailing edge. The cluster
- * never runs under the speed button (02-18 render backstop: they overlapped at the 400 dp cover and in the narrow
- * two-pane detail): it moves left just enough when the centre would collide, and when both cannot share one row the
- * speed button takes its own row, still trailing.
+ * What [of] reads from the player's state; who reads it is drawn again only when that part changes. Unlike collectAsState
+ * it shows another flow's value at once: the bar of a recording just opened never shows the place of the one before.
  */
 @Composable
-private fun ControlsRow(cluster: @Composable () -> Unit, speed: @Composable () -> Unit, modifier: Modifier) {
-    Layout(contents = listOf(cluster, speed), modifier = modifier) { (c, s), constraints ->
+internal fun <T> StateFlow<PlayerState>.part(of: (PlayerState) -> T): State<T> {
+    val shown = remember(this) { mutableStateOf(of(value)) }
+    LaunchedEffect(this) { collect { shown.value = of(it) } }
+    return shown
+}
+
+/**
+ * UI-SPEC player bar row 2: the skip/play cluster centred and one group at the trailing edge, "Skip silence" and then the
+ * speed. The cluster never runs under the group (02-18 render backstop: they overlapped at the 400 dp cover and in the
+ * narrow two-pane detail): it moves left just enough when the centre would collide, and when both cannot share one row
+ * the group takes its own row, still trailing. Where even that is short (280 dp, large text, wide letters) the speed's
+ * sides give way first, then 8 dp of the bar's leading side; where one row cannot hold both, the speed stands below.
+ */
+@Composable
+private fun ControlsRow(cluster: @Composable () -> Unit, chip: @Composable () -> Unit, speed: @Composable () -> Unit, modifier: Modifier) {
+    Layout(contents = listOf(cluster, chip, speed), modifier = modifier) { (c, k, s), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val sp = s.single().measure(loose)
-        val cl = c.single().measure(loose)
         val w = constraints.maxWidth
         val gap = Space.sm.roundToPx()
+        val cl = c.single().measure(loose)
+        val ch = k.single().measure(loose)
+        // What the speed needs beside the chip: a QuietButton can do with 8 dp at each side of its label, for its usual 24.
+        val least = ch.width + gap + s.single().maxIntrinsicWidth(Constraints.Infinity) - 2 * (Space.lg - Space.sm).roundToPx()
+        val room = if (least <= w) w else w + gap
+        val beside = least <= room
+        val sp = s.single().measure(loose.copy(maxWidth = if (beside) room - gap - ch.width else w))
+        val group = if (beside) ch.width + gap + sp.width else maxOf(ch.width, sp.width)
+        // A chip in a row of its own brings its touch room above and below, so the rows stand closer there.
+        val under = ch.height + Space.xs.roundToPx()
+        val groupHeight = if (beside) maxOf(ch.height, sp.height) else under + sp.height
         val centred = (w - cl.width) / 2
-        if (cl.width + gap + sp.width <= w) {
-            val h = maxOf(cl.height, sp.height)
-            layout(w, h) {
-                cl.place(minOf(centred, w - sp.width - gap - cl.width), (h - cl.height) / 2)
-                sp.place(w - sp.width, (h - sp.height) / 2)
-            }
-        } else {
-            layout(w, cl.height + gap + sp.height) {
-                cl.place(maxOf(0, centred), 0)
-                sp.place(w - sp.width, cl.height + gap)
-            }
+        val together = cl.width + gap + group <= w
+        val below = cl.height + if (beside) gap else Space.xs.roundToPx()
+        val h = if (together) maxOf(cl.height, groupHeight) else below + groupHeight
+        val top = if (together) (h - groupHeight) / 2 else below
+        layout(w, h) {
+            cl.place(if (together) minOf(centred, w - group - gap - cl.width) else maxOf(0, centred), if (together) (h - cl.height) / 2 else 0)
+            ch.place(if (beside) w - group else w - ch.width, if (beside) top + (groupHeight - ch.height) / 2 else top)
+            sp.place(w - sp.width, if (beside) top + (groupHeight - sp.height) / 2 else top + under)
         }
     }
 }

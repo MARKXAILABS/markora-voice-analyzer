@@ -16,6 +16,9 @@ interface Player : AutoCloseable {
 
     /** One of the 0.75×–2× range (D-22); anything outside throws IllegalArgumentException. */
     fun setSpeed(speed: Float)
+
+    /** Shortens long pauses while playing, by [SilenceRule] (D-18). Off at first; like the speed it outlives a [load]. */
+    fun setSkipSilence(on: Boolean) {}
 }
 
 data class PlayerState(

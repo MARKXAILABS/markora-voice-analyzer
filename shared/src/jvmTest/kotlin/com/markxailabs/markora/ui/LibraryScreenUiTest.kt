@@ -26,12 +26,21 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.performScrollTo
+import com.markxailabs.markora.app.AlertKind
+import com.markxailabs.markora.app.AppAlert
+import com.markxailabs.markora.app.Backlog
+import com.markxailabs.markora.app.backlogOf
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.markxailabs.markora.db.SourceKind
+import com.markxailabs.markora.fakes.fixed
 import com.markxailabs.markora.player.PlayerError
 import com.markxailabs.markora.player.PlayerState
 import com.markxailabs.markora.ui.detail.statusCardCopy
@@ -82,7 +91,7 @@ class LibraryScreenUiTest {
         frame { LibraryScreen(state, actions, compact = true, importNotices = notices ?: MutableSharedFlow()) }
 
     private fun ComposeUiTest.detail(row: RecordingRowModel?, player: PlayerState = idle(), width: Int = 1000) =
-        frame(width = width) { RecordingDetail(row, player, DetailActions()) }
+        frame(width = width) { RecordingDetail(row, fixed(player), DetailActions()) }
 
     private fun idle(status: PlayerStatus = PlayerStatus.IDLE) = PlayerState(status, 0, 125_000, 1.0f, null)
 
@@ -96,6 +105,110 @@ class LibraryScreenUiTest {
     private fun ComposeUiTest.allText(): String = onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().joinToString("\n") { root ->
         fun walk(n: androidx.compose.ui.semantics.SemanticsNode): List<String> = n.config.map { "${it.value}" } + n.children.flatMap(::walk)
         walk(root).joinToString("\n")
+    }
+
+    // ---- E23, E24: the question about older recordings ------------------------------------------------------
+
+    private val charge = "Your Deepgram account is charged, or its free credit is used."
+
+    private fun asking(b: Backlog) = LibraryUiState(emptyList(), alerts = listOf(AppAlert(AlertKind.BACKLOG, b.ids.size, backlog = b)))
+
+    /** D-05, T-03-34-1: nothing goes out before a yes to count, hours and cost, and the yes is for exactly what was named, once. */
+    @Test
+    fun askAllOnce() = runSkikoComposeUiTest(WINDOW, Density(1f)) {
+        val twentyOne = backlogOf(List(20) { "r$it" to 2_100_000L } + ("long" to 8_400_000L))
+        assertEquals(listOf(840 * 60_000L, 844 * 60_000L), listOf(twentyOne.audioMs, twentyOne.uploadMs))
+        var ui by mutableStateOf(asking(twentyOne))
+        val yes = mutableListOf<Backlog>()
+        val later = mutableListOf<Backlog>()
+        frame { LibraryScreen(ui, LibraryActions(onTranscribeAll = { yes += it }, onNotNow = { later += it }), compact = true) }
+
+        // 848 minutes are sent when the parts are cut at 30 minutes instead.
+        for (b in listOf(twentyOne, twentyOne.copy(uploadMs = 848 * 60_000L))) {
+            ui = asking(b)
+            waitForIdle()
+            onNodeWithText("21 recordings aren't transcribed.").assertExists()
+            onNodeWithText("About 14 hours, about US$4.40").assertExists()
+            onNodeWithText("Transcribe all…").performClick()
+            onNodeWithText("Transcribe 21 recordings?").assertExists()
+            onNodeWithText("About 14 hours, about US$4.40, in Mixed Hindi + English. $charge").assertExists()
+            onNodeWithText("Don't transcribe").performClick()
+            onNodeWithText("Transcribe 21 recordings?").assertDoesNotExist()
+        }
+        assertEquals(emptyList(), yes, "a look and a no send nothing")
+
+        ui = asking(twentyOne)
+        waitForIdle()
+        onNodeWithText("Transcribe all…").performClick()
+        // A sync brings two more while the question is open. It was asked about 21, so the yes is for those.
+        ui = asking(backlogOf(twentyOne.ids.map { it to 2_100_000L } + listOf("n1" to 1L, "n2" to null)))
+        waitForIdle()
+        val confirm = onNodeWithText("Transcribe 21 recordings").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        runOnIdle { repeat(2) { confirm() } } // both before the dialog can go
+        waitForIdle()
+        assertEquals(listOf(twentyOne), yes)
+        onNodeWithText("Transcribe 21 recordings?").assertDoesNotExist()
+
+        onNodeWithText("23 recordings aren't transcribed.").assertExists()
+        onNodeWithText("Not now").performClick()
+        assertEquals(listOf(23), later.map { it.ids.size })
+        assertEquals(1, yes.size)
+    }
+
+    /** What has no length is named and never priced, and one is not "1 recordings". */
+    @Test
+    fun askAllNamesUnknownLengths() = runSkikoComposeUiTest(WINDOW, Density(1f)) {
+        var ui by mutableStateOf(LibraryUiState(emptyList()))
+        frame { LibraryScreen(ui, LibraryActions(onTranscribeAll = {}), compact = true) }
+        val said = listOf(
+            listOf(2_520_000L) to Triple("Transcribe 1 recording?", "About 42 minutes, about US$0.22, in Mixed Hindi + English. $charge", null),
+            listOf(2_520_000L, null) to Triple("Transcribe 2 recordings?", "About 42 minutes, about US$0.22, in Mixed Hindi + English. $charge", "1 more has an unknown length and isn't in this estimate."),
+            listOf(2_520_000L, null, 0L) to Triple("Transcribe 3 recordings?", "About 42 minutes, about US$0.22, in Mixed Hindi + English. $charge", "2 more have an unknown length and aren't in this estimate."),
+            listOf(null) to Triple("Transcribe 1 recording?", "Its length isn't known, so the cost can't be estimated. It is transcribed in Mixed Hindi + English. $charge", null),
+            listOf(null, null) to Triple("Transcribe 2 recordings?", "Their lengths aren't known, so the cost can't be estimated. They are transcribed in Mixed Hindi + English. $charge", null),
+        )
+        for ((lengths, texts) in said) {
+            ui = asking(backlogOf(lengths.mapIndexed { i, ms -> "r$i" to ms }))
+            waitForIdle()
+            onNodeWithText("Transcribe all…").performClick()
+            val (title, body, more) = texts
+            for (t in listOfNotNull(title, body, more, title.removeSuffix("?"))) onNodeWithText(t).assertExists(t)
+            if (more == null) assertTrue("unknown length" !in allText(), title)
+            onNodeWithText("Don't transcribe").performClick()
+        }
+    }
+
+    /** M-05 (E24): on the Fold's cover, and on a phone on its side, all of it can be read and both buttons can be reached. */
+    @Test
+    fun askAllAt360() = inBothLetters { wide ->
+        for ((w, h) in listOf(360 to 840, 840 to 360)) for (scale in listOf(1f, 1.3f)) runSkikoComposeUiTest(Size(w.toFloat(), h.toFloat()), Density(1f, scale)) {
+            val what = "$w x $h, scale $scale"
+            val b = backlogOf(List(20) { "r$it" to 2_100_000L } + listOf("long" to 8_400_000L, "u1" to null, "u2" to null))
+            val yes = mutableListOf<Backlog>()
+            setContent {
+                AppTheme(darkTheme = false) {
+                    WideLetters(wide) {
+                        CompositionLocalProvider(LocalDateText provides SystemDateText) { LibraryScreen(asking(b), LibraryActions(onTranscribeAll = { yes += it }), compact = true) }
+                    }
+                }
+            }
+            onNodeWithText("Transcribe all…").performScrollTo().performClick()
+            val button = { label: String -> onNode(hasText(label) and hasClickAction()) }
+            for (label in listOf("Don't transcribe", "Transcribe 23 recordings")) {
+                assertEquals(button(label).getUnclippedBoundsInRoot(), button(label).getBoundsInRoot(), "$what: '$label' is in view")
+            }
+            val body = listOf("About 14 hours, about US$4.40, in Mixed Hindi + English. $charge", "2 more have an unknown length and aren't in this estimate.")
+            for (text in body) onNodeWithText(text).performScrollTo().assertIsDisplayed()
+            for (text in body + listOf("Transcribe 23 recordings?", "Don't transcribe", "Transcribe 23 recordings")) {
+                val l = onNode(hasText(text) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true).layout()
+                assertEquals(text.length, l.getLineEnd(l.lineCount - 1, visibleEnd = true), "$what: '$text' is cut")
+                assertTrue(!l.didOverflowHeight, "$what: '$text' is cut")
+                for (i in 0 until l.lineCount) assertTrue(l.getLineRight(i) <= l.size.width + 0.5f, "$what: '$text' is wider than its place")
+                for (i in 0 until l.lineCount - 1) assertTrue(text[l.getLineEnd(i) - 1] == ' ', "$what: '$text' breaks inside a word")
+            }
+            button("Transcribe 23 recordings").performClick()
+            assertEquals(listOf(b), yes, what)
+        }
     }
 
     // ---- E1 empty -------------------------------------------------------------------------------------------
@@ -124,6 +237,40 @@ class LibraryScreenUiTest {
         onNodeWithText("Remove a filter to see more.").assertExists()
         onNodeWithText("Clear filters").performClick()
         assertEquals(1, clear)
+    }
+
+    /**
+     * UI-SPEC "Library that cannot be opened" (ST-WR-03), in the list pane of the cover and of the Fold's inner screen: both
+     * texts are whole, the one act is there under its own words, and nothing on the screen says that there are no recordings.
+     */
+    @Test
+    fun libraryThatCannotBeOpened() = inBothLetters { wide ->
+        for (width in listOf(334, 360)) for (scale in listOf(1f, 1.3f, 2f)) for (dark in themesFor(wide)) runSkikoComposeUiTest(WINDOW, Density(1f, scale)) {
+            val what = "$width x$scale dark=$dark"
+            var again = 0
+            setContent {
+                AppTheme(darkTheme = dark) {
+                    WideLetters(wide) {
+                        CompositionLocalProvider(LocalDateText provides SystemDateText) {
+                            Box(Modifier.requiredSize(width.dp, 760.dp)) {
+                                LibraryScreen(LibraryUiState(emptyList(), empty = LibraryEmpty.UNREADABLE), LibraryActions(onConnectPlaud = {}, onReadAgain = { again++ }), compact = true)
+                            }
+                        }
+                    }
+                }
+            }
+            for (text in listOf("Couldn't open your recordings", "They are still on this device. If it is full, free some space, then try again.")) {
+                val layout = onNodeWithText(text).performScrollTo().assertIsDisplayed().layout()
+                assertTrue(!layout.hasVisualOverflow && (0 until layout.lineCount).none { layout.isLineEllipsized(it) }, "$what: '$text' is cut")
+            }
+            val button = onNodeWithText("Try again").performScrollTo().assertIsDisplayed()
+            val box = button.getUnclippedBoundsInRoot()
+            val target = button.fetchSemanticsNode().touchBoundsInRoot
+            assertTrue(target.height >= 48 && box.left >= 0.dp && box.right <= width.dp, "$what: the button is $box, its target $target")
+            button.performClick()
+            assertEquals(1, again, what)
+            assertTrue("recordings yet" !in allText() && "0 recordings" !in allText() && "Connect Plaud" !in allText(), "$what: it says that the library is empty")
+        }
     }
 
     // ---- E1 loading -----------------------------------------------------------------------------------------
